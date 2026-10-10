@@ -1,0 +1,11 @@
+# test/ 为临时测试与验证工作区（见 test/README.md）
+# 只提交说明文件，验证产物不入库
+test/*
+!test/README.md
+
+# 编辑器与系统
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+.DS_Store
