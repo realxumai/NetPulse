@@ -88,6 +88,93 @@
   **并发度计算必须含会话数 K**（V5-P0-3）。
   原因：同上——指令文件若停留在 V5 口径，会诱导后续改动退回 V6 已修正的缺陷。
 
+### V6 初稿审计落盘
+
+- **2026-10-10 21:46:57** 按 V6 初稿审计修订正文（`V6-P0-1`～`V6-P0-3`、`V6-P1-1`～`V6-P1-8`、`V6-P2-1`～`V6-P2-6`），并改 `AGENTS.md` 中会把旧算法写回去的约束。下列各条写明撤销了初稿的哪一句、为什么撤销。
+
+- **2026-10-10 21:46:57** **撤销初稿 `K=1.2` 与 CLI 回退 `K=2.2`（V6-P0-1）。**
+  初稿把 K 标成「SNMP 通道三 + 摊销」，分项相加只有约 1.05；同时又要求 MAC 与 ARP 合并为一次 SSH，容量表却按两次 SSH 把 K 写成 2.2。
+  现行为 `K(P) = 1 + P/1800 + P/3600`。20/50/200 台建议 W 改为 **2 / 5 / 14**。超过 200 台不再给建议 W（撤销 500 台、W=24 那一行，它和「另行评估」是两套承诺）。
+  ARP 走 CLI 时默认并进同一次 SSH，用实测 `T` 重算；只有合并不了的那一台 `K_i += 1`。发现延迟改为 `max(P, S)`，且要求 `S ≤ P`，不再把 `P` 与 `S` 相加。20 台与 50 台的发现延迟都改为 ≤ 2 分钟。
+
+- **2026-10-10 21:46:57** **收紧 `miss_rounds` 的观察域，并补上从未出现的 DDL（V6-P0-2、V6-P1-7、V6-P1-8）。**
+  初稿写「采集成功且 MAC 未出现就加一」。台账是全网一行一个 MAC，其他交换机的成功采集会把在线终端打成离线。
+  现改为本轮成功结果收齐后结算，只处理 `current_switch_id` 落在本轮成功交换机上的行。
+  撤销固定 3 轮：阈值改为 `ceil(300 / P) + 1`，避免短于交换机 MAC 老化时间。
+  `device_ledger.miss_rounds` 与 `device_ledger.ip_source` 写入 §7.3 和 §7.4。未给 DDL 的表改以 V5 为基线，**撤销「沿用 V4」**——V4 没有 `miss_rounds`。
+  §十四的「每小时约 12 万行」改为 12 万次 upsert，台账仍约 3000 行。
+
+- **2026-10-10 21:46:57** **去掉重复的 `ADD COLUMN is_active`（V6-P0-3）。**
+  初稿在 §7.4 和 §7.5 各加一次，第二句会因列已存在失败，与 V5-P0-1 是同一类错误。现在全库只保留 §7.4 的那一次。
+
+- **2026-10-10 21:46:57** **撤销「enforce 可抢占采集会话」（V6-P1-1）。**
+  Celery 取消不了阻塞在 Netmiko 里的 SSH，强行断开会留下 VTY。对外不再承诺固定 5–15 秒。阻断等待带租约的 per-host 锁，最坏加上一次 `COLLECT_TIMEOUT_SEC`（默认 30 秒，待实测回填）。
+
+- **2026-10-10 21:46:57** **幂等主体从 `client_name` 改为 `client_id`（V6-P1-2、V6-P2-4、V6-P2-5）。**
+  撤销「`(client_name, idem_key)` 唯一即可」：`client_name` 在 Token 表上不唯一，两个都叫 OA 的系统会串单；初稿也没写这个名字必须来自 Token。
+  新增 `api_clients`（第 24 张表），Token 引用它，幂等键为 `(client_id, idem_key)`。
+  撤销「冲突后直接返回首次响应」：响应未回填时返回 `409`，只有插入成功的一方执行。达梦不写 `ON CONFLICT`。
+  幂等行过期后先查业务表，禁止同一票据再执行一次。防重放增加 `X-Nonce`。
+  `users.role` 退出鉴权；人机走 RBAC，外部接口只看 Token scope。
+  示例时间戳由错误的 `1789012345` 改为 `1789045945`（`2026-09-10T13:12:25Z`）。
+
+- **2026-10-10 21:46:57** **补回隔离预检条件，并加宽回滚快照（V6-P1-3、V6-P1-4）。**
+  预检仍须确认 VLAN 存在且上联 trunk 已放行，`PRECHECK_TTL = 1 小时`。策略按 port > switch > global，同一范围只允许一条启用策略，无命中视为 `alert`。
+  **撤销「trunk 口须先转 access」**：trunk / voice VLAN 口直接拒绝 `isolate_vlan`。快照增加 `link_type`、`native_vlan`、`allowed_vlans`、`voice_vlan`。
+  解除阻断必须命中未释放的 `block_records`。`suspect_cascade` 每轮重算，低于阈值清除。
+
+- **2026-10-10 21:46:57** **写清 IP 归属与软删除（V6-P1-5、V6-P1-6）。**
+  多台 L3 命中同一 MAC 时，先选接入 VLAN 的网关。`ip_mac_conflict` 定义为同一 VLAN、同一 IP、两个 MAC。SNMP ARP 必须带 VLAN context。
+  软删除只走 `is_active=false`，调度与阻断都跳过；不提供 `DELETE FROM switches`。快照外键改为 `ON DELETE RESTRICT`。
+  **撤销「DAO 层把中文字段乘 3」**：权威模型没有跟着改，乘 3 也不是对症。现行要求达梦 `LENGTH_IN_CHAR=1`，超长由应用拒绝，不假设数据库静默截断。
+
+### V6 复审
+
+- **2026-10-10 21:55:28** **阻断改到本轮 MAC 结算之后（V6-P0-4）。**
+  复审发现：单台采集回调里就投递 `enforce`，同一轮另一台交换机上的同一 MAC 来不及合并，漂移会被当成未授权接入去关端口。时序图还把 `miss_rounds` 画在单台成功分支里，和 §4.5 相反。
+  现规定采集回调只入缓冲。结算完成、处理完 `mac_flap` 与 `suspect_cascade` 之后才投递阻断。白名单放行先于级联判断。`isolate_vlan` 预检失败的分支不再落到后面的下发步骤。
+
+- **2026-10-10 21:55:28** **锁必须续租，采集队列不再按 IP 分片（V6-P1-9）。**
+  `LOCK_TTL` 默认短于可能的长尾采集。不续租的话，会话还在，锁已经过期，第二路 SSH 会进来。现要求持有者每 10 秒续租，超时先关套接字再解锁。
+  撤销「按 switch_ip 哈希到固定队列」：热分片会让 `S = Σ(T_i×K_i)/W` 不再是上界。所有采集 worker 共用一个 `collect` 队列，串行只靠 per-host 锁。
+
+- **2026-10-10 21:55:28** **启用策略用 `scope_key` 做唯一约束；误判不再改 global 策略的 action（V6-P1-10）。**
+  只 SELECT 再 INSERT 挡不住并发的第二条 global 策略，而且 UNIQUE 对 NULL 不互斥。启用时写入非空 `scope_key`，禁用时置 NULL。
+  撤销「把该策略对该端口降级为 alert」：改 global 策略的 `action` 会波及所有端口。改为该端口 `enforce_suppressed=true`，只告警，直到人工清除。
+
+- **2026-10-10 21:55:28** **Trap 不得推迟周期轮询，也不得给缺席 MAC 加轮次（V6-P1-11）。**
+  60 秒最小间隔若作用于一切采集，会把 `P=60s` 的周期点推后，§2.3 的上界不成立。现仅丢弃过密的 Trap 触发。周期点照常采集。Trap 成功可以归零已出现的 MAC，但不对缺席 MAC 加 `miss_rounds`。
+
+- **2026-10-10 21:55:28** **补上网关、上联集合，并区分失败的阻断记录（V6-P1-12）。**
+  新增 `switch_svis`（第 25 张表）。接入 VLAN 的网关 = 拥有该 VLAN SVI 的 L3，不再使用没有载体的 `collected_at`。上联集合定义为同一交换机上 `role=uplink` 且 up 的端口；集合为空则预检失败。
+  `ip_mac_conflict` 只告警。CLI 失败写入 `result=failed` 且 `released=true`，解除接口只接受 `result=success` 且未释放的记录。`skipped_*` 不进 `block_records`。
+  预检过期的判断写成 `now - precheck_time > 1 小时`，避免把时间戳和「1 小时」这个时长直接比。
+
+### 新增 V7 设计文档
+
+- **2026-10-10 22:58:23** 新增 `NetPulse 轻量级网络准入产品设计与技术方案 V7.md`，并把当前规格从 V6 改为 V7。V3–V6 冻结。`AGENTS.md` 与 `test/README.md` 的回写目标改为 V7。
+  原因：功能点若在成熟开源实现里已经存在，就引用该实现，不再自写交换机 CLI、MIB 和任务队列。
+
+- **2026-10-10 22:58:23** **MAC 与 LLDP 的默认采集改为 PySNMP。** 叶名对照 Netdisco 的 `SNMP::Info`（`fw_mac`、`fw_port`、`bp_index`、`at_paddr`、`at_netaddr`、`LLDP-MIB`）。CLI 只在标准表为空或 walk 失败时经 Netmiko 回退。锐捷使用已有的 `device_type=ruijie_os`，PoC 证明登录失败之前不自写驱动。
+  **撤销「每台每轮为 MAC 记一次 SSH、为 LLDP 记 `P/1800`」作为默认基线。** 这两项在 Netdisco 里本来就是 SNMP，继续占 VTY 没有依据。SSH 的默认 `K_ssh(P) = P/3600`，只摊每小时一次的配置备份。`W ≥ Σ(T_i×K_i)/P` 保留。V6 的建议 `W` 2 / 5 / 14 降为「全网 CLI 回退」包络。`T_snmp` 实测之前不发布新的建议 `W`。
+
+- **2026-10-10 22:58:23** **`shutdown` 优先写 `ifAdminStatus`。** `isolate_vlan` 仍走 Netmiko，效果对照 PacketFence `_setVlan`，命令用 Python 重写。不调用 `save_config()`，不使用 RADIUS CoA。
+  PacketFence 是 GPL-2.0，FreeNAC 自 2009 年起处于维护模式且面向 VMPS。两者的源码都不进入仓库，FreeNAC 不作为参考实现。运行时依赖只有 PySNMP、Netmiko、Celery。
+  一轮收口用 beat 的 barrier 任务。不用 Celery `chord` 做结算：子任务失败时它会跳过回调，一台交换机失败就会让整轮停住。
+
+- **2026-10-10 23:23:24** **华为 VRP 的 CLI 回退解析器定为 ntc-templates。** MAC 使用模板 `huawei_vrp_display_mac-address`，同一回退会话中的 ARP 使用能匹配实机输出的 `huawei_vrp_display_arp_brief` 或 `huawei_vrp_display_arp_all`。库版本锁定。V200 与 V600 分开用现场样本验证，未通过前该型号不得走 CLI 回退。解析失败或条目没有端口时，本轮记失败，不用残表结算。
+  原因：现场设备以华为、中兴交换机和海康摄像头为主。ntc-templates 已有华为 VRP 的 MAC 模板，许可是 Apache-2.0。它没有中兴的 `show mac` 模板，摄像头也没有 MAC 表可解析，所以范围只限华为 VRP。SNMP 仍是主路径。`AGENTS.md` 已写入这条约束。
+
+- **2026-10-10 23:32:12** **增加轻量运维：沿 LLDP 上联给 trunk 追加一个 VLAN。** 写入 V7 §二十一，并在 §8.3 增加 dry-run 与 apply。默认只读走查；apply 使用同一 `ticket_id` 和 `dry_run_digest`，且要 `confirm: true`。一次只追加一个 VLAN，从接入侧逐跳执行，读回必须等于原集合并上这个 VLAN。路径不完整、命令未锁定或中途失败则停止，不自动回滚已成功的跳。任务走 `ops` 队列，由现有 `worker-enforce` 消费，不计入 `K_ssh`。不新增表。交付放在三期，apply 还要等 §15.8。
+  原因：现场会在接入交换机 trunk 上新增 VLAN，然后要在每一跳上联 trunk 上再放行一次。成熟网管没有现成按钮。GVRP/MVRP 会把 VLAN 扩散到不该到的范围，所以不采用。华为 `port trunk allow-pass vlan` 在部分 VRP 上会覆盖整表，因此未按固件确认语义前不得下发。中兴命令未锁定，不在方案里编造。准入路径仍然不保存配置；只有这一条运维路径在读回成功后可以保存该跳，且仍然禁止 `save_config()`。`AGENTS.md` 已把这条例外和「不得并进阻断」写进约束。
+
+- **2026-10-10 23:42:31** **开发库改为达梦 DM8，方案不再使用 PostgreSQL。** 撤销「PostgreSQL 先行、四期再适配达梦」。一期按 V7 §7.4 在达梦建库。ORM 仍用标准 SQLAlchemy 类型。建表语句改为达梦语法：`BIGINT IDENTITY(1,1)`、`TINYINT`、`CLOB`、`TIMESTAMP`。时间由应用层写 UTC，不建数据库触发器。唯一约束冲突用 `INSERT` 捕获，不写 `ON CONFLICT`。删外键先查 `user_constraints`。`LENGTH_IN_CHAR=1` 保留。§15.6 改为建库前提，不再是四期事项。以后换库只改 §7.4 与 §7.5。
+  原因：应用已经用 ORM，数据库差异集中在建表语句。继续把达梦留到最后一期，会让模型和 DDL 各写一套。`AGENTS.md` 已改成开发库就是达梦。
+
+- **2026-10-10 23:57:33** **采集副本数改为可人工配置。** 新增 V7 §2.5。向导按计划台数 `N`、周期 `P` 和占位耗时 `T_onboard = 6s` 预填 `COLLECT_REPLICAS`，提交前可以改。运行满 24 小时且每台至少 20 次成功周期采集后，用 `task_runs` 的 P95 耗时计算建议值；再确认一次才写入目标。应用不挂载 Docker socket，不因任务启停容器。
+  **工人副本不再用 `T_snmp × K_ssh`。** `K_ssh` 仍只数 SSH。SNMP walk 每轮按一次工时进入 `Load`，CLI 回退和配置备份分项相加，再除以 0.7 向上取整。建议值是「`S ≤ P` 且占用率不超过 70%」下的最小整数。`AGENTS.md` 已同步。
+  原因：原公式把不占 VTY 的 SNMP walk 乘上约 0.02 的 `K_ssh`，会把副本数算得过小。副本要能先按台数开工，再凭日志修正，并且必须由人确认后才改常驻份数。
+
 ---
 
 ## 2026-10-10
@@ -136,6 +223,6 @@
 | `P0-1 ~ P0-4`、`P1-1 ~ P1-7` | V3 审计 | V3 文档缺陷 | 已在 V4 闭合 |
 | `V4-P0-1 ~ V4-P0-5`、`V4-P1-1 ~ V4-P1-14`、`V4-P2-18 ~ V4-P2-24` | V4 审计 | V4 文档缺陷 | 已在 V5 闭合 |
 | `V5-P0-1 ~ V5-P0-4`、`V5-P1-1 ~ V5-P1-7`、`V5-P2-1 ~ V5-P2-5` | V5 审计 | V5 文档缺陷 | 已在 V6 闭合 |
-| `V6-Pn` | 后续审计 | V6 文档缺陷 | 待分配 |
+| `V6-P0-1 ~ V6-P0-4`、`V6-P1-1 ~ V6-P1-12`、`V6-P2-1 ~ V6-P2-6` | V6 初稿审计与复审 | V6 文档缺陷 | 已落入 V6 §1.4、§1.5 与正文 |
 
 > V4 审计的 P2 编号从 18 起编号，是为避开 V3 审计已占用的 1–17 号段。
