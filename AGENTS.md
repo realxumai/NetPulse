@@ -6,7 +6,7 @@
 
 ## 本仓库是什么
 
-纯文档仓库。只有 Markdown 文档，没有源代码，没有构建/测试/lint/CI 配置，没有包清单。
+当前规格仍是 V7。一期骨架代码在 `backend/`，建表脚本在 `sql/dm8/`，锁定的 wheel 在 `vendor/wheels/`。不要删这些目录，也不要把虚拟环境提交进去。
 
 - `NetPulse 轻量级网络准入产品设计与技术方案 V3.md` — 原始设计文档。**已被取代，不要在这里新增功能。**
 - `NetPulse 轻量级网络准入产品设计与技术方案 V4.md` — 上一版规格，**已被 V5 取代，不要在这里新增设计**。
@@ -15,15 +15,17 @@
 - `NetPulse 轻量级网络准入产品设计与技术方案 V7.md` — **当前规格**，所有设计改动都写在这里。
 - `CHANGELOG.md` — 变更日志，**每次改动后必须维护**（见下节）。
 - `AGENTS.md` — 本文件。
+- `backend/` — 一期骨架。不连接交换机，不投递 `enforce`，不做解除阻断、隔离 VLAN、LLDP 入库、trunk 追加、配置备份和 Trap。
+- `frontend/static/` — 一期界面。登录、华为登记、端口角色、全局白名单、台账、告警、审计、副本数向导。不做拓扑和阻断。Vue 与 Element Plus 用 `vendor/npm` 里的锁定包。
 - `test/` — **临时测试与验证工作区**（见下节）。PoC 脚本、解析样本、输出留档、一次性笔记放这里。
 
-没有任何可执行的方式验证改动。正确性只能靠对照下面的约束逐条复核文档。
+规则测试在 `backend/tests`，用标准库 `unittest`。单测通过也不等于 §15.1 或 §15.2 已经用真机通过。文档约束仍然要逐条对照。
 
 ## test/ 目录使用约定
 
-`test/` 用于存放临时性的测试、验证、试验文件。它**不是测试套件**——本仓库没有源代码、没有测试框架、不要在此引入 pytest/unittest 或测试配置文件。
+`test/` 用于存放临时性的测试、验证、试验文件。它**不是测试套件**。不要在这里引入 pytest、unittest 或测试配置。
 
-- `test/` 中的内容**不构成产品结论**，不参与交付。权威文档是 V7。
+- `test/` 中的内容**不构成产品结论**，不参与交付。权威文档是 V7。可重复的规则测试放 `backend/tests`，不要放进这里。
 - **命名带日期**（如 `2026-10-10-mac-parse-cisco/`），便于识别新旧与清理。
 - 每个子目录放一份 `NOTES.md`，写清验证目的、设备型号/版本、结论、**是否已回写到 V7**。
 - **结论必须回写**：若验证发现与 V7 冲突（如 §九 的 `device_type` 或 MIB 叶名有误、§15.2 的 `T_snmp`、§十五 的 PoC 结论），必须更新 V7 并记入 `CHANGELOG.md`，不能只留在 `test/`——这里的内容随时可清理。
@@ -56,21 +58,23 @@
 
 - **默认动作是 `alert`，绝不能是 `shutdown`。** 三级降级（`alert` → `isolate_vlan` → `shutdown`）只在误报率被证明可控后才逐步放开。永远不要引入默认阻断。
 - **只有显式标注 `role='user'` 的端口才可能被阻断。** 护栏为白名单式（V4 审计 `V5-P0-4` 引入）：`uplink`/`trusted`/`phone`/`ap`/`unknown` 全部永不阻断，`unknown`（含新纳管端口）降级为 `alert`。任何新增阻断路径都必须先过这一关。
-- **`miss_rounds` 只在一轮成功采集结算时更新。** 禁止每台交换机返回时给「本表没有的 MAC」加一。只处理 `current_switch_id` 落在本轮成功交换机上的台账行；采集失败、被丢弃、熔断期间不增不减。离线阈值是 `ceil(MAC_AGING_SEC / P) + 1`（默认老化 300 秒），不是固定 3 轮。采集健康度看 `last_collect_time` 是否超过 `2 × P`（V6-P0-2、V6-P1-7）。
-- **并发度分两项。** `K_i` 只数 SSH，默认 `K_ssh(P) = P/3600`（MAC、ARP、LLDP 走 SNMP，只把每小时一次的配置备份摊进 VTY）。工人副本数按 V7 §2.5 的工时 `Load` 计算，SNMP walk 每轮算一次，禁止把 `T_snmp` 乘上 `K_ssh`。全网退回 CLI 时才使用 V6 的包络 `K(P) = 1 + P/1800 + P/3600`，已生效的副本数不得低于 2 / 5 / 14。禁止把这份包络当成 SNMP 主路径的建议 `W`。向导可以用 `T_onboard = 6s` 预填初值，这个数不是建议 `W`，也不是 `T_snmp`。建议值未经人工确认不得改 `COLLECT_REPLICAS`。应用不挂载 Docker socket，不自己启停容器。禁止使用未分项的常数 `1.2`。同一台的 CLI 回退合并进一次 SSH，用实测 `T` 重算，禁止把全网 K 写成 `2.2`（V6-P0-1，V7 §2.2、§2.5）。
+- **`miss_rounds` 只在一轮成功采集结算时更新。** 禁止每台交换机返回时给「本表没有的 MAC」加一。只处理 `current_switch_id` 落在本轮成功交换机上的台账行；采集失败、被丢弃、超时、熔断期间不增不减，也不刷新 `last_collect_time`。barrier 的分母是本轮 `vendor=huawei` 且 `is_active=true` 的设备。熔断在投递前就记为终态。终态是成功、失败、丢弃、超时、熔断。上一轮 barrier 未结束时不投下一轮。不在时钟到达时把还在执行的交换机当成失败。离线阈值是 `ceil(MAC_AGING_SEC / P) + 1`（默认老化 300 秒），不是固定 3 轮。采集健康度看 `last_collect_time` 是否超过 `2 × P`（V6-P0-2、V6-P1-7）。
+- **并发度分两项。** `K_i` 只数 SSH，默认 `K_ssh(P) = P/3600`（MAC、ARP、LLDP 走 SNMP，只把每小时一次的配置备份摊进 VTY）。净空是 `S = Σ(T_round,i) / W`，`T_round` 是该设备这一轮的墙钟秒数。工人副本数按 V7 §2.5 的工时 `Load` 计算。周期采集每轮算一次，禁止把 `T_snmp` 或 `T_round` 乘上 `K_ssh` / `K_cli`。全网退回 CLI 时才使用 V6 的包络 `K(P) = 1 + P/1800 + P/3600`，此时 `T_round = T × K(P)`，已生效的副本数不得低于 2 / 5 / 14。禁止把这份包络当成 SNMP 主路径的建议 `W`。向导用 `T_onboard = 15s` 预填初值（默认档 8 / 18 / 48），这个数不是建议 `W`，也不是 `T_snmp`。建议值未经人工确认不得改 `COLLECT_REPLICAS`。应用不挂载 Docker socket，不自己启停容器。禁止使用未分项的常数 `1.2`。同一台的 CLI 回退合并进一次 SSH，用实测秒数作为 `T_round`，禁止把全网 K 写成 `2.2`（V6-P0-1，V7 §2.1、§2.2、§2.5）。
 - **端口下发的变更不回写 `switch_ports` 配置列**，一律由采集轮询回写（单一真相原则）。阻断前必须快照到 `port_config_snapshots`，否则解除阻断时无原值可恢复（V4-P0-3）。
-- **单端口 MAC 数超阈值标记 `suspect_cascade`，该端口禁止自动阻断。** 每轮按当前 MAC 数重算，低于阈值必须清除，禁止一次误标后永久粘住。下挂小交换机/AP/话机共口会导致按端口阻断连带切断合法设备（V4-P0-5，V6-P1-4）。
-- **准入的 `shutdown` 与 `isolate_vlan` 绝不下发保存命令。** 不执行 `write memory` / `save`。设备重启后端口必须自动恢复——这是最后一道兜底。唯一例外是 V7 §二十一：上联 trunk 追加在读回成功后，可以按 PoC 记录的命令保存这一跳。任何路径都禁止调用 Netmiko `save_config()`。
+- **单端口 MAC 数大于阈值标记 `suspect_cascade`，该端口禁止自动阻断。** 每轮按当前 MAC 数重算，小于或等于阈值必须清除，禁止一次误标后永久粘住。下挂小交换机/AP/话机共口会导致按端口阻断连带切断合法设备（V4-P0-5，V6-P1-4）。
+- **准入的 `shutdown` 与 `isolate_vlan` 绝不下发保存命令。** 不执行 `write memory` / `save`。设备重启后端口必须自动恢复——这是最后一道兜底。重启或人工把端口带回启动配置后，下一轮可以再次下发，仍然不保存。唯一例外是 V7 §二十一：上联 trunk 追加在读回成功后，可以按 PoC 记录的命令保存这一跳。任何路径都禁止调用 Netmiko `save_config()`。
 - **检测以轮询为主，不是以 Trap 为主。** SNMP Trap 走 UDP 会丢包，且 MIB-II 根本没有"新 MAC 出现"这类事件。Trap 只作为"立即触发一次轮询"的信号，永远不是判定依据。Trap 不得推迟周期轮询，也不得给缺席 MAC 增加 `miss_rounds`（V6-P1-11）。
-- **自动阻断必须晚于本轮 MAC 结算。** 单台采集回调只入缓冲。先合并本轮成功表、处理 `mac_flap` 与 `suspect_cascade`，再投递 `enforce`。采集 worker 共用一个 `collect` 队列，禁止按 IP 哈希到固定队列（V6-P0-4、V6-P1-9）。
+- **自动阻断必须晚于本轮 MAC 结算。** 单台采集回调只入缓冲。先合并本轮成功表、处理 `mac_flap` 与 `suspect_cascade`，再投递 `enforce`。同一端口已有未释放成功阻断、且采集仍看到阻断效果时，不再投递。采集看到端口已回到启动配置时写 `block_drift`，记录保持未释放，下一轮可以再下发，下发前重新快照。同一端口不保留两条未释放成功记录。采集 worker 共用一个 `collect` 队列，禁止按 IP 哈希到固定队列（V6-P0-4、V6-P1-9）。
 - **MAC 地址在所有入口统一归一化为小写冒号格式**（`aa:bb:cc:dd:ee:ff`）。示例中出现的 `AA-BB-CC-DD-EE-FF` 必须在入库前归一化。
 - **端口双字段存储** —— `port_ifindex`（定位用）与 `port_name`（展示用）。绑定与阻断都以 ifIndex 为准。各厂商命名不同（`Gi0/5` / `GigabitEthernet0/5` / `GE0/0/5`）。
 - **调用方传入的身份不可信。** `operator` 与 `client_id` 必须取自 API Token 及其所属 `api_clients`，绝不能取自请求体。写接口以 `approval_ticket_id` / `ticket_id` 作为幂等键，分区键是 `client_id`（V6-P1-2）。
 - **凭证必须加密存储。** V3 中明文的 `snmp_community` 列是已列明的缺陷，不要重新引入任何明文凭证字段。
-- **开发库是达梦 DM8。** ORM 只使用标准 SQLAlchemy 类型，不使用 `JSONB`、UUID 列或数组，也不把模型写成达梦方言类型。建表语句以 V7 §7.4 为准。以后换库只改建表语句，不改模型。实例使用 `LENGTH_IN_CHAR=1`。
+- **开发库是达梦 DM8。** ORM 只使用标准 SQLAlchemy 类型，不使用 `JSONB`、UUID 列或数组，也不把模型写成达梦方言类型。建表语句以 V7 §7.4 为准。以后换库只改建表语句，不改模型。这台实例的 `LENGTH_IN_CHAR` 是只读 0，人可读字段的 `VARCHAR` 已按字符容量乘 3。不要把 `dm.ini` 改成 `LENGTH_IN_CHAR=1`，也不要为此重启达梦。
+- **一期不连接设备。** `SNMP_COLLECT_ENABLED` 默认关闭。即使打开，`MacSource.walk` 仍拒绝，不能把没有交换机写成采集失败。CLI 回退保持关闭。`COLLECT_REPLICAS` 写在 Redis 键 `netpulse:COLLECT_REPLICAS`，不新增第 26 张表。向导预览不写这个键。应用不挂载 Docker socket。`docker-compose.redis.yml` 只提供 Redis。
 - **协议栈和队列不自写。** SNMP 只用锁定版本的 PySNMP，SSH 只用锁定版本的 Netmiko，任务只用 Celery。MAC / ARP / LLDP 的默认路径是标准 MIB，叶名对照 `SNMP::Info`。禁止把 PacketFence 或 FreeNAC 的源码放进仓库；FreeNAC 不作为参考实现。禁止调用 Netmiko `save_config()`。
-- **华为 VRP 的 CLI 回退只用锁定版本的 ntc-templates。** MAC 模板是 `huawei_vrp_display_mac-address`。该固件的现场样本未通过前，不得让该型号走 CLI 回退。解析失败或条目没有端口时，本轮记失败，不用残表结算。不要把这套模板用于中兴 MAC 表或海康摄像头。
-- **上联 trunk 追加 VLAN 与阻断分开。** 先 dry-run，确认后再逐跳追加一个 VLAN。不开启 GVRP/MVRP，不把放行列表替换成只含这个 VLAN，不在预检失败或阻断时自动改 trunk。中兴命令未按 V7 §15.8 锁定前不得编造并下发。见 V7 §二十一。
+- **第一版只适配华为 VRP。** 只调度 `vendor=huawei`。思科、H3C、锐捷、中兴是 TODO，不写驱动、不采集、不阻断、不改 trunk。路径上出现非华为交换机，trunk apply 整单拒绝。海康摄像头不登录。
+- **华为 VRP 的 CLI 回退只用锁定版本的 ntc-templates。** MAC 模板是 `huawei_vrp_display_mac-address`。该固件的现场样本未通过前，不得让该型号走 CLI 回退。解析失败或条目没有端口时，本轮记失败，不用残表结算。不要把这套模板用于华为以外的设备。LLDP 第一版只有 SNMP。walk 成功且 0 行记成功空表；失败不加 `K_i`，不编造 `display lldp`。SNMP 主路径只 walk 基础 community 上的 `dot1qTpFdbPort`（索引含 `dot1qFdbId`）。`dot1dTpFdbPort` 不采 MAC。`hwL2IfPortIfIndex` 在 Q-BRIDGE 有行时也要用来做端口映射。`community@vlan` 为空不能单独触发 CLI。
+- **上联 trunk 追加 VLAN 与阻断分开。** 先 dry-run，确认后再逐跳追加一个 VLAN。路径只包含通向「`switch_svis` 已有该 VLAN」的最短上联；等长的两条都保留，旁路上联不改。回到已经离开的交换机的边不延伸；没有简单路径，或跳数大于 8，才整单拒绝。起点自己已有该 VLAN 时，只处理点名的那一跳，不再向外扩散。新鲜度只看路径上的边。本轮 LLDP 尚未终态时，60 分钟内有上一轮就用上一轮，否则 `409` 且不写 `refused`；本轮成功则用本轮，0 行邻居也是成功。SVI 为 0 不拒绝。隔离预检的远端终点是 VLAN 表（`dot1qVlanStaticName`），不是 `switch_svis`；除本机外都没有该 VLAN 时，预检第 2 条为 `pass`。apply 用 `op_state` 从 `planned` 条件更新为 `applying`，并持有按票据的 Redis 锁。续租在独立定时任务上。`response_body` 里还没有该跳的提交结果算尚未写入：锁过期或续租失败则改回 `planned`；已经写入则 `failed`，不自动撤回。不开启 GVRP/MVRP，不把放行列表替换成只含这个 VLAN，不在预检失败或阻断时自动改 trunk。第一版不创建 VLAN。非华为交换机不得编造命令，apply 整单拒绝。见 V7 §5.5、§九、§二十一。
 
 ## 写作规范
 

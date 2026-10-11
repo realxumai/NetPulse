@@ -1,0 +1,7 @@
+# 只给这台 Windows 开发机提供 Redis。api 和 worker 用本机虚拟环境，不在这里起。
+# 不挂载 docker.sock。Linux 容器不能安装 vendor/wheels 里的 Windows 轮子。
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"

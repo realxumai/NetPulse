@@ -1,0 +1,17 @@
+# 直接依赖，版本锁定于 2026-10-11。传递依赖的轮子在 ../vendor/wheels。
+# 离线安装（在 backend 目录）：
+#   python -m pip install --no-index --find-links=../vendor/wheels -r requirements.txt
+# PySNMP 用 lextudio 维护的 pysnmp，不用 pysnmplib，也不用已废弃的 pysnmp-lextudio。
+# 达梦 SQLAlchemy 方言不在 PyPI。连接用 dmPython。建表用 sql/dm8/001_schema.sql，不靠 ORM 建表。
+
+fastapi==0.143.0
+uvicorn==0.54.0
+sqlalchemy==2.1.4
+pysnmp==7.1.30
+netmiko==4.8.0
+ntc-templates==9.3.0
+celery[redis]==5.6.3
+# kombu 5.6 要求 redis>=4.5.2,<6.5，不能用 8.x。
+redis==6.4.0
+cryptography==50.0.2
+dmPython==2.5.38

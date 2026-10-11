@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NetPulse</title>
+  <link rel="stylesheet" href="/vendor/element-plus.css">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div id="app">
+    <div v-if="!token" class="login-wrap">
+      <section class="login-brand">
+        <div class="brand">
+          <span class="mark">NP</span>
+          <span>
+            <strong>NetPulse</strong>
+            <small>网络准入</small>
+          </span>
+        </div>
+        <h1>先把交换机和端口登记清楚</h1>
+        <p>一期只做登记和告警。采集、阻断和拓扑要等交换机到场后再接通。</p>
+        <ul>
+          <li>只接受华为交换机</li>
+          <li>端口角色由人工指定</li>
+          <li>默认动作是告警，不是阻断</li>
+        </ul>
+      </section>
+      <section class="login-panel">
+        <el-form class="login-form" label-position="top" @submit.prevent="login">
+          <h2>登录</h2>
+          <p class="hint">使用已开通的界面账号。</p>
+          <el-form-item label="用户名">
+            <el-input v-model="loginForm.username" autocomplete="username" size="large"></el-input>
+          </el-form-item>
+          <el-form-item label="密码">
+            <el-input v-model="loginForm.password" type="password" show-password autocomplete="current-password" size="large"></el-input>
+          </el-form-item>
+          <el-button type="primary" native-type="submit" size="large" :loading="busy">登录</el-button>
+          <p v-if="error" class="error">{{ error }}</p>
+        </el-form>
+      </section>
+    </div>
+
+    <el-container v-else class="shell">
+      <el-aside width="232px" class="aside">
+        <div class="brand">
+          <span class="mark">NP</span>
+          <span>
+            <strong>NetPulse</strong>
+            <small>网络准入</small>
+          </span>
+        </div>
+        <nav class="quick-nav">
+          <a :class="{ on: page === 'switches' }" href="#switches">交换机</a>
+          <a :class="{ on: page === 'ports' }" href="#ports">端口角色</a>
+          <a :class="{ on: page === 'whitelists' }" href="#whitelists">白名单</a>
+          <a :class="{ on: page === 'devices' }" href="#devices">终端台账</a>
+          <a :class="{ on: page === 'events' }" href="#events">告警</a>
+          <a :class="{ on: page === 'audits' }" href="#audits">审计</a>
+          <a :class="{ on: page === 'wizard' }" href="#wizard">采集副本</a>
+        </nav>
+        <el-menu :key="page" :default-active="page" :default-openeds="['asset','access','system']" @select="go">
+          <el-sub-menu index="asset">
+            <template #title>资产</template>
+            <el-menu-item index="switches">交换机</el-menu-item>
+            <el-menu-item index="ports">端口角色</el-menu-item>
+          </el-sub-menu>
+          <el-sub-menu index="access">
+            <template #title>准入</template>
+            <el-menu-item index="whitelists">白名单</el-menu-item>
+            <el-menu-item index="devices">终端台账</el-menu-item>
+            <el-menu-item index="events">告警</el-menu-item>
+          </el-sub-menu>
+          <el-sub-menu index="system">
+            <template #title>系统</template>
+            <el-menu-item index="audits">审计</el-menu-item>
+            <el-menu-item index="wizard">采集副本</el-menu-item>
+          </el-sub-menu>
+        </el-menu>
+      </el-aside>
+      <el-container>
+        <el-header class="top" height="56px">
+          <div class="crumb">{{ pageMeta.group }} / {{ pageMeta.title }}</div>
+          <el-dropdown trigger="click" @command="onUserCommand">
+            <span class="user-trigger">
+              <span class="avatar">{{ username.slice(0, 1).toUpperCase() }}</span>
+              <span>{{ username }}</span>
+            </span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="password">修改密码</el-dropdown-item>
+                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+        </el-header>
+        <el-main>
+          <header class="page-head">
+            <div>
+              <h2>{{ pageMeta.title }}</h2>
+              <p>{{ pageMeta.lead }}</p>
+            </div>
+            <el-tag effect="plain" type="info">一期 · 只登记</el-tag>
+          </header>
+          <el-alert v-if="error" class="page-error" :title="error" type="error" show-icon :closable="false"></el-alert>
+
+          <section v-show="page === 'switches'" class="stack">
+            <el-card shadow="never">
+              <template #header>登记交换机</template>
+              <el-form label-position="top" @submit.prevent="addSwitch">
+                <el-row :gutter="16">
+                  <el-col :xs="24" :md="8"><el-form-item label="名称"><el-input v-model="switchForm.name"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="IP"><el-input v-model="switchForm.ip_address"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="型号"><el-input v-model="switchForm.model"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="读 community"><el-input v-model="switchForm.snmp_community" type="password" show-password></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="SSH 用户"><el-input v-model="switchForm.ssh_username"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="SSH 口令"><el-input v-model="switchForm.ssh_password" type="password" show-password></el-input></el-form-item></el-col>
+                </el-row>
+                <el-button type="primary" native-type="submit">登记</el-button>
+              </el-form>
+            </el-card>
+            <el-card shadow="never">
+              <template #header>已登记 <span class="count">{{ switches.length }}</span></template>
+              <el-empty v-if="!switches.length" description="还没有交换机"></el-empty>
+              <el-table v-else :data="switches">
+                <el-table-column prop="name" label="名称" min-width="140"></el-table-column>
+                <el-table-column prop="ip_address" label="IP" min-width="140"></el-table-column>
+                <el-table-column prop="vendor" label="厂商" width="100"></el-table-column>
+                <el-table-column prop="model" label="型号" min-width="120"></el-table-column>
+                <el-table-column label="状态" width="100">
+                  <template #default="scope">
+                    <el-tag :type="scope.row.is_active ? 'success' : 'info'" effect="plain">{{ scope.row.is_active ? '在册' : '已停用' }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="上次采集" min-width="160">
+                  <template #default="scope">{{ scope.row.last_collect_time || '—' }}</template>
+                </el-table-column>
+                <el-table-column label="" width="80" fixed="right">
+                  <template #default="scope">
+                    <el-button v-if="scope.row.is_active" link type="danger" @click="openRetire(scope.row)">停用</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
+          <section v-show="page === 'ports'" class="stack">
+            <el-card shadow="never">
+              <template #header>选择交换机并填写角色</template>
+              <el-form label-position="top">
+                <el-row :gutter="16">
+                  <el-col :xs="24" :md="8">
+                    <el-form-item label="交换机">
+                      <el-select v-model="portSwitchId" placeholder="选择仍在册的交换机" @change="loadPorts">
+                        <el-option v-for="item in activeSwitches" :key="item.id" :label="item.name + '  ' + item.ip_address" :value="item.id"></el-option>
+                      </el-select>
+                    </el-form-item>
+                  </el-col>
+                </el-row>
+              </el-form>
+              <el-form v-if="portSwitchId" label-position="top" @submit.prevent="addPort">
+                <el-row :gutter="16">
+                  <el-col :xs="24" :md="8"><el-form-item label="ifIndex"><el-input v-model="portForm.port_ifindex"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="端口名"><el-input v-model="portForm.port_name"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8">
+                    <el-form-item label="角色">
+                      <el-select v-model="portForm.role">
+                        <el-option v-for="item in roles" :key="item.value" :label="item.label" :value="item.value"></el-option>
+                      </el-select>
+                    </el-form-item>
+                  </el-col>
+                </el-row>
+                <el-button type="primary" native-type="submit">保存角色</el-button>
+              </el-form>
+              <el-empty v-else description="先选择一台在册交换机"></el-empty>
+            </el-card>
+            <el-card v-if="portSwitchId" shadow="never">
+              <template #header>端口 <span class="count">{{ ports.length }}</span></template>
+              <el-empty v-if="!ports.length" description="这台交换机还没有手工登记的端口"></el-empty>
+              <el-table v-else :data="ports">
+                <el-table-column prop="port_ifindex" label="ifIndex" width="110"></el-table-column>
+                <el-table-column prop="port_name" label="端口名" min-width="140"></el-table-column>
+                <el-table-column label="角色" width="140">
+                  <template #default="scope"><el-tag :type="roleType(scope.row.role)" effect="plain">{{ scope.row.role }}</el-tag></template>
+                </el-table-column>
+                <el-table-column prop="link_type" label="链路" width="110"></el-table-column>
+                <el-table-column prop="access_vlan" label="access VLAN" width="130"></el-table-column>
+                <el-table-column prop="mac_count" label="MAC 数" width="100"></el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
+          <section v-show="page === 'whitelists'" class="stack">
+            <el-card shadow="never">
+              <template #header>加入白名单</template>
+              <el-form label-position="top" @submit.prevent="addWhite">
+                <el-row :gutter="16">
+                  <el-col :xs="24" :md="8"><el-form-item label="MAC"><el-input v-model="whiteForm.mac_address" placeholder="aa:bb:cc:dd:ee:ff"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="设备名"><el-input v-model="whiteForm.device_name"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="类型"><el-input v-model="whiteForm.device_type"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="部门"><el-input v-model="whiteForm.department"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8"><el-form-item label="使用人"><el-input v-model="whiteForm.owner"></el-input></el-form-item></el-col>
+                </el-row>
+                <el-button type="primary" native-type="submit">加入</el-button>
+              </el-form>
+            </el-card>
+            <el-card shadow="never">
+              <template #header>白名单 <span class="count">{{ whitelists.length }}</span></template>
+              <el-empty v-if="!whitelists.length" description="还没有白名单"></el-empty>
+              <el-table v-else :data="whitelists">
+                <el-table-column prop="mac_address" label="MAC" min-width="160"></el-table-column>
+                <el-table-column prop="device_name" label="设备名" min-width="120"></el-table-column>
+                <el-table-column prop="device_type" label="类型" width="120"></el-table-column>
+                <el-table-column prop="department" label="部门" width="120"></el-table-column>
+                <el-table-column prop="owner" label="使用人" width="120"></el-table-column>
+                <el-table-column label="状态" width="100">
+                  <template #default="scope">
+                    <el-tag :type="scope.row.status === 'active' ? 'success' : 'info'" effect="plain">{{ scope.row.status === 'active' ? '启用' : '停用' }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="source" label="来源" width="110"></el-table-column>
+                <el-table-column label="" width="80" fixed="right">
+                  <template #default="scope">
+                    <el-button link type="primary" @click="toggleWhite(scope.row)">{{ scope.row.status === 'active' ? '停用' : '启用' }}</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
+          <section v-show="page === 'devices'" class="stack">
+            <el-card shadow="never">
+              <template #header>终端 <span class="count">{{ devices.length }}</span></template>
+              <el-empty v-if="!devices.length" description="还没有终端。接入交换机并完成采集后才会出现。"></el-empty>
+              <el-table v-else :data="devices">
+                <el-table-column prop="mac_address" label="MAC" min-width="160"></el-table-column>
+                <el-table-column prop="ip_address" label="IP" min-width="130"></el-table-column>
+                <el-table-column prop="status" label="状态" width="100"></el-table-column>
+                <el-table-column prop="miss_rounds" label="miss_rounds" width="120"></el-table-column>
+                <el-table-column prop="current_switch_id" label="交换机" width="100"></el-table-column>
+                <el-table-column prop="current_port_ifindex" label="ifIndex" width="100"></el-table-column>
+                <el-table-column prop="current_port_name" label="端口" min-width="120"></el-table-column>
+                <el-table-column prop="whitelist_status" label="白名单" width="110"></el-table-column>
+                <el-table-column prop="last_seen" label="最后看到" min-width="160"></el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
+          <section v-show="page === 'events'" class="stack">
+            <el-card shadow="never">
+              <template #header>告警 <span class="count">{{ events.length }}</span></template>
+              <el-empty v-if="!events.length" description="还没有告警"></el-empty>
+              <el-table v-else :data="events">
+                <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
+                <el-table-column prop="event_type" label="类型" width="140"></el-table-column>
+                <el-table-column prop="severity" label="级别" width="90"></el-table-column>
+                <el-table-column prop="mac_address" label="MAC" min-width="150"></el-table-column>
+                <el-table-column prop="port_name" label="端口" min-width="120"></el-table-column>
+                <el-table-column prop="port_role" label="角色" width="110"></el-table-column>
+                <el-table-column prop="detail" label="详情" min-width="180"></el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
+          <section v-show="page === 'audits'" class="stack">
+            <el-card shadow="never">
+              <template #header>审计 <span class="count">{{ audits.length }}</span></template>
+              <el-empty v-if="!audits.length" description="还没有审计"></el-empty>
+              <el-table v-else :data="audits">
+                <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
+                <el-table-column prop="username" label="操作者" width="120"></el-table-column>
+                <el-table-column prop="action" label="动作" min-width="140"></el-table-column>
+                <el-table-column prop="target_type" label="对象" width="110"></el-table-column>
+                <el-table-column prop="target_id" label="编号" width="100"></el-table-column>
+                <el-table-column prop="detail" label="详情" min-width="200"></el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
+          <section v-show="page === 'wizard'" class="stack wizard-grid">
+            <el-card shadow="never" class="metric-card">
+              <p class="metric-label">当前已保存的副本数</p>
+              <p class="metric">{{ currentReplicas === null ? '尚未写入' : currentReplicas }}</p>
+              <p class="hint">预览不会写入。未勾选确认就保存，会停留在原值。</p>
+            </el-card>
+            <el-card shadow="never">
+              <template #header>预填并确认</template>
+              <el-form label-position="top" @submit.prevent="confirmReplicas">
+                <el-row :gutter="16">
+                  <el-col :xs="24" :md="12">
+                    <el-form-item label="计划台数 N">
+                      <el-input-number v-model="wizard.n" :min="0" @change="preview"></el-input-number>
+                    </el-form-item>
+                  </el-col>
+                  <el-col :xs="24" :md="12">
+                    <el-form-item label="周期 P（秒）">
+                      <el-input-number v-model="wizard.period_sec" :min="1" @change="preview"></el-input-number>
+                    </el-form-item>
+                  </el-col>
+                  <el-col :xs="24" :md="12">
+                    <el-form-item label="预填 W_init"><span class="metric-inline">{{ wizard.w_init }}</span></el-form-item>
+                  </el-col>
+                  <el-col :xs="24" :md="12">
+                    <el-form-item label="采用的副本数">
+                      <el-input-number v-model="wizard.value" :min="1"></el-input-number>
+                    </el-form-item>
+                  </el-col>
+                </el-row>
+                <el-form-item>
+                  <el-checkbox v-model="wizard.confirm">我确认写入这个副本数</el-checkbox>
+                </el-form-item>
+                <el-button type="primary" native-type="submit">保存</el-button>
+              </el-form>
+            </el-card>
+          </section>
+        </el-main>
+      </el-container>
+    </el-container>
+
+    <el-dialog v-model="passwordDialog.open" title="修改密码" width="420px">
+      <el-form label-position="top" @submit.prevent="changePassword">
+        <el-form-item label="当前密码">
+          <el-input v-model="passwordDialog.current_password" type="password" show-password autocomplete="current-password"></el-input>
+        </el-form-item>
+        <el-form-item label="新密码">
+          <el-input v-model="passwordDialog.new_password" type="password" show-password autocomplete="new-password"></el-input>
+        </el-form-item>
+        <el-form-item label="确认新密码">
+          <el-input v-model="passwordDialog.confirm_password" type="password" show-password autocomplete="new-password"></el-input>
+        </el-form-item>
+        <p v-if="passwordDialog.error" class="error">{{ passwordDialog.error }}</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="passwordDialog.open = false">取消</el-button>
+        <el-button type="primary" :loading="busy" @click="changePassword">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="retire.open" title="停用交换机" width="420px">
+      <p class="hint">停用后不再调度。不从库里删除这台交换机。</p>
+      <el-input v-model="retire.reason" placeholder="原因"></el-input>
+      <template #footer>
+        <el-button @click="retire.open = false">取消</el-button>
+        <el-button type="danger" @click="retireSwitch">停用</el-button>
+      </template>
+    </el-dialog>
+  </div>
+  <script src="/vendor/vue.global.prod.js"></script>
+  <script src="/vendor/element-plus.full.min.js"></script>
+  <script src="/vendor/zh-cn.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

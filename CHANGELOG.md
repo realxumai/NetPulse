@@ -175,6 +175,91 @@
   **工人副本不再用 `T_snmp × K_ssh`。** `K_ssh` 仍只数 SSH。SNMP walk 每轮按一次工时进入 `Load`，CLI 回退和配置备份分项相加，再除以 0.7 向上取整。建议值是「`S ≤ P` 且占用率不超过 70%」下的最小整数。`AGENTS.md` 已同步。
   原因：原公式把不占 VTY 的 SNMP walk 乘上约 0.02 的 `K_ssh`，会把副本数算得过小。副本要能先按台数开工，再凭日志修正，并且必须由人确认后才改常驻份数。
 
+- **2026-10-11 08:42:09** **采集净空改为按墙钟工时，向导占位改为 15 秒。** 撤销把 `S = Σ(T_i × K_i) / W` 和 `W ≥ Σ(T_i × K_i) / P` 用于 SNMP 主路径：`K_ssh = P/3600` 乘上 walk 耗时会把副本数缩小约两个数量级。现行 `S = Σ(T_round,i) / W`，`T_round` 是该设备这一轮的墙钟秒数；周期采集只计一次，备份按 `T_backup × P/3600` 摊入。`K_i` 只对照 VTY。
+  撤销向导 `T_onboard = 6s`。改为 15 秒（单次超时 30 秒的一半），`W_init = max(1, ceil(N × 15 / P / 0.7))`。§2.3 默认周期下 20 / 50 / 200 台预填 **8 / 18 / 48**。这三个数不是建议 `W`，也没有发现延迟承诺。
+  样本规则仍是 24 小时、每台至少 20 次成功周期采集。建议改为 `Load = Σ(T_p95,i / P) + Σ(T_backup,i / 3600)`，`W_rec = max(1, ceil(Load / 0.7))`，`S = Load × P / W`。`collect_snmp` 与 `collect_cli` 合成一台的一个 P95，不再乘 `K_cli`。确认前不改 `COLLECT_REPLICAS`。样本未到时，轮次超过 `P` 或 `collect` 队列积压就提示，不自动改副本。CLI 回退包络 2 / 5 / 14 保留，其 `T_round = T × K(P)`。`AGENTS.md` 已同步。
+  原因：Oxidized 用 `ceil(台数 × 耗时 / 间隔)`、LibreNMS 用「消耗工时 < 工人数 × 周期」，都按墙钟秒数定并发，不用 SSH 会话数去乘 SNMP。本方案的 24 小时门槛比 Oxidized 的逐任务重算慢，所以初值必须偏宽，并且积压要当天可见。
+
+- **2026-10-11 09:13:27** **写入审计后直接采纳的 8 条，不新开审计编号。** 采集工时公式保持 08:42:09 的版本，本条不改它。
+  1. 上联 trunk 的 dry-run 与 apply 共用一行 `(client_id, ticket_id)`。`op_state` 是 `api_idempotency` 的列。apply 只有把 `planned` 条件更新为 `applying` 且影响行数为 1 时才写设备。尚未写入任何跳时，现场摘要不一致就改回 `planned`。`applied` / `failed` / `refused` 的重放只返回已记录结果。不靠第二条 `INSERT`，也不新增第 26 张表。原因：已回填的 dry-run 响应会被 §8.2 第 4 条当成「已经执行过」，第二次 apply 会直接返回计划而不改设备；两支并发 apply 也会同时写入。
+  2. 空库只执行 §7.4 的 25 张达梦 `CREATE`。主键和外键都是 `BIGINT`，ORM 仍用 `Integer`。`switch_ports` 增加由采集回写的 `native_vlan`、`allowed_vlans`。四张流水表按月 `INTERVAL` 分区，主键包含时间列，因为达梦水平分区的主键必须包含分区键。`api_idempotency` 的业务唯一索引是 `GLOBAL (client_id, idem_key)`，不把 `created_at` 加进去；达梦若拒绝，则这张表不分区，按 `expires_at` 删除。§7.5 只重建旧库上仍为 `CASCADE` 的外键，不再 `CREATE switches_deleted_log`，也不再 `ADD COLUMN`。原因：旧脚本从 `switch_ports` 建起，引用尚未创建的 `switches`，未给 DDL 的表又被退回 V4/V5，空库无法一次建完，而且 `INTEGER` 外键对不上 `BIGINT` 主键。
+  3. SNMP 读写凭证分开：`snmp_write_community_encrypted` 与 SNMPv3 的 user、auth、priv 都加密存放。写凭证为空或 SET 被拒绝时，`shutdown` 改走 Netmiko。禁止用 `snmp_community_encrypted` 做 SET。原因：读 community 通常没有写权限，用它 SET 会失败后又没有明确退路。
+  4. 同一端口已有 `result = success` 且 `released = false` 的阻断记录时，不再投递 `enforce`。`mac_flap` 只记事件。解除阻断只有设备确认恢复成功才把 `released` 写成 true；失败保持 false，原因写入 `audit_logs.detail`，记录仍可再次解除。原因：每轮都对已关闭的端口重复下发，以及恢复失败却标成已释放，都会让端口状态和台账对不上。
+  5. trunk 路径止于 `switch_svis` 已有目标 VLAN 的交换机，只保留到该终点的最短上联；等长的两条都保留，旁路上联不改。环路或超过 `TRUNK_VLAN_MAX_HOPS = 8` 整单拒绝。路径不完整或命令未锁定时不先推前半段。成功写入的交换机，其全部端口的预检改为 `unknown`，`allowed_vlans` 仍等下一轮采集回写。原因：沿所有 up 的上联扩散会改到不在去往网关的路径上的 trunk。
+  6. 删掉「拓扑周期还没定」。LLDP 周期就是 §2.2 的 30 分钟。`collected_at` 早于 60 分钟，或没有邻居行，apply 拒绝。
+  7. 一轮 barrier 等到每台进入成功、失败、丢弃或超时（`COLLECT_TIMEOUT_SEC`）再结算。还在执行的不当成失败。超时不改 `miss_rounds`，也不刷新 `last_collect_time`。仍不用 Celery `chord`。原因：按时钟收口会把尚未返回的交换机算进失败，缺席 MAC 的结算就会偏。
+  8. 思科桥表必须带 `community@vlan` 或 SNMPv3 context，不带 context 的表不得用于结算。华为与 H3C 在基础 community 上 walk `dot1qTpFdbPort`，索引是 `dot1qFdbId` + MAC；华为端口映射优先 `hwL2IfPortIfIndex`。`community@vlan` 在华为或 H3C 上为空，不能单独触发 CLI。CLI 文本仍只用锁定的 ntc-templates。原因：把思科的 VLAN context 套到华为上，会把其实有 Q-BRIDGE 行的设备误判成空表并退回 CLI。
+  `AGENTS.md` 已同步超时终态、华为 Q-BRIDGE 主路径，以及 trunk 的最短路径和 `op_state` 条件更新。
+
+- **2026-10-11 09:36:23** **第一版只适配华为 VRP。** 思科 IOS/IOS-XE、思科 NX-OS、H3C、锐捷、中兴从可执行的适配矩阵改为 §九 的 TODO，不写 `device_type`、MIB 上下文或命令。纳管只接受 `vendor=huawei`。调度只拉取华为。MAC、ARP、隔离 VLAN、CLI 回退和 §十五 的 PoC 只保留华为路径。trunk 路径上出现非华为交换机则整单拒绝。海康仍然不登录。
+  原因：多套未在现场锁定的命令一起写进规格，实现时会把占位命令当成已验证路径。先做通华为的样本，其他品牌后期再单独立项。`AGENTS.md` 已改成第一版不得为其他品牌写驱动。
+
+- **2026-10-11 09:45:50** **写入复审的 16 条修改，不新开审计编号。**
+  1. 华为 MAC 只 walk `dot1qTpFdbPort`。`dot1dTpFdbPort` 不再采 MAC。`hwL2IfPortIfIndex` 在 Q-BRIDGE 有行时也做端口映射。原因：传统桥表常常只有默认 VLAN 的残行，会被当成非空标准表。
+  2. 隔离 VLAN 预检的上联集合改为与 §21.3 同一条最短路径。等长的两条都要放行，更长的旁路上联不查。原因：原先要求每一个 up 的上联都放行，trunk 追加成功后预检仍然失败。
+  3. barrier 的分母是本轮华为设备。熔断在投递前记为终态。上一轮 barrier 未结束时不投下一轮。终态含成功、失败、丢弃、超时、熔断。原因：熔断设备不属于旧的四种终态，barrier 会一直等；两轮重叠会把 `miss_rounds` 加两次。
+  4. `applying` 持有按票据的 Redis 锁。锁还在时另一支 apply 返回 `409`。锁过期且未写入则改回 `planned`；已写入则改为 `failed`，返回部分结果，不自动撤回。原因：进程在写成终态前退出会把票据永久停在 `applying`。
+  5. 预检第 1 条改为当场读 `dot1qVlanStaticName`。样本未通过前不能判 `pass`。第一版仍不创建 VLAN。`switch_svis` 不证明二层 VLAN 存在。原因：不创建 VLAN 又要求 VLAN 已存在，却没有读取办法。
+  6. 积压提示改为「尚未进入上述五种终态」，或采集队列长度持续大于 0。仍不改 `COLLECT_REPLICAS`。
+  7. `suspect_cascade` 大于阈值置位，小于或等于阈值清除。等于阈值不再保持旧值。
+  8. `event_type` 注释补上 `skipped_protected` 与 `skipped_cascade`。不加 CHECK。
+  9. 白名单指纹覆盖方法、路径、MAC 和 PUT 的目标 `status`。同一票据先开通再停用返回 `409`，停用换新票据。
+  10. 本轮周期 MAC 表成功时，结算只用这份表。60 秒内的另一份只在周期采集没有成功时顶上。
+  11. `arp_via_cli` 注释改为：仅 ARP 走 CLI 时 `K_i += 1`；已因 MAC 回退加过 1 的不再加第二次。`K` 不乘 `T_round`。
+  12. 写明分区表的 ORM 逻辑主键是 `id`，达梦主键是 `(id, 时间列)`。§15.6 确认 `IDENTITY` 全表唯一；若按分区各发一套，改为序列。不把 `created_at` 加进幂等唯一索引。
+  13. LLDP 与 `switch_svis` 在同一事务里替换。§21 读到 0 行时，本轮采集未结束返回 `409`；上一轮仍在 60 分钟内则用上一轮。原因：先删后插会让 dry-run 把空窗看成没有邻居。
+  14. 纳管只看 `vendor=huawei`。`device_type` 只在调用 Netmiko 时由代码选定，不加列。
+  15. 同一 `worker-enforce` 镜像起两个进程，分别只消费 `enforce` 和 `ops`。不新增镜像，不自动改副本数。
+  16. 起点交换机自己的 `switch_svis` 已有该 VLAN 时，只处理点名的那一跳，不再向外扩散。尚未放行则计划保留这一跳，已经放行则为 `noop`。撤销「计划为空、不改任何 trunk」。
+  `AGENTS.md` 已同步 barrier 终态、级联阈值、Q-BRIDGE 主路径，以及预检上联集合和 `applying` 的锁。
+
+- **2026-10-11 10:12:58** **写入复审的 11 条修改，不新开审计编号。**
+  1. 隔离预检第 2 条的远端终点改为其他华为的 `dot1qVlanStaticName`，不再用 `switch_svis`。除本机外都没有该 VLAN 时，上联集合为空，第 2 条记 `pass`。未读完保持 `unknown`。放行集合候选叶是 `dot1qVlanStaticEgressPorts`，样本未通过不能 `pass`。撤销 09:45:50 第 2 条「预检与 §21.3 共用 SVI 终点」的理由：隔离 VLAN 通常没有网关，那条规则会让 `isolate_vlan` 永远降级为 `alert`。
+  2. 未释放成功记录只在采集仍看到阻断效果时禁止再投递。端口已回到启动配置时写 `block_drift`，下一轮可再下发并更换 `snapshot_id`，不另插第二条未释放记录，仍然不保存。运行态已等于快照时，解除只标 `released`，不再下发恢复命令。原因：不保存使重启会撤掉阻断，旧规则又禁止再下发，兜底之后准入停在「记录仍显示阻断」。
+  3. §21.3 新鲜度只看路径上的边。0 行是空结果，SVI 为 0 不拒绝。本轮 LLDP 未终态时，60 分钟内有上一轮就用上一轮，否则 `409`。撤销 09:45:50 第 13 条「0 行即本轮尚未结束」的理由：事务替换后读者看不到空窗，纯二层交换机的 SVI 本来就是 0 行；原先的绝对拒绝会挡住「起点已有 VLAN、只改点名一跳」。
+  4. 二期按 §2.2 用 SNMP 采 LLDP，只入库供预检。三期才做拓扑展示和 trunk 追加。原因：预检在二期就要用邻居，分期表原先把 LLDP 放到三期。
+  5. 白名单和解除阻断的 `request_fingerprint` 改为 SHA-256 十六进制。原因：PUT 的方法、路径、MAC 和 `status` 原文会超过 `VARCHAR(64)`。
+  6. LLDP 第一版不走 CLI。walk 成功且 0 行记成功空表；失败不加 `K_i`。原因：§十二 允许空表回退 CLI，但没有锁定命令，边缘交换机没有邻居时会占 VTY。
+  7. 预检用到的邻居须在 60 分钟内。下发 `isolate_vlan` 时再查一次，过期则降级 `alert` 并清空预检。本机隔离不看邻居时间。`PRECHECK_TTL` 仍是 1 小时。
+  8. 熔断改为 `CIRCUIT_FAILS = 5`，休息时间 `min(P × 2^k, 15 分钟)`。丢弃不计数。一次成功清零。原因：原先只写「连续失败 N 次」，N 没有数。
+  9. per-host 锁和票据锁的续租放到独立定时任务。续租失败则停止写设备。原因：Netmiko 堵住工作线程时，10 秒续租不会发生，45 秒后第二路会话可以进来。
+  10. 每一跳读回后立刻写入 `response_body`。「已经写入」以这份正文为准。恢复时正文还没有该跳，先读设备：已含目标 VLAN 则记 `noop`，集合对不上计划则 `failed`，不自动撤回。
+  11. `AGENTS.md` 的上联约束改为：回到已离开交换机的边不延伸；没有简单路径或超过 8 跳才整单拒绝。并写入预检终点、0 行语义、`block_drift` 后再下发，以及 LLDP 不走 CLI。原因：旧条文仍写「环路整单拒绝」和「预检使用 SVI 上联集合」，后续改动会把本次结论改回去。
+
+- **2026-10-11 11:00:44** **空库建表脚本落盘，并在 `dm8-NetPulse` 上执行通过。依赖按锁定 wheel 存放。**
+  可执行脚本是 `sql/dm8/001_schema.sql`，业务用户 `NETPULSE` 下建齐 25 张表。`sql/dm8/002_legacy_fk.sql` 只给旧库，这次没执行。
+  达梦把 `MODEL` 当作保留字，不加引号时建表和查询都报 `-2007`。交换机型号列改为 `"model"`，§7.3 用 `quote=True`。原因：这是列名和保留字撞车，不是类型写错。
+  这台 disql 按 GBK 预扫描脚本。UTF-8 注释里的 `。` `，` `（）` `「」` 会把换行吃进注释，随后把下一行的 `BIGINT` 误报成 `-2007`。脚本仍保存为 UTF-8，交给 disql 之前转成 GBK。库字符集仍是 UTF-8。
+  §15.6 在这台库上的结果：100 个汉字写入 `VARCHAR(300)` 成功（`LENGTH` 100，`LENGTHB` 300），101 个报 `-6169`；`scope_key` 的两个 NULL 可以共存；分区表 `IDENTITY` 跨月是 1 和 2；`GLOBAL` 唯一索引拒绝跨月重复的 `(client_id, idem_key)`（`-6602`）。因此不改用序列，也不取消 `api_idempotency` 分区。删除交换机时端口行级联消失。`LIMIT`/`OFFSET` 可用。
+  直接依赖锁定在 `backend/requirements.txt`。传递依赖的 wheel 放在 `vendor/wheels`（当前 51 个，Windows CPython 3.14），不拆包，不放虚拟环境。`redis` 从 8.1.0 改锁到 6.4.0，因为 Celery 5.6.3 的 kombu 5.6 要求 `redis>=4.5.2,<6.5`。`ntc-templates==9.3.0` 含 `huawei_vrp_display_mac-address.textfsm`。Vue 3.5.43 的包是 `vendor/npm/vue-3.5.43.tgz`。PyPI 没有 `sqlalchemy-dm`，建表不走 ORM。PacketFence 与 FreeNAC 的源码不进仓库。
+
+- **2026-10-11 11:52:00** **落了一期骨架，仍不连接交换机。**
+  代码在 `backend/netpulse`。纳管只接受 `vendor=huawei`，其他品牌在插入前返回 `400`。端口角色由人工写入 `switch_ports`。白名单开通和停用走 `approval_ticket_id`，冲突指纹或空的 `response_body` 返回 `409`，已回填的响应原样重放。`operator` 与 `client_id` 取自登录或 Token。默认不投递 `enforce`。调度只拉启用的华为，失败、丢弃、超时、熔断不刷新 `last_collect_time`。`MacSource.walk` 在样本通过前直接拒绝，避免没有设备时把全网记成采集失败。向导预览不写 `COLLECT_REPLICAS`；确认后写入 Redis 键 `netpulse:COLLECT_REPLICAS`（本机没有 Redis 时用 `backend/.runtime`），并记审计。不新增表，不启停容器。
+  原因：设备还要过几天才到，§15.1 和 §15.2 过不了，但这几项不依赖真机。若现在就把 SNMP walk 接上，调度会把连不上的交换机记成失败。
+  同一条目把两处原先没写死的字节序补进 V7。HMAC 是方法、路径、时间戳、nonce 四段用 `\n` 连接后再接原始 body。指纹各段也用 `\n` 连接。一期 `status` 只接受 `active` 和 `disabled`，绑定只接受 `global` 且 `bindings` 为空。原因：代码已经按这个算，规格不写分隔符的话，下一次实现会对不上。
+  `AGENTS.md` 不再把仓库说成纯文档，并改掉「这台实例 `LENGTH_IN_CHAR=1`」。这台库的该参数是只读 0，列宽已经乘 3。撤销那句的理由：照着去改 `dm.ini` 会得到 `-836`，或者让后面的人把已加宽的列改回去。
+  达梦方言不读驱动的 `lastrowid`（那不是 `IDENTITY`），插入后用 `@@IDENTITY`。连接改为手动提交，否则失败语句会留下前一条插入。布尔按 0/1 绑定。`model` 继续加引号。
+  明确没做：阻断、隔离 VLAN、LLDP 入库、trunk 追加、配置备份、Trap、per-host 锁续租、台账结算落库。`backend/tests` 33 项通过，其中达梦往返用的是测试行并已删掉。这不是 §15.1，也不是 §15.2。环境没有 `httpx`，没有跑 HTTP 客户端。`vendor/wheels` 仍是 Windows CPython 3.14，不能装进 Linux 容器。
+
+- **2026-10-11 12:10:46** **补上一期人机界面，以及界面要用的列表接口。**
+  页面在 `frontend/static`：登录、只登记华为、手工端口角色、全局白名单、台账、告警、审计、副本数向导。Vue 3.5.43 与 Element Plus 2.14.7 用锁定包里的浏览器构建，不提交 `node_modules`。Vis-network、阻断、隔离、解除阻断、trunk 和在线 MAC 表没有做。
+  原因：这些页面只读写已经有的表和人工录入，不需要交换机。若现在把采集状态画成「正常」，会把还没接通的轮询说成已经在跑。
+  界面走会话 Token，不走外部 HMAC。白名单在界面上 `source=manual`，不占用 OA 的 `approval_ticket_id`。列表最多 200 行，响应不带回 community 或 SSH 口令。向导预览仍不写 `COLLECT_REPLICAS`，未勾选确认时保存返回 `400`。任一启用用户可以登录，因为 `roles` 还没有灌入；`users.role` 继续不参与鉴权。
+  用无头 Chrome 走通了登录、登记交换机、端口角色、白名单停用，以及未确认时不能写入副本数。测试行和临时用户已删除。`backend/tests` 现为 34 项。
+
+- **2026-10-11 12:50:10** **空库脚本写入默认界面用户 `admin`。**
+  `sql/dm8/001_schema.sql` 与 V7 §7.4 在建表之后增加一条 `INSERT`。登录用户名是 `admin`，口令原文是 `admin`，`password_hash` 只存 `pbkdf2_sha256`。已有同名用户时不覆盖。`users.role` 仍取默认 `viewer`，不参与鉴权。
+  原因：界面已经要求登录，但 `users` 没有初始行，打开页面无法进入。这次只在已建好的库上执行了这条插入，没有重建 25 张表。入库后用同一哈希核对口令通过。
+
+- **2026-10-11 12:54:13** **登录后可从用户菜单修改自己的口令。**
+  右上角用户名展开「修改密码」和「退出登录」。对话框填写当前口令、新口令和确认口令。接口是 `PUT /api/v1/session/password`，只改当前会话用户。当前口令错误返回 `400`，会话继续有效。审计动作 `change_password` 不写口令原文。
+  原因：默认账号 `admin` 的口令也是 `admin`，需要在界面上改掉，而又不能把改口令做成未登录接口。
+
+- **2026-10-11 14:29:18** **补记界面重排，并补上改密后的测试数。**
+  `frontend/static` 的布局改为控制台：登录页左侧说明、右侧表单；侧栏按资产、准入、系统分组；顶栏是当前位置和用户菜单。每页有标题和一句说明，表单与列表分卡片。状态用标签，没有数据时用空状态。窄屏把侧栏收成顶部可横滑入口。接口、字段和阻断规则都没有改。
+  原因：12:10:46 的页面是组件默认堆叠，登记项挤在一行，空表看不出下一步。这次只改呈现。
+  同时补记 12:54:13 漏写的测试数。改密之后 `backend/tests` 是 35 项，不再是 12:10:46 写下的 34 项。原因：当时条目只写了接口，没有把新增的那一项算进去。
+
 ---
 
 ## 2026-10-10

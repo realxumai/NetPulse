@@ -1,0 +1,5 @@
+libcrypto-3-x64.dll is OpenSSL 3, Apache License 2.0.
+https://www.openssl.org/source/license.html
+
+dmPython 2.5.38 的 dmssl/ssleay32.dll 在加载时依赖这个文件，wheel 本身没有带上。
+本目录只为 Windows 进程在 import 之后、connect 之前能找到它。
