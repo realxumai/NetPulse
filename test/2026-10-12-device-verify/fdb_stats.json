@@ -1,0 +1,28 @@
+{
+  "total": 416,
+  "unique_macs": 416,
+  "by_vlan": {
+    "189": 4,
+    "190": 227,
+    "191": 66,
+    "192": 19,
+    "193": 22,
+    "195": 12,
+    "241": 16,
+    "300": 47,
+    "321": 3
+  },
+  "by_port": {
+    "GE0/0/52": 409,
+    "GE0/0/48": 5,
+    "GE0/0/6": 1,
+    "GE0/0/12": 1
+  },
+  "by_type": {
+    "dynamic": 416
+  },
+  "rows_missing_port": 0,
+  "rows_missing_vlan": 0,
+  "template_superset_of_regex": true,
+  "extra_over_regex": 388
+}

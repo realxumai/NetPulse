@@ -1,0 +1,119 @@
+{
+  "111": {
+    "label": "v3 u1 SHA+AES-128",
+    "scalars": {
+      "sysDescr": "S5720-52P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5...",
+      "sysDescr_sec": 0.11,
+      "sysObjectID": "1.3.6.1.4.1.2011.2.23.425",
+      "sysObjectID_sec": 0.01,
+      "sysServices": "25320878",
+      "sysServices_sec": 0.0,
+      "ifNumber": "57",
+      "ifNumber_sec": 0.01
+    },
+    "tables": {
+      "dot1qTpFdbPort": [
+        "0",
+        0.01
+      ],
+      "dot1dTpFdbPort": [
+        "0",
+        0.01
+      ],
+      "dot1dBasePortIfIndex": [
+        "52",
+        4.55
+      ],
+      "dot1qVlanStaticName": [
+        "-1+",
+        3.03
+      ],
+      "ipNetToMediaPhysAddress": [
+        "49",
+        0.62
+      ],
+      "lldpRemSysName": [
+        "0",
+        0.01
+      ]
+    }
+  },
+  "319": {
+    "label": "v3 u2 SHA+DES",
+    "scalars": {
+      "sysDescr": "S2700-18TP-EI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version ...",
+      "sysDescr_sec": 0.08,
+      "sysObjectID": "1.3.6.1.4.1.2011.2.23.116",
+      "sysObjectID_sec": 0.03,
+      "sysServices": "45844094",
+      "sysServices_sec": 0.02,
+      "ifNumber": "23",
+      "ifNumber_sec": 0.03
+    },
+    "tables": {
+      "dot1qTpFdbPort": [
+        "0",
+        0.04
+      ],
+      "dot1dTpFdbPort": [
+        "0",
+        0.03
+      ],
+      "dot1dBasePortIfIndex": [
+        "18",
+        0.55
+      ],
+      "dot1qVlanStaticName": [
+        "11",
+        0.72
+      ],
+      "ipNetToMediaPhysAddress": [
+        "3",
+        0.11
+      ],
+      "lldpRemSysName": [
+        "0",
+        0.02
+      ]
+    }
+  },
+  "320": {
+    "label": "v3 u1 SHA+AES-128",
+    "scalars": {
+      "sysDescr": "S5735S-S24T4X-XA\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Ver...",
+      "sysDescr_sec": 0.03,
+      "sysObjectID": "1.3.6.1.4.1.56813.2.23.1006",
+      "sysObjectID_sec": 0.01,
+      "sysServices": "233538667",
+      "sysServices_sec": 0.01,
+      "ifNumber": "33",
+      "ifNumber_sec": 0.02
+    },
+    "tables": {
+      "dot1qTpFdbPort": [
+        "0",
+        0.03
+      ],
+      "dot1dTpFdbPort": [
+        "0",
+        0.01
+      ],
+      "dot1dBasePortIfIndex": [
+        "28",
+        0.22
+      ],
+      "dot1qVlanStaticName": [
+        "10",
+        0.09
+      ],
+      "ipNetToMediaPhysAddress": [
+        "16",
+        4.4
+      ],
+      "lldpRemSysName": [
+        "0",
+        0.01
+      ]
+    }
+  }
+}

@@ -1,0 +1,155 @@
+{
+ "scalars": {
+  "sysDescr": "S5720-52P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5720 V200R010C00SPC600) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+  "sysObjectID": "SNMPv2-SMI::enterprises.2011.2.23.425",
+  "sysUpTime": "23594505",
+  "sysContact": "R&D Beijing, Huawei Technologies co.,Ltd.",
+  "sysName": "241.26|4#3F_ICN",
+  "sysLocation": "Beijing China",
+  "sysServices": "78",
+  "ifNumber": "57"
+ },
+ "interfaces": {
+  "ifNumber": "57",
+  "ifName_rows": 57,
+  "ifIndex_min": 1,
+  "ifIndex_max": 58,
+  "按类型": {
+   "1": 2,
+   "24": 1,
+   "53": 2,
+   "6": 52
+  },
+  "Vlanif": [
+   "Vlanif241",
+   "Vlanif300"
+  ],
+  "上联候选(有描述的端口)": []
+ },
+ "arp": {
+  "rows": 42,
+  "distinct_macs": 41,
+  "distinct_ifindex": 2,
+  "按接口分布": {
+   "Vlanif241": 31,
+   "Vlanif300": 11
+  },
+  "sample": [
+   {
+    "ip": "0.112.12.127",
+    "ifIndex": 58,
+    "mac": "m013685d4"
+   },
+   {
+    "ip": "0.16.32.59",
+    "ifIndex": 58,
+    "mac": "m47a8cab8"
+   },
+   {
+    "ip": "0.5.107.29",
+    "ifIndex": 58,
+    "mac": "m943c2a64"
+   },
+   {
+    "ip": "0.125.6.231",
+    "ifIndex": 58,
+    "mac": "md7dd5c0f"
+   },
+   {
+    "ip": "0.196.148.50",
+    "ifIndex": 58,
+    "mac": "md26b985d"
+   },
+   {
+    "ip": "0.150.207.212",
+    "ifIndex": 58,
+    "mac": "mad132fe9"
+   },
+   {
+    "ip": "0.76.26.230",
+    "ifIndex": 58,
+    "mac": "m0c120f03"
+   },
+   {
+    "ip": "0.143.29.9",
+    "ifIndex": 58,
+    "mac": "m26dc4f3d"
+   },
+   {
+    "ip": "0.156.171.2",
+    "ifIndex": 58,
+    "mac": "m40c018d3"
+   },
+   {
+    "ip": "0.65.7.16",
+    "ifIndex": 58,
+    "mac": "m5e0b098f"
+   }
+  ]
+ },
+ "vlan": {
+  "static_name_rows": 4094,
+  "named_vlans": 0,
+  "named_sample": [],
+  "egress_bit_len_set": [
+   86
+  ]
+ },
+ "fdb": {
+  "dot1qTpFdbPort_rows": 0,
+  "dot1dTpFdbPort_rows": 0,
+  "dot1dBasePortIfIndex_rows": 0
+ },
+ "lldp": {
+  "locPort_rows": 0,
+  "remSysName_rows": 0
+ },
+ "timing": {
+  "dot1qTpFdbPort": {
+   "rows": 0,
+   "runs": [
+    0.0074,
+    0.0131,
+    0.014
+   ],
+   "median": 0.0131
+  },
+  "ifName": {
+   "rows": 57,
+   "runs": [
+    1.6973,
+    2.0033,
+    2.0286
+   ],
+   "median": 2.0033
+  },
+  "dot1qVlanStaticName": {
+   "rows": 4094,
+   "runs": [
+    61.553,
+    69.7862,
+    142.8911
+   ],
+   "median": 69.7862
+  },
+  "ipNetToMediaPhysAddress": {
+   "rows": 42,
+   "runs": [
+    0.5743,
+    0.5802,
+    0.903
+   ],
+   "median": 0.5802
+  },
+  "lldpRemSysName": {
+   "rows": 0,
+   "runs": [
+    0.0679,
+    0.0683,
+    0.0685
+   ],
+   "median": 0.0683
+  }
+ },
+ "errors": {}
+}

@@ -1,0 +1,191 @@
+{
+  "template_rows": 416,
+  "regex_rows": 28,
+  "matched": 28,
+  "extra": 388,
+  "no_mac": 0,
+  "missing_from_template": [],
+  "verdict": "不通过",
+  "problems": [
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedc-d1f8",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedc-d1fb",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedc-d1fd",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedc-d1ff",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedc-d203",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedc-d208",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedc-d20d",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedc-d20f",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedd-f5b7",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedd-f5c9",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aedd-f5de",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aeec-1c3c",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aeec-1c3e",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aeec-1c3f",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aeec-1c40",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aeec-1c54",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aefc-522b",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aefc-522c",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aefc-522d",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ],
+    [
+      "多出",
+      {
+        "destination_address": "2432-aefc-522f",
+        "destination_port": "GE0/0/52",
+        "type": "dynamic",
+        "vlan_id": "190"
+      }
+    ]
+  ]
+}

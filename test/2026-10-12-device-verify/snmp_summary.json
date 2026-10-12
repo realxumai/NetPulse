@@ -1,0 +1,270 @@
+{
+ "if": {
+  "ifNumber": 57,
+  "ifName_rows": 57,
+  "sample": [
+   {
+    "ifIndex": "1",
+    "ifName": "InLoopBack0",
+    "ifDescr": "InLoopBack0",
+    "ifAlias": "",
+    "ifType": "24",
+    "ifOper": "1",
+    "ifAdmin": "1"
+   },
+   {
+    "ifIndex": "2",
+    "ifName": "NULL0",
+    "ifDescr": "NULL0",
+    "ifAlias": "",
+    "ifType": "1",
+    "ifOper": "1",
+    "ifAdmin": "1"
+   },
+   {
+    "ifIndex": "3",
+    "ifName": "Console9/0/0",
+    "ifDescr": "Console9/0/0",
+    "ifAlias": "",
+    "ifType": "1",
+    "ifOper": "1",
+    "ifAdmin": "1"
+   },
+   {
+    "ifIndex": "5",
+    "ifName": "GigabitEthernet0/0/1",
+    "ifDescr": "GigabitEthernet0/0/1",
+    "ifAlias": "ChenNian",
+    "ifType": "6",
+    "ifOper": "1",
+    "ifAdmin": "1"
+   },
+   {
+    "ifIndex": "6",
+    "ifName": "GigabitEthernet0/0/2",
+    "ifDescr": "GigabitEthernet0/0/2",
+    "ifAlias": "",
+    "ifType": "6",
+    "ifOper": "2",
+    "ifAdmin": "1"
+   },
+   {
+    "ifIndex": "7",
+    "ifName": "GigabitEthernet0/0/3",
+    "ifDescr": "GigabitEthernet0/0/3",
+    "ifAlias": "",
+    "ifType": "6",
+    "ifOper": "2",
+    "ifAdmin": "1"
+   }
+  ],
+  "tail_sample": [
+   {
+    "ifIndex": "55",
+    "ifName": "GigabitEthernet0/0/51",
+    "ifOper": "2"
+   },
+   {
+    "ifIndex": "56",
+    "ifName": "GigabitEthernet0/0/52",
+    "ifOper": "1"
+   },
+   {
+    "ifIndex": "57",
+    "ifName": "Vlanif241",
+    "ifOper": "1"
+   },
+   {
+    "ifIndex": "58",
+    "ifName": "Vlanif300",
+    "ifOper": "1"
+   }
+  ]
+ },
+ "fdb": {
+  "present": true,
+  "rows": 0,
+  "distinct_macs": 0,
+  "distinct_bridge_ports": 0,
+  "bridge_port_min": null,
+  "bridge_port_max": null,
+  "ifNumber": 57,
+  "ports_beyond_ifNumber": [],
+  "sample": [],
+  "index_tail_examples": []
+ },
+ "base_port_map": {
+  "present": true,
+  "rows": 0,
+  "sample": []
+ },
+ "dot1d_fdb": {
+  "present": true,
+  "rows": 0,
+  "error": null
+ },
+ "vlan": {
+  "static_name_rows": 4094,
+  "static_egress_rows": 4094,
+  "current_egress_rows": 4094,
+  "error": null,
+  "sample": [
+   {
+    "vlan_id": "1",
+    "name": "",
+    "static_egress_bit_len": 86
+   },
+   {
+    "vlan_id": "2",
+    "name": "",
+    "static_egress_bit_len": 86
+   },
+   {
+    "vlan_id": "3",
+    "name": "",
+    "static_egress_bit_len": 86
+   },
+   {
+    "vlan_id": "4",
+    "name": "",
+    "static_egress_bit_len": 86
+   },
+   {
+    "vlan_id": "5",
+    "name": "",
+    "static_egress_bit_len": 86
+   },
+   {
+    "vlan_id": "6",
+    "name": "",
+    "static_egress_bit_len": 86
+   },
+   {
+    "vlan_id": "7",
+    "name": "",
+    "static_egress_bit_len": 86
+   },
+   {
+    "vlan_id": "8",
+    "name": "",
+    "static_egress_bit_len": 86
+   },
+   {
+    "vlan_id": "9",
+    "name": "",
+    "static_egress_bit_len": 86
+   },
+   {
+    "vlan_id": "10",
+    "name": "",
+    "static_egress_bit_len": 86
+   }
+  ]
+ },
+ "arp": {
+  "present": true,
+  "rows": 42,
+  "error": null,
+  "sample": [
+   {
+    "ip": "3.6.1.2.1.4.22.1.2.57.192.127.107",
+    "mac": "m?<çª"
+   },
+   {
+    "ip": "3.6.1.2.1.4.22.1.2.57.192.127.107",
+    "mac": "m?hõ9\u001fw\u0018"
+   },
+   {
+    "ip": "3.6.1.2.1.4.22.1.2.57.192.127.107",
+    "mac": "m?ä¸´tgp"
+   },
+   {
+    "ip": "3.6.1.2.1.4.22.1.2.57.192.127.107",
+    "mac": "m?ô·äû"
+   },
+   {
+    "ip": "3.6.1.2.1.4.22.1.2.57.192.127.107",
+    "mac": "m?¤\u0016çiñ"
+   },
+   {
+    "ip": "3.6.1.2.1.4.22.1.2.57.192.127.107",
+    "mac": "m?¤\u0016çiï"
+   },
+   {
+    "ip": "3.6.1.2.1.4.22.1.2.57.192.127.107",
+    "mac": "m?ôåò¤ïn"
+   },
+   {
+    "ip": "3.6.1.2.1.4.22.1.2.57.192.127.107",
+    "mac": "m?\u0017?\u0019îz"
+   }
+  ]
+ },
+ "lldp": {
+  "locPort_rows": 0,
+  "rem_chassis_rows": 0,
+  "rem_sysname_rows": 0,
+  "error": null,
+  "local_ports": [],
+  "neighbors": []
+ },
+ "timing": {
+  "dot1qTpFdbPort": {
+   "rows": 0,
+   "runs": [
+    0.0074,
+    0.0131,
+    0.014
+   ],
+   "median": 0.0131
+  },
+  "ifName": {
+   "rows": 57,
+   "runs": [
+    1.6973,
+    2.0033,
+    2.0286
+   ],
+   "median": 2.0033
+  },
+  "dot1qVlanStaticName": {
+   "rows": 4094,
+   "runs": [
+    61.553,
+    69.7862,
+    142.8911
+   ],
+   "median": 69.7862
+  },
+  "ipNetToMediaPhysAddress": {
+   "rows": 42,
+   "runs": [
+    0.5743,
+    0.5802,
+    0.903
+   ],
+   "median": 0.5802
+  },
+  "lldpRemSysName": {
+   "rows": 0,
+   "runs": [
+    0.0679,
+    0.0683,
+    0.0685
+   ],
+   "median": 0.0683
+  }
+ },
+ "errors": {},
+ "scalars": {
+  "sysDescr": "SNMPv2-MIB::sysDescr.0 = S5720-52P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5720 V200R010C00SPC600) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+  "sysObjectID": "SNMPv2-MIB::sysObjectID.0 = SNMPv2-SMI::enterprises.2011.2.23.425",
+  "sysUpTime": "SNMPv2-MIB::sysUpTime.0 = 23594505",
+  "sysContact": "SNMPv2-MIB::sysContact.0 = R&D Beijing, Huawei Technologies co.,Ltd.",
+  "sysName": "SNMPv2-MIB::sysName.0 = 241.26|4#3F_ICN",
+  "sysLocation": "SNMPv2-MIB::sysLocation.0 = Beijing China",
+  "sysServices": "SNMPv2-MIB::sysServices.0 = 78",
+  "ifNumber": "SNMPv2-SMI::mib-2.2.1.0 = 57",
+  "sysDescr_full": "<见 sysDescr_raw，见报告正文>"
+ }
+}

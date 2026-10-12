@@ -1,0 +1,198 @@
+[
+  {
+    "mac": "00b0:d053:844d",
+    "mac_hyphen": "00b0-d053-844d",
+    "vlan": 189,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "00b0:d057:165c",
+    "mac_hyphen": "00b0-d057-165c",
+    "vlan": 189,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "00b0:d079:0000",
+    "mac_hyphen": "00b0-d079-0000",
+    "vlan": 189,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "9c74:6f26:8d2a",
+    "mac_hyphen": "9c74-6f26-8d2a",
+    "vlan": 189,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "0854:11b2:a48f",
+    "mac_hyphen": "0854-11b2-a48f",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "0854:11cd:c960",
+    "mac_hyphen": "0854-11cd-c960",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "0854:11cd:c961",
+    "mac_hyphen": "0854-11cd-c961",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "0854:11cd:c971",
+    "mac_hyphen": "0854-11cd-c971",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "240f:9b0c:15b1",
+    "mac_hyphen": "240f-9b0c-15b1",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d160",
+    "mac_hyphen": "2432-aedc-d160",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d163",
+    "mac_hyphen": "2432-aedc-d163",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d165",
+    "mac_hyphen": "2432-aedc-d165",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d16a",
+    "mac_hyphen": "2432-aedc-d16a",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d173",
+    "mac_hyphen": "2432-aedc-d173",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d178",
+    "mac_hyphen": "2432-aedc-d178",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d180",
+    "mac_hyphen": "2432-aedc-d180",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d182",
+    "mac_hyphen": "2432-aedc-d182",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d187",
+    "mac_hyphen": "2432-aedc-d187",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d188",
+    "mac_hyphen": "2432-aedc-d188",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d18a",
+    "mac_hyphen": "2432-aedc-d18a",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d18c",
+    "mac_hyphen": "2432-aedc-d18c",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d19d",
+    "mac_hyphen": "2432-aedc-d19d",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d1bb",
+    "mac_hyphen": "2432-aedc-d1bb",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d1c7",
+    "mac_hyphen": "2432-aedc-d1c7",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d1cc",
+    "mac_hyphen": "2432-aedc-d1cc",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d1d1",
+    "mac_hyphen": "2432-aedc-d1d1",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d1f2",
+    "mac_hyphen": "2432-aedc-d1f2",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  },
+  {
+    "mac": "2432:aedc:d1f5",
+    "mac_hyphen": "2432-aedc-d1f5",
+    "vlan": 190,
+    "port": "GE0/0/52",
+    "type": "dynamic"
+  }
+]
