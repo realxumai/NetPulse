@@ -148,6 +148,16 @@ def parse_json(raw: bytes) -> dict:
     return body
 
 
+def parse_optional_json(raw: bytes) -> dict:
+    """body 为空时返回空字典。
+
+    停用与 resolve 这类接口的参数都可省略，客户端不带 body 直接 POST 不该拿到 400 json。
+    """
+    if not raw or not raw.strip():
+        return {}
+    return parse_json(raw)
+
+
 def idem_key(body_key: str | None, headers: dict) -> str:
     if not body_key or len(body_key) > 64:
         raise ApiError(400, "approval_ticket_id")

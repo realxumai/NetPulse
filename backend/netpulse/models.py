@@ -1,6 +1,17 @@
 """与 V7 §7.3 对齐的模型。不调用 create_all，表已经在达梦里。"""
 
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import declarative_base
 from sqlalchemy.sql import func
 
@@ -21,13 +32,64 @@ class User(Base):
     created_at = Column(DateTime(timezone=True), server_default=_now())
 
 
+class CredentialProfile(Base):
+    """SNMP / SSH 凭证预设。凭证的唯一真相，switches 只引用。见 V7 §7.6。"""
+
+    __tablename__ = "credential_profiles"
+    __table_args__ = (
+        UniqueConstraint("name", name="uq_credential_profile_name"),
+        CheckConstraint("kind IN ('snmp', 'ssh')", name="ck_credential_profile_kind"),
+        # 安全级别由 auth / priv 两列推导，不另存列。USM 规定 priv 必须与 auth 同时存在。见 §7.6.9.2
+        CheckConstraint(
+            "snmp_priv_protocol IS NULL OR snmp_auth_protocol IS NOT NULL",
+            name="ck_credential_profile_snmp",
+        ),
+        Index("ix_credential_profile_kind", "kind", "enabled"),
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(300), nullable=False)
+    kind = Column(String(10), nullable=False)
+    vendor = Column(String(50), nullable=False)
+    description = Column(String(765))
+    # SNMP 字段，仅 kind='snmp' 使用。枚举与必填规则见 §7.6.9
+    snmp_version = Column(String(10), default="v2c")
+    snmp_community_encrypted = Column(String(255))
+    snmp_write_community_encrypted = Column(String(255))
+    snmp_v3_user = Column(String(64))
+    snmp_auth_protocol = Column(String(20))
+    snmp_auth_key_encrypted = Column(String(255))
+    snmp_priv_protocol = Column(String(20))
+    snmp_priv_key_encrypted = Column(String(255))
+    # SSH 字段，仅 kind='ssh' 使用
+    ssh_port = Column(Integer, default=22)
+    ssh_username = Column(String(150))
+    ssh_password_encrypted = Column(String(255))
+    enabled = Column(Boolean, default=True)
+    revision = Column(Integer, default=1)
+    created_by = Column(String(150))
+    updated_by = Column(String(150))
+    created_at = Column(DateTime(timezone=True), server_default=_now())
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
 class Switch(Base):
     __tablename__ = "switches"
+    __table_args__ = (
+        # MAC 采集路径。snmp 与 snmp_l2mam 都是 SNMP、都不占 SSH，区别只在用哪张表；
+        # snmp_l2mam 是华为私有 HUAWEI-L2MAM-MIB 的 hwdbDynFdbTable。见 §4.3.1
+        CheckConstraint(
+            "mac_source IN ('unknown', 'snmp', 'snmp_l2mam', 'cli')",
+            name="ck_switches_mac_source",
+        ),
+    )
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(String(300), nullable=False)
     ip_address = Column(String(50), nullable=False, unique=True)
     vendor = Column(String(50))
     model = Column("model", String(100), quote=True)
+    # 引用档案，不是真相。下方 *_encrypted 是解析快照，不接受请求体直填。见 §7.6.3
+    snmp_profile_id = Column(Integer, ForeignKey("credential_profiles.id", ondelete="RESTRICT"))
+    ssh_profile_id = Column(Integer, ForeignKey("credential_profiles.id", ondelete="RESTRICT"))
     snmp_version = Column(String(10), default="v2c")
     snmp_community_encrypted = Column(String(255))
     snmp_write_community_encrypted = Column(String(255))
@@ -39,20 +101,33 @@ class Switch(Base):
     ssh_port = Column(Integer, default=22)
     ssh_username = Column(String(150))
     ssh_password_encrypted = Column(String(255))
+    snmp_profile_revision = Column(Integer)
+    ssh_profile_revision = Column(Integer)
+    credential_resolved_at = Column(DateTime(timezone=True))
     status = Column(String(20), default="online")
     is_active = Column(Boolean, default=True)
     arp_via_cli = Column(Boolean, default=False)
+    # MAC 采集路径。一次探测后落库，不由请求体直填。取值 unknown / snmp / snmp_l2mam / cli，见 §4.3.1
+    #
+    # 默认 unknown 而不是 snmp：一台没探测过的设备若按 SNMP 采 FDB，在不提供该表的固件上
+    # 会拿到一次「成功但 0 行」的结果。§4.3 的空表语义会把它当成「这台交换机没有 MAC」，
+    # 于是按 §4.5 把指向它的台账行推进 miss_rounds，静默把在线终端打成离线。
+    mac_source = Column(String(10), default="unknown")
+    mac_source_checked_at = Column(DateTime(timezone=True))
     last_collect_time = Column(DateTime(timezone=True))
     last_backup_time = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=_now())
-    updated_at = Column(DateTime(timezone=True), server_default=_now())
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
 
 
 class SwitchPort(Base):
     __tablename__ = "switch_ports"
-    __table_args__ = (UniqueConstraint("switch_id", "port_ifindex", name="uq_port_ifindex"),)
+    __table_args__ = (
+        UniqueConstraint("switch_id", "port_ifindex", name="uq_port_ifindex"),
+        Index("ix_port_role", "role"),
+    )
     id = Column(Integer, primary_key=True, autoincrement=True)
-    switch_id = Column(Integer, ForeignKey("switches.id"), nullable=False)
+    switch_id = Column(Integer, ForeignKey("switches.id", ondelete="CASCADE"), nullable=False)
     port_ifindex = Column(Integer, nullable=False)
     port_name = Column(String(192), nullable=False)
     description = Column(String(765))

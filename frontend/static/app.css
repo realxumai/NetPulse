@@ -64,6 +64,7 @@ button, input, textarea { font-family: inherit; }
 .page-head h2 { margin: 0 0 6px; font-size: 20px; }
 .page-head p { margin: 0; max-width: 68em; color: #4e5969; font-size: 13px; line-height: 1.6; }
 .page-error { margin-bottom: 12px; }
+.page-hint { margin: 4px 0 12px; }
 .stack { display: flex; flex-direction: column; gap: 12px; }
 .el-card { border: 1px solid var(--np-line); border-radius: 10px; }
 .el-card__header { font-weight: 600; padding: 14px 16px; }

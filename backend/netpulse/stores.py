@@ -1,4 +1,4 @@
-"""副本数与 nonce。副本数不进第 26 张表。"""
+"""副本数与 nonce。副本数不进表，写在 Redis 键上。"""
 
 import json
 from pathlib import Path

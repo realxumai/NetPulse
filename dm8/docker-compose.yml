@@ -1,5 +1,5 @@
 services:
-  dm_single:
+  dm_NetPulse:
     image: dm8:dm8_20260312_rev314192_x86_kylin10_64
     container_name: dm8-NetPulse
     restart: always

@@ -2,10 +2,12 @@
 
 
 class ApiError(Exception):
-    def __init__(self, status: int, message: str):
+    def __init__(self, status: int, message: str, data: dict | None = None):
         super().__init__(message)
         self.status = status
         self.message = message
+        # 例如档案被引用时的 switch_id 清单。只放定位信息，不放凭证。
+        self.data = data or {}
 
 
 class StoreDown(Exception):

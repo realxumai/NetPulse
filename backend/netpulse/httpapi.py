@@ -8,6 +8,7 @@ from netpulse.auth import (
     bearer,
     login,
     parse_json,
+    parse_optional_json,
     principal_from_token,
     user_from_session,
     verify_hmac,
@@ -17,22 +18,29 @@ from netpulse.errors import ApiError, StoreDown
 from netpulse.services import (
     confirm_replicas,
     change_own_password,
+    create_credential_profile,
     create_manual_whitelist,
     create_switch,
     create_whitelist,
+    deactivate_credential_profile,
     deactivate_switch,
     device_view,
     list_audits,
+    list_credential_profiles,
     list_devices,
     list_events,
     list_ports,
     list_switches,
     list_whitelists,
     preview_replicas,
+    probe_mac_source,
+    rebind_switch_credentials,
     replica_state,
+    resolve_profile,
     set_manual_whitelist_status,
     set_port_role,
     set_whitelist_status,
+    update_credential_profile,
 )
 
 
@@ -47,7 +55,10 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
 
     @app.exception_handler(ApiError)
     async def on_api_error(_request, exc: ApiError):
-        return JSONResponse({"code": exc.status, "message": exc.message}, status_code=exc.status)
+        body = {"code": exc.status, "message": exc.message}
+        if exc.data:
+            body["data"] = exc.data
+        return JSONResponse(body, status_code=exc.status)
 
     @app.exception_handler(StoreDown)
     async def on_store(_request, _exc: StoreDown):
@@ -82,6 +93,126 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                 raise
         return {"code": 0, "message": "ok", "data": data}
 
+    @app.get("/api/v1/credential-profiles")
+    async def credential_profiles(request: Request, kind: str | None = None):
+        with Session(engine) as session:
+            _session_user(session, request)
+            return {"code": 0, "message": "ok", "data": list_credential_profiles(session, kind)}
+
+    @app.post("/api/v1/credential-profiles")
+    async def add_credential_profile(request: Request):
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = create_credential_profile(
+                    session,
+                    operator=user.username,
+                    keys=app.state.keys,
+                    now=clock(),
+                    kind=body.get("kind") or "",
+                    name=body.get("name") or "",
+                    vendor=body.get("vendor") or "huawei",
+                    description=body.get("description"),
+                    version=body.get("version"),
+                    community=body.get("community"),
+                    write_community=body.get("write_community"),
+                    v3_user=body.get("v3_user"),
+                    auth_protocol=body.get("auth_protocol"),
+                    auth_key=body.get("auth_key"),
+                    priv_protocol=body.get("priv_protocol"),
+                    priv_key=body.get("priv_key"),
+                    ssh_port=body.get("ssh_port"),
+                    ssh_username=body.get("ssh_username"),
+                    password=body.get("password"),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/credential-profiles/{profile_id}")
+    async def credential_profile(profile_id: int, request: Request):
+        with Session(engine) as session:
+            _session_user(session, request)
+            for item in list_credential_profiles(session):
+                if item["id"] == profile_id:
+                    return {"code": 0, "message": "ok", "data": item}
+        raise ApiError(404, "credential_profile")
+
+    @app.put("/api/v1/credential-profiles/{profile_id}")
+    async def edit_credential_profile(profile_id: int, request: Request):
+        body = parse_json(await request.body())
+        # 只传 body 里真实存在的键。传 None 会被 update_credential_profile 读成
+        # 「把这个字段清空」，从而把没打算改的凭证抹掉。
+        fields = {
+            key: body[key]
+            for key in (
+                "kind", "name", "description", "version", "community", "write_community",
+                "v3_user", "auth_protocol", "auth_key", "priv_protocol", "priv_key",
+                "ssh_port", "ssh_username", "password",
+            )
+            if key in body
+        }
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = update_credential_profile(
+                    session,
+                    operator=user.username,
+                    profile_id=profile_id,
+                    keys=app.state.keys,
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                    **fields,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/credential-profiles/{profile_id}/deactivate")
+    async def retire_credential_profile(profile_id: int, request: Request):
+        body = parse_optional_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = deactivate_credential_profile(
+                    session,
+                    operator=user.username,
+                    profile_id=profile_id,
+                    now=clock(),
+                    reason=body.get("reason") or "",
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/credential-profiles/{profile_id}/resolve")
+    async def resolve_credential_profile(profile_id: int, request: Request):
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = resolve_profile(
+                    session,
+                    operator=user.username,
+                    profile_id=profile_id,
+                    keys=app.state.keys,
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
     @app.post("/api/v1/switches")
     async def add_switch(request: Request):
         body = parse_json(await request.body())
@@ -95,9 +226,50 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                     ip_address=body.get("ip_address") or "",
                     vendor=body.get("vendor") or "",
                     model=body.get("model"),
-                    community=body.get("snmp_community"),
-                    ssh_username=body.get("ssh_username"),
-                    ssh_password=body.get("ssh_password"),
+                    snmp_profile_id=body.get("snmp_profile_id"),
+                    ssh_profile_id=body.get("ssh_profile_id"),
+                    keys=master_keys,
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.put("/api/v1/switches/{switch_id}/credentials")
+    async def rebind_credentials(switch_id: int, request: Request):
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = rebind_switch_credentials(
+                    session,
+                    operator=user.username,
+                    switch_id=switch_id,
+                    keys=master_keys,
+                    now=clock(),
+                    snmp_profile_id=body.get("snmp_profile_id"),
+                    ssh_profile_id=body.get("ssh_profile_id"),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/switches/{switch_id}/probe-mac-source")
+    async def probe_switch_mac_source(switch_id: int, request: Request):
+        """重新探测 MAC 采集路径。结论落到 switches.mac_source，不在请求体里传。"""
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = probe_mac_source(
+                    session,
+                    operator=user.username,
+                    switch_id=switch_id,
                     keys=master_keys,
                     now=clock(),
                     ip_source=request.client.host if request.client else None,
@@ -128,7 +300,7 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
 
     @app.post("/api/v1/switches/{switch_id}/deactivate")
     async def retire(switch_id: int, request: Request):
-        body = parse_json(await request.body())
+        body = parse_optional_json(await request.body())
         with Session(engine) as session:
             user = user_from_session(session, bearer(request.headers), master_raw, clock())
             data = deactivate_switch(

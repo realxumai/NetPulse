@@ -3,21 +3,37 @@
 import json
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from netpulse.auth import hash_password, verify_password
-from netpulse.checks import require_chars
-from netpulse.crypto import encrypt
+from netpulse.checks import (
+    AUTH_PROTOCOLS,
+    MAC_SOURCES,
+    MAC_SOURCES_VIA_SNMP,
+    MAC_SOURCE_UNKNOWN,
+    PRIV_PROTOCOLS,
+    PROFILE_KINDS,
+    SNMP_VERSIONS,
+    USM_KEY_MIN,
+    derive_security_level,
+    require_chars,
+    require_enum,
+    require_min_chars,
+)
+from netpulse.crypto import decrypt, encrypt
+from netpulse.collect_shell import snmp_enabled
 from netpulse.db import reload
 from netpulse.errors import ApiError
 from netpulse.fingerprint import request_fingerprint
 from netpulse.guard import phase1_enforce_jobs
+from netpulse.snmp_source import CollectionNotReady, probe
 from netpulse.mac import normalize_mac
 from netpulse.models import (
     ApiIdempotency,
     AuditLog,
+    CredentialProfile,
     DetectionEvent,
     DeviceLedger,
     Switch,
@@ -102,6 +118,417 @@ def huawei_ids(session: Session) -> list[int]:
     return [int(item) for item in session.scalars(stmt)]
 
 
+# ---------- 凭证档案（V7 §7.6 / §7.6.9） ----------
+
+# SNMP 与 SSH 各半张表。kind 决定拿哪一半去比对，见 _profile_row。
+_PROFILE_SNMP_COLUMNS = (
+    "snmp_version",
+    "snmp_community_encrypted",
+    "snmp_write_community_encrypted",
+    "snmp_v3_user",
+    "snmp_auth_protocol",
+    "snmp_auth_key_encrypted",
+    "snmp_priv_protocol",
+    "snmp_priv_key_encrypted",
+)
+_PROFILE_SSH_COLUMNS = ("ssh_port", "ssh_username", "ssh_password_encrypted")
+_PROFILE_CREDENTIAL_COLUMNS = _PROFILE_SNMP_COLUMNS + _PROFILE_SSH_COLUMNS
+
+
+def _clean(value) -> str | None:
+    """空串与 None 一样都当没填。界面上被清空的输入框会送空串。"""
+    if value is None:
+        return None
+    value = str(value).strip()
+    return value or None
+
+
+def _reencrypt(keys, cipher: str | None) -> str | None:
+    """档案里的密文解密后用主密钥重新加密。空值原样保留为 None。"""
+    if not cipher:
+        return None
+    return encrypt(keys, decrypt(keys, cipher))
+
+
+def _validate_snmp(
+    *,
+    version: str,
+    community: str | None,
+    write_community: str | None,
+    v3_user: str | None,
+    auth_protocol: str | None,
+    auth_key: str | None,
+    priv_protocol: str | None,
+    priv_key: str | None,
+) -> None:
+    """按 §7.6.9.2 与 §7.6.9.6 校验 SNMP 档案的必填与互斥。"""
+    require_enum("snmp_version", version, SNMP_VERSIONS)
+    require_enum("snmp_auth_protocol", auth_protocol, AUTH_PROTOCOLS)
+    require_enum("snmp_priv_protocol", priv_protocol, PRIV_PROTOCOLS)
+    # 有 priv 必须有 auth。数据库层另有 ck_credential_profile_snmp，这里给出可读的字段名。
+    derive_security_level(auth_protocol, priv_protocol)
+    require_min_chars("snmp_auth_key", auth_key, USM_KEY_MIN)
+    require_min_chars("snmp_priv_key", priv_key, USM_KEY_MIN)
+
+    if version == "v3":
+        # SNMPv3 没有写 community 这回事，读写由 VACM 视图控制。见 §7.6.9.6
+        if not v3_user:
+            raise ApiError(400, "snmp_v3_user")
+        require_chars("snmp_v3_user", v3_user)
+        if community:
+            raise ApiError(400, "community")
+        if write_community:
+            raise ApiError(400, "write_community")
+        return
+
+    if not community:
+        raise ApiError(400, "community")
+    if v3_user:
+        raise ApiError(400, "snmp_v3_user")
+    if auth_protocol or auth_key or priv_protocol or priv_key:
+        raise ApiError(400, "snmp_auth_protocol")
+
+
+def _validate_ssh(*, username: str | None, password: str | None) -> None:
+    if not username:
+        raise ApiError(400, "ssh_username")
+    require_chars("username", username)
+    if not password:
+        raise ApiError(400, "ssh_password")
+
+
+def _profile_row(
+    keys,
+    *,
+    kind: str,
+    name: str,
+    vendor: str,
+    description: str | None,
+    version: str | None,
+    community: str | None,
+    write_community: str | None,
+    v3_user: str | None,
+    auth_protocol: str | None,
+    auth_key: str | None,
+    priv_protocol: str | None,
+    priv_key: str | None,
+    ssh_port: int | None,
+    ssh_username: str | None,
+    password: str | None,
+) -> tuple[dict, dict]:
+    """返回 (入库值, 明文快照)。
+
+    明文快照用于改档时判断「凭证内容是否真的变了」。必须比明文不能比密文——
+    Fernet 每次加密都换随机 IV，同一段口令重加密后密文必然不同，
+    比密文会把「只改了一句说明」误判成轮换。
+    """
+    require_enum("kind", kind, PROFILE_KINDS)
+    if vendor != "huawei":
+        raise ApiError(400, "vendor")
+    require_chars("profile_name", name)
+    if not name:
+        raise ApiError(400, "name")
+
+    snmp_fields = (community, write_community, v3_user, auth_protocol, auth_key, priv_protocol, priv_key)
+    if kind == "snmp":
+        # 不看 ssh_port：它在 DDL 上带 DEFAULT 22，SNMP 档案读回来也是 22，判不出调用方传了什么。
+        if any(value is not None for value in (ssh_username, password)):
+            raise ApiError(400, "ssh_username")
+        _validate_snmp(
+            version=version or "v2c",
+            community=community,
+            write_community=write_community,
+            v3_user=v3_user,
+            auth_protocol=auth_protocol,
+            auth_key=auth_key,
+            priv_protocol=priv_protocol,
+            priv_key=priv_key,
+        )
+        snmp_version = version or "v2c"
+    else:
+        if any(value is not None for value in snmp_fields) or (version is not None and version != "v2c"):
+            raise ApiError(400, "snmp_version")
+        _validate_ssh(username=ssh_username, password=password)
+        snmp_version = None
+
+    values = {
+        "name": name,
+        "kind": kind,
+        "vendor": "huawei",
+        "description": description,
+        "snmp_version": snmp_version,
+        "snmp_v3_user": v3_user,
+        "snmp_auth_protocol": auth_protocol,
+        "snmp_priv_protocol": priv_protocol,
+        "ssh_port": ssh_port if ssh_port is not None else (22 if kind == "ssh" else None),
+        "ssh_username": ssh_username,
+        "snmp_community_encrypted": encrypt(keys, community) if community else None,
+        "snmp_write_community_encrypted": encrypt(keys, write_community) if write_community else None,
+        "snmp_auth_key_encrypted": encrypt(keys, auth_key) if auth_key else None,
+        "snmp_priv_key_encrypted": encrypt(keys, priv_key) if priv_key else None,
+        "ssh_password_encrypted": encrypt(keys, password) if password else None,
+    }
+    plain = {
+        "snmp_version": snmp_version,
+        "snmp_community_encrypted": community,
+        "snmp_write_community_encrypted": write_community,
+        "snmp_v3_user": v3_user,
+        "snmp_auth_protocol": auth_protocol,
+        "snmp_auth_key_encrypted": auth_key,
+        "snmp_priv_protocol": priv_protocol,
+        "snmp_priv_key_encrypted": priv_key,
+        "ssh_port": ssh_port,
+        "ssh_username": ssh_username,
+        "ssh_password_encrypted": password,
+    }
+    return values, plain
+
+
+def _plain_of(row: CredentialProfile, keys, column: str):
+    """把档案当前某一列还原成明文，用于和改动后的明文比对。"""
+    value = getattr(row, column)
+    if column.endswith("_encrypted"):
+        return decrypt(keys, value) if value else None
+    return value
+
+
+def credential_profile_public(row: CredentialProfile, *, referenced: int = 0) -> dict:
+    """只回 has_* 布尔，永不返回凭证明文或密文。见 §7.6.7。"""
+    return {
+        "id": int(row.id),
+        "name": row.name,
+        "kind": row.kind,
+        "vendor": row.vendor,
+        "description": row.description,
+        "enabled": bool(row.enabled),
+        "revision": int(row.revision),
+        "security_level": derive_security_level(row.snmp_auth_protocol, row.snmp_priv_protocol)
+        if row.kind == "snmp"
+        else None,
+        "referenced_switches": int(referenced),
+        "has_read_community": bool(row.snmp_community_encrypted),
+        "has_write_community": bool(row.snmp_write_community_encrypted),
+        "has_auth_key": bool(row.snmp_auth_key_encrypted),
+        "has_priv_key": bool(row.snmp_priv_key_encrypted),
+        "has_password": bool(row.ssh_password_encrypted),
+        "ssh_port": row.ssh_port,
+        "created_by": row.created_by,
+        "updated_by": row.updated_by,
+        "created_at": _iso(row.created_at),
+        "updated_at": _iso(row.updated_at),
+    }
+
+
+def _reference_counts(session: Session) -> dict[int, int]:
+    counts: dict[int, int] = {}
+    for column in (Switch.snmp_profile_id, Switch.ssh_profile_id):
+        for profile_id, count in session.execute(
+            select(column, func.count()).group_by(column)
+        ):
+            if profile_id is not None:
+                counts[int(profile_id)] = counts.get(int(profile_id), 0) + int(count)
+    return counts
+
+
+def list_credential_profiles(session: Session, kind: str | None = None) -> list[dict]:
+    stmt = select(CredentialProfile)
+    if kind:
+        require_enum("kind", kind, PROFILE_KINDS)
+        stmt = stmt.where(CredentialProfile.kind == kind)
+    rows = session.scalars(stmt.order_by(CredentialProfile.id)).all()
+    counts = _reference_counts(session)
+    return [credential_profile_public(row, referenced=counts.get(int(row.id), 0)) for row in rows]
+
+
+def create_credential_profile(session: Session, *, operator: str, keys, now: datetime, **fields) -> dict:
+    kind = _clean(fields.get("kind"))
+    values, _plain = _profile_row(
+        keys,
+        kind=kind,
+        name=_clean(fields.get("name")),
+        vendor=_clean(fields.get("vendor")) or "huawei",
+        description=_clean(fields.get("description")),
+        version=_clean(fields.get("version")),
+        community=_clean(fields.get("community")),
+        write_community=_clean(fields.get("write_community")),
+        v3_user=_clean(fields.get("v3_user")),
+        auth_protocol=_clean(fields.get("auth_protocol")),
+        auth_key=_clean(fields.get("auth_key")),
+        priv_protocol=_clean(fields.get("priv_protocol")),
+        priv_key=_clean(fields.get("priv_key")),
+        ssh_port=fields.get("ssh_port"),
+        ssh_username=_clean(fields.get("ssh_username")),
+        password=_clean(fields.get("password")),
+    )
+    row = CredentialProfile(
+        **values,
+        enabled=True,
+        revision=1,
+        created_by=operator,
+        updated_by=operator,
+        created_at=now,
+        updated_at=now,
+    )
+    session.add(row)
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        session.rollback()
+        raise ApiError(409, "name") from exc
+    session.expunge(row)
+    saved = reload(session, CredentialProfile, name=values["name"])
+    _audit(session, operator, "credential_profile.create", "credential_profile", saved.id,
+           {"kind": saved.kind, "fields": sorted(_PROFILE_CREDENTIAL_COLUMNS)}, now, fields.get("ip_source"))
+    return credential_profile_public(saved)
+
+
+def update_credential_profile(session: Session, *, operator: str, profile_id: int, keys, now: datetime, **fields) -> dict:
+    row = session.get(CredentialProfile, profile_id)
+    if row is None:
+        raise ApiError(404, "credential_profile")
+    ip_source = fields.get("ip_source")
+    touched = {key: _clean(fields[key]) for key in fields if key not in ("ip_source",)}
+    values, plain_next = _profile_row(
+        keys,
+        kind=_clean(touched.get("kind")) or row.kind,
+        name=_clean(touched.get("name")) or row.name,
+        vendor="huawei",
+        description=_clean(fields["description"]) if "description" in fields else row.description,
+        version=_clean(touched.get("version")) if "version" in touched else row.snmp_version,
+        community=_clean(fields["community"]) if "community" in fields else (
+            decrypt(keys, row.snmp_community_encrypted) if row.snmp_community_encrypted else None),
+        write_community=_clean(fields["write_community"]) if "write_community" in fields else (
+            decrypt(keys, row.snmp_write_community_encrypted) if row.snmp_write_community_encrypted else None),
+        v3_user=_clean(fields["v3_user"]) if "v3_user" in fields else row.snmp_v3_user,
+        auth_protocol=_clean(fields["auth_protocol"]) if "auth_protocol" in fields else row.snmp_auth_protocol,
+        auth_key=_clean(fields["auth_key"]) if "auth_key" in fields else (
+            decrypt(keys, row.snmp_auth_key_encrypted) if row.snmp_auth_key_encrypted else None),
+        priv_protocol=_clean(fields["priv_protocol"]) if "priv_protocol" in fields else row.snmp_priv_protocol,
+        priv_key=_clean(fields["priv_key"]) if "priv_key" in fields else (
+            decrypt(keys, row.snmp_priv_key_encrypted) if row.snmp_priv_key_encrypted else None),
+        ssh_port=fields["ssh_port"] if "ssh_port" in fields else row.ssh_port,
+        ssh_username=_clean(fields["ssh_username"]) if "ssh_username" in fields else row.ssh_username,
+        password=_clean(fields["password"]) if "password" in fields else (
+            decrypt(keys, row.ssh_password_encrypted) if row.ssh_password_encrypted else None),
+    )
+    changed = []
+    # 只按 kind 选中的一半比对。ssh_port 在 DDL 上带 DEFAULT 22，SNMP 档案读回来也是 22，
+    # 拿它参与比对会永远判成「变了」。
+    scope = _PROFILE_SNMP_COLUMNS if row.kind == "snmp" else _PROFILE_SSH_COLUMNS
+    for name in scope:
+        if plain_next[name] != _plain_of(row, keys, name):
+            changed.append(name)
+    for name, value in values.items():
+        setattr(row, name, value)
+    row.updated_by = operator
+    row.updated_at = now
+    if changed:
+        # 只有凭证内容变了才走版本。只改名字或说明不该把所有交换机标成待生效。
+        row.revision = int(row.revision) + 1
+    session.flush()
+    _audit(session, operator, "credential_profile.update", "credential_profile", row.id,
+           {"changed_fields": changed}, now, ip_source)
+    return credential_profile_public(row)
+
+
+def deactivate_credential_profile(session: Session, *, operator: str, profile_id: int, now: datetime,
+                                  reason: str | None = None, ip_source: str | None = None) -> dict:
+    row = session.get(CredentialProfile, profile_id)
+    if row is None or not row.enabled:
+        raise ApiError(404, "credential_profile")
+    column = Switch.snmp_profile_id if row.kind == "snmp" else Switch.ssh_profile_id
+    referenced = [int(item) for item in session.scalars(select(Switch.id).where(column == profile_id))]
+    if referenced:
+        # 停用会让这些交换机立刻失去凭证，表现为一批设备同时采集失败。见 §7.6.5
+        raise ApiError(409, "credential_profile", {"referenced_switches": referenced})
+    row.enabled = False
+    row.updated_by = operator
+    row.updated_at = now
+    session.flush()
+    _audit(session, operator, "credential_profile.deactivate", "credential_profile", row.id,
+           {"reason": reason or ""}, now, ip_source)
+    return {"id": int(row.id), "enabled": False}
+
+
+def resolve_profile(session: Session, *, operator: str, profile_id: int, keys, now: datetime,
+                    ip_source: str | None = None) -> dict:
+    """把档案解析到引用它的全部交换机。
+
+    不连接设备、不写设备配置、不占 per-host 锁、不计入 K_ssh。重复执行是幂等的。
+    """
+    profile = session.get(CredentialProfile, profile_id)
+    if profile is None:
+        raise ApiError(404, "credential_profile")
+    column = Switch.snmp_profile_id if profile.kind == "snmp" else Switch.ssh_profile_id
+    rows = session.scalars(select(Switch).where(column == profile_id)).all()
+    for row in rows:
+        if profile.kind == "snmp":
+            row.snmp_version = profile.snmp_version
+            row.snmp_community_encrypted = _reencrypt(keys, profile.snmp_community_encrypted)
+            row.snmp_write_community_encrypted = _reencrypt(keys, profile.snmp_write_community_encrypted)
+            row.snmp_v3_user = profile.snmp_v3_user
+            row.snmp_auth_protocol = profile.snmp_auth_protocol
+            row.snmp_auth_key_encrypted = _reencrypt(keys, profile.snmp_auth_key_encrypted)
+            row.snmp_priv_protocol = profile.snmp_priv_protocol
+            row.snmp_priv_key_encrypted = _reencrypt(keys, profile.snmp_priv_key_encrypted)
+            row.snmp_profile_revision = profile.revision
+        else:
+            row.ssh_port = profile.ssh_port
+            row.ssh_username = profile.ssh_username
+            row.ssh_password_encrypted = _reencrypt(keys, profile.ssh_password_encrypted)
+            row.ssh_profile_revision = profile.revision
+        row.credential_resolved_at = now
+    session.flush()
+    _audit(session, operator, "credential_profile.resolve", "credential_profile", profile.id,
+           {"kind": profile.kind, "revision": int(profile.revision), "switches": [int(r.id) for r in rows]},
+           now, ip_source)
+    return {
+        "id": int(profile.id),
+        "kind": profile.kind,
+        "revision": int(profile.revision),
+        "resolved": len(rows),
+        "switches": [int(row.id) for row in rows],
+    }
+
+
+def rebind_switch_credentials(session: Session, *, operator: str, switch_id: int, keys, now: datetime,
+                              snmp_profile_id: int | None = None, ssh_profile_id: int | None = None,
+                              ip_source: str | None = None) -> dict:
+    row = session.get(Switch, switch_id)
+    if row is None or not row.is_active:
+        raise ApiError(404, "switch")
+    changed = []
+    if snmp_profile_id is not None:
+        profile = session.get(CredentialProfile, snmp_profile_id)
+        if profile is None or profile.kind != "snmp":
+            raise ApiError(404, "credential_profile")
+        if not profile.enabled:
+            raise ApiError(409, "credential_profile")
+        row.snmp_profile_id = profile.id
+        changed.append("snmp")
+    if ssh_profile_id is not None:
+        profile = session.get(CredentialProfile, ssh_profile_id)
+        if profile is None or profile.kind != "ssh":
+            raise ApiError(404, "credential_profile")
+        if not profile.enabled:
+            raise ApiError(409, "credential_profile")
+        row.ssh_profile_id = profile.id
+        changed.append("ssh")
+    session.flush()
+    # 改绑后立刻按档案重新解析一次，别留下指向新档案的旧快照
+    for profile_id in (snmp_profile_id, ssh_profile_id):
+        if profile_id is not None:
+            resolve_profile(session, operator=operator, profile_id=profile_id, keys=keys, now=now,
+                            ip_source=ip_source)
+    session.refresh(row)
+    _audit(session, operator, "switch.credentials", "switch", row.id, {"rebound": changed}, now, ip_source)
+    return switch_public(row, _profile_views(session))
+
+
+def _profile_views(session: Session) -> dict[int, CredentialProfile]:
+    return {int(row.id): row for row in session.scalars(select(CredentialProfile))}
+
+
 def create_switch(
     session: Session,
     *,
@@ -110,9 +537,8 @@ def create_switch(
     ip_address: str,
     vendor: str,
     model: str | None,
-    community: str | None,
-    ssh_username: str | None,
-    ssh_password: str | None,
+    snmp_profile_id: int,
+    ssh_profile_id: int | None = None,
     keys,
     now: datetime,
     ip_source: str | None = None,
@@ -120,18 +546,23 @@ def create_switch(
     if vendor != "huawei":
         raise ApiError(400, "vendor")
     require_chars("name", name)
-    if ssh_username is not None:
-        require_chars("username", ssh_username)
     if not ip_address or len(ip_address) > 50:
         raise ApiError(400, "ip_address")
+    # SNMP 是一期唯一采集主路径，不绑定等于登记一台注定采集失败的设备。见 §7.6.6
+    if snmp_profile_id is None:
+        raise ApiError(400, "snmp_profile_id")
+    profile = session.get(CredentialProfile, snmp_profile_id)
+    if profile is None or profile.kind != "snmp":
+        raise ApiError(400, "snmp_profile_id")
+    if not profile.enabled:
+        raise ApiError(409, "snmp_profile_id")
     row = Switch(
         name=name,
         ip_address=ip_address,
         vendor="huawei",
         model=model,
-        snmp_community_encrypted=encrypt(keys, community) if community else None,
-        ssh_username=ssh_username,
-        ssh_password_encrypted=encrypt(keys, ssh_password) if ssh_password else None,
+        snmp_profile_id=profile.id,
+        ssh_profile_id=ssh_profile_id,
         is_active=True,
         arp_via_cli=False,
     )
@@ -143,8 +574,106 @@ def create_switch(
         raise ApiError(409, "ip_address") from exc
     session.expunge(row)
     saved = reload(session, Switch, ip_address=ip_address)
-    _audit(session, operator, "switch.create", "switch", saved.id, {"ip_address": ip_address, "vendor": "huawei"}, now, ip_source)
-    return {"id": int(saved.id), "name": saved.name, "ip_address": saved.ip_address, "vendor": saved.vendor, "model": saved.model}
+    resolve_profile(session, operator=operator, profile_id=profile.id, keys=keys, now=now, ip_source=ip_source)
+    if ssh_profile_id is not None:
+        resolve_profile(session, operator=operator, profile_id=ssh_profile_id, keys=keys, now=now,
+                        ip_source=ip_source)
+    _audit(session, operator, "switch.create", "switch", saved.id,
+           {"ip_address": ip_address, "vendor": "huawei", "snmp_profile_id": int(profile.id)}, now, ip_source)
+    return {"id": int(saved.id), "name": saved.name, "ip_address": saved.ip_address,
+            "vendor": saved.vendor, "model": saved.model,
+            "snmp_profile_id": int(saved.snmp_profile_id or 0),
+            "ssh_profile_id": int(saved.ssh_profile_id or 0)}
+
+
+def probe_mac_source(
+    session: Session,
+    *,
+    operator: str,
+    switch_id: int,
+    keys,
+    now: datetime,
+    ip_source: str | None = None,
+) -> dict:
+    """重新探测这台设备的 MAC 采集路径，把结论落到 switches 上。见 V7 §4.3.1。
+
+    落库而不是每轮判断：采集 worker 是多副本常驻的，内存缓存会让每个副本各探一次，
+    进程重启后又回到未探测。存库则所有副本读同一行、跨重启存活、结论可追溯。
+    参照 LibreNMS 的 devices.features（§1.6）。
+
+    本函数**不结算**任何东西：不碰 miss_rounds，不刷新 last_collect_time。
+    探测不通过时保持 unknown 且**不写** mac_source_checked_at——没有结论就没有时间戳，
+    否则时间戳会让「已探测但两条路都不通」和「还没探测」看起来一样。
+    """
+    switch = session.get(Switch, switch_id)
+    if switch is None or not switch.is_active or switch.vendor != "huawei":
+        raise ApiError(404, "switch")
+
+    if not snmp_enabled():
+        # 一期不连设备。与 MacSource.walk 同一个开关，不要绕过。
+        return {
+            "switch_id": int(switch.id),
+            "mac_source": switch.mac_source or MAC_SOURCE_UNKNOWN,
+            "mac_source_checked_at": _iso(switch.mac_source_checked_at),
+            "mac_via_snmp": switch.mac_source in MAC_SOURCES_VIA_SNMP,
+            "probed": False,
+            "reason": "snmp_collect_disabled",
+        }
+
+    try:
+        source = probe(int(switch.id), _probe_credentials(keys, switch))
+    except CollectionNotReady as exc:
+        # 采样夹具没过，不连设备。结论保持 unknown，但不写成失败——
+        # 「还没能力探测」和「探测了没通过」是两件事，后者要等 §15.1 通了才会发生。
+        return {
+            "switch_id": int(switch.id),
+            "mac_source": MAC_SOURCE_UNKNOWN,
+            "mac_source_checked_at": _iso(switch.mac_source_checked_at),
+            "mac_via_snmp": False,
+            "probed": False,
+            "reason": str(exc),
+        }
+
+    if source not in MAC_SOURCES:
+        raise ApiError(502, "mac_source")
+
+    previous = switch.mac_source or MAC_SOURCE_UNKNOWN
+    switch.mac_source = source
+    switch.mac_source_checked_at = now if source != MAC_SOURCE_UNKNOWN else None
+    session.flush()
+    _audit(
+        session, operator, "switch.probe_mac_source", "switch", str(switch.id),
+        {"mac_source": {"from": previous, "to": source}}, now, ip_source,
+    )
+    return {
+        "switch_id": int(switch.id),
+        "mac_source": source,
+        "mac_source_checked_at": _iso(switch.mac_source_checked_at),
+        "mac_via_snmp": source in MAC_SOURCES_VIA_SNMP,
+        "probed": True,
+        "changed": previous != source,
+    }
+
+
+def _probe_credentials(keys, switch: Switch) -> dict:
+    """解密出这台设备的 SNMP / SSH 凭证，只在探测调用内使用，不落库、不回传。"""
+    def plain(column):
+        value = getattr(switch, column)
+        return decrypt(keys, value) if value else None
+
+    return {
+        "ip_address": switch.ip_address,
+        "snmp_version": switch.snmp_version,
+        "community": plain("snmp_community_encrypted"),
+        "v3_user": switch.snmp_v3_user,
+        "auth_protocol": switch.snmp_auth_protocol,
+        "auth_key": plain("snmp_auth_key_encrypted"),
+        "priv_protocol": switch.snmp_priv_protocol,
+        "priv_key": plain("snmp_priv_key_encrypted"),
+        "ssh_port": switch.ssh_port or 22,
+        "ssh_username": switch.ssh_username,
+        "ssh_password": plain("ssh_password_encrypted"),
+    }
 
 
 def set_port_role(
@@ -341,7 +870,19 @@ def _iso(value) -> str | None:
     return value.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def switch_public(row: Switch) -> dict:
+def _credential_state(switch: Switch, profile: CredentialProfile | None, revision) -> str:
+    """已生效 / 待生效 / 未绑定。见 §7.6.3。"""
+    if profile is None:
+        return "unbound"
+    if revision is None:
+        return "unbound"
+    return "active" if int(revision) >= int(profile.revision) else "stale"
+
+
+def switch_public(row: Switch, profiles: dict[int, CredentialProfile] | None = None) -> dict:
+    profiles = profiles or {}
+    snmp_profile = profiles.get(int(row.snmp_profile_id)) if row.snmp_profile_id else None
+    ssh_profile = profiles.get(int(row.ssh_profile_id)) if row.ssh_profile_id else None
     return {
         "id": int(row.id),
         "name": row.name,
@@ -350,13 +891,23 @@ def switch_public(row: Switch) -> dict:
         "model": row.model,
         "is_active": bool(row.is_active),
         "status": row.status,
+        "snmp_profile_id": int(row.snmp_profile_id) if row.snmp_profile_id else None,
+        "snmp_profile_name": snmp_profile.name if snmp_profile else None,
+        "ssh_profile_id": int(row.ssh_profile_id) if row.ssh_profile_id else None,
+        "ssh_profile_name": ssh_profile.name if ssh_profile else None,
+        "credential_state": _credential_state(row, snmp_profile, row.snmp_profile_revision),
+        "credential_resolved_at": _iso(row.credential_resolved_at),
+        "mac_source": row.mac_source or MAC_SOURCE_UNKNOWN,
+        "mac_source_checked_at": _iso(row.mac_source_checked_at),
+        "mac_via_snmp": row.mac_source in MAC_SOURCES_VIA_SNMP,
         "last_collect_time": _iso(row.last_collect_time),
     }
 
 
 def list_switches(session: Session) -> list[dict]:
     rows = session.scalars(select(Switch).order_by(Switch.id)).all()
-    return [switch_public(row) for row in rows]
+    profiles = _profile_views(session)
+    return [switch_public(row, profiles) for row in rows]
 
 
 def list_ports(session: Session, switch_id: int) -> list[dict]:

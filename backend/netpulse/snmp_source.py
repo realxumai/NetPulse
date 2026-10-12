@@ -1,5 +1,7 @@
 """MAC 采集口。样本通过前不连接设备，也不做 CLI 回退。"""
 
+from netpulse.checks import MAC_SOURCE_UNKNOWN
+
 
 class CollectionNotReady(Exception):
     pass
@@ -14,3 +16,20 @@ class MacSource:
 
 def cli_fallback(_text: str) -> list[dict]:
     raise CollectionNotReady("V200/V600 夹具未通过，CLI 回退关闭")
+
+
+def probe_pending(switch_id: int) -> str:
+    """这台设备当前该记的 mac_source 值。探测未实现时一律 unknown。"""
+    return MAC_SOURCE_UNKNOWN
+
+
+def probe(switch_id: int, credentials: dict) -> str:
+    """MAC 采集路径探测的真实实现，见 netpulse.mac_probe。
+
+    这里只做转发，是为了让 services 层不必知道实现细节；采集侧 MacSource.walk
+    仍然拒绝连接设备（一期不采集）。探测是否放行由调用方按
+    SNMP_COLLECT_ENABLED 决定，与 walk 是同一个开关。
+    """
+    from netpulse.mac_probe import probe as _probe
+
+    return _probe(switch_id, credentials)

@@ -4,7 +4,7 @@
 -- 交给 disql 之前把本文件转成 GBK。转码只为通过预扫描。库字符集仍是 UTF-8。
 -- 本开发实例 LENGTH_IN_CHAR 为只读且值为 0，GLOBAL_CHARSET=1（UTF-8）。
 -- 能出现汉字的 VARCHAR 按原字符容量乘 3。MAC、IP、哈希、枚举、票据号保持原宽度。
--- 空库只执行本文件。不要执行 002_legacy_fk.sql，也不要再 ADD COLUMN。
+-- 空库只执行本文件。不要执行 002_legacy_fk.sql 或 003_credentials.sql，也不要再 ADD COLUMN。
 -- 四张分区表：device_location_history、detection_events、api_idempotency、audit_logs。
 -- 主键都含时间列。api_idempotency 的业务唯一索引是 GLOBAL (client_id, idem_key)，不含 created_at。
 
@@ -15,15 +15,54 @@
 -- §15.6 若达梦拒绝这个 GLOBAL 唯一索引，则这张表不分区，按 expires_at 删除过期行。
 -- 初始分区上界是 2026-11-01。早于该时刻的行进第一分区，之后由 INTERVAL 按月自动增加。
 
--- 1. 交换机
+-- 1. 凭证档案。SNMP / SSH 预设的真相来源，见 V7 §7.6。
+-- switches 有外键引用本表，所以它必须排在 switches 之前。
+-- 加密列与 switches 上同名列口径一致。凭证明文与密文都不进列表与详情响应。
+-- 版本、auth/priv 算法枚举与必填规则见 V7 §7.6.9。算法名不建 CHECK，只建下面两条约束。
+CREATE TABLE credential_profiles (
+    id                              BIGINT IDENTITY(1,1) PRIMARY KEY,
+    name                            VARCHAR(300) NOT NULL,
+    kind                            VARCHAR(10)  NOT NULL,   -- snmp / ssh，决定另外半张表哪些列会被读
+    vendor                          VARCHAR(50)  NOT NULL,   -- 一期只接受 huawei
+    description                     VARCHAR(765),
+    snmp_version                    VARCHAR(10) DEFAULT 'v2c',   -- v1 / v2c / v3
+    snmp_community_encrypted        VARCHAR(255),               -- v3 下必须为空
+    snmp_write_community_encrypted  VARCHAR(255),               -- v3 下必须为空。空则 shutdown 走 Netmiko
+    snmp_v3_user                    VARCHAR(64),
+    snmp_auth_protocol              VARCHAR(20),                -- MD5 / SHA。不开放 PySNMP 的 SHA-2，华为不支持
+    snmp_auth_key_encrypted         VARCHAR(255),               -- 至少 8 字符
+    snmp_priv_protocol              VARCHAR(20),                -- DES / 3DES / AES-128 / AES-192 / AES-256
+    snmp_priv_key_encrypted         VARCHAR(255),               -- 至少 8 字符
+    ssh_port                        INTEGER DEFAULT 22,
+    ssh_username                    VARCHAR(150),
+    ssh_password_encrypted          VARCHAR(255),
+    enabled                         TINYINT DEFAULT 1,       -- 软删除。仍被引用时拒绝停用
+    revision                        INTEGER DEFAULT 1,       -- 内容变更 +1
+    created_by                      VARCHAR(150),
+    updated_by                      VARCHAR(150),
+    created_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT uq_credential_profile_name UNIQUE (name),
+    CONSTRAINT ck_credential_profile_kind CHECK (kind IN ('snmp', 'ssh')),
+    -- 安全级别由 auth / priv 两列推导，不另存列。USM 规定 priv 必须与 auth 同时存在，见 V7 §7.6.9.2
+    CONSTRAINT ck_credential_profile_snmp CHECK (
+        snmp_priv_protocol IS NULL OR snmp_auth_protocol IS NOT NULL
+    )
+);
+CREATE INDEX ix_credential_profile_kind ON credential_profiles(kind, enabled);
+
+-- 2. 交换机。snmp_profile_id / ssh_profile_id 引用凭证档案。
+-- 档案不可物理删除，故用 RESTRICT；即使有人绕过应用层 DROP 档案，也不会留下悬空引用。
 CREATE TABLE switches (
     id                              BIGINT IDENTITY(1,1) PRIMARY KEY,
     name                            VARCHAR(300) NOT NULL,
     ip_address                      VARCHAR(50)  NOT NULL UNIQUE,
     vendor                          VARCHAR(50),
     "model"                         VARCHAR(100),
+    snmp_profile_id                 BIGINT REFERENCES credential_profiles(id) ON DELETE RESTRICT,
+    ssh_profile_id                  BIGINT REFERENCES credential_profiles(id) ON DELETE RESTRICT,
     snmp_version                    VARCHAR(10) DEFAULT 'v2c',
-    snmp_community_encrypted        VARCHAR(255),
+    snmp_community_encrypted        VARCHAR(255),     -- 解析快照，不是真相，见 V7 §7.6
     snmp_write_community_encrypted  VARCHAR(255),
     snmp_v3_user                    VARCHAR(64),
     snmp_auth_protocol              VARCHAR(20),
@@ -33,16 +72,23 @@ CREATE TABLE switches (
     ssh_port                        INTEGER DEFAULT 22,
     ssh_username                    VARCHAR(150),
     ssh_password_encrypted          VARCHAR(255),
+    snmp_profile_revision           INTEGER,          -- 低于档案 revision 即待生效
+    ssh_profile_revision            INTEGER,
+    credential_resolved_at          TIMESTAMP,
     status                          VARCHAR(20) DEFAULT 'online',
     is_active                       TINYINT DEFAULT 1,
     arp_via_cli                     TINYINT DEFAULT 0,
+    -- MAC 采集路径，一次探测后落库，不由请求体直填。默认 unknown 而非 snmp，见 V7 §4.3.1
+    mac_source                      VARCHAR(10) DEFAULT 'unknown',  -- unknown/snmp/snmp_l2mam/cli
+    mac_source_checked_at           TIMESTAMP,
     last_collect_time               TIMESTAMP,
     last_backup_time                TIMESTAMP,
     created_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT ck_switches_mac_source CHECK (mac_source IN ('unknown', 'snmp', 'snmp_l2mam', 'cli'))
 );
 
--- 2. 用户。role 列保留，但不再参与鉴权。
+-- 3. 用户。role 列保留，但不再参与鉴权。
 CREATE TABLE users (
     id             BIGINT IDENTITY(1,1) PRIMARY KEY,
     username       VARCHAR(150) NOT NULL UNIQUE,
@@ -52,7 +98,7 @@ CREATE TABLE users (
     created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 3. 端口。native_vlan 与 allowed_vlans 只由采集回写。
+-- 4. 端口。native_vlan 与 allowed_vlans 只由采集回写。
 CREATE TABLE switch_ports (
     id                    BIGINT IDENTITY(1,1) PRIMARY KEY,
     switch_id             BIGINT NOT NULL REFERENCES switches(id) ON DELETE CASCADE,
@@ -80,7 +126,7 @@ CREATE TABLE switch_ports (
 );
 CREATE INDEX ix_port_role ON switch_ports(role);
 
--- 4. 某台 L3 上有哪些 SVI。网关判断和 §二十一 的终点只用这张表。
+-- 5. 某台 L3 上有哪些 SVI。网关判断和 §二十一 的终点只用这张表。
 CREATE TABLE switch_svis (
     id           BIGINT IDENTITY(1,1) PRIMARY KEY,
     switch_id    BIGINT NOT NULL REFERENCES switches(id) ON DELETE CASCADE,
@@ -89,7 +135,7 @@ CREATE TABLE switch_svis (
     CONSTRAINT uq_switch_svi UNIQUE (switch_id, vlan_id)
 );
 
--- 5. 端口配置快照。RESTRICT：误执行 DELETE 时不能把回滚数据级联掉。
+-- 6. 端口配置快照。RESTRICT：误执行 DELETE 时不能把回滚数据级联掉。
 CREATE TABLE port_config_snapshots (
     id             BIGINT IDENTITY(1,1) PRIMARY KEY,
     switch_id      BIGINT NOT NULL REFERENCES switches(id) ON DELETE RESTRICT,
@@ -109,7 +155,7 @@ CREATE TABLE port_config_snapshots (
 CREATE INDEX ix_snapshot_port_time
     ON port_config_snapshots(switch_id, port_ifindex, created_at);
 
--- 6. 白名单
+-- 7. 白名单
 CREATE TABLE whitelists (
     id                 BIGINT IDENTITY(1,1) PRIMARY KEY,
     mac_address        VARCHAR(17) NOT NULL UNIQUE,
@@ -128,7 +174,7 @@ CREATE TABLE whitelists (
 );
 CREATE INDEX ix_wl_ticket ON whitelists(approval_ticket_id);
 
--- 7. 白名单端口绑定
+-- 8. 白名单端口绑定
 CREATE TABLE whitelist_bindings (
     id            BIGINT IDENTITY(1,1) PRIMARY KEY,
     whitelist_id  BIGINT NOT NULL REFERENCES whitelists(id) ON DELETE CASCADE,
@@ -139,7 +185,7 @@ CREATE TABLE whitelist_bindings (
     CONSTRAINT uq_wl_binding UNIQUE (whitelist_id, switch_id, port_ifindex)
 );
 
--- 8. 终端台账
+-- 9. 终端台账
 CREATE TABLE device_ledger (
     id                    BIGINT IDENTITY(1,1) PRIMARY KEY,
     mac_address           VARCHAR(17) NOT NULL UNIQUE,
@@ -164,7 +210,7 @@ CREATE TABLE device_ledger (
 CREATE INDEX ix_device_ip   ON device_ledger(ip_address);
 CREATE INDEX ix_device_seen ON device_ledger(last_seen);
 
--- 9. 位置历史。主键含 changed_at，满足分区键必须进入主键。
+-- 10. 位置历史。主键含 changed_at，满足分区键必须进入主键。
 CREATE TABLE device_location_history (
     id            BIGINT IDENTITY(1,1) NOT NULL,
     mac_address   VARCHAR(17) NOT NULL,
@@ -183,7 +229,7 @@ INTERVAL (NUMTOYMINTERVAL(1, 'MONTH'))
 );
 CREATE INDEX ix_dlh_mac_time ON device_location_history(mac_address, changed_at);
 
--- 10. 检测事件。主键含 created_at。
+-- 11. 检测事件。主键含 created_at。
 CREATE TABLE detection_events (
     id              BIGINT IDENTITY(1,1) NOT NULL,
     event_type      VARCHAR(30) NOT NULL,
@@ -209,7 +255,7 @@ INTERVAL (NUMTOYMINTERVAL(1, 'MONTH'))
 CREATE INDEX ix_event_time_type ON detection_events(created_at, event_type);
 CREATE INDEX ix_event_mac ON detection_events(mac_address) GLOBAL;
 
--- 11. 策略。禁用时 scope_key 必须为 NULL。达梦 UNIQUE 要允许多个 NULL。
+-- 12. 策略。禁用时 scope_key 必须为 NULL。达梦 UNIQUE 要允许多个 NULL。
 CREATE TABLE block_policies (
     id                      BIGINT IDENTITY(1,1) PRIMARY KEY,
     name                    VARCHAR(300) NOT NULL,
@@ -230,7 +276,7 @@ CREATE TABLE block_policies (
     )
 );
 
--- 12. 阻断记录
+-- 13. 阻断记录
 CREATE TABLE block_records (
     id                BIGINT IDENTITY(1,1) PRIMARY KEY,
     policy_id         BIGINT REFERENCES block_policies(id) ON DELETE SET NULL,
@@ -254,7 +300,7 @@ CREATE TABLE block_records (
 CREATE INDEX ix_block_time ON block_records(created_at);
 CREATE INDEX ix_block_port ON block_records(switch_id, port_ifindex);
 
--- 13. LLDP 邻居。按 switch_id 在同一事务里替换。
+-- 14. LLDP 邻居。按 switch_id 在同一事务里替换。
 CREATE TABLE lldp_neighbors (
     id                  BIGINT IDENTITY(1,1) PRIMARY KEY,
     switch_id           BIGINT NOT NULL REFERENCES switches(id) ON DELETE CASCADE,
@@ -268,7 +314,7 @@ CREATE TABLE lldp_neighbors (
 );
 CREATE INDEX ix_lldp_switch_time ON lldp_neighbors(switch_id, collected_at);
 
--- 14–17. RBAC
+-- 15–18. RBAC
 CREATE TABLE roles (
     id          BIGINT IDENTITY(1,1) PRIMARY KEY,
     code        VARCHAR(32) NOT NULL UNIQUE,
@@ -293,14 +339,14 @@ CREATE TABLE role_permissions (
     CONSTRAINT uq_role_perm UNIQUE (role_id, permission_id)
 );
 
--- 18. 调用方主体。client_name 唯一，Token 只引用它。
+-- 19. 调用方主体。client_name 唯一，Token 只引用它。
 CREATE TABLE api_clients (
     id           BIGINT IDENTITY(1,1) PRIMARY KEY,
     client_name  VARCHAR(64) NOT NULL UNIQUE,
     created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 19. Token。身份是 client_id，没有 client_name 列。
+-- 20. Token。身份是 client_id，没有 client_name 列。
 CREATE TABLE api_tokens (
     id                      BIGINT IDENTITY(1,1) PRIMARY KEY,
     token_hash              VARCHAR(128) NOT NULL UNIQUE,
@@ -313,7 +359,7 @@ CREATE TABLE api_tokens (
     created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 20. 幂等。op_state 只给 §二十一。
+-- 21. 幂等。op_state 只给 §二十一。
 -- 主键含 created_at。业务唯一仍是 (client_id, idem_key)，不把 created_at 加进该索引。
 CREATE TABLE api_idempotency (
     id                    BIGINT IDENTITY(1,1) NOT NULL,
@@ -334,7 +380,7 @@ INTERVAL (NUMTOYMINTERVAL(1, 'MONTH'))
 );
 CREATE UNIQUE INDEX uq_idem ON api_idempotency(client_id, idem_key) GLOBAL;
 
--- 21. 审计。主键含 created_at。
+-- 22. 审计。主键含 created_at。
 CREATE TABLE audit_logs (
     id           BIGINT IDENTITY(1,1) NOT NULL,
     username     VARCHAR(150),
@@ -354,7 +400,7 @@ INTERVAL (NUMTOYMINTERVAL(1, 'MONTH'))
 CREATE INDEX ix_audit_time ON audit_logs(created_at);
 CREATE INDEX ix_audit_user ON audit_logs(username) GLOBAL;
 
--- 22. 配置备份。RESTRICT，避免误删交换机时级联掉备份。
+-- 23. 配置备份。RESTRICT，避免误删交换机时级联掉备份。
 CREATE TABLE config_backups (
     id          BIGINT IDENTITY(1,1) PRIMARY KEY,
     switch_id   BIGINT NOT NULL REFERENCES switches(id) ON DELETE RESTRICT,
@@ -365,7 +411,7 @@ CREATE TABLE config_backups (
 );
 CREATE INDEX ix_backup_time ON config_backups(created_at);
 
--- 23. 告警通道
+-- 24. 告警通道
 CREATE TABLE alert_channels (
     id            BIGINT IDENTITY(1,1) PRIMARY KEY,
     name          VARCHAR(192) NOT NULL,
@@ -375,7 +421,7 @@ CREATE TABLE alert_channels (
     created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
--- 24. 任务运行。RESTRICT。
+-- 25. 任务运行。RESTRICT。
 CREATE TABLE task_runs (
     id          BIGINT IDENTITY(1,1) PRIMARY KEY,
     task_name   VARCHAR(100) NOT NULL,
@@ -387,7 +433,7 @@ CREATE TABLE task_runs (
 );
 CREATE INDEX ix_task_name_time ON task_runs(task_name, started_at);
 
--- 25. 软删除留痕。不引用 switches，避免和「禁止 DELETE」互相卡住。
+-- 26. 软删除留痕。不引用 switches，避免和「禁止 DELETE」互相卡住。
 CREATE TABLE switches_deleted_log (
     id          BIGINT IDENTITY(1,1) PRIMARY KEY,
     switch_id   BIGINT,
