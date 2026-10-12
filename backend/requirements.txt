@@ -1,4 +1,4 @@
-# 直接依赖，版本锁定于 2026-10-11。传递依赖的轮子在 ../vendor/wheels。
+# 直接依赖，版本锁定于 2026-10-12。传递依赖的轮子在 ../vendor/wheels。
 # 离线安装（在 backend 目录）：
 #   python -m pip install --no-index --find-links=../vendor/wheels -r requirements.txt
 # PySNMP 用 lextudio 维护的 pysnmp，不用 pysnmplib，也不用已废弃的 pysnmp-lextudio。
@@ -9,6 +9,12 @@ uvicorn==0.54.0
 sqlalchemy==2.1.4
 pysnmp==7.1.30
 netmiko==4.8.0
+# paramiko 锁 3.5.1，不锁最新版。现场华为 V200R010 的 SSH 服务端只提供
+# diffie-hellman-group-exchange-sha1 与 diffie-hellman-group14-sha1，paramiko 4.x / 5.x
+# 的 KEX 表与它交集为空，CLI 回退、配置备份、isolate_vlan、§二十一 全部不可用。
+# netmiko 4.8.0 的依赖声明是 paramiko>=3.5.1（>=4.0 只挂在 par4 extra 上），降级合法。
+# 已在真机上实测连通。安全交代见 V7 §16。
+paramiko==3.5.1
 ntc-templates==9.3.0
 celery[redis]==5.6.3
 # kombu 5.6 要求 redis>=4.5.2,<6.5，不能用 8.x。
