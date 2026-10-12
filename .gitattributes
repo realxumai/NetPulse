@@ -1,0 +1,26 @@
+# 仓库统一以 LF 存储、以 LF 检出。
+#
+# 为什么必须写这一份：项目在 Windows 上开发，而 core.autocrlf 既可能是 false
+# 也可能被改成 true，且**仓库里存的一律是 LF**。没有 .gitattributes 时，任何工具
+# （编辑器、PowerShell 的 WriteAllLines、某些 IDE）整块改写一个文件都会把行尾
+# 从 LF 翻成 CRLF，git 于是认为整份文件都变了。
+#
+# 实际踩过：2026-10-12 改 V7 与两份 SQL 时，001_schema.sql / V7.md / CHANGELOG.md
+# 三个文件被整体转成 CRLF，diff 从真实的 ~250 行膨胀到 4884 行插入 / 2508 行删除，
+# 评审等于失效。行尾符本身没有信息，不该混进业务 diff 里。
+* text=auto eol=lf
+
+# 二进制，明确不做行尾转换也不做文本比对。
+# .whl 必须留着——AGENTS.md 要求锁定版本的轮子随仓库走，离线安装要用。
+*.whl     binary
+vendor/wheels/** binary
+*.png     binary
+*.jpg     binary
+*.pdf     binary
+*.ico     binary
+*.zip     binary
+
+# 厂商 MIB 原文按下载时的字节原样存，**不参与行尾规范化**。
+# 上面的 * text=auto 会把 CRLF 归一成 LF，那样虽然 pysnmp 照样解析得了，
+# 但 README 里写的「这里只放原文，一个字都不改」就不成立了。取证要能验。
+vendor/mibs/** -text
