@@ -30,6 +30,15 @@
 - 每个子目录放一份 `NOTES.md`，写清验证目的、设备型号/版本、结论、**是否已回写到 V7**。
 - **结论必须回写**：若验证发现与 V7 冲突（如 §九 的 `device_type` 或 MIB 叶名有误、§15.2 的 `T_snmp`、§十五 的 PoC 结论），必须更新 V7 并记入 `CHANGELOG.md`，不能只留在 `test/`——这里的内容随时可清理。
 - 敏感信息（真机 IP、community、口令、Token）一律用占位符。
+- **MAC 地址不在脱敏范围内，不要脱敏。** 本产品以 MAC 为核心识别键，夹具里的 MAC 是复核
+  ntc-templates 解析、比对 SNMP↔CLI 两侧采集的唯一依据；抹掉就等于把证据变成不可复现的结论。
+  2026-10-12 复查时发现 `snmp_raw_trimmed.json` / `snmp_summary.json` 里 42 条 ARP MAC 是
+  6 字节原始值（形态 `m?<ç\x86ª\x86\x80`），**已确认保持原样是有意决定，不是遗漏**。
+  准确成因：`collect_snmp.py:311` 的 ARP 分支**也调了 `token()`**，但入参是 PySNMP 的 latin-1
+  字节串而非冒号分隔的十六进制，于是落到 `token()` 里 `len(parts) != 6` 的兜底分支——
+  **兜底返回的是 `"m?" + clean[:8]`（原文前 8 字符），不是哈希**。同理，**端口描述里的员工姓名
+  也不脱敏**。详见 `CHANGELOG.md` 与 `test/2026-10-12-device-verify/NOTES.md` §17。
+- 复查脱敏时如果只看到「MAC 是原始值」就当成缺陷上报，属于重复劳动——**先查本条**。
 - 可随时清理，清理前确认结论已回写。
 
 ## 变更日志维护（必须遵守）
@@ -52,6 +61,20 @@
 
 **保持 V3、V4、V5、V6 冻结。** 所有变更写入 V7，包括对既有章节的修订。
 
+## 方案计划前先查开源参照（必须遵守）
+
+**任何新功能、或对既有设计做改动，在动笔写方案之前，先去 V7 §1.6 表里列出的开源产品查一遍有无可直接参照的内容。** 这条不是建议，是前置步骤：没查就写出来的方案，后面很难说清"为什么不是照抄它"。
+
+- **查哪些项目**：V7 §1.6 表中列出的全部，包括 PySNMP、Netmiko、Celery + Redis、Netdisco 与 `SNMP::Info`、netdisco-mibs、PacketFence、FreeNAC、ntc-templates、Oxidized、NetBox、ntopng。该表是唯一入口——发现该表没有但功能相关的成熟项目，按同一口径补进 §1.6。
+- **查完要落到 §1.6 的哪一列**：`直接依赖`、`只借用语义，不拷贝源码`、或 `不采用`。三选一，不允许含糊过去。
+- **必须写具体做法，不写空话。** "参考了 NetBox 的模型设计"这种句子没有信息量。要写清楚**它具体怎么做**——用了哪个模块、哪个 MIB 叶、哪个命令序列、字段怎么组织、优先级怎么排，以及我们取哪一部分、不取哪一部分。凭证档案那一节就是照这个标准写的：Oxidized 的 `vars` / `vars_map` 分层与 GPG 加密 source、NetBox 核心不存设备凭证、ntopng 每台各存一份加默认值预填——三条都是查出来的具体做法，其中两条直接改变了设计。
+- **必须核实，不许凭印象。** 这一点有现成教训：写凭证档案时预设 ntopng 采用"引用式档案"，实际查下来它是每台设备各存一份 SNMP 读/写 community 与 v3 九字段，另有 Preferences 默认值预填。预设错了，后面的设计理由就整段作废。**优先读一手材料**：本仓库 `backend/.venv` 里锁定版本的源码 > 项目官方命令参考 / 官方文档 > 官方文档站 > 二手文章。
+- **通用库的枚举不等于设备支持的枚举。** 查 PySNMP 有什么算法不等于华为能用什么——两者的差集要在方案里显式写出来并取交集（V7 §7.6.9 就是这条的实例）。凡是把"库支持"直接当"可选"的选项，都要停一下。
+- **查了但结论不确定的，不要猜。** 写明候选与各自的适用条件，把实测挂到 §十五 的某一项，实测前不得写成确定值（`AES-192` / `AES-256` 的 OID 族即是此例）。
+- **查不到也要留痕。** 明确写"已查过 §1.6 全部项目，没有现成做法，本节为自写"，并给出自写理由。**没有这一条，"没查"和"查了没有"就分不出来了。**
+- **许可边界照 §1.6 执行。** GPL 项目（PacketFence GPL-2.0、ntopng GPL-3.0）与维护模式项目（FreeNAC）只读文档、借语义，不作依赖、不拷源码、不放仓库。与 PacketFence 同样处理。
+- **结论回写 V7 对应章节并记 `CHANGELOG.md`**，理由与"不采用某项目的原因"都要写。参照实现的事实会过期，写进文档才不会随记忆散失。
+
 ## 不可回退的约束（must）
 
 以下每一条的存在，都是因为缺失它会让产品出问题（审计过程见 V6 §1.1、§1.2 与 §1.4；复用边界见 V7 §1.6）。任何触及检测、阻断或数据模型的改动都必须保持这些约束：
@@ -68,9 +91,9 @@
 - **MAC 地址在所有入口统一归一化为小写冒号格式**（`aa:bb:cc:dd:ee:ff`）。示例中出现的 `AA-BB-CC-DD-EE-FF` 必须在入库前归一化。
 - **端口双字段存储** —— `port_ifindex`（定位用）与 `port_name`（展示用）。绑定与阻断都以 ifIndex 为准。各厂商命名不同（`Gi0/5` / `GigabitEthernet0/5` / `GE0/0/5`）。
 - **调用方传入的身份不可信。** `operator` 与 `client_id` 必须取自 API Token 及其所属 `api_clients`，绝不能取自请求体。写接口以 `approval_ticket_id` / `ticket_id` 作为幂等键，分区键是 `client_id`（V6-P1-2）。
-- **凭证必须加密存储。** V3 中明文的 `snmp_community` 列是已列明的缺陷，不要重新引入任何明文凭证字段。
+- **凭证必须加密存储，且只有一个真相。** V3 中明文的 `snmp_community` 列是已列明的缺陷，不要重新引入任何明文凭证字段。SNMP 与 SSH 凭证的真相来源是 `credential_profiles`（V7 §7.6），`switches` 只存 `snmp_profile_id` / `ssh_profile_id` 两个引用；`switches` 上原有的 `*_encrypted` 列降级为**解析快照**，由服务端在登记、改绑或显式 resolve 时写入，**任何路径都不接受请求体直填**。改档案 `revision + 1` 但**不自动改设备**——一次编辑不可能让 200 台同时换密码，做成自动生效只会表现为全网采集失败。轮换顺序固定为：先改设备 → 再改档案 → 再 resolve。被引用的档案拒绝停用（`409`），档案只停用不删除。列表与详情接口永不返回凭证明文或密文，只回 `has_*` 布尔。**算法枚举取「PySNMP 支持」与「华为 VRP 支持」的交集，不要把库的枚举照抄给界面**（V7 §7.6.9）：auth 只有 `MD5` / `SHA`，priv 只有 `DES` / `3DES` / `AES-128` / `AES-192` / `AES-256`。安全级别由 auth/priv 组合推导，不单独存列。`v3` 下写 community 必须为空。`AES-192` / `AES-256` 的 OID 族在 §15.1 实测前没有定论，不得写成确定值。
 - **开发库是达梦 DM8。** ORM 只使用标准 SQLAlchemy 类型，不使用 `JSONB`、UUID 列或数组，也不把模型写成达梦方言类型。建表语句以 V7 §7.4 为准。以后换库只改建表语句，不改模型。这台实例的 `LENGTH_IN_CHAR` 是只读 0，人可读字段的 `VARCHAR` 已按字符容量乘 3。不要把 `dm.ini` 改成 `LENGTH_IN_CHAR=1`，也不要为此重启达梦。
-- **一期不连接设备。** `SNMP_COLLECT_ENABLED` 默认关闭。即使打开，`MacSource.walk` 仍拒绝，不能把没有交换机写成采集失败。CLI 回退保持关闭。`COLLECT_REPLICAS` 写在 Redis 键 `netpulse:COLLECT_REPLICAS`，不新增第 26 张表。向导预览不写这个键。应用不挂载 Docker socket。`docker-compose.redis.yml` 只提供 Redis。
+- **一期不连接设备。** `SNMP_COLLECT_ENABLED` 默认关闭。即使打开，`MacSource.walk` 仍拒绝，不能把没有交换机写成采集失败。CLI 回退保持关闭。`COLLECT_REPLICAS` 写在 Redis 键 `netpulse:COLLECT_REPLICAS`，不新增表（§7.2 的第 26 张是 `credential_profiles`，与本条无关）。向导预览不写这个键。应用不挂载 Docker socket。`docker-compose.redis.yml` 只提供 Redis。
 - **协议栈和队列不自写。** SNMP 只用锁定版本的 PySNMP，SSH 只用锁定版本的 Netmiko，任务只用 Celery。MAC / ARP / LLDP 的默认路径是标准 MIB，叶名对照 `SNMP::Info`。禁止把 PacketFence 或 FreeNAC 的源码放进仓库；FreeNAC 不作为参考实现。禁止调用 Netmiko `save_config()`。
 - **第一版只适配华为 VRP。** 只调度 `vendor=huawei`。思科、H3C、锐捷、中兴是 TODO，不写驱动、不采集、不阻断、不改 trunk。路径上出现非华为交换机，trunk apply 整单拒绝。海康摄像头不登录。
 - **华为 VRP 的 CLI 回退只用锁定版本的 ntc-templates。** MAC 模板是 `huawei_vrp_display_mac-address`。该固件的现场样本未通过前，不得让该型号走 CLI 回退。解析失败或条目没有端口时，本轮记失败，不用残表结算。不要把这套模板用于华为以外的设备。LLDP 第一版只有 SNMP。walk 成功且 0 行记成功空表；失败不加 `K_i`，不编造 `display lldp`。SNMP 主路径只 walk 基础 community 上的 `dot1qTpFdbPort`（索引含 `dot1qFdbId`）。`dot1dTpFdbPort` 不采 MAC。`hwL2IfPortIfIndex` 在 Q-BRIDGE 有行时也要用来做端口映射。`community@vlan` 为空不能单独触发 CLI。

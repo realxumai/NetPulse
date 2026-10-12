@@ -10,6 +10,84 @@
 
 ## [未发布]
 
+### 现场验证回写：真机 S5720-52P-LI-AC（2026-10-12）
+
+- **15:14:33** 新增 V7 §4.3.1「采集路径按型号分叉」：`switches` 增 `mac_source`（`unknown`/`snmp`/`cli`）与 `mac_source_checked_at`，一次探测后落库，不在每轮重判。**为什么落库**：采集 worker 多副本常驻，内存缓存会让每个副本各探一次、进程重启后又回到未探测；存库则所有副本读同一行、跨重启存活、结论可追溯。参照 LibreNMS 的 `devices.features`，已按 AGENTS.md 口径补进 §1.6（GPL-3.0，不作依赖、不拷贝源码，只借语义）。**默认必须是 `unknown` 不能是 `snmp`**：预设为 `snmp` 会让未探测的设备在 V200R010 上拿到一次「成功但 0 行」，被 §4.3 的空表语义当成「这台交换机没有 MAC」，再按 §4.5 把在线终端静默打成离线。
+- **15:14:33** **撤销上一轮「FDB 读不到是 SNMPv3 VACM 视图未放行」的结论。** 根因是取证前提错误：当时拿 ARP 表里的 MAC 去查 VLAN 241/300，而那些是设备自身 SVI 的 MAC，本来就不该出现在 FDB 里。SSH 打通后用真实 FDB 条目重查：设备 `dot1qTpFdbPort` / `dot1dTpFdbPort` 恒 0 行，但 `display mac-address` 有 28 条；设备侧 `snmp-agent mib-view included HWview internet` 的掩码 `F0` 已覆盖 `1.3.6.1.2.1` 整棵树；整棵 `1.3.6.1.2.1.17` 枚举可见 `GETNEXT(1.3.6.1.2.1.17.5.1.4)` 直接跳过该子树，而同子树的 `dot1dBasePortTable`（45 行）与 `dot1qVlanTable`（4094 行）正常。**结论：V200R010 固件未通过 SNMP 提供这两张表，不是 VACM，放行视图无用。** 不撤销 V7 原有约束，只是把 §15.1 的状态从「阻塞待查」改成「该固件主路径不通过，走 CLI 回退」。
+- **15:14:33** V7 §1.6 把 `paramiko` 锁定版本从隐含的最新版改为显式 **`paramiko==3.5.1`**，`vendor/wheels` 同步换轮子（离线安装已验证可解析）。**原因**：现场 V200R010 只提供 `diffie-hellman-group-exchange-sha1` 与 `diffie-hellman-group14-sha1`，paramiko 4.x / 5.x 的 KEX 表与设备**交集为空**，调算法列表无效，CLI 回退、配置备份、`isolate_vlan`、§二十一 全部不可用；netmiko 4.8.0 的依赖声明是 `paramiko>=3.5.1`（`>=4.0` 只挂 `par4` extra），降级合法。已在真机实测连通。安全交代见 §十六。
+- **15:14:33** V7 §9 新增「SSH 算法前置条件」与纳管时的 KEX 预检，并写明**不以 `ssh server key-exchange` 为解法**：华为公开的命令参考覆盖的是 V200R024 及以后，V200R010 是否支持未经验证，现场也禁止改设备配置。**为什么强调前置**：KEX 协商失败发生在登录之前，报错不像「口令错了」，排查方向容易指错。
+- **15:14:33** V7 §5.5 预检第 1、2 条改为**按 VLAN 定点 GET**（`dot1qVlanStaticName.<vid>` / `dot1qVlanStaticEgressPorts.<vid>`），禁止 walk 整张 VLAN 表。**原因**：实测 `dot1qVlanStaticName` 走一遍 78.71 秒、`dot1qVlanStaticEgressPort` 65–67 秒，都是 4094 行，按 `PRECHECK_TTL = 1 小时` × 200 台算 per-host 锁占用 200 × 70s ≈ 3.9 小时/小时，不可接受；定点 GET < 1 秒。同时写死一条约束：**采集路径不读 `dot1qVlanTable`**，防止以后有人为「补 VLAN 名称」把整表 walk 加回采集路径。§2.5 与 §10.2 同步注明 `T_snmp` / `Load` 不含该表。
+- **15:14:33** V7 §5.5 补一条实测结论：**不能靠 `dot1qVlanStaticName` 是否为空判断 VLAN 是否存在**——这台设备「名字为空」和「VLAN 不存在」是同一种表现，判断依据只能是定点 GET 是否报 `noSuchInstance`。
+- **15:14:33** 更正 V7 §7.6.9.5 的一处规格错误：原文写「RFC 7860 用 `1.3.6.1.6.3.10.1.2.5` / `.2.6`」是**错的**。`snmpPrivProtocols` 在 IANA 注册下只有 4 个子节点（`.1` noPriv / `.2` DES / `.3` 3DES / `.4` AES-128），**没有 `.5` 与 `.6`**；RFC 7860 的标题是 *HMAC-SHA-2 Authentication Protocols in USM for SNMPv3*，定义的是 **auth** 一侧（挂 `snmpAuthProtocols`，该注册点 7 个子节点），与 priv 无关。AES-128 有标准 OID 是因为 RFC 3826 专门为它申请了注册点，AES-192 / AES-256 从未进过标准注册点，只能落在企业号（Blumenthal）那一族。§15.1 的实测项同步改为只试企业号族。**为什么必须更正**：写标准 OID 会让人以为有标准可依，实测时会先去试不存在的 `.2.5`。
+- **15:14:33** V7 §4.4 补「接入层但兼做本 VLAN 网关」这一类，并写明**不能用设备角色或命名判断有无 SVI**，判据只能是实际读到的 `switch_svis`。**原因**：现场这台设备装在配线间、52 个 GE 接入口，却带 `Vlanif241` / `Vlanif300` 两个 SVI，ARP 表 42 条。原表第一行「纯 L2 接入 ARP 为空」在这台设备上不成立。同节补第二个反例：FDB 里有 VLAN 189/190 共 28 条而本机无对应 SVI，说明「FDB 里有、ARP 里没有」是正常状态，`l3_reverse` 匹配失败不应当成采集异常。
+- **15:14:33** V7 §16 新增两条：SSH 库版本的安全交代（Terrapin 只影响 3.4.0 之前，3.5.1 不受影响；CVE-2026-44405 是 CVSS 2.3 的 Low 项且只针对 RSA 密钥签名，本方案走口令认证不触发），以及「锁 3.5.1 不等于放开旧算法」——KEX 白名单强算法在前，显式禁用 `ssh-dss` 与 `diffie-hellman-group1-sha1`。
+- **15:14:33** V7 §16 与 §十八 新增「端口描述带个人信息」：现场 `ifAlias` 有 **10 条非空描述、内容是员工姓名拼音**，其中 7 条在 up 口上。采集 `ifDescr` / `ifAlias` 一定会收进 `switch_ports.description`，因此与台账里的姓名/IP/MAC 同属个人信息，走同样的最小化采集、访问控制与保留期限。**同时写明端口描述不能作为端口归属判据**，只认人工标注的 `role`。**为什么重要**：原方案只把终端台账列为个人信息，漏了设备侧的配置文本，而这一路是自动采集的、不经人工确认。
+- **15:14:33** V7 §十八 新增三条遗留：固件升级后不会自动重探 `mac_source`（缺 `sysDescr` 快照，先靠人工按钮）；`display mac-address statistics` 在 V200R010 上不存在；`ifIndex 52` 对应 `GigabitEthernet0/0/48`，**ifIndex 与端口号不是一回事**。同时改写「没有连过任何真交换机」这句——现在连过，只读，写入类动作仍未验证。
+- **15:14:33** V7 §15.1 状态表化：SNMP 主路径**不通过（针对该固件）**、V200 CLI 样本**已取得**、ntc-templates 模板解析**未通过**（本轮取数用的是临时正则不是模板，不能声称通过）、V600 样本未取、`T_snmp` **未取得**（该设备 SNMP 侧 FDB 恒空，拿不到非空样本，须换一台 SNMP 侧 FDB 有行的设备补测）。**§15.1 不解除 go/no-go**，但 SSH 已打通，CLI 侧验证不再受阻断，可立即补做。
+- **15:14:33** 代码落地：`models.py`（2 列 + CHECK 约束）、`checks.py`（`MAC_SOURCES`、`SSH_KEX_ALGORITHMS`、`SSH_DISABLED_ALGORITHMS`）、`snmp_source.py`（`probe` / `probe_pending`，与 `MacSource.walk` 共用「不连设备」前提）、`services.py`（`probe_mac_source`，不结算、不碰 `miss_rounds`、不刷 `last_collect_time`，探测不通过就不写时间戳）、`httpapi.py`（`POST /api/v1/switches/{id}/probe-mac-source`）、`sql/dm8/004_mac_source.sql`（增量脚本，已在开发库执行并核查）、`frontend/static/`（台账页「MAC 来源」只读标签 + 「重新探测」按钮，提示条把内部原因码翻成人话）。
+- **15:14:33** 测试 46 → 58 项，连跑三次稳定；接口直驱 11 项、无头 Chrome + CDP 纯 DOM 交互 11 项全过。
+
+- **17:19:59** 前端补一处**由本轮引入的显示缺陷**：`mac_source_checked_at` 之前恒为 `null`，模板里直接印出来无所谓；探测跑通后它第一次有值，页面就露出原始 ISO 串 `2026-10-12T09:12:07Z`。新增 `fmtTime()`（`app.js`）转成本地时区的 `MM-DD HH:mm:ss`，`mac_source` 与 `last_collect_time` 两处共用；`null` / 非法值一律回 `—` 而不是 `Invalid Date`。顺带把 `v-if` 的守卫从 `mac_source !== 'unknown'` 收紧为 `mac_source && mac_source !== 'unknown'`——原写法在 `mac_source` 为 `null` 时会渲染出一个只有时间的孤零零单元格。**为什么要现在改**：这不是旧账，是本轮把值填上之后才暴露的，不改就等于本轮交付了一个脏界面。
+- **17:19:59** **CDP 验证从 11 项扩到 17 项，重点补的是「逐行标签与接口取值一一对应」。** 原断言只验「有未探测」，这在三台都 `unknown` 的时代够用；三级化之后不够了——**模板里少写一个 `v-else-if` 只会让那一行空白，集合里恰好有那个取值时最容易被当成「渲染正常」漏过去**。现在的断言是：拉接口原始 `mac_source`，按行序与 DOM 单元格首行文本逐个比对，映射表 `unknown→未探测 / snmp→SNMP 标准 / snmp_l2mam→SNMP 私有MIB / cli→CLI`，任一行对不上就报出 id、取值与期望；另加「无空单元格」「页面不出现原始枚举值 `snmp_l2mam`」。实测 8 台设备 17/17 通过。
+- **17:19:59** **接口验证脚本 `check_api_after_l2mam.py` 覆盖的不只是取值**：派生位 `mac_via_snmp` 与枚举自洽（`unknown`/`cli` 为假，`snmp`/`snmp_l2mam` 为真，逐台验）、**返回里不含任何凭证明文或密文字段**、已探测的必须有 `checked_at`、**未探测的必须没有** `checked_at`（探测没通过就不刷时间，否则会让人以为探测过了）。实测 8 台全部满足，分布 `cli=1 / snmp_l2mam=2 / unknown=5`。
+- **17:19:59** 验证用的登录账号走一次性用户 `l2mam-verify`（`make_verify_user.py` 建、`disable_verify_user.py` 停）。**为什么不用 admin**：admin 的口令只存在于启动进程的环境变量里，脚本取不到，也不该取。**验证完已停用并复验登录返回 401**——口令是公开写在脚本里的弱口令，不能长期可登录；`ensure()` 遇到同名用户会直接返回、既不改口令也不看启用状态，所以两个脚本分开做「开」和「关」，不会互相踩。
+- **18:04:12** **补做一次脱敏复查，发现并修掉两个漏洞**（AGENTS.md 要求「真机 IP、community、口令、Token 一律用占位符」，之前的处理只覆盖了两个 JSON）。① **五个探针脚本硬编了真机地址**，已按本目录既有约定改成 `os.environ["NP_SSH_HOST"]`（`probe_fdb_final.py` / `probe_fdb_index.py` / `probe_fdb_vlan_cmp.py` / `probe_l2mam_tables.py` / `probe_view_and_l2mam.py`）——**为什么不直接抹成占位**：那样脚本就不能再跑了，而 AGENTS.md 要求的是「用占位符」不是「删掉」，既满足脱敏又保住可执行性，六个文件改完逐一 `py_compile` 通过。② **`scrub_ips.py` 漏了 OID 索引形态**：ARP 的键是 `3.6.1.2.1.4.22.1.2.57.192.127.241`（`ipNetToMediaPhysAddress` 索引 `<ifIndex>.<ip1>.<ip2>.<ip3>.<ip4>`，末段被上游截掉只剩三段），而 `SUBNETS` 是 `192\.127\.\d{1,3}\.\d{1,3}` **要求四段**，所以一处都没匹配到，`snmp_summary.json` 里 8 处网段原样留着。新增 `scrub_ips_oidform.py` 处理三段形态，**按原串段数产出同形状的占位**（三段还三段）以免破坏 OID 索引语义，并保证同一地址在任何文件里映射到同一占位、可交叉比对。**为什么单独写脚本不改正则**：四段形态要保持首两段不变、三段形态会被当成完整地址的一部分，混在一个正则里容易互相吃掉。
+- **18:31:47** **更正上一条的诊断，并记录「不脱敏」的决定。** 上一条把成因写成「`collect_snmp.py:311`
+  的 ARP 分支**没走** `token()`」是错的——读 311 行就能看到 ARP 分支**也调了** `token()`。真正的缺陷在
+  `token()` 内部：FDB 传进来的是 6 段 ASCII 十六进制，走哈希分支；ARP 传进来的是 PySNMP `OctetString`
+  的字符串形式（latin-1 字节串），`split(":")` 拿不到 6 段，于是落到 `len(parts) != 6` 的兜底分支——
+  **兜底返回的是 `"m?" + clean[:8]`（原文前 8 个字符），不是哈希**。所以这是**兜底分支的缺陷**
+  （该哈希时没哈希），不是调用点的遗漏。**两类输入的差别值得记住：OID 索引能拿到干净的 ASCII 数字，
+  列值拿到的是二进制。**
+- **18:31:47** **决定：MAC 不脱敏，保持原样。** 本产品以 MAC 为核心识别键，`fdb_raw_display.txt` 与
+  `snmp_raw_trimmed.json` 里的 MAC 是复核 ntc-templates 解析、比对 SNMP↔CLI 两侧采集的唯一依据，
+  脱敏等于把证据换成不可复现的结论；端口描述里的员工姓名同理（`switch_ports.description` 的用途就是
+  让运维查到「这个口是谁的」）。**代价是这个兜底分支在别的场景还会再咬人**——只要有第二处传二进制进
+  `token()` 就会重演同样的泄漏，所以缺陷本身要记着，只是现在不动：`token()` 是本目录的临时脚本不是产品代码，
+  产品侧的 MAC 归一化走的是 `backend/netpulse` 里「统一小写冒号格式」那条硬约束，两者不是一回事。
+  为免下一个 Agent 把它当新缺陷再报一遍，**已在 `AGENTS.md` 的 `test/` 约定里明写「MAC 不在脱敏范围」
+  并写清准确成因**，另记 `test/2026-10-12-device-verify/NOTES.md` §17、`collect_snmp.py` 的 `token()`
+  docstring 也加了注记。
+### `hwdbDynFdbTable` 可用 —— MAC 采集路径从两级改三级
+
+- **17:19:59** **推翻「华为私有 MIB 不是出路」的结论，V7 §4.3.1 的路径由两级改为三级：`unknown` → `snmp` → `snmp_l2mam` → `cli`。** 根因是**动态 MAC 地址表就在华为私有 `HUAWEI-L2MAM-MIB` 的 `hwdbDynFdbTable` 里**（`1.3.6.1.4.1.2011.5.25.42.2.1.3`，列 4 可读，索引 = `[MAC 6 字节][VLAN][VSI 名长度][VSI 名]`，实测恒 9 段）。同一次抓取对账：SNMP 416 条 vs CLI 418 条（相隔 8.9 秒，MAC 老化 300 秒），**交集 416、一致率 99.5%，VLAN 400/400、端口 ifIndex 400/400 逐条吻合**。**为什么不走标准表就退 CLI**：Q-BRIDGE 的 `dot1qTpFdbPort` / `dot1dTpFdbPort` 在 V200R010 的 agent 树里确实不存在（同视图同子树 5 张表 2 读 3 不读，视图配置是正确的），但私有表能读，之前判「私有 MIB 也不行」是**比对方法的错**，不是设备的错。
+- **17:19:59** **记下判定「私有 MIB 不可用」时的两个方法错误，避免后续 Agent 重犯。** ① 拿**相隔 40 多分钟**的两次抓取做比对，而 MAC 老化只有 300 秒，交集必然为空——**比对两个来源必须同一时刻取**；② 两侧 **MAC 归一化规则不一致**（CLI 输出 `000d:810d:19b4` 省略前导零，SNMP 解出 `00:0d:81:0d:19:b4`），字符串永远不相等——**归一化不是入库时才做的事，是比对前就要做的事**，这正是 AGENTS.md 那条硬约束的本意。另有第三处：探针自身把索引当「长度+字节」切分，MAC 整体错位。**结论：探针报异常时先怀疑探针，再怀疑设备。**
+- **17:19:59** V7 新增 **§4.3.2**「华为私有 MIB 的动态 MAC 地址表」，写死索引布局与三个坑：① 第 1 列 `hwDynFdbMac` 是 `not-accessible` 的**索引对象，agent 不供**，对它 walk 得 0 行是正常的，索引必须从可访问的列（列 4）反推；② **MAC 不带长度前缀**，按 SMIv2 的「长度+各字节」去解会整体错一位；③ `hwDynFdbVsiName` 恒为 `1.48`。并注明**编号随 MIB 版本变**（本仓库这版 V2.52 是 `.3`，Observium 浏览器那版是 `.29`），**照仓库原文写，不要照网上的编号**。
+- **17:19:59** V7 §15.1 状态表**收敛**：SNMP↔CLI 对账**已达成**（走私有表），`T_snmp` **已取得 7.4 秒 / 416 行**，但明确标注**这是链式 GETNEXT 的值、还没用 GETBULK，不是可承诺值**，且 §十五第 1 项相应改为「用 GETBULK 重测」。同时**撤掉「该设备 SNMP 侧 FDB 恒空、拿不到非空样本」的旧表述**。**为什么仍不解除 go/no-go**：Q-BRIDGE 标准表在这批设备上**没有可用样本**（唯一实现它的新设备还没遇到），**不能拿私有表的耗时冒充标准表的耗时**，这一点要在 §2.3 容量表里注明。
+- **17:19:59** **三台在册设备全部跑通真实探测**（走产品自己的 `netpulse.services.probe_mac_source()`，不是临时脚本，写进去的是探测结论而非人手填）：111 S5720 / V200R010 → `snmp_l2mam`；319 S2700 / **V100R006** → `snmp_l2mam`；320 S5735S / V200R021 → `cli`。**结论：固件越老反而越可能走私有表**——S2700 是 V100R006，比 S5720 还老一代却照样有私有表；V200R021 那台两条 SNMP 路径都没有。**固件差异只能实测，不能按版本号推断。**
+- **17:19:59** **§2.1 / §2.5 的 SSH 占用口径改为按设备数加权。** 新增派生位 **`mac_via_snmp`**（`mac_source ∈ {snmp, snmp_l2mam}`，**不存列**，接口返回）：`K_i` 只看这个位，**不看 `mac_source` 的具体取值**——两个 SNMP 路径都是 `+0`，`cli` 才是 `+1`。`collect_snmp` 的 P95 样本**含两级 SNMP**（读哪张 MIB 不同但都不占 VTY，工时口径相同）。**为什么要改**：原写法隐含「SNMP 主路径为主」的乐观假设，实测三台里两台走私有表、**一台占 SSH**，按乐观假设算 VTY 会严重低估。
+- **17:19:59** **新增 `backend/netpulse/mac_probe.py`：后端第一段真实的 MAC 采集路径探测实现。** 三级判据按序试、**先标准后私有、最后才占 SSH**，前两级都**要求有行**（0 行不算通过——现场 V200R010 的 Q-BRIDGE 恒 0 行但 FDB 实际 416 条）。**为什么放在 `mac_probe.py` 而不是 `snmp_source.py`**：后者是采集口，一期必须保持 `walk` 拒绝连接设备；探测是独立能力，由调用方按 `SNMP_COLLECT_ENABLED` 放行，`snmp_source.probe()` 只做转发。索引解码抽成 `_decode_l2mam_index()` 并有单测覆盖（含段数不对、出现 >255 八位组时**拒绝而不是硬解**）。CLI 级走 Netmiko 而非裸 paramiko（VRP 分页会打 `---- More ----`，模板抛 `TextFSMError`），并剥离 VTY 提示头。**探测不结算、不碰 `miss_rounds`、不刷 `last_collect_time`、MAC 明文不落库不回传。**
+- **17:19:59** **MIB 原文落盘 `vendor/mibs/huawei/`（19 个文件，依赖闭包 31 个模块）+ `README.md` + `check_closure.py`。** **为什么要留**：本项目 SNMP 代码走数字 OID 不加载 MIB，但**索引布局只能从 MIB 原文读**——没有它就只能猜，猜错就把「MAC 表」读成别的表，本次两次错误定性都源于此。`HUAWEI-*` 取自 LibreNMS `mibs/huawei/`、**原文保留华为版权头一字未改**，其余取自 netdisco-mibs `rfc/`，均按 §1.6「只带 PoC 证明需要的 MIB、保留原文」。`check_closure.py` 递归展开 IMPORTS 并逐符号核对，**所有非 external 的导入符号都能在来源模块里找到定义**；仍有 3 个缺失（`RFC-1212` / `RMON-MIB` / `TOKEN-RING-RMON-MIB`，GitHub API 限流），是 **`RMON2-MIB` 自己的**传递依赖，**不影响 `HUAWEI-L2MAM-MIB` 的任何对象**，已在 README 与脚本的 `TOLERATED_MISSING` 里如实标注而不是悄悄忽略。
+- **17:19:59** 代码与建表语句同步：新增 `sql/dm8/005_mac_source_l2mam.sql`（**先 `DROP CONSTRAINT` 再重建**——CHECK 里加了新值，旧约束会拒绝它），已在开发库执行并核查；`001_schema.sql` 与 `models.py` 的 CHECK 放宽到四个取值；`checks.py` 加 `MAC_SOURCES_VIA_SNMP` 与 L2MAM 的三个 OID 常量；`services.py` 三处返回与 `probe_mac_source` 的三段返回统一带上 `mac_via_snmp`；前端台账页「SNMP」标签拆成「SNMP 标准」/「SNMP 私有MIB」，提示文案同步。**`'snmp_l2mam'` 正好 10 个字符，列宽 `VARCHAR(10)` 不加宽**（已加断言防回归）。
+- **17:19:59** 测试 58 → **62 项全通过**，连跑两次稳定。新增覆盖：`mac_source` 四值枚举全合法且默认值不是 `snmp`、`mac_via_snmp` 派生位对四个取值逐一验证、`_decode_l2mam_index()` 的正反例、CHECK 约束**接受全部合法值**（原来只测了拒绝非法值，放宽约束后必须补正向测试）。
+### 测试缺陷修复
+
+- **15:14:33** 修 `backend/tests/test_dm.py` 三处隔离缺陷：它直接跑在共享开发库上，而这三处断言假设「库里只有测试数据」——`count(*)` 全表计数、`huawei_ids()` 集合相等、`next(kind == "snmp")` 取列表第一个。库里登记了真机后三条全挂。**改为按测试自己的键精确定位**（按 IP 过滤计数、按 id 断言归属、按 profile id 取行）。**为什么这是缺陷而不是环境问题**：测试必须在有真实数据的库上也能跑，否则开发库里一登记真机就全线红灯。
+- **15:14:33** 把 `test_dm.py` 的夹具从 `DmTests` 拆成独立的 `DmFixture`，`DmTests` 与新增的 `MacSourceDmTests` 都继承它。**原因**：继承 `unittest.TestCase` 会把父类的测试方法一起重跑，测试数从 58 虚增到 74。
+
+### 测试工作区
+
+- **15:14:33** `test/2026-10-12-device-verify/scrub_ips.py` 一次性脱敏本目录全部落盘产物，合计 94 处业务网段地址 + 12 处员工姓名标识，全部换成 `0.<md5 派生>` 与 `p-描述-NN` 占位，JSON 仍然合法、跨来源对账能力保留。**纠正上一轮的错误说法**：「改 `analyze.py` 一处即可」是错的——ARP 的 IPv4 还作为 OID 索引的一部分出现（`ipNetToMediaPhysAddress` 索引为 `<ifIndex>.<ip1>.<ip2>.<ip3>.<ip4>`），只改 `analyze.py` 的话原始采集文件 `snmp_raw_trimmed.json` 里仍留着 **84 处**，`report_data.json` 里另有 **10 处**。
+- **15:14:33** 更正 `test/2026-10-12-device-verify/NOTES.md` 第三节的两处错误：原文写「仅 GE0/0/1 有端口描述」「唯一有描述的口当前 down」，实测 `ifAlias` **10 条非空、7 条在 up 口上**。原因：上一轮没有对 `ifAlias` 的 57 行逐条统计。
+
+### 探针自身的三处错误更正
+
+- **15:54:01** **更正「FDB 只有 28 条」这个数字——实际是 416 条。** 原因是 `cli_dump_fdb.py` 用裸 paramiko 的 `recv` 循环读取，VRP 在 28 行后分页停下、读取提前结束，而当时没有核对行数就下了结论。实际：416 条全部 `dynamic`，跨 9 个 VLAN（`190` 227、`191` 66、`300` 47、`193` 22、`192` 19、`241` 16、`195` 12、`189` 4、`321` 3），4 个端口（`GE0/0/52` 409、`GE0/0/48` 5、`GE0/0/6` 与 `GE0/0/12` 各 1），缺端口 0 条、缺 VLAN 0 条。**由此还推翻了此前对这台设备的定性**——原先据 28 条判它是「纯二层过路、所有 MAC 都在 GE0/0/52」，实际它是个正常的带 SVI 网关的接入交换机（VLAN 241 有 16 条）。V7 §4.3.1、§4.4、§15.1、§十八 与本目录 NOTES.md 全部同步更正，并写进 §十八 提醒：截断的读取会造出「设备很简单」的错误印象，进而推出「这台不受影响」的错误结论。
+- **15:54:01** **更正「私有子树 0 个节点」这个结论——那是探针的 bug，不是设备为空。** `probe_private_tree.py` 只统计深度 ≤2 的节点，而华为私有子树实际深度到 12，于是 **11,338 个 varbind 全被筛成 0**。设备明明有数据，被探针筛没了。**教训写进 §4.3.1：探针报「0 行」时，先查探针本身，再归因到设备。**
+- **15:54:01** 更正 V7 §4.3.1 对 VACM 掩码 `F0` 的解读：先前写成覆盖 `directory/mgmt/mib-2/transmission`。按 RFC 3415 的掩码语义，置位对应 `internet` 之下的第 1..4 号子标识符，即 `directory(1)/mgmt(2)/experimental(3)/private(4)`——**含 `private`，也就是 `1.3.6.1.4.1` 企业子树同样放行**。这与「私有子树有数据」一致，原来的解读反而对不上。
+
+### 现场验证第二轮：三个关键问题的收敛（2026-10-12 下午）
+
+- **15:54:01** **回答「SNMP 侧 FDB 要不要开」：不用开，也开不出来。** `HUAWEI-L2MAM-MIB`（根对象 `1.3.6.1.4.1.2011.5.25.42.2`，官方 EDOC1100129255 用其中的 `hwDynMacAddrQueryTable` 按条件查动态 MAC）在这台设备上**存在且可以走**——整棵子树 11,338 个 varbind、14 张表。但拿 CLI 已知的 MAC（`00b0:d0:53:84:4d` → `0.176.208.83.132` 形式）在其索引里搜索，**一条都没命中**。Q-BRIDGE 的两张 FDB 表在 agent 树里也不存在（`GETNEXT` 直接跳过）。**两条路都断，且都不是配置问题——固件没把动态 MAC 表放进 SNMP，改配置不会有用。** 结论写进 §4.3.1 与 §15.1。
+- **15:54:01** **V200 的 ntc-templates 模板复核 → 通过。** 锁定版 `huawei_vrp_display_mac-address` 解析夹具 `fdb_raw_display.txt`（33,630 字符 / 422 行）出 **416 条**，`destination_address` / `destination_port` / `vlan_id` / `type` 四列齐全，缺端口 0、缺 VLAN 0。§4.3 与 §15.1 的「模板未通过」改为「已通过」。
+- **15:54:01** V7 §4.3 补两条实测约束（均在模板复核过程中踩出来）：**抓夹具与生产回退路径都必须走 netmiko**，裸 paramiko 的 `exec_command` 不发 `screen-length 0 temporary`，VRP 按终端宽度分页、28 行就打出 `---- More ----`，模板抛 `TextFSMError`——这正是 §九「分页用该驱动的 `screen-length 0 temporary`，不自写分页状态机」的实测依据；**喂模板前必须去掉 VTY 提示头**（三行，第一行 `Info: The max number of VTY users is 10, and the number` **行首没有空格**，按前导空格匹配会漏掉），模板抛 `TextFSMError: State Error raised`。这三条是登录横幅不是命令回显，不能依赖驱动自动剥离。
+- **15:54:01** §15.1 的未通过项收窄为**一项**：仍需在一台 SNMP 侧 FDB 有行的设备上补主路径对账与 `T_snmp`（本机 SNMP 侧恒空，拿不到非空样本）。CLI 侧已不再阻塞。**V600 样本按决定后遇到再处理，不计入当前门槛**，已在 §15.1 状态表与 §十八 记录。
+
+### 端口描述不脱敏（撤销上一条）
+
+- **15:54:01** **撤销 15:14:33 那条「端口描述按个人信息处理」的设计，改为按原样落盘、不脱敏。** 理由：`switch_ports.description` 的用途就是让运维查到「这个口是谁的」，姓名本身就是有效信息，脱敏会让这份数据失去意义。已撤销的落盘替换全部还原——用 `recover_ifalias.py` 从设备重新取回 `ifAlias` 权威值，按 ifIndex 写回 `snmp_raw_trimmed.json` 与 `snmp_summary.json`。**还原时不能反向替换占位符**：上一轮的占位号与真实值的对应关系是手算的、算错了（把 `songchaoyang` 标成了 `xumai-sxf-box` 的槽位），只能按 ifIndex 重新取。V7 §16 相应改写为「原样落盘不脱敏」，但**保留**两条约束：端口描述是人工填的，**不能作为端口归属的判据**，只认人工标注的 `role`；`description` 不受 NetPulse 控制、可能过期，**不能当台账依据**，台账身份以 §5.3 的白名单绑定为准。
+- **15:54:01** `test/2026-10-12-device-verify/scrub_ips.py` 收敛为只处理 IPv4，移除姓名脱敏逻辑（`SENSITIVE_TOKENS` 与 `scrub_names()` 已删）。业务网段地址的 94 处脱敏保留。
+
 ### 变更日志机制
 
 - **16:51:49** 新增本文件，并新增 `AGENTS.md`「变更日志维护」章节，规定每次改动后必须维护。
@@ -259,6 +337,63 @@
   `frontend/static` 的布局改为控制台：登录页左侧说明、右侧表单；侧栏按资产、准入、系统分组；顶栏是当前位置和用户菜单。每页有标题和一句说明，表单与列表分卡片。状态用标签，没有数据时用空状态。窄屏把侧栏收成顶部可横滑入口。接口、字段和阻断规则都没有改。
   原因：12:10:46 的页面是组件默认堆叠，登记项挤在一行，空表看不出下一步。这次只改呈现。
   同时补记 12:54:13 漏写的测试数。改密之后 `backend/tests` 是 35 项，不再是 12:10:46 写下的 34 项。原因：当时条目只写了接口，没有把新增的那一项算进去。
+
+- **2026-10-12 10:03:19** **新增凭证档案：交换机登记改为「名称 + IP + 选档案」，不再逐台填 community 与 SSH 口令。** 不新开审计编号。
+  1. 新增第 26 张表 `credential_profiles`，是 SNMP 与 SSH 凭证的**唯一真相**。用 `kind` 区分 `snmp` / `ssh`，两张档案而非一张合成档案——两者的认证方式、轮换周期和责任人通常不同，合成一份会导致改 community 时被迫连带改 SSH 口令；3 份 SNMP × 3 份 SSH 也会变成 9 个档案。档案名唯一，`enabled` 软删除，`revision` 每次内容变更 +1。
+  2. `switches` 增加 `snmp_profile_id`、`ssh_profile_id`（均 `ON DELETE RESTRICT`）、`snmp_profile_revision`、`ssh_profile_revision`、`credential_resolved_at`。原有 `*_encrypted` 列**不删**，降级为**解析快照**：服务端在登记、改绑或显式 resolve 时把档案的值解密后重新加密写入。**任何路径都不再接受请求体直填。**
+  3. 保留快照而不是让采集路径每次 JOIN 档案：§4.3、§4.4、§5.6、§九、§10.1、§二十一 六条已闭合的读路径全部在读 `switches` 上那几列，改成 JOIN 会让六处同时变动。代价是两处可能不一致，`revision` 就是对账用的版本戳；`switches.snmp_profile_revision < 档案.revision` 即「待生效」，列表页显示标签。
+  4. **改档案不自动改设备。** `PUT` 只让 `revision + 1`，要 `POST .../resolve` 才落到交换机。理由：一次编辑不可能让 200 台在同一瞬间换掉密码；做成自动生效的结果是 NetPulse 认为凭证已换、设备还在用旧口令，表现为全网采集失败，而根因在设备侧，极难定位。轮换顺序固定为**先改设备 → 再改档案 → 再 resolve**。resolve 不连设备、不写设备配置、不占 per-host 锁、不计入 `K_ssh`，重复执行幂等。
+  5. 被交换机引用的档案拒绝停用，返回 `409` 与引用清单。档案只停用不删除，也没有 `credential_profiles_deleted_log` 一类的留痕表，因为它不存在物理删除路径。
+  6. 登记交换机时 `snmp_profile_id` 必填（为空 `400`），`ssh_profile_id` 可留空。SNMP 是一期唯一采集主路径，不绑定等于登记一台注定采集失败的设备；SSH 只服务于 CLI 回退、配置备份、`isolate_vlan` 与 §二十一，留空只是这台设备不参与这几条路径。
+  7. `snmp_profile_id` / `ssh_profile_id` 允许为 NULL，用于存量设备与「先建台账后接档案」。`switches` 上的旧凭证列保留，所以**不需要数据迁移**。
+  8. 列表与详情接口永不返回凭证明文或密文，只回 `has_read_community` / `has_write_community` / `has_auth_key` / `has_priv_key` / `has_password` 布尔，与 `users.password_hash`、§8.7 交换机列表同一口径。`audit_logs` 的 `detail` 只记改动的**字段名**不记值。`created_by` / `updated_by` 取自会话用户。
+  9. **撤销 §7.2 的「不为此再增加第 26 张表」整体封顶。** 该约束原本只针对 `COLLECT_REPLICAS`（写 Redis 键）与 §二十一 的 `op_state`（挂 `api_idempotency` 的列），两者仍然成立、仍然不建表；§二十一 与 `stores.py` 里提到「第 26 张表」的地方已改为不带序号的说法。撤销的是「表总数止于 25」。原因：`switches` 上逐台直填意味着 200 台就是 200 份 community、200 份口令散在 200 行，一次全网改密要改 200 行，任何一次导出设备清单都可能把 200 份口令一起带走。
+  10. §8.1 的 `credential:write` scope 落到具体对象：档案的建、改、停用、resolve 与交换机的绑定、改绑。一期这些接口**只在界面暴露**，不进 §8.3 的对外清单，因此一期实际不校验 scope（界面走会话 Token，`users.role` 不参与鉴权、`roles` 未灌入）。这条限制记入 §十八。
+  原因：现场是按厂商分组管的，同一型号的几十台交换机用同一套 community 和同一个 SSH 账号。让登记人每次凭记忆或翻文档去填，迟早会填错，而且填错之后没有任何地方能看出「第 3 号和第 7 号用的不是同一个口令」。凭证预设把「用哪套账号」变成一次选择，把「改密」变成一次改档案加一次显式 resolve。
+  开源参照记在 §1.6，均**只借语义、不引依赖**：Oxidized 的 `vars:` 全局预设加每节点 `vars_map` 的分层优先级，以及 source 文件可用 GPG 加密，对应本方案的档案 + 引用与加密存储；NetBox 作为反面参照，其核心不存设备凭证、`netbox.netbox.netbox_device` 模块没有任何用户名/口令参数，所以不能照它做成「设备上不带凭证」；ntopng 每台各存一份 community 与 v3 九字段、另有默认值预填，其中**默认值预填**与 CSV/JSON 的列序可借鉴，**逐台各存一份**不采用。ntopng 是 GPL-3.0，作不作依赖与 PacketFence 同样处理。
+  配套改动：`001_schema.sql` 建表序号整体后移一位并插入 `credential_profiles`；新增 `sql/dm8/003_credentials.sql` 给已建过 25 张表的旧库做增量（建表 + 5 个 `ADD COLUMN`，空库不执行）；§15.6 增加四条档案验证项（`CHECK` 拒绝第三种 `kind`、同名拒绝、两个 `RESTRICT` 外键挡住 `DELETE`、resolve 前后密文与 `revision` 一致性）。§二十一 写明逐跳会话用的是快照、该跳没有 SSH 档案即失败停止。§十三 的一期 MVP 交付内容加入「建凭证档案并按档案登记」。
+  **本次只改规格与脚本，代码全部未实现**：`backend/netpulse/models.py` 还没有 `CredentialProfile` 与 `switches` 的 5 个新列，`services.create_switch` 仍接受请求体里的 `snmp_community` 与 `ssh_password` 直填，`httpapi.py` 还没有档案接口，前端没有档案页。因此 §7.1 的「模型与 DDL 一致」目前**尚未成立**，这是本次改动留下的已知缺口，必须在下一次实现里补齐——先把 ORM 与服务层改成档案引用，才算兑现 §7.6。`001_schema.sql` 与 `003_credentials.sql` 均**未在 `dm8-NetPulse` 上执行**，建库验证仍停在 2026-10-11 的 25 张表状态。
+  `AGENTS.md` 的凭证条目从「必须加密存储」扩为「加密存储且只有一个真相」，写入档案、快照、resolve、轮换顺序、被引用拒停五条。
+
+- **2026-10-12 10:09:54** **补全 SNMP 版本与 auth/priv 算法的选择规则，新增 §7.6.9。** 不新开审计编号。本次是 10:03:19 那条的设计细化，不改档案/引用/resolve 的任何一条结论。
+  1. `snmp_version` 取 `v1` / `v2c` / `v3` 三值，默认仍是 `v2c`。三者在 PySNMP 里是同一套 API，只换 `mpModel`，不产生分支代码。`v1` 保留是因为华为命令里有，不给就是人为设障，但不作默认值也不进向导初值。
+  2. **安全级别由字段推导，不新增 `snmp_security_level` 列。** LibreNMS 存 `authlevel`、ntopng 的 CSV 模板有 `LEVEL`、`SNMP::Info` 的参数是 `SecLevel`，本方案三项都不跟。auth 空 priv 空 = `noAuthNoPriv`；auth 有 priv 空 = `authNoPriv`；两者都有 = `authPriv`；auth 空 priv 有 = 非法 `400`。理由是这三值完全由另外两列决定，单独存一列会造出「`authPriv` 但没填 priv key」这种设备侧不存在的状态；华为 CLI 的 `authentication-mode` 与 `privacy-mode` 本身也是两个独立可选关键字，填了哪个就是哪一级。
+  3. **auth 算法只开放 `MD5` / `SHA`，不开放 PySNMP 的 SHA-2 系列。** 华为 VRP 的 `snmp-agent usm-user v3 ... authentication-mode` 官方命令参考只给 `md5` 和 `sha` 两个值（华为企业技术支持 DOC1000047414、EDOC1100208827）。PySNMP 7.1.30 按 RFC 7630/7860 实现了 `usmHMAC128SHA224AuthProtocol` 到 `usmHMAC384SHA512AuthProtocol`，但**库里能选不等于设备支持**，界面上给了只会连不上，而且 SNMPv3 连不上时 PySNMP 抛的是认证失败，排查时容易先怀疑口令不怀疑算法。取交集，不取超集。
+  4. **priv 算法取 `DES` / `3DES` / `AES-128` / `AES-192` / `AES-256`**，对应华为的 `des56` / `3des168` / `aes128` / `aes192` / `aes256`。注意 `des56` 与 `3des168` 是华为写法而非 RFC 里的 `DES` 与 `3DES`，档案里存通用名，映射写在 §7.6.9.5。`DES` 保留但标注不推荐——56 位密钥不满足等保 2.0 访问控制项，但相当一批老华为只支持 `des56`，不给这个选项那批设备就纳管不了。
+  5. **AES-192 / AES-256 的 OID 归属不在本次拍板。** 这两档有两个并存草案族：RFC 7860 用 `1.3.6.1.6.3.10.1.2.5` / `.2.6`，早期企业号草案用别的树（PySNMP 里分别是 `usmAesCfb192Protocol` = `1.3.6.1.4.1.9.12.6.1.101`、`usmAesCfb256Protocol` = `.102`，以及 `usmAesBlumenthalCfb192Protocol` = `1.3.6.1.4.1.9.12.6.1.1`、`usmAesBlumenthalCfb256Protocol` = `.2`）。华为 VRP 实际用哪一族要 §15.1 实测。处理办法是映射表对这两档保留候选，实测出结论再回写 §7.6.9.5；在那之前这两个取值不得写成确定值。
+  6. **`DES` / `3DES` / `AES-128` / `MD5` / `SHA` 五项到 PySNMP 常量的映射已在锁定的 7.1.30 上实测核对过**（直接读 `backend/.venv` 里该版本 `pysnmp.hlapi.v3arch.asyncio` 的常量元组取值），不是照文档抄的：`usmHMACMD5AuthProtocol` = `1.3.6.1.6.3.10.1.1.2`、`usmHMACSHAAuthProtocol` = `.1.1.3`、`usmDESPrivProtocol` = `1.3.6.1.6.3.10.1.2.2`、`usm3DESEDEPrivProtocol` = `.2.3`、`usmAesCfb128Protocol` = `.2.4`。
+  7. **OID 与 PySNMP 常量的映射写在代码里，不入库。** 档案只存人类可读名。理由：OID 是实现细节不是业务事实，PySNMP 升级或厂商采用不同草案时改映射表即可，入库就成了第二真相。
+  8. **`v3` 下 `snmp_write_community_encrypted` 必须为空。** SNMPv3 没有写 community，读写由 VACM 视图控制。§5.6 的 `shutdown` 优先写 `ifAdminStatus` 时，v3 走 `snmp_v3_user` 加 auth/priv 三元组；两处必须一致，否则 v3 设备会因「写凭证为空」每次都回退 Netmiko，白占一次 SSH。
+  9. auth key 与 priv key 至少 8 字符（USM 要求，Net-SNMP 的 `-a` 建用户报同一下限），应用层校验，超长过短都 `400`。可为口令也可为十六进制串，档案不区分，输入框不校验字符集。**不存 engineID**——密钥本地化由 PySNMP 发现 `snmpEngineID` 后自动完成，engineID 属于设备且设备重建即失效。
+  10. 新增一条 `CHECK`：`ck_credential_profile_snmp`（有 priv 必须有 auth）。与原有的 `ck_credential_profile_kind` 一起构成两条 `CHECK`，**但算法名不建 `CHECK`**——与 §七 的 `event_type` 同一口径，算法名写错不会静默，PySNMP 建 USM 用户时会直接抛异常，而 `kind` 写错会静默返回空。
+  11. 界面上**安全级别不单独做输入框**，由 auth/priv 组合推导后在表单下方显示，让操作者看见结论而不给一个能填错的输入项。选 `v3` 时读 community 与写 community 两项禁用并置空。
+  原因：把「PySNMP 支持什么」直接当成「档案能填什么」是这一项最容易犯的错。PySNMP 是通用库，算法集比单厂商设备宽得多；照库的枚举发选项，现场登记的人会选到一个设备根本不支持的组合，而失败信息（认证失败）指向的是口令，排查方向会被带偏。同理，AES-192/256 的 OID 族在不同厂商之间并不统一，在没有真机结论前先猜一个，会把一台本来能纳管的交换机变成连不上。
+  改动落点：V7 新增 §7.6.9（7 个子节），§7.3 补 `CheckConstraint` 与列注释，§7.4 与 `sql/dm8/001_schema.sql`、`sql/dm8/003_credentials.sql` 同步 `ck_credential_profile_snmp` 与枚举注释，§15.1 增加 SNMPv3 凭证的真机验证项（含 AES-192/256 的 OID 归属实测），§十八 增加三条限制，§8.7 的档案页表单说明写明派生级别。仍未实现任何代码，也仍未在 `dm8-NetPulse` 上执行脚本。
+
+- **2026-10-12 10:14:23** **`AGENTS.md` 新增「方案计划前先查开源参照（必须遵守）」章节。** 不新开审计编号。这是流程规则，不改任何设计结论。
+  规定任何新功能或既有设计的改动，**在动笔写方案之前**先去 V7 §1.6 表里列出的开源产品查一遍有无可直接参照的内容。§1.6 是唯一入口，发现该表没有但功能相关的成熟项目按同一口径补进 §1.6。查完必须落到 `直接依赖` / `只借用语义` / `不采用` 三列之一，并写具体做法而不是"参考了 X 的思路"这种空话。
+  同时定下四条来自本次实际教训的细则：
+  1. **必须核实，不许凭印象**，优先读一手材料，优先级为「本仓库 `backend/.venv` 锁定版本的源码 > 项目官方命令参考 / 官方文档 > 官方文档站 > 二手文章」。理由：本次写凭证档案时预设 ntopng 采用引用式档案，实际查下来它是每台各存一份 community 与 v3 九字段、另有 Preferences 默认值预填，预设错了整段设计理由都要重写。同理，PySNMP 的算法常量是直接读锁定版本 `pysnmp.hlapi.v3arch.asyncio` 核对的，不是照文档抄的。
+  2. **通用库的枚举不等于设备支持的枚举**，差集要在方案里显式写出并取交集（V7 §7.6.9 即此条实例）。
+  3. **查了但结论不确定的不要猜**，写明候选与适用条件，把实测挂到 §十五，实测前不得写成确定值（`AES-192` / `AES-256` 的 OID 族即是此例）。
+  4. **查不到也要留痕**，写明"已查过 §1.6 全部项目，没有现成做法，本节为自写"并给出理由，否则"没查"和"查了没有"分不出来。
+  许可边界沿用 §1.6：GPL 项目（PacketFence GPL-2.0、ntopng GPL-3.0）与维护模式项目（FreeNAC）只读文档、借语义，不作依赖、不拷源码、不放仓库。结论一律回写 V7 并记 `CHANGELOG.md`，因为参照实现的事实会过期。
+  原因：本次加凭证档案时，§1.6 表里新增的 Oxidized / NetBox / ntopng 三行确实直接改变了设计（两条成了依据，一条成了反面教材）。但这套查证动作原本只是临场发挥，没有沉淀成规则；下一次换个人做同样的事，很可能又变成凭印象写。这条规则同时把"查不到"也变成可留痕的动作，避免"没查"被当成"查过"。
+
+- **2026-10-12 10:52:29** **凭证档案的代码落地，交换机登记改为「名称 + IP + 选档案」。** 不新开审计编号。兑现 10:03:19 与 10:09:54 两条的规格。
+  1. `models.py` 补 `CredentialProfile` 与 `switches` 的 5 个新列，两个外键带 `ondelete="RESTRICT"`，两条 `CHECK` 与 §7.4 一致。`switch_ports` 顺带补齐 `Index('ix_port_role')` 与 `ondelete='CASCADE'`。**§7.1 的「模型与 DDL 一致」至此成立**，10:03:19 记下的那个缺口关闭。
+  2. `services.py` 新增 `create_credential_profile`、`update_credential_profile`、`deactivate_credential_profile`、`resolve_profile`、`rebind_switch_credentials`、`list_credential_profiles`、`credential_profile_public`，以及 `checks.py` 里的 `derive_security_level`、`require_enum`、`require_min_chars` 与四个枚举常量。`create_switch` 的 `community` / `ssh_username` / `ssh_password` 三个参数**删除**，换成 `snmp_profile_id`（必填）与 `ssh_profile_id`（选填）——§7.1 不接受请求体直填，留着旧参数等于留后门。调用点共 7 处（`httpapi.py` 1、`test_dm.py` 6）全部改完。
+  3. `httpapi.py` 新增 6 条路由。`ApiError` 增加 `data` 字段，用于停用被引用档案时回带 `switch_id` 清单；错误响应在有 `data` 时附上。
+  4. 界面新增「资产 → 凭证档案」页（菜单首位），SNMP / SSH 两个分组；登记表单从 6 项收缩到 5 项，community / SSH 用户 / SSH 口令三个输入框移除。安全级别是**只读文字**不是输入框。auth 下拉只给 `MD5` / `SHA`，priv 下拉五项且 `DES` 标「不推荐」。
+  5. **实现中改了两条规格语义并已回写 V7**：一是 `PUT` 的 `revision` 只在**凭证字段**变化时才 +1，只改名称或说明不算；二是判断「变没变」必须比明文不能比密文。后者的原因写进了 §7.6.4——Fernet 每次加密都换随机 IV，同一段口令重加密后密文必然不同，按密文比对会把任何一次保存都判成轮换。
+  6. 对账只看 `kind` 对应的那一半列。`ssh_port` 在 DDL 上带 `DEFAULT 22`，达梦会把默认值填进去，SNMP 档案读回来也是 22，拿它判断「这个字段被改过吗」必然误判。
+  7. **`PUT` 是部分更新**，HTTP 层只把 body 里真实存在的键交给服务层。原先一律传 `None` 会让服务层读成「把这个字段清空」，一次「只改说明」就能抹掉已有 community。
+  8. `parse_optional_json`：停用接口原本强制解析 body，客户端不带 body 直接 POST 会拿到 `400 json`。新增该函数后停用与 resolve 都可不带 body。
+  9. **顺手修好 `test_dm.py` 的共享库隔离缺陷**（`test/2026-10-12-env-check/NOTES.md` 记的那一条）。`_wipe()` 补上凭证档案清理，台账改为先按 MAC 再按归属交换机删（交换机被删后 `current_switch_id` 置空，只按 switch_id 删会漏），审计断言从 `select(...).one()` 改为按 `username` 过滤。`backend/tests` 从 **35 项（3 项失败）变成 46 项全通过，连跑三次稳定**。
+  10. 空库已重建。`dm8-NetPulse` 上 `DROP ... CASCADE` 清空后重跑 `001_schema.sql` 的 44 条语句，建齐 26 张，档案排在 `switches` 之前。`users` 的 `admin` 默认行写入 1 条。测试数据已清理，库停在只有 `admin` 一个用户的空状态。
+  验证结果：`test/2026-10-12-credential-rebuild/` 下三个脚本 + 一个无头 Chrome 检查全部通过——§15.6 的四条建库检查项 4/4；ASGI 直驱接口 31/31（含「审计不含任一明文」「被引用档案停用返 409 带清单」「resolve 幂等」「缺 SNMP 档案 400」）；无头 Chrome 走 DOM 交互 31/31（含「auth 下拉只有两项」「v3 下 community 禁用」「三个输入框已不在 DOM」）。结论已回写 §7.6.3、§7.6.4、§8.7、§15.6、§十八。
+  **过程中最值得记的一条**：界面实测曾全部打在一个上一轮会话遗留的旧 uvicorn 进程上——`POST /credential-profiles` 返回 405，排查方向一度指向前端和路由。改完后端若发现行为没变，**先确认监听进程是新起的那个**（看端口持有进程与启动时间）。已写进 §十八。
+  仍未做：`003_credentials.sql` 未执行，旧库增量的 `ALTER TABLE ... ADD COLUMN ... REFERENCES` 语法未验证；SNMPv3 真实连通与 `AES-192` / `AES-256` 的 OID 族归属要等 §15.1；环境没有 `httpx`，接口验证用的是自写的最小 ASGI 调用器而非 `starlette.testclient`。
 
 ---
 
