@@ -1,0 +1,12 @@
+{
+ "gap_sec": 2.36,
+ "cross_col_packets": 2,
+ "cli": 205,
+ "snmp": 205,
+ "intersect": 205,
+ "vlan_match": 205,
+ "port_match": 205,
+ "snmp_only": [],
+ "cli_only": [],
+ "diff_cells": []
+}

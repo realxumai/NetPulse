@@ -69,6 +69,20 @@ button, input, textarea { font-family: inherit; }
 .el-card { border: 1px solid var(--np-line); border-radius: 10px; }
 .el-card__header { font-weight: 600; padding: 14px 16px; }
 .count { margin-left: 6px; color: var(--np-mute); font-weight: 500; }
+
+/* 表格上方那排搜索与筛选。贴着表格上沿、与表头留 12px，
+   不做成独立卡片——它只是表格的一部分，单独框起来会让人以为是另一块功能。 */
+.table-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.table-tools .tool-icon { color: var(--np-mute); font-size: 15px; }
+
+/* 探测时间超期。颜色只用来提示，不用来报错——它不是故障，是「该重探了」。 */
+.stale-mark { color: #b88230; font-weight: 600; cursor: help; }
 .hint { color: var(--np-mute); font-size: 13px; line-height: 1.6; }
 .error { color: var(--np-danger); font-size: 13px; }
 .el-table { --el-table-header-bg-color: #f7f8fa; --el-table-header-text-color: #4e5969; }

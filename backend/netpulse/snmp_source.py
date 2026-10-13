@@ -23,12 +23,12 @@ def probe_pending(switch_id: int) -> str:
     return MAC_SOURCE_UNKNOWN
 
 
-def probe(switch_id: int, credentials: dict) -> str:
-    """MAC 采集路径探测的真实实现，见 netpulse.mac_probe。
+def probe(switch_id: int, credentials: dict) -> dict:
+    """MAC 采集路径与型号的探测实现，见 netpulse.mac_probe。
 
     这里只做转发，是为了让 services 层不必知道实现细节；采集侧 MacSource.walk
-    仍然拒绝连接设备（一期不采集）。探测是否放行由调用方按
-    SNMP_COLLECT_ENABLED 决定，与 walk 是同一个开关。
+    仍然拒绝连接设备（一期不采集）。探测是否放行由调用方按 SNMP_PROBE_ENABLED
+    决定——**与管周期采集的 SNMP_COLLECT_ENABLED 是两个开关**，理由见 collect_shell。
     """
     from netpulse.mac_probe import probe as _probe
 

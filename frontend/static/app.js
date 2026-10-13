@@ -47,6 +47,24 @@ createApp({
     const whiteForm = ref({ mac_address: "", device_name: "", device_type: "", department: "", owner: "" })
     const wizard = ref({ n: 20, period_sec: 60, w_init: null, value: 8, confirm: false })
     const retire = ref({ open: false, id: null, reason: "" })
+    // 改档案对话框。密钥一律用空串起步 —— 后端只按 body 里真实存在的键更新，
+    // 留空不送这个键就是「保持原值」；送空串会被读成「把这个字段清空」。
+    const editProfileVisible = ref(false)
+    const editProfileRow = ref(null)
+    const editProfileKind = ref("snmp")
+    // 这里不能写 ref(emptyProfileForm())：emptyProfileForm 是后面才 const 声明的，
+    // 在其之前调用会踩 TDZ（Cannot access before initialization），整个 setup 挂掉、
+    // 页面一片空白。openEditProfile 里才用 emptyProfileForm()，那时已经初始化好了。
+    const editProfileForm = ref({})
+    // 改绑对话框
+    const rebindVisible = ref(false)
+    const rebindRow = ref(null)
+    const rebindForm = ref({ snmp_profile_id: null, ssh_profile_id: null })
+    // 台账搜索与筛选。数据已经全在前端内存里，纯本地过滤，不走后端。
+    const switchQuery = ref("")
+    const switchStatusFilter = ref("")
+    const switchSourceFilter = ref("")
+    const switchStateFilter = ref("")
     const passwordDialog = ref({ open: false, current_password: "", new_password: "", confirm_password: "", error: "" })
     // 枚举取 PySNMP 与华为 VRP 的交集，见 V7 §7.6.9。PySNMP 的 SHA-2 不在这里。
     const snmpVersions = ["v1", "v2c", "v3"]
@@ -69,6 +87,20 @@ createApp({
       { value: "unknown", label: "unknown 只告警" },
     ]
     const activeSwitches = computed(() => switches.value.filter((item) => item.is_active))
+    // 台账过滤。搜名称 / IP / 型号 / 档案名——运维找人时最常按的就是这几样，
+    // 档案名要能搜到是因为「哪些设备绑了这个档案」是轮换时最常问的问题。
+    const filteredSwitches = computed(() => {
+      const q = switchQuery.value.trim().toLowerCase()
+      return switches.value.filter((s) => {
+        if (switchStatusFilter.value === "active" && !s.is_active) return false
+        if (switchStatusFilter.value === "inactive" && s.is_active) return false
+        if (switchSourceFilter.value && (s.mac_source || "unknown") !== switchSourceFilter.value) return false
+        if (switchStateFilter.value && (s.credential_state || "active") !== switchStateFilter.value) return false
+        if (!q) return true
+        return [s.name, s.ip_address, s.model, s.snmp_profile_name, s.ssh_profile_name]
+          .some((v) => String(v || "").toLowerCase().includes(q))
+      })
+    })
     const snmpProfileOptions = computed(() => profiles.value.filter((p) => p.kind === "snmp" && p.enabled))
     const sshProfileOptions = computed(() => profiles.value.filter((p) => p.kind === "ssh" && p.enabled))
     // 安全级别由 auth / priv 组合推导，不做输入框，让操作者看见结论。见 §7.6.9.2
@@ -295,10 +327,54 @@ createApp({
       return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
     }
 
+    // 探测结论的时效。**超过这个天数就标黄提示该重探**——
+    // V7 §十八 明写「固件升级后不会自动重探」，一台设备升级到支持 SNMP 的固件后，
+    // mac_source 不会自己翻转，仍会走 CLI。时间是唯一能看出「该重探了」的线索，
+    // 之前塞在 MAC 来源格子里看不清，等于白占位置。
+    const PROBE_STALE_DAYS = 30;
+
+    const probeAge = (row) => {
+      if (!row.mac_source || row.mac_source === "unknown") {
+        return { short: "未探测", stale: false, tip: "" };
+      }
+      const t = Date.parse(row.mac_source_checked_at || "");
+      if (Number.isNaN(t)) {
+        // 有结论却没有时间戳不该发生（见 §4.3.1「没有结论就没有时间戳」的镜像）。
+        // 真出现了就说实话，不要显示成「刚探测过」。
+        return { short: "无记录", stale: true, tip: "这条结论没有探测时间记录，建议重新探测一次" };
+      }
+      const days = Math.floor((Date.now() - t) / 86400000);
+      const d = new Date(t);
+      const p = (n) => String(n).padStart(2, "0");
+      const short = `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      if (days < PROBE_STALE_DAYS) {
+        return { short, stale: false, tip: `探测于 ${days} 天前` };
+      }
+      return {
+        short,
+        stale: true,
+        tip: `探测于 ${days} 天前，超过 ${PROBE_STALE_DAYS} 天。`
+          + `固件升级后不会自动重探，这台可能已经换了一条采集路径——请重新探测。`,
+      };
+    };
+
+    // 上次采集时间。一期恒为空（SNMP_COLLECT_ENABLED 默认关、walk 拒绝连设备），
+    // 所以空值不能写成「—」：看的人会以为采集坏了。写清楚是设计如此。
+    // 有值时超过 2 个采集周期就标黄——AGENTS.md 的健康度判据，见 §2.1。
+    function fmtCollect(value) {
+      if (!value) return "未采集（一期）";
+      const t = Date.parse(value);
+      if (Number.isNaN(t)) return "未采集（一期）";
+      const d = new Date(t);
+      const p = (n) => String(n).padStart(2, "0");
+      return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    }
+
     // 服务端给的是内部原因码，界面上翻成人话。
     const probeReasonText = (reason) => {
       const table = {
         snmp_collect_disabled: "SNMP 采集未开启（一期默认关闭）",
+        probe_disabled: "主动探测已关闭（SNMP_PROBE_ENABLED=0）",
         collection_not_ready: "§15.1 尚未通过，不发起设备连接",
       };
       if (table[reason]) return table[reason];
@@ -309,19 +385,148 @@ createApp({
     async function probeMacSource(row) {
       error.value = ""
       notice.value = ""
+      busy.value = true
       try {
         const res = await api("/api/v1/switches/" + row.id + "/probe-mac-source", { method: "POST" })
         const d = res.data
         if (!d.probed) {
           notice.value = "未做探测：" + probeReasonText(d.reason)
-        } else if (d.changed) {
-          notice.value = "MAC 来源已从「" + probeSourceText(row.mac_source) + "」改为「" + probeSourceText(d.mac_source) + "」"
         } else {
-          notice.value = "MAC 来源未变，仍是「" + probeSourceText(d.mac_source) + "」"
+          // 型号与 MAC 来源是两件独立的事，各报各的。两条都没变就说都没变，
+          // 不要只报其中一条——那会让人以为另一条已经查过了。
+          const parts = []
+          if (d.changed) {
+            parts.push("MAC 来源已从「" + probeSourceText(row.mac_source) + "」改为「" + probeSourceText(d.mac_source) + "」")
+          } else {
+            parts.push("MAC 来源未变，仍是「" + probeSourceText(d.mac_source) + "」")
+          }
+          if (d.model_changed) {
+            parts.push("型号已补全为「" + d.model + "」" + (d.firmware ? "（固件 " + d.firmware + "）" : ""))
+          } else if (d.model) {
+            parts.push("型号未变，仍是「" + d.model + "」")
+          } else {
+            parts.push("这台设备没报出型号，保持原值")
+          }
+          notice.value = parts.join("；")
         }
         await refresh()
       } catch (exc) {
         error.value = exc.message
+      } finally {
+        busy.value = false
+      }
+    }
+
+    // ---- 改档案（PUT /credential-profiles/{id}）----
+
+    // 密钥类字段用 has_* 布尔渲染成占位提示。接口永不回显明文或密文，
+    // 所以只能「留空即不改」，不能先看再决定。V7 §7.6.2
+    function editProfileHas(flag) {
+      const row = editProfileRow.value
+      if (!row || !row[flag]) return "未设置"
+      return "已设置，留空则保持不变"
+    }
+
+    const editProfileName = computed(() => (editProfileRow.value ? editProfileRow.value.name : ""))
+    const editProfileRevision = computed(() => (editProfileRow.value ? editProfileRow.value.revision : 0))
+    const editProfileRefs = computed(() => (editProfileRow.value ? editProfileRow.value.referenced_switches : 0))
+
+    function openEditProfile(row) {
+      error.value = ""
+      editProfileRow.value = row
+      editProfileKind.value = row.kind
+      // 从列表行起步。注意 auth_key / priv_key / password / community 一律留空——
+      // 列表接口根本没带这些字段，带过来也是空的，送上去反而会被当成「清空」。
+      editProfileForm.value = row.kind === "ssh"
+        ? {
+            name: row.name,
+            ssh_port: row.ssh_port,
+            ssh_username: row.ssh_username || "",
+            password: "",
+          }
+        : {
+            name: row.name,
+            version: row.version || "v2c",
+            community: "",
+            write_community: "",
+            v3_user: row.v3_user || "",
+            auth_protocol: row.auth_protocol || "",
+            auth_key: "",
+            priv_protocol: row.priv_protocol || "",
+            priv_key: "",
+          }
+      editProfileVisible.value = true
+    }
+
+    async function saveProfile() {
+      error.value = ""
+      busy.value = true
+      const row = editProfileRow.value
+      const form = editProfileForm.value
+      try {
+        if (editProfileKind.value === "ssh") {
+          // 只送用户真的填了的键。password 留空 -> 不送 -> 后端保持原值。
+          const body = { name: form.name, ssh_port: Number(form.ssh_port) || 22, ssh_username: form.ssh_username }
+          if (form.password) body.password = form.password
+          await api("/api/v1/credential-profiles/" + row.id, { method: "PUT", body: JSON.stringify(body) })
+        } else {
+          const body = { name: form.name, version: form.version }
+          if (form.version === "v3") {
+            body.v3_user = form.v3_user
+            body.auth_protocol = form.auth_protocol
+            body.priv_protocol = form.priv_protocol
+            if (form.auth_key) body.auth_key = form.auth_key
+            if (form.priv_key) body.priv_key = form.priv_key
+          } else {
+            if (form.community) body.community = form.community
+            if (form.write_community) body.write_community = form.write_community
+          }
+          await api("/api/v1/credential-profiles/" + row.id, { method: "PUT", body: JSON.stringify(body) })
+        }
+        editProfileVisible.value = false
+        notice.value = "档案已保存。**设备侧的口令要先换完，再点「解析到设备」**——反过来做会失联。"
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        busy.value = false
+      }
+    }
+
+    // ---- 改绑档案（PUT /switches/{id}/credentials）----
+
+    const rebindName = computed(() => (rebindRow.value ? rebindRow.value.name : ""))
+
+    function openRebind(row) {
+      error.value = ""
+      rebindRow.value = row
+      rebindForm.value = {
+        snmp_profile_id: row.snmp_profile_id,
+        ssh_profile_id: row.ssh_profile_id,
+      }
+      rebindVisible.value = true
+    }
+
+    async function saveRebind() {
+      error.value = ""
+      busy.value = true
+      try {
+        // 后端按 kind 校验档案类型，改错类型会 404；停用的档案会 409。
+        // 只送真正选了的键：null 会被当成「不传」，避免误清空。
+        const body = {}
+        if (rebindForm.value.snmp_profile_id) body.snmp_profile_id = rebindForm.value.snmp_profile_id
+        if (rebindForm.value.ssh_profile_id) body.ssh_profile_id = rebindForm.value.ssh_profile_id
+        await api("/api/v1/switches/" + rebindRow.value.id + "/credentials", {
+          method: "PUT",
+          body: JSON.stringify(body),
+        })
+        rebindVisible.value = false
+        notice.value = "「" + rebindName.value + "」的档案已改绑并重新解析。"
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        busy.value = false
       }
     }
 
@@ -429,6 +634,16 @@ createApp({
       devices, events, audits, currentReplicas, switchForm, portForm, whiteForm, wizard, retire,
       passwordDialog, roles, activeSwitches, pageMeta, roleType, login, logout, onUserCommand, changePassword, go,
       addProfile, resolveProfile, deactivateProfile,
+      // 改档案
+      editProfileVisible, editProfileRow, editProfileKind, editProfileForm,
+      editProfileName, editProfileRevision, editProfileRefs, editProfileHas,
+      openEditProfile, saveProfile,
+      // 改绑档案
+      rebindVisible, rebindRow, rebindForm, rebindName, openRebind, saveRebind,
+      // 台账搜索与筛选
+      filteredSwitches, switchQuery, switchStatusFilter, switchSourceFilter, switchStateFilter,
+      // 探测时效与采集时间
+      probeAge, fmtCollect,
       addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addPort, addWhite, toggleWhite, preview,
       confirmReplicas,
     }

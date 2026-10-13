@@ -38,12 +38,16 @@ MAC_SOURCES_VIA_SNMP = frozenset({"snmp", "snmp_l2mam"})
 
 # 华为私有 HUAWEI-L2MAM-MIB 里的动态 MAC 地址表。索引布局见 vendor/mibs/README.md：
 #   hwdbDynFdbTable ::= { hwL2MAMObjects 3 }
-#   索引 = [MAC 6 字节][VLAN][VSI 名长度][VSI 名各字节]，实测恒 9 段
+#   索引 = [MAC 6 字节][VLAN][VSI 名长度][VSI 名各字节]
 # 第 1 列 hwDynFdbMac 是 not-accessible 的索引对象，agent 不供，
 # 要拿索引必须从可访问的列（hwDynFdbPort，列 4）反推。
 L2MAM_DYN_FDB_ENTRY = "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.1"
 L2MAM_DYN_FDB_PORT = "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4"
-L2MAM_INDEX_SEGMENTS = 9
+# 索引的最少段数：MAC 6 + VLAN 1 + VSI 名长度 1。**不是固定段数**——
+# 后面还要跟「VSI 名长度」那么多个字节，VSI 名为空时正好 8 段（V600 实测），
+# 非空时 9 段（V200 实测）。写死成 9 会让 V600 设备的行全部解不出来，
+# 于是「192 行」被当成「空表」，而空表语义会把在线终端打成离线。见 §4.3.2。
+L2MAM_INDEX_MIN_SEGMENTS = 8
 
 # SSH 会话协商成功后，这两个算法里取实际生效的那个。算法名取自 paramiko 3.5.1 的
 # Transport._kex_info，V7 §9 已核实现场 V200R010 只提供 SHA-1 系列的这两个。

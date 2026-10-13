@@ -23,7 +23,7 @@ from netpulse.checks import (
     require_min_chars,
 )
 from netpulse.crypto import decrypt, encrypt
-from netpulse.collect_shell import snmp_enabled
+from netpulse.collect_shell import probe_enabled
 from netpulse.db import reload
 from netpulse.errors import ApiError
 from netpulse.fingerprint import request_fingerprint
@@ -293,7 +293,15 @@ def _plain_of(row: CredentialProfile, keys, column: str):
 
 
 def credential_profile_public(row: CredentialProfile, *, referenced: int = 0) -> dict:
-    """只回 has_* 布尔，永不返回凭证明文或密文。见 §7.6.7。"""
+    """只回 has_* 布尔，永不返回凭证明文或密文。见 §7.6.7。
+
+    下面补的 version / v3_user / auth_protocol / priv_protocol / ssh_username
+    **不是密钥**：版本号是枚举、用户名是账号名、算法名是公开的取值。之所以要回，
+    是因为编辑对话框得让人看见「现在是什么」才能改——只给 has_* 的话，
+    界面上是一片空白，操作者无从判断自己改成了什么。
+    真正不能回的是 community、auth_key、priv_key、password 这四个密钥，
+    它们在接口里只以 has_* 布尔出现。改动这三个列名时要一并复核本函数。
+    """
     return {
         "id": int(row.id),
         "name": row.name,
@@ -311,7 +319,13 @@ def credential_profile_public(row: CredentialProfile, *, referenced: int = 0) ->
         "has_auth_key": bool(row.snmp_auth_key_encrypted),
         "has_priv_key": bool(row.snmp_priv_key_encrypted),
         "has_password": bool(row.ssh_password_encrypted),
+        # 以下四项是给编辑对话框用的非密钥字段，见上面的说明
+        "version": row.snmp_version,
+        "v3_user": row.snmp_v3_user,
+        "auth_protocol": row.snmp_auth_protocol,
+        "priv_protocol": row.snmp_priv_protocol,
         "ssh_port": row.ssh_port,
+        "ssh_username": row.ssh_username,
         "created_by": row.created_by,
         "updated_by": row.updated_by,
         "created_at": _iso(row.created_at),
@@ -601,6 +615,9 @@ def probe_mac_source(
     进程重启后又回到未探测。存库则所有副本读同一行、跨重启存活、结论可追溯。
     参照 LibreNMS 的 devices.features（§1.6）。
 
+    同时用同一趟 SNMP 把 sysDescr 读回来补全 `switches.model`——**型号由采集回写，
+    不由人工填**，见 V7 §7.3。sysDescr 走标准 MIB，不占 SSH。
+
     本函数**不结算**任何东西：不碰 miss_rounds，不刷新 last_collect_time。
     探测不通过时保持 unknown 且**不写** mac_source_checked_at——没有结论就没有时间戳，
     否则时间戳会让「已探测但两条路都不通」和「还没探测」看起来一样。
@@ -609,19 +626,21 @@ def probe_mac_source(
     if switch is None or not switch.is_active or switch.vendor != "huawei":
         raise ApiError(404, "switch")
 
-    if not snmp_enabled():
-        # 一期不连设备。与 MacSource.walk 同一个开关，不要绕过。
+    if not probe_enabled():
+        # 主动探测有独立开关 SNMP_PROBE_ENABLED，与周期采集的 SNMP_COLLECT_ENABLED 分开。
+        # 周期采集一期保持关闭，AGENTS.md 那条 must 不动。见 collect_shell.probe_enabled。
         return {
             "switch_id": int(switch.id),
             "mac_source": switch.mac_source or MAC_SOURCE_UNKNOWN,
             "mac_source_checked_at": _iso(switch.mac_source_checked_at),
             "mac_via_snmp": switch.mac_source in MAC_SOURCES_VIA_SNMP,
+            "model": switch.model,
             "probed": False,
-            "reason": "snmp_collect_disabled",
+            "reason": "probe_disabled",
         }
 
     try:
-        source = probe(int(switch.id), _probe_credentials(keys, switch))
+        found = probe(int(switch.id), _probe_credentials(keys, switch))
     except CollectionNotReady as exc:
         # 采样夹具没过，不连设备。结论保持 unknown，但不写成失败——
         # 「还没能力探测」和「探测了没通过」是两件事，后者要等 §15.1 通了才会发生。
@@ -630,26 +649,47 @@ def probe_mac_source(
             "mac_source": MAC_SOURCE_UNKNOWN,
             "mac_source_checked_at": _iso(switch.mac_source_checked_at),
             "mac_via_snmp": False,
+            "model": switch.model,
             "probed": False,
             "reason": str(exc),
         }
 
+    source = found.get("mac_source")
     if source not in MAC_SOURCES:
         raise ApiError(502, "mac_source")
 
     previous = switch.mac_source or MAC_SOURCE_UNKNOWN
     switch.mac_source = source
     switch.mac_source_checked_at = now if source != MAC_SOURCE_UNKNOWN else None
+
+    # 型号：认不出时保持原值不动。拿 None 去覆盖，会把人工填过的型号抹成空，
+    # 之后再也分不清是「这次没读到」还是「设备真的没有型号」。
+    model = found.get("model")
+    model_changed = False
+    if model and model != (switch.model or "").strip():
+        switch.model = model
+        model_changed = True
+
     session.flush()
     _audit(
         session, operator, "switch.probe_mac_source", "switch", str(switch.id),
-        {"mac_source": {"from": previous, "to": source}}, now, ip_source,
+        {
+            "mac_source": {"from": previous, "to": source},
+            "model": {"to": model, "changed": model_changed},
+            # 固件版本不单独存列，只留在审计里备查。要做「固件升级后自动重探」
+            # 才需要持久化 sysDescr 快照，那是 V7 §十八 的待补项。
+            "firmware": found.get("firmware"),
+        },
+        now, ip_source,
     )
     return {
         "switch_id": int(switch.id),
         "mac_source": source,
         "mac_source_checked_at": _iso(switch.mac_source_checked_at),
         "mac_via_snmp": source in MAC_SOURCES_VIA_SNMP,
+        "model": switch.model,
+        "model_changed": model_changed,
+        "firmware": found.get("firmware"),
         "probed": True,
         "changed": previous != source,
     }

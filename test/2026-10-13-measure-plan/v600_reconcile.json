@@ -1,0 +1,28 @@
+{
+ "gap_sec": 2.36,
+ "cli": 209,
+ "snmp": 192,
+ "intersect": 192,
+ "vlan_match": 192,
+ "port_match": 192,
+ "cli_only": [
+  "fc:9f:fd:81:3b:ec",
+  "fc:9f:fd:81:3b:ff",
+  "fc:9f:fd:81:3c:19",
+  "fc:9f:fd:81:3c:2b",
+  "fc:9f:fd:81:3c:66",
+  "fc:9f:fd:81:3c:7a",
+  "fc:9f:fd:83:b9:d9",
+  "fc:9f:fd:83:b9:e3",
+  "fc:9f:fd:83:b9:e9",
+  "fc:9f:fd:83:b9:ec",
+  "fc:9f:fd:83:b9:f1",
+  "fc:9f:fd:83:b9:ff",
+  "fc:9f:fd:83:ba:06",
+  "fc:9f:fd:83:ba:2a",
+  "fc:9f:fd:83:ba:2f",
+  "fc:9f:fd:83:bb:0d",
+  "fc:9f:fd:83:bb:2c"
+ ],
+ "snmp_only": []
+}

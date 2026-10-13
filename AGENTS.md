@@ -93,14 +93,43 @@
 - **调用方传入的身份不可信。** `operator` 与 `client_id` 必须取自 API Token 及其所属 `api_clients`，绝不能取自请求体。写接口以 `approval_ticket_id` / `ticket_id` 作为幂等键，分区键是 `client_id`（V6-P1-2）。
 - **凭证必须加密存储，且只有一个真相。** V3 中明文的 `snmp_community` 列是已列明的缺陷，不要重新引入任何明文凭证字段。SNMP 与 SSH 凭证的真相来源是 `credential_profiles`（V7 §7.6），`switches` 只存 `snmp_profile_id` / `ssh_profile_id` 两个引用；`switches` 上原有的 `*_encrypted` 列降级为**解析快照**，由服务端在登记、改绑或显式 resolve 时写入，**任何路径都不接受请求体直填**。改档案 `revision + 1` 但**不自动改设备**——一次编辑不可能让 200 台同时换密码，做成自动生效只会表现为全网采集失败。轮换顺序固定为：先改设备 → 再改档案 → 再 resolve。被引用的档案拒绝停用（`409`），档案只停用不删除。列表与详情接口永不返回凭证明文或密文，只回 `has_*` 布尔。**算法枚举取「PySNMP 支持」与「华为 VRP 支持」的交集，不要把库的枚举照抄给界面**（V7 §7.6.9）：auth 只有 `MD5` / `SHA`，priv 只有 `DES` / `3DES` / `AES-128` / `AES-192` / `AES-256`。安全级别由 auth/priv 组合推导，不单独存列。`v3` 下写 community 必须为空。`AES-192` / `AES-256` 的 OID 族在 §15.1 实测前没有定论，不得写成确定值。
 - **开发库是达梦 DM8。** ORM 只使用标准 SQLAlchemy 类型，不使用 `JSONB`、UUID 列或数组，也不把模型写成达梦方言类型。建表语句以 V7 §7.4 为准。以后换库只改建表语句，不改模型。这台实例的 `LENGTH_IN_CHAR` 是只读 0，人可读字段的 `VARCHAR` 已按字符容量乘 3。不要把 `dm.ini` 改成 `LENGTH_IN_CHAR=1`，也不要为此重启达梦。
-- **一期不连接设备。** `SNMP_COLLECT_ENABLED` 默认关闭。即使打开，`MacSource.walk` 仍拒绝，不能把没有交换机写成采集失败。CLI 回退保持关闭。`COLLECT_REPLICAS` 写在 Redis 键 `netpulse:COLLECT_REPLICAS`，不新增表（§7.2 的第 26 张是 `credential_profiles`，与本条无关）。向导预览不写这个键。应用不挂载 Docker socket。`docker-compose.redis.yml` 只提供 Redis。
+- **一期不做周期采集。** `SNMP_COLLECT_ENABLED` 默认关闭。即使打开，`MacSource.walk` 仍拒绝，不能把没有交换机写成采集失败。CLI 回退保持关闭。`COLLECT_REPLICAS` 写在 Redis 键 `netpulse:COLLECT_REPLICAS`，不新增表（§7.2 的第 26 张是 `credential_profiles`，与本条无关）。向导预览不写这个键。应用不挂载 Docker socket。`docker-compose.redis.yml` 只提供 Redis。
+  - **2026-10-13 修订**：本条原先写的是「一期不连接设备」。现在**人工触发的主动探测是真连设备的**——界面上点「重新探测」，会发 SNMP 读 sysDescr 与 FDB 表，读不到 CLI 表时还会开一次 SSH 跑 `display mac-address`。**为什么放开**：§15.1 的对账已达成（`hwdbDynFdbTable` 与 CLI 一致率 99.5%），探测又是人在界面上点一下、跑完就结束的单次只读动作，与「按周期自动采集并驱动结算」是两件风险完全不同的事。
+  - **两个开关必须保持独立，不要合并。** `SNMP_COLLECT_ENABLED`（默认关）只管周期采集；`SNMP_PROBE_ENABLED`（**默认开**）只管主动探测。合并的后果是打开探测会连带让 celery beat 注册 60 秒一次的 `collect_tick`，一期那是空转。测试里也**必须**把 `SNMP_PROBE_ENABLED` 压成 0，否则单元测试会真的发包（实测耗时从 2 秒涨到 75 秒）。
+  - **探测要放线程池。** `POST /switches/{id}/probe-mac-source` 里用 `run_in_threadpool` 包住整个 `probe_mac_source`。CLI 那一级要开 SSH 会话、VRP 还会分页翻页，整趟可能 20 秒以上；跑在事件循环上会把整个服务卡死，而且探测内部用 `asyncio.run` 驱动 PySNMP，在事件循环里调用直接抛 `RuntimeError`。
 - **协议栈和队列不自写。** SNMP 只用锁定版本的 PySNMP，SSH 只用锁定版本的 Netmiko，任务只用 Celery。MAC / ARP / LLDP 的默认路径是标准 MIB，叶名对照 `SNMP::Info`。禁止把 PacketFence 或 FreeNAC 的源码放进仓库；FreeNAC 不作为参考实现。禁止调用 Netmiko `save_config()`。
 - **第一版只适配华为 VRP。** 只调度 `vendor=huawei`。思科、H3C、锐捷、中兴是 TODO，不写驱动、不采集、不阻断、不改 trunk。路径上出现非华为交换机，trunk apply 整单拒绝。海康摄像头不登录。
 - **华为 VRP 的 CLI 回退只用锁定版本的 ntc-templates。** MAC 模板是 `huawei_vrp_display_mac-address`。该固件的现场样本未通过前，不得让该型号走 CLI 回退。解析失败或条目没有端口时，本轮记失败，不用残表结算。不要把这套模板用于华为以外的设备。LLDP 第一版只有 SNMP。walk 成功且 0 行记成功空表；失败不加 `K_i`，不编造 `display lldp`。SNMP 主路径只 walk 基础 community 上的 `dot1qTpFdbPort`（索引含 `dot1qFdbId`）。`dot1dTpFdbPort` 不采 MAC。`hwL2IfPortIfIndex` 在 Q-BRIDGE 有行时也要用来做端口映射。`community@vlan` 为空不能单独触发 CLI。
+- **SNMP walk 只有一份实现：`backend/netpulse/snmp_walk.py` 的 `walk_column()`。** 各处探测脚本
+  不许各写一份 walk，逐表逐设备的差异用 `method` 参数表达（`"bulk"` / `"next"`），不靠复制粘贴改。
+  **GETBULK 会把下一个列的条目混进同一个响应**（现场 YunShan / V600R023C00SPC500 的
+  `hwdbDynFdbTable` 实测：`repetitions=64` 的第 4 包返回 64 个 varbind，落在目标列的只有 13 个，
+  首个 OID 是 `…3.1.4.…` 而末个是 `…3.1.8.…`）。所以必须：① 先挑出**落在目标列**的 varbind
+  （前缀用「目标列 + `.`」，不能只判 `startswith(base)`）；② 用其中**最后一个**的 OID 当下一包游标；
+  ③ **只有整包一个目标列的 varbind 都没有**才判定到头。天真的写法（拿整包最后一个当游标、
+  末个不在目标前缀就 break）会把同包内的目标列行一起丢掉，205 行读成 192 行，**表现为「设备
+  少报了 13 条 MAC」，与真实覆盖缺口在现象上无法区分**。`crossed_packets` 正常必须是 0，
+  非 0 要上报而不是静默吞掉。GETNEXT 一次一个 varbind，天然不受影响——所以现有走 GETNEXT 的代码是对的，
+  但慢 3 到 6 倍，切 GETBULK 前必须先把这个模块用起来。见 V7 §4.3.3。
+- **探针报的数字在归因到设备之前，先查探针。** 本仓库已经因为跳过这一步把「探针的错」当成
+  「设备的缺陷」上报过三次：① V7 §4.3.1「私有 MIB 也不行，一条都没命中」——比对方法的产物
+  （两次相隔 40 多分钟的抓取，而老化只有 300 秒；两侧 MAC 归一化不一致；索引切分错位）；
+  ② 「私有子树 0 个节点」——脚本只统计深度 ≤2 的节点，11,338 个 varbind 被筛成 0；
+  ③ V7 §4.3.3「V600 上少报 17 条 MAC，是稳定的覆盖缺口，不是老化、不是探针错」——**那句话说
+  「不是探针错」时手上没有任何证据**，只是查设备比查自己容易，就先查了设备。
+  **排除法要真正排除每一个候选，不能只排除那个不方便查的。** 复现不了、换一种取数方式就变了的
+  差异，默认先怀疑探针。
 - **上联 trunk 追加 VLAN 与阻断分开。** 先 dry-run，确认后再逐跳追加一个 VLAN。路径只包含通向「`switch_svis` 已有该 VLAN」的最短上联；等长的两条都保留，旁路上联不改。回到已经离开的交换机的边不延伸；没有简单路径，或跳数大于 8，才整单拒绝。起点自己已有该 VLAN 时，只处理点名的那一跳，不再向外扩散。新鲜度只看路径上的边。本轮 LLDP 尚未终态时，60 分钟内有上一轮就用上一轮，否则 `409` 且不写 `refused`；本轮成功则用本轮，0 行邻居也是成功。SVI 为 0 不拒绝。隔离预检的远端终点是 VLAN 表（`dot1qVlanStaticName`），不是 `switch_svis`；除本机外都没有该 VLAN 时，预检第 2 条为 `pass`。apply 用 `op_state` 从 `planned` 条件更新为 `applying`，并持有按票据的 Redis 锁。续租在独立定时任务上。`response_body` 里还没有该跳的提交结果算尚未写入：锁过期或续租失败则改回 `planned`；已经写入则 `failed`，不自动撤回。不开启 GVRP/MVRP，不把放行列表替换成只含这个 VLAN，不在预检失败或阻断时自动改 trunk。第一版不创建 VLAN。非华为交换机不得编造命令，apply 整单拒绝。见 V7 §5.5、§九、§二十一。
 
 ## 写作规范
 
+- **改本仓库的文本文件一律用 Edit 工具或 Python 脚本改，不要用 PowerShell 的
+  `Set-Content` / `Add-Content` / `WriteAllLines` / `WriteAllText`。** Windows 上
+  `.NET` 的写文本方法默认写 `\r\n`，而仓库里存的一律是 LF，一次整块改写就会把
+  整个文件污染。`.gitattributes` 只保证**入库**时归一化，工作区里的文件照样是 CRLF，
+  于是 `git diff` 干净、但校验脚本一查就报行尾符不对，容易误判成别的问题。
+  **这条已经踩了两次**（V7 / 建表语句 / CHANGELOG 一轮，CHANGELOG / NOTES 又一轮）。
+  要在 PowerShell 里改也行，但改完必须逐字节把 `\r\n` 换回 `\n`。
 - 与现有文档保持一致，使用中文。
 - **审计编号必须保持稳定**，且**不要新造编号**。已分配编号见 `CHANGELOG.md` 的「审计编号索引」：`P0-x`/`P1-x`（V3 审计）、`V4-P0-x`/`V4-P1-x`/`V4-P2-x`（V4 审计）、`V5-P0-x`/`V5-P1-x`/`V5-P2-x`（V5 审计）。这些编号被 V6 §一 与多节交叉引用，改动会造成引用失效。V6 已分配 `V6-P0-1 ~ V6-P0-4`、`V6-P1-1 ~ V6-P1-12`、`V6-P2-1 ~ V6-P2-6`（见 V6 §1.4 与 §1.5）。这些编号不要复用，也不要另起一套。
 - 改 V7 时同步改 `CHANGELOG.md`；**不要**为了省事去动 V3、V4、V5、V6。

@@ -192,8 +192,9 @@
                     <el-tag :type="scope.row.enabled ? 'success' : 'info'" effect="plain">{{ scope.row.enabled ? '启用' : '已停用' }}</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="" width="150" fixed="right">
+                <el-table-column label="" width="230" fixed="right">
                   <template #default="scope">
+                    <el-button v-if="scope.row.enabled" link type="primary" @click="openEditProfile(scope.row)">编辑</el-button>
                     <el-button v-if="scope.row.enabled" link type="primary" @click="resolveProfile(scope.row)">解析到设备</el-button>
                     <el-button v-if="scope.row.enabled" link type="danger" @click="deactivateProfile(scope.row)">停用</el-button>
                   </template>
@@ -201,6 +202,96 @@
               </el-table>
             </el-card>
           </section>
+
+          <el-dialog v-model="editProfileVisible" :title="'编辑档案 · ' + editProfileName" width="640px" destroy-on-close>
+            <el-alert type="warning" :closable="false" show-icon class="page-hint">
+              <div>
+                <p style="margin: 0 0 6px">
+                  <strong>轮换顺序：先在设备上换口令 → 再改这里 → 再点「解析到设备」。</strong>
+                  反过来做会让 NetPulse 在设备改完的瞬间失联。
+                </p>
+                <p style="margin: 0">
+                  改凭证会让版本从 <strong>v{{ editProfileRevision }}</strong> 升到
+                  <strong>v{{ editProfileRevision + 1 }}</strong>，所有引用它的
+                  <strong>{{ editProfileRefs }}</strong> 台交换机变成「待生效」，直到解析。
+                  只改名称或说明<b>不会</b>升版本。
+                </p>
+              </div>
+            </el-alert>
+
+            <!-- SNMP 与 SSH 各一套字段。密钥一律留空表示「不改」——
+                 后端只按 body 里真实存在的键更新，传空串会被读成「把这个字段清空」。 -->
+            <el-form v-if="editProfileKind === 'snmp'" label-position="top">
+              <el-row :gutter="16">
+                <el-col :xs="24" :md="12"><el-form-item label="名称"><el-input v-model="editProfileForm.name"></el-input></el-form-item></el-col>
+                <el-col :xs="24" :md="12">
+                  <el-form-item label="版本">
+                    <el-select v-model="editProfileForm.version">
+                      <el-option v-for="item in snmpVersions" :key="item" :label="item" :value="item"></el-option>
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+              </el-row>
+              <el-row :gutter="16">
+                <el-col :xs="24" :md="12">
+                  <el-form-item label="读 community">
+                    <el-input v-model="editProfileForm.community" type="password" show-password
+                              :placeholder="editProfileHas('has_read_community')" :disabled="editProfileForm.version === 'v3'"></el-input>
+                  </el-form-item>
+                </el-col>
+                <el-col :xs="24" :md="12">
+                  <el-form-item label="写 community">
+                    <el-input v-model="editProfileForm.write_community" type="password" show-password
+                              :placeholder="editProfileHas('has_write_community')" :disabled="editProfileForm.version === 'v3'"></el-input>
+                  </el-form-item>
+                </el-col>
+              </el-row>
+              <el-row v-if="editProfileForm.version === 'v3'" :gutter="16">
+                <el-col :xs="24" :md="8"><el-form-item label="v3 用户名"><el-input v-model="editProfileForm.v3_user"></el-input></el-form-item></el-col>
+                <el-col :xs="24" :md="8">
+                  <el-form-item label="auth 算法">
+                    <el-select v-model="editProfileForm.auth_protocol" clearable>
+                      <el-option v-for="item in authProtocols" :key="item" :label="item" :value="item"></el-option>
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :xs="24" :md="8"><el-form-item label="auth 密钥"><el-input v-model="editProfileForm.auth_key" type="password" show-password :placeholder="editProfileHas('has_auth_key')"></el-input></el-form-item></el-col>
+              </el-row>
+              <el-row v-if="editProfileForm.version === 'v3'" :gutter="16">
+                <el-col :xs="24" :md="8">
+                  <el-form-item label="priv 算法">
+                    <el-select v-model="editProfileForm.priv_protocol" clearable>
+                      <el-option v-for="item in privProtocols" :key="item" :label="item" :value="item"></el-option>
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :xs="24" :md="16"><el-form-item label="priv 密钥"><el-input v-model="editProfileForm.priv_key" type="password" show-password :placeholder="editProfileHas('has_priv_key')"></el-input></el-form-item></el-col>
+              </el-row>
+              <el-alert type="info" :closable="false" show-icon class="page-hint">
+                密钥留空表示保持原值。接口永不回显明文或密文，所以只能「不填即不改」，不能先看再决定。
+              </el-alert>
+            </el-form>
+
+            <el-form v-else label-position="top">
+              <el-row :gutter="16">
+                <el-col :xs="24" :md="8"><el-form-item label="名称"><el-input v-model="editProfileForm.name"></el-input></el-form-item></el-col>
+                <el-col :xs="24" :md="8"><el-form-item label="端口"><el-input v-model="editProfileForm.ssh_port" type="number"></el-input></el-form-item></el-col>
+                <el-col :xs="24" :md="8"><el-form-item label="用户名"><el-input v-model="editProfileForm.ssh_username"></el-input></el-form-item></el-col>
+              </el-row>
+              <el-form-item label="口令">
+                <el-input v-model="editProfileForm.password" type="password" show-password
+                          :placeholder="editProfileHas('has_password')"></el-input>
+              </el-form-item>
+              <el-alert type="info" :closable="false" show-icon class="page-hint">
+                口令留空表示保持原值。留空这台交换机会继续走 CLI 回退、配置备份、隔离 VLAN 与上联 trunk 追加。
+              </el-alert>
+            </el-form>
+
+            <template #footer>
+              <el-button @click="editProfileVisible = false">取消</el-button>
+              <el-button type="primary" :loading="busy" @click="saveProfile">保存</el-button>
+            </template>
+          </el-dialog>
 
           <section v-show="page === 'switches'" class="stack">
             <el-card shadow="never">
@@ -232,13 +323,43 @@
               </el-form>
             </el-card>
             <el-card shadow="never">
-              <template #header>已登记 <span class="count">{{ switches.length }}</span></template>
+              <template #header>已登记 <span class="count">{{ filteredSwitches.length }} / {{ switches.length }}</span></template>
               <el-empty v-if="!switches.length" description="还没有交换机"></el-empty>
-              <el-table v-else :data="switches">
-                <el-table-column prop="name" label="名称" min-width="130"></el-table-column>
+              <el-empty v-else-if="!filteredSwitches.length" description="没有匹配的交换机"></el-empty>
+              <template v-else>
+                <div class="table-tools">
+                  <el-input v-model="switchQuery" placeholder="搜名称 / IP / 型号 / 档案名" clearable
+                            style="width: 280px">
+                    <template #prefix><span class="tool-icon">⌕</span></template>
+                  </el-input>
+                  <el-select v-model="switchStatusFilter" placeholder="状态" clearable
+                             style="width: 150px">
+                    <el-option label="在册" value="active"></el-option>
+                    <el-option label="已停用" value="inactive"></el-option>
+                  </el-select>
+                  <el-select v-model="switchSourceFilter" placeholder="MAC 来源" clearable
+                             style="width: 170px">
+                    <el-option label="未探测" value="unknown"></el-option>
+                    <el-option label="SNMP 标准表" value="snmp"></el-option>
+                    <el-option label="SNMP 私有 MIB" value="snmp_l2mam"></el-option>
+                    <el-option label="CLI" value="cli"></el-option>
+                  </el-select>
+                  <el-select v-model="switchStateFilter" placeholder="凭证" clearable
+                             style="width: 150px">
+                    <el-option label="待生效" value="stale"></el-option>
+                    <el-option label="未绑定" value="unbound"></el-option>
+                    <el-option label="已生效" value="active"></el-option>
+                  </el-select>
+                </div>
+                <el-table :data="filteredSwitches">
+                <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip></el-table-column>
                 <el-table-column prop="ip_address" label="IP" min-width="130"></el-table-column>
                 <el-table-column prop="vendor" label="厂商" width="80"></el-table-column>
-                <el-table-column prop="model" label="型号" min-width="100"></el-table-column>
+                <el-table-column label="型号" min-width="130">
+                  <template #default="scope">
+                    <span>{{ scope.row.model || '—' }}</span>
+                  </template>
+                </el-table-column>
                 <el-table-column label="SNMP 档案" min-width="130">
                   <template #default="scope">
                     <span>{{ scope.row.snmp_profile_name || '—' }}</span>
@@ -254,28 +375,63 @@
                     <el-tag :type="scope.row.is_active ? 'success' : 'info'" effect="plain">{{ scope.row.is_active ? '在册' : '已停用' }}</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="MAC 来源" width="110">
+                <el-table-column label="MAC 来源" width="120">
                   <template #default="scope">
                     <el-tag v-if="scope.row.mac_source === 'snmp'" size="small" type="success" effect="plain">SNMP 标准</el-tag>
                     <el-tag v-else-if="scope.row.mac_source === 'snmp_l2mam'" size="small" type="success" effect="plain">SNMP 私有MIB</el-tag>
                     <el-tag v-else-if="scope.row.mac_source === 'cli'" size="small" type="warning" effect="plain">CLI</el-tag>
                     <el-tag v-else size="small" type="info" effect="plain">未探测</el-tag>
-                    <span v-if="scope.row.mac_source && scope.row.mac_source !== 'unknown'" class="muted">
-                      {{ fmtTime(scope.row.mac_source_checked_at) }}
-                    </span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="探测时间" min-width="140">
+                  <template #default="scope">
+                    <template v-if="probeAge(scope.row).stale">
+                      <el-tooltip :content="probeAge(scope.row).tip" placement="top">
+                        <span class="stale-mark">{{ probeAge(scope.row).short }}</span>
+                      </el-tooltip>
+                    </template>
+                    <span v-else>{{ probeAge(scope.row).short }}</span>
                   </template>
                 </el-table-column>
                 <el-table-column label="上次采集" min-width="150">
-                  <template #default="scope">{{ fmtTime(scope.row.last_collect_time) }}</template>
+                  <template #default="scope">{{ fmtCollect(scope.row.last_collect_time) }}</template>
                 </el-table-column>
-                <el-table-column label="" width="140" fixed="right">
+                <el-table-column label="" width="200" fixed="right">
                   <template #default="scope">
                     <el-button v-if="scope.row.is_active" link @click="probeMacSource(scope.row)">重新探测</el-button>
+                    <el-button v-if="scope.row.is_active" link @click="openRebind(scope.row)">改档案</el-button>
                     <el-button v-if="scope.row.is_active" link type="danger" @click="openRetire(scope.row)">停用</el-button>
                   </template>
                 </el-table-column>
               </el-table>
+              </template>
             </el-card>
+
+            <el-dialog v-model="rebindVisible" :title="'改绑档案 · ' + rebindName" width="520px" destroy-on-close>
+              <el-alert type="warning" :closable="false" show-icon class="page-hint">
+                改绑后会立刻按新档案重新解析一次，不留指向旧档案的快照。
+                换档案不等于换口令——设备侧的口令必须先换完，否则会失联。
+              </el-alert>
+              <el-form label-position="top">
+                <el-form-item label="SNMP 档案">
+                  <el-select v-model="rebindForm.snmp_profile_id" placeholder="选择一个启用的 SNMP 档案">
+                    <el-option v-for="item in snmpProfileOptions" :key="item.id" :label="item.name" :value="item.id"></el-option>
+                  </el-select>
+                </el-form-item>
+                <el-form-item label="SSH 档案">
+                  <el-select v-model="rebindForm.ssh_profile_id" clearable placeholder="暂不绑定">
+                    <el-option v-for="item in sshProfileOptions" :key="item.id" :label="item.name" :value="item.id"></el-option>
+                  </el-select>
+                  <div class="muted" style="margin-top: 4px">
+                    留空表示这台设备不参与 CLI 回退、配置备份、隔离 VLAN 与上联 trunk 追加，SNMP 采集照常。
+                  </div>
+                </el-form-item>
+              </el-form>
+              <template #footer>
+                <el-button @click="rebindVisible = false">取消</el-button>
+                <el-button type="primary" :loading="busy" @click="saveRebind">保存</el-button>
+              </template>
+            </el-dialog>
           </section>
 
           <section v-show="page === 'ports'" class="stack">

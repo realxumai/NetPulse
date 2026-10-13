@@ -1,7 +1,9 @@
+import os
 import unittest
 
 from netpulse.barrier import CollectRound, RoundBusy, RoundGate
 from netpulse.capacity import schedule_gap, within_period
+from netpulse.collect_shell import snmp_enabled
 from netpulse.checks import (
     AUTH_PROTOCOLS,
     MAC_SOURCES,
@@ -206,21 +208,165 @@ class MacSourceRuleTests(unittest.TestCase):
         for value in MAC_SOURCES:
             self.assertEqual(value in MAC_SOURCES_VIA_SNMP, value.startswith("snmp"))
 
+    def test_sysdescr_model_comes_from_first_line(self):
+        """型号取 sysDescr 第一行。
+
+        用三台真机的实测原文当夹具，不靠想象出来的样本。见
+        test/2026-10-12-device-verify/multi_switch_probe.json 与 report_data.json。
+        """
+        from netpulse.mac_probe import parse_sysdescr
+
+        # 111 S5720-52P-LI-AC / V200R010C00SPC600（report_data.json 的完整原文）
+        full = (
+            "S5720-52P-LI-AC \r\n"
+            "Huawei Versatile Routing Platform Software \r\n"
+            " VRP (R) software,Version 5.170 (S5720 V200R010C00SPC600) \r\n"
+            " Copyright (C) 2007 Huawei Technologies Co., Ltd."
+        )
+        self.assertEqual(parse_sysdescr(full), ("S5720-52P-LI-AC", "V200R010C00SPC600"))
+
+        # 319 / 320：夹具里 sysDescr 被截断到 60 字符，第一行仍完整
+        for model in ("S2700-18TP-EI-AC", "S5735S-S24T4X-XA"):
+            text = f"{model} \r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Ver"
+            got, _fw = parse_sysdescr(text)
+            self.assertEqual(got, model, f"{model} 的型号抽错了")
+
+    def test_sysdescr_firmware_regex_will_not_match_the_word_version(self):
+        """「Version 5.170」里的 Version 不能被当成固件版本号。"""
+        from netpulse.mac_probe import _FIRMWARE, parse_sysdescr
+
+        self.assertIsNone(_FIRMWARE.search("VRP (R) software,Version 5.170"))
+        self.assertEqual(_FIRMWARE.search("Version 5.170 (S5720 V200R010C00SPC600)").group(0),
+                         "V200R010C00SPC600")
+        # V100R006C05 这种更短的形态也要认
+        self.assertEqual(_FIRMWARE.search("V100R006C05").group(0), "V100R006C05")
+        # 认不出就是 None，不猜
+        _, fw = parse_sysdescr("S5735S-S24T4X-XA\r\nSome FutureString 1.0")
+        self.assertIsNone(fw)
+
+    def test_sysdescr_returns_none_on_junk(self):
+        """空值、乱码、超长行都不能产出型号，否则会把垃圾写进 switches.model。"""
+        from netpulse.mac_probe import parse_sysdescr
+
+        self.assertEqual(parse_sysdescr(""), (None, None))
+        self.assertEqual(parse_sysdescr("   \r\n  \r\n"), (None, None))
+        self.assertEqual(parse_sysdescr(None), (None, None))
+        # agent 回了句错误信息，行又长 —— 宁可认不出
+        self.assertEqual(parse_sysdescr("x" * 300)[0], None)
+
+    def test_probe_disabled_keeps_collect_disabled(self):
+        """探测开关默认开，周期采集开关默认关。**不许互相影响**。
+
+        一期保持关闭的是周期采集（AGENTS.md 的 must），探测另开一个开关就是为了
+        不把它一起打开——一开就会连带注册 60 秒一次的空转 collect_tick。
+        """
+        from netpulse.collect_shell import probe_enabled
+
+        saved = dict(os.environ)
+        try:
+            os.environ.pop("SNMP_PROBE_ENABLED", None)
+            os.environ.pop("SNMP_COLLECT_ENABLED", None)
+            self.assertTrue(probe_enabled(), "探测默认开")
+            self.assertFalse(snmp_enabled(), "周期采集默认关")
+
+            os.environ["SNMP_COLLECT_ENABLED"] = "1"
+            self.assertTrue(snmp_enabled())
+            self.assertTrue(probe_enabled(), "打开采集不应关掉探测")
+
+            os.environ["SNMP_PROBE_ENABLED"] = "0"
+            self.assertFalse(probe_enabled(), "关掉探测不应顺带改采集")
+            self.assertTrue(snmp_enabled())
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+
+    def test_walk_keeps_rows_from_a_cross_column_response(self):
+        """GETBULK 的响应可能混进下一列，同包里的目标列行**不能一起丢掉**。
+
+        现场 YunShan / V600R023C00SPC500 的 hwdbDynFdbTable 实测：
+        第 4 个 GETBULK 包返回 64 个 varbind，只有 13 个在列 4，其余在列 8。
+        天真的写法（拿整包最后一个当游标、末个不在前缀就 break）会把那 13 行丢掉，
+        205 行读成 192 行——看起来就像「设备少报了 13 条 MAC」。
+        """
+        from netpulse.snmp_walk import split_by_column
+
+        base = "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4"
+        other = "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.8"
+        # 模拟现场那个响应：前 13 个在列 4，后 51 个跑到列 8
+        packet = ([(f"{base}.36.50.174.228.106.120.{179+i}.0", str(25)) for i in range(13)]
+                  + [(f"{other}.188.94.51.9.135.{86+i}.179.0", str(1)) for i in range(51)])
+        inside = split_by_column(packet, base)
+        self.assertEqual(len(inside), 13, "跨列包里的目标列行必须全部保留")
+        self.assertTrue(all(o.startswith(base + ".") for o, _ in inside))
+        # 游标要用**最后一个目标列**的 OID，不是整包最后一个
+        self.assertEqual(inside[-1][0], f"{base}.36.50.174.228.106.120.191.0")
+
+    def test_walk_column_filter_is_prefix_exact(self):
+        """过滤要用「目标列 + 点」，不能只判 startswith(base)。"""
+        from netpulse.snmp_walk import split_by_column
+
+        base = "1.3.6.1.2.1.17.7.1.4.5.1.1"
+        vbs = [(f"{base}.1", "1"),           # 列内，留
+               (f"{base}0", "0"),           # 同前缀但不是子实例，去掉
+               ("1.3.6.1.2.1.17.7.1.4.5.1.2.1", "9"),   # 下一列，去掉
+               ("1.3.6.1.2.1.2.2.1.2.7", "GE0/0/7")]   # 无关子树，去掉
+        self.assertEqual(split_by_column(vbs, base), [(f"{base}.1", "1")])
+
+    def test_walk_rejects_unknown_method(self):
+        """method 只认 bulk / next，写错了要立刻报错而不是静默走一条路。"""
+        import asyncio
+
+        from netpulse.snmp_walk import walk_column
+
+        with self.assertRaises(ValueError):
+            asyncio.run(walk_column({}, None, "1.2.3", method="whatever"))
+
     def test_l2mam_index_layout(self):
-        """hwdbDynFdbTable 索引 = MAC6 + VLAN + VSI 名长度 + VSI 名。见 vendor/mibs/README.md。"""
+        """hwdbDynFdbTable 索引 = MAC6 + VLAN + VSI 名长度 + VSI 名。见 vendor/mibs/README.md。
+
+        **段数随 VSI 名长度变**：V200 的 VSI 名是单字符 '0'，共 9 段；
+        V600（YunShan）的 VSI 名为空，共 8 段。写死段数会让 V600 的行全部解不出来，
+        「192 行」被当成「空表」，而空表语义会把在线终端打成离线。见 §4.3.2。
+        """
         from netpulse.mac_probe import _decode_l2mam_index
 
+        # 9 段：VSI 名长度 1，内容 ASCII 48 = '0'（V200 实测）
         mac, vlan, vsi = _decode_l2mam_index("0.13.129.13.25.180.192.1.48")
         self.assertEqual(mac, "00:0d:81:0d:19:b4")
         self.assertEqual(vlan, 192)
         self.assertEqual(vsi, "0")
-        # MAC 不带长度前缀：第 0 段就是 MAC 第一个字节
-        mac2, vlan2, _ = _decode_l2mam_index("8.58.136.109.165.38.192.1.48")
-        self.assertEqual(mac2, "08:3a:88:6d:a5:26")
-        self.assertEqual(vlan2, 192)
-        # 段数不对、出现 >255 的八位组，都要拒绝而不是硬解
+
+        # 8 段：VSI 名长度 0，即空（V600 YunShan 实测，CLI 侧显示 179/-/-）
+        mac2, vlan2, vsi2 = _decode_l2mam_index("36.50.174.228.106.120.179.0")
+        self.assertEqual(mac2, "24:32:ae:e4:6a:78")
+        self.assertEqual(vlan2, 179)
+        self.assertEqual(vsi2, "")
+
+        # MAC 不带长度前缀：第 0 段就是 MAC 第一个字节，不是长度
+        mac3, vlan3, _ = _decode_l2mam_index("8.58.136.109.165.38.192.1.48")
+        self.assertEqual(mac3, "08:3a:88:6d:a5:26")
+        self.assertEqual(vlan3, 192)
+
+        # 长度段自己占一段：只给 7 段必须拒绝，而不是把 VLAN 当成 VSI 长度
         self.assertIsNone(_decode_l2mam_index("0.13.129.13.25.180.192"))
+        # 声明了长度但字节不够，属于索引被截断，必须拒绝
+        self.assertIsNone(_decode_l2mam_index("0.13.129.13.25.180.192.1"))
+        # 段值超出 0..255
         self.assertIsNone(_decode_l2mam_index("0.4.95.168.231.221.300.1.48.9"))
+
+    def test_l2mam_index_accepts_both_vsi_arities(self):
+        """VSI 名长度 0 与 1 都要能解，且不能互相串味。"""
+        from netpulse.mac_probe import _decode_l2mam_index
+
+        # 同一条 MAC，只差 VSI 名长度
+        a = _decode_l2mam_index("1.2.3.4.5.6.100.0")
+        b = _decode_l2mam_index("1.2.3.4.5.6.100.1.65")
+        self.assertEqual(a, ("01:02:03:04:05:06", 100, ""))
+        self.assertEqual(b, ("01:02:03:04:05:06", 100, "A"))
+        # MAC 6 + VLAN + 长度 + 2 字节
+        self.assertEqual(
+            _decode_l2mam_index("1.2.3.4.5.6.200.2.65.66"),
+            ("01:02:03:04:05:06", 200, "AB"))
 
     def test_kex_list_strong_first_and_weakest_disabled(self):
         strong = {"diffie-hellman-group14-sha256",

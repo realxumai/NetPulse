@@ -2,6 +2,7 @@
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
+from starlette.concurrency import run_in_threadpool
 from sqlalchemy.orm import Session
 
 from netpulse.auth import (
@@ -262,11 +263,18 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
 
     @app.post("/api/v1/switches/{switch_id}/probe-mac-source")
     async def probe_switch_mac_source(switch_id: int, request: Request):
-        """重新探测 MAC 采集路径。结论落到 switches.mac_source，不在请求体里传。"""
+        """重新探测 MAC 采集路径，顺带用 sysDescr 补全型号。结论落到 switches，不在请求体里传。
+
+        **整个探测放线程池，不要跑在事件循环上。** 三级判据里 CLI 那一级要开一次
+        SSH 会话（VRP 还会分页翻页），整趟可能几十秒。跑在事件循环上会把整个服务
+        卡住，其他请求全部排队；而且探测内部用 asyncio.run 驱动 PySNMP，在事件
+        循环里调用会直接抛 RuntimeError。
+        """
         with Session(engine) as session:
             user = user_from_session(session, bearer(request.headers), master_raw, clock())
             try:
-                data = probe_mac_source(
+                data = await run_in_threadpool(
+                    probe_mac_source,
                     session,
                     operator=user.username,
                     switch_id=switch_id,
@@ -478,6 +486,31 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
 
     if static_dir:
         from fastapi.staticfiles import StaticFiles
+
+        # 应用自己的三个文件**必须每次回源校验**，vendor/ 则可以长缓存。
+        #
+        # 为什么：这是个没有构建步骤的原生页面，index.html 与 app.js 是分开请求的，
+        # 两者之间靠全局属性名约定（app.js 暴露 filteredSwitches / openRebind，
+        # index.html 里的模板引用它们）。一旦浏览器拿**旧的 app.js 配新的 index.html**，
+        # 模板引用的属性不存在，整个 section 渲染失败——表现是「列表不见了」，
+        # 但控制台未必有刺眼的报错，很容易被当成后端挂了去查后端。
+        #
+        # StaticFiles 默认只发 ETag / Last-Modified，不发 Cache-Control，浏览器就按
+        # 「距上次修改时间的 10%」启发式决定缓存多久。对一个上午刚改过的文件，
+        # 那个值可以长到几十分钟，足够让开发期反复看到旧页面。
+        #
+        # no-cache 不是「不缓存」，是「每次都要问一次」；ETag 还在，正常回源返回 304，
+        # 代价只有一次条件请求。vendor/ 下的 vue / element-plus 是锁定版本、永远不变，
+        # 让它们长缓存才是划算的。
+        @app.middleware("http")
+        async def _static_cache_policy(request: Request, call_next):
+            response = await call_next(request)
+            path = request.url.path
+            if path.startswith("/vendor/"):
+                response.headers["Cache-Control"] = "public, max-age=604800, immutable"
+            elif path == "/" or path in ("/index.html", "/app.js", "/app.css"):
+                response.headers["Cache-Control"] = "no-cache"
+            return response
 
         app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="ui")
 

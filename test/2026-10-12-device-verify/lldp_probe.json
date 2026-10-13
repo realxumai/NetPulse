@@ -1,0 +1,126 @@
+[
+ {
+  "id": 111,
+  "name": "4#厂房3楼配线间",
+  "model": "S5720-52P-LI-AC",
+  "rem_entries": 0,
+  "col_5_chassis": 0,
+  "col_7_portid": 0,
+  "col_8_portdesc": 0,
+  "col_9_sysname": 0,
+  "sysnames": [],
+  "chassis": []
+ },
+ {
+  "id": 319,
+  "name": "4#1F楼梯",
+  "model": "S2700-18TP-EI-AC",
+  "rem_entries": 0,
+  "col_5_chassis": 0,
+  "col_7_portid": 0,
+  "col_8_portdesc": 0,
+  "col_9_sysname": 0,
+  "sysnames": [],
+  "chassis": []
+ },
+ {
+  "id": 320,
+  "name": "17#_设备间汇聚",
+  "model": "S5735S-S24T4X-XA",
+  "rem_entries": 0,
+  "col_5_chassis": 0,
+  "col_7_portid": 0,
+  "col_8_portdesc": 0,
+  "col_9_sysname": 0,
+  "sysnames": [],
+  "chassis": []
+ },
+ {
+  "id": 340,
+  "name": "8#工房喷漆间",
+  "model": "S5735-L24P4S-A1",
+  "rem_entries": 0,
+  "col_5_chassis": 0,
+  "col_7_portid": 0,
+  "col_8_portdesc": 0,
+  "col_9_sysname": 0,
+  "sysnames": [],
+  "chassis": []
+ },
+ {
+  "id": 362,
+  "name": "安全产品域交换机",
+  "model": "S5735-L48T4S-A1",
+  "rem_entries": 0,
+  "col_5_chassis": 0,
+  "col_7_portid": 0,
+  "col_8_portdesc": 0,
+  "col_9_sysname": 0,
+  "sysnames": [],
+  "chassis": []
+ },
+ {
+  "id": 405,
+  "name": "17#SMT走廊",
+  "model": "S5720S-28P-LI-AC",
+  "rem_entries": 0,
+  "col_5_chassis": 0,
+  "col_7_portid": 0,
+  "col_8_portdesc": 0,
+  "col_9_sysname": 0,
+  "sysnames": [],
+  "chassis": []
+ },
+ {
+  "id": 406,
+  "name": "孝感工控网汇聚",
+  "model": "S6730-H48X6C",
+  "rem_entries": 8,
+  "col_5_chassis": 8,
+  "col_7_portid": 8,
+  "col_8_portdesc": 8,
+  "col_9_sysname": 8,
+  "sysnames": [
+   "241.67|4#1F_LT",
+   "241.23|4#2F_SBJ",
+   "241.26|4#3F_ICN",
+   "241.43|10#_ReChuLi",
+   "241.40|ky4F",
+   "241.73|10-1#2F_SBJ"
+  ],
+  "chassis": [
+   "<Ç¨|",
+   "HÕ9\u001fW\u0018",
+   "Ä¸´Tgp",
+   "ð¸]1",
+   "ð¸]A\u0010",
+   "<Ç§Ý"
+  ]
+ },
+ {
+  "id": 407,
+  "name": "西河303走廊",
+  "model": "Huawei YunShan OS",
+  "rem_entries": 8,
+  "col_5_chassis": 8,
+  "col_7_portid": 8,
+  "col_8_portdesc": 8,
+  "col_9_sysname": 8,
+  "sysnames": [
+   "241.185|XH303-6",
+   "241.183|XH303-4",
+   "241.182|XH303-3",
+   "241.180|XH303-1",
+   "241.181|XH303-2",
+   "241.184|XH303-5"
+  ],
+  "chassis": [
+   "<Ç§\u000fF",
+   "<Ç§\u000f\n",
+   "<Ç§\u0012~",
+   "<Ç§\u0012r",
+   "<Ç§\u0012<",
+   "<Ç§\u0011­"
+  ]
+ }
+]

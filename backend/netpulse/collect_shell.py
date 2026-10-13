@@ -11,7 +11,24 @@ from netpulse.snmp_source import CollectionNotReady, MacSource
 
 
 def snmp_enabled() -> bool:
+    """周期采集开关。默认关，且**打开也不能让 MacSource.walk 真的去 walk**。
+
+    一期不连接设备：没有交换机也要如实说成没有，不能写成采集失败。见 AGENTS.md。
+    """
     return os.environ.get("SNMP_COLLECT_ENABLED") == "1"
+
+
+def probe_enabled() -> bool:
+    """主动探测开关，**默认开**。与周期采集分开，见 V7 §4.3.1。
+
+    为什么不能和 snmp_enabled() 共用一个开关：那个开关管的是「按周期自动采集」，
+    它一开 celery beat 就会注册 60 秒一次的 collect_tick，一期是空转。而「重新探测」
+    是人在界面上点一下、跑一次只读查询就结束，既不结算也不占周期。两件事的触发方式、
+    风险面、失败后果都不一样，绑在一起就会互相拖累。
+
+    设 SNMP_PROBE_ENABLED=0 可以把主动探测也关掉——排查误报、或把设备移出管理范围时用。
+    """
+    return os.environ.get("SNMP_PROBE_ENABLED", "1") != "0"
 
 
 def tick(source: MacSource | None = None, *, enabled: bool | None = None) -> dict:

@@ -4,6 +4,7 @@ import json
 import os
 import tempfile
 import unittest
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from netpulse.auth import hash_password, login, user_from_session
-from netpulse.collect_shell import apply_collect_clock
+from netpulse.collect_shell import apply_collect_clock, probe_enabled, snmp_enabled
 from netpulse.crypto import decrypt, load_keys
 from netpulse.db import make_engine
 from netpulse.dm_dialect import DMDialect  # noqa: F401
@@ -99,10 +100,37 @@ class DmFixture:
         cls.keys = load_keys(cls.raw_key.decode("ascii"))
 
     def setUp(self):
+        # 单元测试**绝不允许真的去连设备**。SNMP_PROBE_ENABLED 默认开，
+        # 不在这里压住的话，MacSourceDmTests 里的探测用例会真的发 SNMP 请求，
+        # 测试耗时会从 2 秒涨到一分多钟，而且结果取决于开发机上有没有到设备的路由。
+        # 需要跑真实探测的用例自己用 _probe_enabled 上下文临时打开。
+        self._probe_was = os.environ.get("SNMP_PROBE_ENABLED")
+        os.environ["SNMP_PROBE_ENABLED"] = "0"
         self._wipe()
 
     def tearDown(self):
         self._wipe()
+        if self._probe_was is None:
+            os.environ.pop("SNMP_PROBE_ENABLED", None)
+        else:
+            os.environ["SNMP_PROBE_ENABLED"] = self._probe_was
+
+    @contextmanager
+    def _probe_enabled(self):
+        """只在需要真跑探测的用例里临时放开。"""
+        os.environ["SNMP_PROBE_ENABLED"] = "1"
+        try:
+            yield
+        finally:
+            os.environ["SNMP_PROBE_ENABLED"] = "0"
+
+    def _fake_probe(self, result):
+        """把探测实现换掉，避免测试真的发包。返回原函数供还原。"""
+        import netpulse.services as svc
+
+        original = svc.probe
+        svc.probe = lambda switch_id, credentials: result
+        return original
 
     def _wipe(self):
         with Session(self.engine) as session:
@@ -707,8 +735,13 @@ class MacSourceDmTests(DmFixture, unittest.TestCase):
                 item = next(s for s in list_switches(session) if s["id"] == created["id"])
                 self.assertEqual(item["mac_via_snmp"], via, f"{value} 的 mac_via_snmp 不对")
 
-    def test_probe_is_refused_while_collect_disabled(self):
-        """一期不连设备。开关关着时探测不产生任何副作用。"""
+    def test_probe_is_refused_while_probe_switch_is_off(self):
+        """探测开关关着时不连设备，也不产生任何副作用。
+
+        探测开关是独立的 SNMP_PROBE_ENABLED，默认开；一期保持关闭的是
+        周期采集的 SNMP_COLLECT_ENABLED。两者不要混。
+        """
+        self.assertNotEqual(probe_enabled(), True, "本用例要求探测开关是关的")
         with Session(self.engine) as session:
             created = self._switch(session)
             session.commit()
@@ -720,11 +753,113 @@ class MacSourceDmTests(DmFixture, unittest.TestCase):
             session.commit()
             after = session.scalars(select(Switch).where(Switch.id == created["id"])).one()
         self.assertFalse(data["probed"])
-        self.assertEqual(data["reason"], "snmp_collect_disabled")
+        self.assertEqual(data["reason"], "probe_disabled")
         self.assertEqual(data["mac_source"], "unknown")
-        # 没探测就没时间戳，也不写审计
+        # 没探测就没时间戳，型号也不动
         self.assertEqual(after.mac_source, before.mac_source)
         self.assertEqual(after.mac_source_checked_at, before.mac_source_checked_at)
+        self.assertEqual(after.model, before.model)
+
+    def test_probe_switch_is_independent_of_collect_switch(self):
+        """两个开关必须互相独立：探测开着不代表周期采集也开。
+
+        一期保持关闭的是周期采集（AGENTS.md 的 must），不能因为探测放开了
+        就把 celery beat 的 60 秒空转 collect_tick 一起打开。
+        """
+        os.environ["SNMP_COLLECT_ENABLED"] = "0"
+        try:
+            self.assertFalse(snmp_enabled(), "周期采集应当是关的")
+            self.assertFalse(probe_enabled(), "探测开关由 setUp 压成 0")
+            os.environ["SNMP_PROBE_ENABLED"] = "1"
+            self.assertTrue(probe_enabled(), "探测应当可以独立放开")
+            self.assertFalse(snmp_enabled(), "放开探测**不得**影响周期采集")
+        finally:
+            os.environ.pop("SNMP_COLLECT_ENABLED", None)
+
+    def test_probe_fills_in_model_from_sysdescr(self):
+        """型号由采集回写。见 V7 §7.3——不由人工填。"""
+        original = self._fake_probe({
+            "mac_source": "snmp_l2mam",
+            "model": "S5720-52P-LI-AC",
+            "firmware": "V200R010C00SPC600",
+        })
+        try:
+            with self._probe_enabled(), Session(self.engine) as session:
+                created = self._switch(session)
+                session.commit()
+                row = session.scalars(select(Switch).where(Switch.id == created["id"])).one()
+                self.assertIsNone(row.model, "前置：登记时没填型号")
+                data = probe_mac_source(
+                    session, operator=USER, switch_id=created["id"],
+                    keys=self.keys, now=NOW,
+                )
+                session.commit()
+                row = session.scalars(select(Switch).where(Switch.id == created["id"])).one()
+        finally:
+            import netpulse.services as svc
+            svc.probe = original
+
+        self.assertTrue(data["probed"])
+        self.assertTrue(data["model_changed"])
+        self.assertEqual(data["model"], "S5720-52P-LI-AC")
+        self.assertEqual(data["firmware"], "V200R010C00SPC600")
+        self.assertEqual(row.model, "S5720-52P-LI-AC", "型号要落库")
+
+    def test_probe_keeps_existing_model_when_sysdescr_gives_nothing(self):
+        """认不出型号时保持原值不动，**不能拿 None 覆盖**。
+
+        覆盖掉之后，界面上就再也分不清是「这次没读到」还是「设备真没型号」，
+        人工填的型号也会被一次空探测悄悄抹掉。
+        """
+        original = self._fake_probe({
+            "mac_source": "cli", "model": None, "firmware": None,
+        })
+        try:
+            with self._probe_enabled(), Session(self.engine) as session:
+                created = self._switch(session)
+                session.commit()
+                row = session.scalars(select(Switch).where(Switch.id == created["id"])).one()
+                row.model = "人工填的型号"
+                session.commit()
+                data = probe_mac_source(
+                    session, operator=USER, switch_id=created["id"],
+                    keys=self.keys, now=NOW,
+                )
+                session.commit()
+                row = session.scalars(select(Switch).where(Switch.id == created["id"])).one()
+        finally:
+            import netpulse.services as svc
+            svc.probe = original
+
+        self.assertTrue(data["probed"])
+        self.assertEqual(data["mac_source"], "cli")
+        self.assertFalse(data["model_changed"])
+        self.assertEqual(row.model, "人工填的型号", "认不出型号时不能覆盖已有值")
+
+    def test_probe_model_is_reported_even_when_all_fdb_paths_fail(self):
+        """FDB 三条路都不通时，型号照样有效——两件事互不依赖。"""
+        original = self._fake_probe({
+            "mac_source": "unknown",
+            "model": "S2700-18TP-EI-AC",
+            "firmware": "V100R006C05",
+        })
+        try:
+            with self._probe_enabled(), Session(self.engine) as session:
+                created = self._switch(session)
+                session.commit()
+                data = probe_mac_source(
+                    session, operator=USER, switch_id=created["id"],
+                    keys=self.keys, now=NOW,
+                )
+                session.commit()
+                row = session.scalars(select(Switch).where(Switch.id == created["id"])).one()
+        finally:
+            import netpulse.services as svc
+            svc.probe = original
+
+        self.assertEqual(data["mac_source"], "unknown")
+        self.assertEqual(row.mac_source_checked_at, None, "没有结论就没有时间戳")
+        self.assertEqual(row.model, "S2700-18TP-EI-AC", "型号不依赖 FDB 结果")
 
     def test_probe_never_touches_settlement_state(self):
         """探测只回答「走哪条路」，不结算任何东西。"""
@@ -788,8 +923,45 @@ class MacSourceDmTests(DmFixture, unittest.TestCase):
         self.assertLessEqual(
             set(data),
             {"switch_id", "mac_source", "mac_source_checked_at",
-             "mac_via_snmp", "probed", "reason", "changed"},
+             "mac_via_snmp", "probed", "reason", "changed",
+             # 探测顺带补的型号与固件。固件不落列，只在结果与审计里备查，
+             # 「固件升级后自动重探」需要持久化 sysDescr 快照，是 V7 §十八 的待补项。
+             "model", "model_changed", "firmware"},
         )
+
+    def test_probe_never_leaks_the_sysdescr_whole_text(self):
+        """型号是从 sysDescr 抽出来的，但**原文不回传**。
+
+        sysDescr 原文里可能带内部版本标识、补丁号甚至工单号，回传给界面等于
+        把设备管理信息挂在一个前端可读的口上。只给抽出来的型号与版本号。
+        """
+        original = self._fake_probe({
+            "mac_source": "snmp",
+            "model": "S5720-52P-LI-AC",
+            "firmware": "V200R010C00SPC600",
+            # 万一实现改了、把原文带出来，这里要能挡住
+            "sysdescr": "S5720-52P-LI-AC Huawei Versatile Routing Platform Software "
+                        "VRP (R) software,Version 5.170 (S5720 V200R010C00SPC600) "
+                        "Copyright (C) 2007 Huawei Technologies Co., Ltd. "
+                        "internal-ticket=HW-2026-0812345",
+        })
+        try:
+            with self._probe_enabled(), Session(self.engine) as session:
+                created = self._switch(session)
+                session.commit()
+                data = probe_mac_source(
+                    session, operator=USER, switch_id=created["id"],
+                    keys=self.keys, now=NOW,
+                )
+        finally:
+            import netpulse.services as svc
+            svc.probe = original
+
+        blob = json.dumps(data, ensure_ascii=False)
+        self.assertNotIn("sysdescr", {k.lower() for k in data})
+        self.assertNotIn("HW-2026", blob, "sysDescr 原文里的内部标识不能回传")
+        self.assertNotIn("Copyright", blob)
+
 
 
 if __name__ == "__main__":
