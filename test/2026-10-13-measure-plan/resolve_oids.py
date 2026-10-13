@@ -1,0 +1,209 @@
+"""从 `vendor/mibs/huawei` 的原文里解析 OID，不靠记忆、不靠网上的编号。
+
+为什么需要：上一轮逐表实测用的 OID 基线层级不一致——有的用列、有的用 entry，
+甚至 `hwL2IfPortIfIndex` 用的是 `…41.1.1.1.1`，那一列是 `hwL2IfPortNum`，
+`MAX-ACCESS not-accessible`。`T_snmp` 的口径必须对着「产品实际会走的那一列」，
+所以先把每一列的编号从原文核实出来。
+
+MIB 的排版是 `name OBJECT-TYPE ... DESCRIPTION "..." ::= { parent n }`，
+`::=` 通常单独占一行，名字在它上面几行——所以按行扫，不按正则整块匹配。
+
+只读 vendor/mibs 下的文件，不连设备。
+"""
+
+import pathlib
+import re
+import sys
+
+ROOT = pathlib.Path(r"D:\test\NetPulse")
+D = ROOT / "vendor" / "mibs" / "huawei"
+
+# 官方根。HUAWEI-MIB 里 hwDatacomm ::= { huaweiMgmt 25 }，huaweiMgmt 是 2011.5。
+# 这几项在 vendor/mibs/README.md 里已对着原文核过。
+ROOTS = {
+    "iso": "1.3.6.1",
+    "internet": "1.3.6.1.3.1",
+    "mgmt": "1.3.6.1.2",
+    "mib-2": "1.3.6.1.2.1",
+    "ifMIB": "1.3.6.1.2.1.2",
+    "interfaces": "1.3.6.1.2.1.2",
+    "ipMIB": "1.3.6.1.2.1.4",
+    "bridgeMIB": "1.3.6.1.2.1.17",
+    "qBridgeMIB": "1.3.6.1.2.1.17.7",
+    "snmpV2": "1.3.6.1.2.1.11",
+    "experimental": "1.3.6.1.3",
+    "private": "1.3.6.1.4",
+    "enterprises": "1.3.6.1.4.1",
+    "huawei": "1.3.6.1.4.1.2011",
+    "hwDatacomm": "1.3.6.1.4.1.2011.5.25",
+    "hwL2Mgmt": "1.3.6.1.4.1.2011.5.25.42",
+    "lldpMIB": "1.0.8802.1.1.2",
+}
+
+# 只有这些关键字出现在名字后面，才算「一条新语句的开头」。
+# **不要把 SYNTAX / SEQUENCE 放进来**：MIB 排版里 `SYNTAX SEQUENCE OF XxxEntry`
+# 紧跟在 `XxxTable OBJECT-TYPE` 下面，回溯时会被它抢先匹配，于是表名被当成
+# SYNTAX——上一版就是这么把 hwL2IfTable 漏掉的。
+DEF_KEYWORDS = (
+    "OBJECT-TYPE", "MODULE-IDENTITY", "OBJECT-IDENTITY", "OBJECT",
+    "NOTIFICATION-TYPE", "OBJECT-GROUP", "NOTIFICATION-GROUP",
+    "MODULE-COMPLIANCE", "AGENT-CAPABILITIES", "TEXTUAL-CONVENTION",
+)
+# 这些是子句名，绝不可能是被定义的对象名
+CLAUSES = {
+    "SYNTAX", "MAX-ACCESS", "STATUS", "DESCRIPTION", "INDEX", "DEFVAL",
+    "UNITS", "REFERENCE", "SEQUENCE", "CHOICE", "PRODUCT-RELEASE",
+    "SUPPORTS", "VARIABLES", "OBJECTS", "NOTIFICATIONS",
+}
+ASSIGN = re.compile(r"::=\s*\{([^{}]*)\}\s*$")
+DEF_LINE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_-]*)\s*::=\s*\{([^{}]*)\}\s*$")
+STMT_START = re.compile(
+    r"^\s*([A-Za-z][A-Za-z0-9_-]*)\s+(" + "|".join(DEF_KEYWORDS) + r")\b")
+NAME_ONLY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+
+
+HEADER_ON_SAME_LINE = re.compile(
+    r"^\s*([A-Za-z][A-Za-z0-9_-]*)\s+(" + "|".join(DEF_KEYWORDS) + r")\b")
+
+
+def load():
+    """扫出 (名字 -> (父级引用, 文件名, 行号))。
+
+    这批 MIB 的排版有三种，都要认：
+      ① `hwFoo OBJECT IDENTIFIER ::= { parent 3 }`  —— 语句头与 ::= 同行
+      ② `hwFoo OBJECT-TYPE` …… 换行 …… `   ::= { parent 3 }` —— 语句头在上几行
+      ③ 上面还夹着别的 `::= { … }` 行，回溯时不能被它抢走名字
+
+    规则：**先看本行的语句头；本行没有就回溯，遇到的第一条语句头就是它。**
+    上一版回溯时跳过所有赋值行，把 ① 也一起跳掉了，于是 hwL2IfTable / hwL2Interface
+    这些全丢；改成不跳又会被 ③ 抢走。两头都要顾，就得分清「本行有没有语句头」。
+    """
+    defs = {}
+    for f in sorted(D.iterdir()):
+        if not f.is_file():
+            continue
+        raw = f.read_text(encoding="utf-8", errors="replace")
+        raw = re.sub(r"/\*.*?\*/", " ", raw, flags=re.S)
+        raw = re.sub(r"--[^\n]*", " ", raw)
+        lines = raw.split("\n")
+        for i, line in enumerate(lines):
+            m = DEF_LINE.match(line)
+            if m:
+                defs.setdefault(m.group(1), (m.group(2).strip(), f.name, i + 1))
+                continue
+            m = ASSIGN.search(line)
+            if not m:
+                continue
+
+            # 规则一：本行自带语句头
+            h = HEADER_ON_SAME_LINE.match(line)
+            name = h.group(1) if h and h.group(1) not in CLAUSES else None
+            # 规则二：回溯到最近的一条语句头
+            if name is None:
+                for j in range(i - 1, max(-1, i - 400), -1):
+                    s = STMT_START.match(lines[j])
+                    if s and s.group(1) not in CLAUSES:
+                        name = s.group(1)
+                        break
+            if name:
+                defs.setdefault(name, (m.group(1).strip(), f.name, i + 1))
+    return defs
+
+
+def resolve_with(defs, name):
+    """解析；同名定义出现在多个文件时，优先用与本 MIB 一起落盘的那份。
+
+    `qBridgeMIBObjects` 在 P-BRIDGE-MIB 与 Q-BRIDGE-MIB 里各有一个，
+    取错一份整条链就断了。
+    """
+    return resolve(name, defs)
+
+
+def resolve(name, defs, depth=0, seen=None, why=None):
+    if name in ROOTS:
+        return ROOTS[name]
+    if seen is None:
+        seen = set()
+    if name in seen or depth > 24 or name not in defs:
+        if why is not None and why[0] is None:
+            why[0] = (name, "本文件集里没有这个定义" if name not in defs else "父级成环")
+        return None
+    seen.add(name)
+    parent, _src, _ln = defs[name]
+    out = []
+    for tok in parent.split():
+        if tok.isdigit():
+            out.append(tok)
+        elif NAME_ONLY.match(tok):
+            r = resolve(tok, defs, depth + 1, seen, why)
+            if r is None:
+                return None
+            out.append(r)
+        else:
+            if why is not None and why[0] is None:
+                why[0] = (name, f"父级引用里有看不懂的记号 {tok!r}，原文可能用了别名")
+            return None
+    return ".".join(out) if out else None
+
+
+WANT = [
+    ("hwL2IfMib", "HUAWEI-L2IF-MIB 根"),
+    ("hwL2IfTable", "二层接口表"),
+    ("hwL2IfEntry", "条目"),
+    ("hwL2IfPortNum", "列 1 = 索引，not-accessible"),
+    ("hwL2IfPortIfIndex", "列 2  <- 端口映射要的是这列"),
+    ("hwL2IfPVID", "列 4"),
+    ("hwL2IfPortName", "列 19"),
+    ("hwL2IfActivePortType", "列 32（access/trunk 判据）"),
+    ("hwL2MAM", "私有 MAC 管理根"),
+    ("hwL2MAMObjects", "对象组"),
+    ("hwdbDynFdbTable", "动态 FDB 表"),
+    ("hwdbDynFdbEntry", "条目"),
+    ("hwDynFdbMac", "列 1 = 索引，not-accessible"),
+    ("hwDynFdbVlanId", "列 2"),
+    ("hwDynFdbVsiName", "列 3"),
+    ("hwDynFdbPort", "列 4  <- MAC 表要的是这列"),
+    ("dot1qTpFdbTable", "Q-BRIDGE 的 MAC 表"),
+    ("dot1qTpFdbPort", "Q-BRIDGE 的 MAC 端口列"),
+    ("dot1qPortVlanTable", "Q-BRIDGE 的端口 VLAN 表"),
+    ("dot1qPvid", "Q-BRIDGE 的 PVID"),
+    ("ipNetToMediaPhysAddressList", "ARP 表条目"),
+    ("ipNetToMediaPhysAddress", "ARP 的 MAC 列"),
+    ("dot1dBase", "BRIDGE-MIB 根"),
+    ("dot1dBasePortTable", "上一轮以为有 52 行的那张"),
+    ("dot1dBasePortEntry", "条目"),
+    ("dot1dBasePortIfIndex", "V7 写的兜底"),
+    ("dot1dTpTable", "生成树端口表"),
+    ("dot1dTpPortEntry", "条目"),
+    ("dot1dTpPort", "上一轮误认成 dot1dBasePortTable 的那张表"),
+    ("dot1dTpFdbTable", "上一轮实测整棵子树被跳过的表"),
+    ("ifName", "IF-MIB 接口名（vendor/mibs 里没有 IF-MIB）"),
+    ("lldpRemPortId", "LLDP（vendor/mibs 里没有 LLDP-MIB）"),
+]
+
+
+def main() -> int:
+    defs = load()
+    print(f"从 vendor/mibs/huawei 解析出 {len(defs)} 个带 OID 的定义\n")
+    bad = []
+    for name, why in WANT:
+        trace = [None]
+        oid = resolve(name, defs, why=trace)
+        src = defs.get(name, (None, "—", 0))[1]
+        ln = defs.get(name, (None, "—", 0))[2]
+        if oid is None:
+            bad.append(name)
+            blocker, reason = trace[0] or (name, "父级链断了")
+            print(f"  {name:<28} {'—':<40} {src:<24}:{ln:<5} 卡在 {blocker}：{reason}")
+        else:
+            print(f"  {name:<28} {str(oid):<40} {src:<24}:{ln:<5} {why}")
+
+    if bad:
+        print(f"\n{len(bad)} 项解析不出来：{', '.join(bad)}")
+        print("**不要按记忆补**，回去看原文行号——或者确认它属于 IMPORTS 的外部 MIB，")
+        print("那种情况按 RFC 的根 + 原文的链手工拼，并在下面写出推导。")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

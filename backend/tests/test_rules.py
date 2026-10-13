@@ -188,6 +188,23 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(probe_pending(1), MAC_SOURCE_UNKNOWN)
 
 
+def _fake_pysnmp_asyncio(engine_cls, transport_cls, cmd):
+    """造一个只含 walk_column 用到的那几个名字的 pysnmp 模块替身。"""
+    import sys
+    import types
+
+    mod = types.ModuleType("pysnmp.hlapi.v3arch.asyncio")
+    mod.ContextData = lambda: None
+    mod.ObjectIdentity = lambda x: x
+    mod.ObjectType = lambda x: x
+    mod.SnmpEngine = engine_cls
+    mod.UdpTransportTarget = transport_cls
+    mod.bulk_cmd = cmd
+    mod.next_cmd = cmd
+    sys.modules["pysnmp.hlapi.v3arch.asyncio"] = mod
+    return mod
+
+
 class MacSourceRuleTests(unittest.TestCase):
     """MAC 采集路径的枚举与 KEX 白名单。见 V7 §4.3.1、§9、§16。"""
 
@@ -320,6 +337,143 @@ class MacSourceRuleTests(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             asyncio.run(walk_column({}, None, "1.2.3", method="whatever"))
+
+    def test_walk_marks_a_timed_out_walk_as_incomplete(self):
+        """**中途超时不能被当成整表。**
+
+        现场实测抓到过：407 上一次 GETNEXT 只取到 47 行而整表约 205 行，
+        单包超时被静默 break 掉了。把残表当整表，等于凭空造出一次
+        「设备少报了 158 条 MAC」——与 §4.3.3 的跨列 bug 同一类后果，
+        只是这次连 crossed_packets 都不会非零，更隐蔽。
+
+        所以 completed 只在 stop_reason == "end_of_column" 时为真。
+        """
+        import asyncio
+        import sys
+        import types
+
+        from netpulse import snmp_walk
+
+        base = "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4"
+        state = {"n": 0}
+
+        class FakeEngine:
+            def close_dispatcher(self):
+                pass
+
+        class FakeTransport:
+            @staticmethod
+            async def create(*a, **k):
+                return object()
+
+        async def fake_cmd(*a, **k):
+            state["n"] += 1
+            if state["n"] == 1:
+                # 第 1 包正常给 3 行
+                return None, None, 0, [
+                    (f"{base}.1.2.3.4.5.6.179.0", "25"),
+                    (f"{base}.1.2.3.4.5.7.179.0", "26"),
+                    (f"{base}.1.2.3.4.5.8.179.0", "6")]
+            raise asyncio.TimeoutError       # 第 2 包永远不返回
+
+        sys.modules["pysnmp.hlapi.v3arch.asyncio"] = _fake_pysnmp_asyncio(
+            FakeEngine, FakeTransport, fake_cmd)
+
+        rows, rep = asyncio.run(
+            snmp_walk.walk_column({"ip_address": "1.1.1.1"}, None, base,
+                                  method="bulk", timeout=0.01))
+
+        self.assertEqual(len(rows), 3, "超时前拿到的行仍然要交出去")
+        self.assertFalse(rep["completed"], "**残表不能标成走完了**")
+        self.assertEqual(rep["stop_reason"], "timeout")
+        self.assertIn("0.01", rep["error"])
+
+    def test_walk_reports_a_clean_end_as_completed(self):
+        """正常到头时 completed 必须为真，否则上面那条测试就成了唯一路径。"""
+        import asyncio
+        import sys
+        import types
+
+        from netpulse import snmp_walk
+
+        base = "1.3.6.1.2.1.17.7.1.4.5.1.1"
+        # 第 1 包：3 行本列 + 1 行越到下一个列（**中途**跨列，设备后面还有本列的行）
+        # 第 2 包：2 行本列
+        # 第 3 包：整包都在别的列 -> 正常到头
+        packets = [[(f"{base}.1", "100"), (f"{base}.2", "200"),
+                    (f"{base}.3", "300"), ("1.3.6.1.2.1.17.7.1.4.5.1.2.1", "999")],
+                   [(f"{base}.4", "400"), (f"{base}.5", "500")],
+                   [("1.3.6.1.2.1.17.7.1.4.5.1.2.2", "999")]]
+        state = {"n": 0}
+
+        class FakeEngine:
+            def close_dispatcher(self):
+                pass
+
+        class FakeTransport:
+            @staticmethod
+            async def create(*a, **k):
+                return object()
+
+        async def fake_cmd(*a, **k):
+            i = state["n"]
+            state["n"] += 1
+            return None, None, 0, packets[i]
+
+        sys.modules["pysnmp.hlapi.v3arch.asyncio"] = _fake_pysnmp_asyncio(
+            FakeEngine, FakeTransport, fake_cmd)
+
+        rows, rep = asyncio.run(
+            snmp_walk.walk_column({"ip_address": "1.1.1.1"}, None, base,
+                                  method="bulk"))
+        self.assertEqual(len(rows), 5, "越列那个包里的本列行必须留下")
+        self.assertTrue(rep["completed"])
+        self.assertEqual(rep["stop_reason"], "end_of_column")
+        self.assertEqual(rep["crossed_mid_walk"], 1, "中途跨列要报出来")
+
+    def test_walk_does_not_count_the_tail_packet_as_a_crossing(self):
+        """**最后一个包越过表尾是正常的，不是缺陷。**
+
+        GETBULK 从最后一行起请求 N 个 varbind，设备照给，表尾之外的那些也在响应里。
+        每次成功 walk 都必然有一次这样的越界。把它算进「跨列」，
+        这个指标就恒 ≥1，等于没有指标——上一版就是这么废掉的。
+        """
+        import asyncio
+        import sys
+        import types
+
+        from netpulse import snmp_walk
+
+        base = "1.3.6.1.2.1.17.7.1.4.5.1.1"
+        packets = [[(f"{base}.1", "100"), (f"{base}.2", "200"),
+                    ("1.3.6.1.2.1.17.7.1.4.5.1.2.1", "999")],   # 越界，但后面没本列行了
+                   [("1.3.6.1.2.1.17.7.1.4.5.1.2.2", "999")]]
+        state = {"n": 0}
+
+        class FakeEngine:
+            def close_dispatcher(self):
+                pass
+
+        class FakeTransport:
+            @staticmethod
+            async def create(*a, **k):
+                return object()
+
+        async def fake_cmd(*a, **k):
+            i = state["n"]
+            state["n"] += 1
+            return None, None, 0, packets[i]
+
+        sys.modules["pysnmp.hlapi.v3arch.asyncio"] = _fake_pysnmp_asyncio(
+            FakeEngine, FakeTransport, fake_cmd)
+
+        rows, rep = asyncio.run(
+            snmp_walk.walk_column({"ip_address": "1.1.1.1"}, None, base,
+                                  method="bulk"))
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(rep["completed"])
+        self.assertEqual(rep["crossed_mid_walk"], 0,
+                         "表尾越界不是中途跨列，不该报出来")
 
     def test_l2mam_index_layout(self):
         """hwdbDynFdbTable 索引 = MAC6 + VLAN + VSI 名长度 + VSI 名。见 vendor/mibs/README.md。

@@ -1,0 +1,462 @@
+{
+ "111": {
+  "name": "241.26|4#3F_ICN",
+  "model": "S5720-52P-LI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 7.16,
+  "t_snmp_max": 7.17,
+  "samples": [
+   6.9,
+   7.16,
+   7.17
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 413,
+   "ARP": 44,
+   "接口名": 57,
+   "接口状态": 57,
+   "端口 PVID": 52,
+   "LLDP": 27,
+   "端口映射（私有）": 52
+  }
+ },
+ "319": {
+  "name": "241.21|4#1F_LT",
+  "model": "S2700-18TP-EI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 11.02,
+  "t_snmp_max": 11.08,
+  "samples": [
+   11.08,
+   11.02,
+   10.97
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 410,
+   "ARP": 3,
+   "接口名": 23,
+   "接口状态": 23,
+   "端口 PVID": 18,
+   "LLDP": 9,
+   "端口映射（私有）": 18
+  }
+ },
+ "320": {
+  "name": "241.12|17#_SBJ_HJ",
+  "model": "S5735S-S24T4X-XA",
+  "mac_source": "cli",
+  "t_snmp_median": 1.65,
+  "t_snmp_max": 1.88,
+  "samples": [
+   1.88,
+   1.65,
+   1.59
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "ARP": 12,
+   "接口名": 33,
+   "接口状态": 33,
+   "端口 PVID": 28,
+   "LLDP": 45,
+   "端口映射（私有）": 0
+  }
+ },
+ "340": {
+  "name": "241.42|8#_PenQi",
+  "model": "S5735-L24P4S-A1",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 3.38,
+  "t_snmp_max": 3.43,
+  "samples": [
+   3.43,
+   3.38,
+   3.29
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 278,
+   "ARP": 10,
+   "接口名": 32,
+   "接口状态": 32,
+   "端口 PVID": 28,
+   "LLDP": 9,
+   "端口映射（私有）": 28
+  }
+ },
+ "362": {
+  "name": "8.10|Security",
+  "model": "S5735-L48T4S-A1",
+  "mac_source": "cli",
+  "t_snmp_median": 2.62,
+  "t_snmp_max": 2.75,
+  "samples": [
+   2.75,
+   2.61,
+   2.62
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "ARP": 10,
+   "接口名": 57,
+   "接口状态": 57,
+   "端口 PVID": 52,
+   "LLDP": 9,
+   "端口映射（私有）": 0
+  }
+ },
+ "405": {
+  "name": "241.38|15-3#_ZL",
+  "model": "S5720S-28P-LI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 2.62,
+  "t_snmp_max": 2.71,
+  "samples": [
+   2.71,
+   2.61,
+   2.62
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 383,
+   "ARP": 8,
+   "接口名": 32,
+   "接口状态": 32,
+   "端口 PVID": 28,
+   "LLDP": 18,
+   "端口映射（私有）": 28
+  }
+ },
+ "406": {
+  "name": "241.254|10-1#HJ",
+  "model": "S6730-H48X6C",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 1.48,
+  "t_snmp_max": 1.51,
+  "samples": [
+   1.46,
+   1.48,
+   1.51
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 470,
+   "ARP": 552,
+   "接口名": 83,
+   "接口状态": 83,
+   "端口 PVID": 58,
+   "LLDP": 72,
+   "端口映射（私有）": 58
+  }
+ },
+ "407": {
+  "name": "241.187|XH303#ZL",
+  "model": "Huawei YunShan OS",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 4.13,
+  "t_snmp_max": 4.19,
+  "samples": [
+   4.19,
+   4.13,
+   3.75
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 216,
+   "ARP": 5,
+   "接口名": 32,
+   "接口状态": 32,
+   "端口 PVID": 28,
+   "LLDP": 72,
+   "端口映射（私有）": 28
+  }
+ },
+ "818": {
+  "name": "8.2|Router",
+  "model": "S12700E-4 assembly chassis",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 1.01,
+  "t_snmp_max": 1.02,
+  "samples": [
+   1.01,
+   0.98,
+   1.02
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 3,
+   "ARP": 15,
+   "接口名": 116,
+   "接口状态": 116,
+   "端口 PVID": 100,
+   "LLDP": 9,
+   "端口映射（私有）": 100
+  }
+ },
+ "819": {
+  "name": "8.26|DataCenter",
+  "model": "S6730-H48X6C",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 1.01,
+  "t_snmp_max": 1.01,
+  "samples": [
+   1.01,
+   0.97,
+   1.01
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 39,
+   "ARP": 15,
+   "接口名": 64,
+   "接口状态": 64,
+   "端口 PVID": 57,
+   "LLDP": 117,
+   "端口映射（私有）": 57
+  }
+ },
+ "820": {
+  "name": "241.22|4#1F_JY",
+  "model": "S2700-18TP-EI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 9.24,
+  "t_snmp_max": 10.14,
+  "samples": [
+   8.83,
+   10.14,
+   9.24
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 281,
+   "ARP": 2,
+   "接口名": 22,
+   "接口状态": 22,
+   "端口 PVID": 18,
+   "LLDP": 9,
+   "端口映射（私有）": 18
+  }
+ },
+ "821": {
+  "name": "241.23|4#2F_SBJ",
+  "model": "S5700S-28P-LI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 17.42,
+  "t_snmp_max": 17.52,
+  "samples": [
+   17.26,
+   17.42,
+   17.52
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 393,
+   "ARP": 10,
+   "接口名": 35,
+   "接口状态": 35,
+   "端口 PVID": 28,
+   "LLDP": 27,
+   "端口映射（私有）": 28
+  }
+ },
+ "822": {
+  "name": "241.25|10-1#-LiKu",
+  "model": "S2700-9TP-SI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 6.88,
+  "t_snmp_max": 8.92,
+  "samples": [
+   6.58,
+   8.92,
+   6.88
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 25,
+   "ARP": 2,
+   "接口名": 13,
+   "接口状态": 13,
+   "端口 PVID": 9,
+   "LLDP": 27,
+   "端口映射（私有）": 9
+  }
+ },
+ "848": {
+  "name": "241.32|15-3#_SMT",
+  "model": "S5720S-28P-LI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 1.91,
+  "t_snmp_max": 1.94,
+  "samples": [
+   1.94,
+   1.91,
+   1.84
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 59,
+   "ARP": 8,
+   "接口名": 32,
+   "接口状态": 32,
+   "端口 PVID": 28,
+   "LLDP": 9,
+   "端口映射（私有）": 28
+  }
+ },
+ "849": {
+  "name": "241.33|17#HJ_SBJ",
+  "model": "S5720S-28P-LI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 2.63,
+  "t_snmp_max": 2.66,
+  "samples": [
+   2.66,
+   2.63,
+   2.59
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 372,
+   "ARP": 11,
+   "接口名": 32,
+   "接口状态": 32,
+   "端口 PVID": 28,
+   "LLDP": 9,
+   "端口映射（私有）": 28
+  }
+ },
+ "850": {
+  "name": "241.34|17-1#_ZL",
+  "model": "S5720S-28P-LI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 2.83,
+  "t_snmp_max": 2.88,
+  "samples": [
+   2.88,
+   2.73,
+   2.83
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 408,
+   "ARP": 9,
+   "接口名": 32,
+   "接口状态": 32,
+   "端口 PVID": 28,
+   "LLDP": 27,
+   "端口映射（私有）": 28
+  }
+ },
+ "851": {
+  "name": "241.35|17-1#_ZL",
+  "model": "S5735S-L24P4S-A",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 2.71,
+  "t_snmp_max": 2.73,
+  "samples": [
+   2.71,
+   2.63,
+   2.73
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 377,
+   "ARP": 10,
+   "接口名": 34,
+   "接口状态": 34,
+   "端口 PVID": 28,
+   "LLDP": 0,
+   "端口映射（私有）": 28
+  }
+ },
+ "852": {
+  "name": "241.36|17-2#_ZL",
+  "model": "S5720S-28P-LI-AC",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 2.79,
+  "t_snmp_max": 3.4,
+  "samples": [
+   3.4,
+   2.66,
+   2.79
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 410,
+   "ARP": 9,
+   "接口名": 32,
+   "接口状态": 32,
+   "端口 PVID": 28,
+   "LLDP": 18,
+   "端口映射（私有）": 28
+  }
+ },
+ "853": {
+  "name": "241.37|17-2#_ZL",
+  "model": "S5735S-L24P4S-A",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 2.82,
+  "t_snmp_max": 2.85,
+  "samples": [
+   2.82,
+   2.85,
+   2.72
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 401,
+   "ARP": 11,
+   "接口名": 33,
+   "接口状态": 33,
+   "端口 PVID": 28,
+   "LLDP": 0,
+   "端口映射（私有）": 28
+  }
+ },
+ "881": {
+  "name": "241.39|15-3#_ZL",
+  "model": "S5735S-L24P4S-A",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 2.59,
+  "t_snmp_max": 2.6,
+  "samples": [
+   2.6,
+   2.49,
+   2.59
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 353,
+   "ARP": 10,
+   "接口名": 33,
+   "接口状态": 33,
+   "端口 PVID": 28,
+   "LLDP": 27,
+   "端口映射（私有）": 28
+  }
+ },
+ "882": {
+  "name": "241.40|ky4F",
+  "model": "S5735-L24P4S-A1",
+  "mac_source": "snmp_l2mam",
+  "t_snmp_median": 3.35,
+  "t_snmp_max": 3.53,
+  "samples": [
+   3.53,
+   3.35,
+   3.11
+  ],
+  "rejected_rounds": [],
+  "rows": {
+   "MAC（L2MAM）": 295,
+   "ARP": 10,
+   "接口名": 32,
+   "接口状态": 32,
+   "端口 PVID": 28,
+   "LLDP": 18,
+   "端口映射（私有）": 28
+  }
+ }
+}
