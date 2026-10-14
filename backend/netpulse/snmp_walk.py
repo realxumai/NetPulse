@@ -63,6 +63,12 @@ DEFAULT_REPETITIONS = 64
 # 防御上限：任何表都不该超过这么多行。触顶说明表选错了或设备在绕圈。
 DEFAULT_ROW_CAP = 20000
 
+# **PySNMP 的实际等待参数，与 `walk_column(timeout=…)` 不是一回事（见模块 docstring）。**
+# 这两个才是「一个包等多久」的决定者；`timeout` 只是外层兜底上限。
+# 2026-10-14 前它们硬编码在 `UdpTransportTarget.create` 里、无法调整，现已暴露。
+DEFAULT_SNMP_TIMEOUT = 4.0
+DEFAULT_SNMP_RETRIES = 1
+
 
 def split_by_column(varbinds: Iterable, base: str) -> list[tuple[str, str]]:
     """从一次响应里挑出落在目标列的 (oid, value)，按响应原序保留。"""
@@ -73,7 +79,9 @@ def split_by_column(varbinds: Iterable, base: str) -> list[tuple[str, str]]:
 async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
                       port: int = 161, timeout: float = 15.0,
                       repetitions: int = DEFAULT_REPETITIONS,
-                      row_cap: int = DEFAULT_ROW_CAP):
+                      row_cap: int = DEFAULT_ROW_CAP,
+                      snmp_timeout: float = DEFAULT_SNMP_TIMEOUT,
+                      snmp_retries: int = DEFAULT_SNMP_RETRIES):
     """按列走完一张表。``userdata`` 是 ``mac_probe._userdata(credentials)`` 的结果。
 
     返回 ``(rows, report)``，``report`` 是一个 dict：
@@ -86,8 +94,11 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
       而超时是被静默吞掉的。若不报出来，下游无从区分「表就这么小」与「没读完」。
       判据见 §4.5 的采集健康度：残表不能进结算。
     - ``report["stop_reason"]`` —— ``end_of_column``（正常到头）/ ``timeout`` /
-      ``error``（设备报错）/ ``row_cap``（触顶，说明表选错了或设备在绕圈）。
+      ``error``（**设备报错，或 PySNMP 没收到响应**）/ ``row_cap``
+      （触顶，说明表选错了或设备在绕圈）。
       **只有 ``end_of_column`` 表示这是一张完整的表。**
+      ``error`` 是混着的，至少三类（设备真报错 / PySNMP 没收到响应 / 解析异常），
+      **定性前先读 ``report["error"]`` 原文**——见下面「两个超时层级」。
     - ``report["error"]`` —— 停在 ``timeout`` / ``error`` 时的原始指示信息，供审计。
     - ``report["crossed_mid_walk"]`` —— **中途**混进别的列的次数，**正常应当是 0**。
       只算「某个包越了列、而后面还有本列的行」这种情况。GETBULK 的最后一个包必然越过表尾，
@@ -99,6 +110,31 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
 
     ``method`` 取 ``"bulk"`` 或 ``"next"``。**按表选，不要全局一个开关**——
     现场实测逐表逐设备都不同（见 NOTES 2026-10-13）。
+
+    ## 两个超时层级，别只盯着 ``timeout``（2026-10-14 实测教训）
+
+    ``timeout`` 只作用在 ``asyncio.wait_for(...)`` 上，**它是外层兜底上限，
+    通常轮不到它**。真正决定「一个包等多久」的是 PySNMP 的传输参数
+    ``snmp_timeout`` / ``snmp_retries``，默认 **4 秒 / 1 次重试**（约 8 秒）。
+
+    **后果是 ``stop_reason`` 会骗人**：PySNMP 在 8 秒内没等到响应时返回的是
+    ``errorIndication``（``No SNMP response received before timeout``），
+    **不是**抛 ``asyncio.TimeoutError``，所以走的是 ``if ei:`` 分支、
+    记成 ``error`` 而**不是** ``timeout``。现场证据：全网 1540 轮里
+    ``timeout`` 发生 **0 次**，而 error 108 次；专项复测 360 次 walk 的
+    error 原文全部是 ``No SNMP response received before timeout``。
+
+    **所以「设备响应慢导致失败」要调 ``snmp_timeout`` / ``snmp_retries``，
+    调 ``timeout`` 没用。** 这两个参数在 2026-10-14 之前是硬编码的、调不了，
+    现已暴露为关键字参数，**默认值不变**，所以既有调用方行为完全一致。
+
+    ## 慢轮更容易被作废 →「样本数达标」本身就是选择偏差
+
+    慢设备每轮读的列多、耗时长，任一列撞 ``snmp_timeout`` 就整轮作废，
+    **有效轮于是只剩快轮**；慢台又更难凑满「每台 20 个成功样本」。
+    实测 53 台满轮样本的 ``ΣT_p95`` 只有全量 76 台口径的 **23.7%**。
+    **凡是按样本数筛过再汇总耗时的地方，先问一句被筛掉的是什么。**
+    详见 V7 §4.3.3 第九条与 §2.5 的更正框。
     """
     from pysnmp.hlapi.v3arch.asyncio import (
         ContextData, ObjectIdentity, ObjectType, SnmpEngine,
@@ -117,7 +153,8 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
     pending_cross = False
     try:
         transport = await UdpTransportTarget.create(
-            (credentials["ip_address"], port), timeout=4, retries=1)
+            (credentials["ip_address"], port),
+            timeout=snmp_timeout, retries=snmp_retries)
         ctx = ContextData()
         creds = userdata
         cursor = base

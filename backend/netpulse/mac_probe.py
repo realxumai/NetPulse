@@ -1,4 +1,4 @@
-"""MAC 采集路径与设备型号的探测实现。见 V7 §4.3.1 / §4.3.2。
+"""MAC 采集路径、设备型号与设备名称的探测实现。见 V7 §4.3.1 / §4.3.2。
 
 三级判据，按顺序试，先标准后私有、最后才占 SSH：
 
@@ -10,10 +10,12 @@
 前两级都要求**有行**。0 行不算通过——现场 V200R010 的 Q-BRIDGE 恒 0 行，
 但 FDB 实际有 416 条，走第 2 级就能拿到。
 
-同时读 sysDescr 补全型号。sysDescr 走 SNMP，不占 SSH，与第 1、2 级同一趟。
+同一趟读系统组三个标量：**型号**取 sysDescr 第一行、**名称**取 sysName、
+**厂商**取 sysObjectID。它们同属 `system` 组（`mib-2 1` = `1.3.6.1.2.1.1`，
+叶名见 vendor/mibs/huawei/RFC1213-MIB），一次 GET 就够，不用三个请求。
 
-与采集的区别：探测只回答「走哪条路」和「这台是什么型号」，不结算、不碰
-miss_rounds、不刷 last_collect_time，返回的 MAC 明细一律不落库、不回传。
+与采集的区别：探测只回答「走哪条路」「这台是什么型号」「设备自己叫什么」，
+不结算、不碰 miss_rounds、不刷 last_collect_time，返回的 MAC 明细一律不落库、不回传。
 
 索引布局见 vendor/mibs/README.md。凭证只在本模块内解密使用。
 """
@@ -24,26 +26,96 @@ import asyncio
 import re
 
 from netpulse.checks import (
+    BRIDGE_FDB_PORT,
+    FUTUREMATRIX_ENTERPRISE,
+    HUAWEI_L2MAM_ENTERPRISE,
     L2MAM_DYN_FDB_PORT,
+    L2MAM_FDB_PORTS,
     L2MAM_INDEX_MIN_SEGMENTS,
+    L2MAM_VLAN_MAX,
     MAC_SOURCE_UNKNOWN,
+    QBRIDGE_FDB_PORT,
+    STANDARD_FDB_FALLBACK,
 )
+
+# 华为产品线涉及的企业号根。**与 checks.L2MAM_FDB_PORTS 用同一份事实**，
+# 避免「判据认两个根、厂商标签只认一个」这种自相矛盾。
+HUAWEI_ENTERPRISE_ROOTS = (HUAWEI_L2MAM_ENTERPRISE, FUTUREMATRIX_ENTERPRISE)
 from netpulse.snmp_source import CollectionNotReady
 
-# 标准表：只判有没有行，不关心每行内容
-QBRIDGE_FDB = "1.3.6.1.2.1.17.5.1.4.1.2"
+# 标准表：只判有没有行，不关心每行内容。**OID 的唯一真源在 checks.py。**
+#
+# 这里原先写死的是 `1.3.6.1.2.1.17.5.1.4.1.2`，**是个错值**：按 BRIDGE-MIB
+# 原文 `dot1dStatic OBJECT IDENTIFIER ::= { dot1dBridge 5 }`，`.17.5` 是
+# dot1dStatic 子树，而 qBridgeMIB 是 `.17.7`——这个 OID 根本不存在，
+# GETNEXT 一跳就出前缀，于是**恒判 0 行**，第 1 级形同虚设。
+#
+# **它没有改变现网任何一台设备的结论**：用原文真身 `.17.7.1.2.2.1.2` 复核，
+# 四台实测同样 0 行（Q-BRIDGE 在这批固件上确实没实现 FDB 列）。所以修它
+# 不是为了立刻改行为，是为了不留一个「标着 dot1qTpFdbPort、指着 dot1dStatic」
+# 的常量——**错常量在没人复核的那天就会变成错结论**，这轮已经因为同款错误
+# 把「设备没这张表」写进过 V7。见 §4.3.1 与 tests 的
+# test_standard_fdb_oids_derive_from_mib。
+QBRIDGE_FDB = QBRIDGE_FDB_PORT
 
-# SNMPv2-MIB 的系统组。sysDescr 自带型号与 VRP 版本，一个 GET 就够，不用 walk
+# SNMPv2-MIB 的系统组，三个标量同一趟读。sysDescr 自带型号与 VRP 版本，
+# 一个 GET 就够，不用 walk。sysName 是设备自报的管理名，登记时用它回填名称。
 SYSDESCR = "1.3.6.1.2.1.1.1.0"
+SYSOBJECTID = "1.3.6.1.2.1.1.2.0"
+SYSNAME = "1.3.6.1.2.1.1.5.0"
+# 一次读这三个。顺序与 _read_identity 的返回值下标无关——那边按下标取。
+SYSTEM_GROUP = (SYSDESCR, SYSOBJECTID, SYSNAME)
 
 # 探测每张表的行数上限。超过这个数只说明「有数据」，不必走完。
 ROW_BUDGET = 8
+
+# 批量登记时**单台**探测的总时限（秒）。见 probe_fast。
+#
+# 批量探测里**单台**的时间上限（秒）。
+#
+# **这个数是从真机实测反推出来的，不是拍脑袋定的。**
+# 2026-10-13 现场 8 台并发实测（192.127.241.1 / .13 / .26 / .50-.55 / .60）：
+#
+#   snmp_l2mam 设备（现场 90%）   0.3–0.6 秒（单台串行实测）
+#   cli 设备（.50 .51 .52 .55）   **59 秒**（并发 4 的墙钟，含 13.5 秒 SNMP 判据 + SSH）
+#   不通的设备（.1 / .13）        **40 秒**
+#
+# **曾经写成 8 秒是个错误**，理由当时是「snmp_l2mam 占 90%，0.3~0.6 秒绰绰有余，
+# CLI 那 9.5% 漏掉以后单独补登记」——那是把一个**没有验证过的取舍当成了既成事实**，
+# 而且那个取舍的方向本身就错了。后果是现场 192.127.241.50-.60 整段（全是 CLI 设备）
+# 在批量登记时**一台都进不去**，界面报「SNMP 与 SSH 都进不去」，
+# **而同一台单独登记完全正常**。同一个地址两条路径给出相反的结论，
+# 这比慢得多得多：**漏判会让运维以为那台设备不存在。**
+#
+# 60 秒的来历：cli 设备实测 59 秒，向上留一点余量。**宁可慢也不漏。**
+#
+# 附一条教训：上一轮量「单台 1.3 秒」时用的是 192.0.2.x，那是**无路由地址、
+# 秒回 ICMP**，不代表真实网段。真实网段里不通的设备要 13.5 秒（三级 SNMP，retries=0）。
+# **基准样本选错，整条估算跟着错。**
+BATCH_PROBE_BUDGET = 60.0
+
+# 批量探测**不重试**（retries=0），单台探测保持 retries=1。
+#
+# 实测数据（192.127.241.13，一台不通的真实设备）：三级 SNMP 判据
+#   retries=1：8.9 + 8.1 + 8.1 = **25.0 秒**
+#   retries=0：4.5 + 4.5 + 4.5 = **13.5 秒**（快 1.85 倍）
+# 批量里绝大多数地址本来就没有设备，第二个包换不来任何结论，只是让等待翻倍。
+# **代价**：瞬时丢包会被判成「不可达」，那台被跳过不进台账——而它本来也不进。
+# **单台保持重试**：那里「不可达」是要明确报给运维的结论，重试能挡掉假阴性。
+BATCH_PROBE_RETRIES = 0
+SINGLE_PROBE_RETRIES = 1
 
 _MAC_HYPHEN = re.compile(r"^\s*([0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4})\s+(\d+)\S*\s+(\S+)")
 
 # 固件版本号，形如 V200R010C00SPC600 / V100R006C05。
 # 只认 V + 三位数字 + R + 三位数字 开头，避免把 "Version 5.170" 里的 Version 误当版本。
 _FIRMWARE = re.compile(r"V(\d{3})R(\d{3})[A-Za-z0-9]*")
+
+# sysName 是 DisplayString(0..255)，里面可以有任何字节，不像 sysDescr 那样被 MIB 限定为
+# 可打印 ASCII（RFC1213 只对 sysDescr 提了这条要求）。控制字符落进 switches.name 会
+# 在界面表格、审计日志和后续的导出里到处显示成乱码，也没法拿去做检索。
+# 只清控制字符，不动可见字符——中文名字是现场真实存在的，不当成垃圾过滤掉。
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 def parse_sysdescr(text: str) -> tuple[str | None, str | None]:
@@ -86,27 +158,111 @@ def parse_sysdescr(text: str) -> tuple[str | None, str | None]:
     return model, firmware
 
 
-async def _get_scalar(credentials: dict, oid: str, port: int = 161):
-    """GET 单个标量。取不到返回 None，不抛——型号是补充信息，不该让整个探测失败。"""
+def parse_sysname(text: str) -> str | None:
+    """把 sysName 清成一条能存进 switches.name 的字符串。
+
+    **只清控制字符和首尾空白，不截断到 CHAR_CAP。** 截断交给调用方做并让它
+    知道截了——这里悄悄截掉，后面就没法区分「设备就报这么长」和「我们自己砍的」。
+
+    返回 None 表示这条 sysName 不可用（空串或清完只剩空白）。调用方据此
+    改用 IP 兜底，**不要拿空串去覆盖已有名称**。
+    """
+    if not text:
+        return None
+    cleaned = _CONTROL.sub("", str(text)).strip()
+    return cleaned or None
+
+
+def is_huawei(vendor_oid: str | None) -> bool:
+    """sysObjectID 是否落在**华为产品线**的企业号子树里。
+
+    **两个根都算（2026-10-13 修正）**：华为智选 FutureMatrix 的 S5735S-L 系列
+    产品线属于华为（华为认证、经华为渠道销售、官方文档挂在 support.huawei.com），
+    但设备上报 `1.3.6.1.4.1.56813`。原先只认 2011，会把现场 52 台标成「非华为」——
+    **界面上挂一个错误的标签，比没有标签更糟**。
+
+    **它仍然只是提示，不是纳管判据**：认到这两个根只说明设备属这条产品线，
+    而同一根下还有路由器、防火墙与光模块；真正决定能不能纳管的是 FDB 三级判据。
+
+    根从 checks 导入而不是在这里再定义一遍——**两份事实必然走散**。
+    """
+    if not vendor_oid:
+        return False
+    oid = str(vendor_oid).strip().lstrip(".")
+    return any(oid.startswith(root) for root in HUAWEI_ENTERPRISE_ROOTS)
+
+
+async def _get_scalars(credentials: dict, oids, timeout: float = 4, retries: int = 1,
+                       port: int = 161) -> dict[str, str]:
+    """一次 GET 取多个标量，按**请求顺序**回成 dict。取不到的项不出现在字典里。
+
+    **按位置对齐，不按回包的 OID 反查。** RFC 3416 §4.2.1：agent 无法提供某个
+    varbind 时，原样回一个同 OID + `noSuchObject`/`noSuchInstance`/`endOfMibView`
+    的项，所以回包与请求等长且下标一一对应。反查 OID 反而会踩两个坑：
+    字符串形式的前导点大小写在 agent 之间不统一，以及 PySNMP 的 ObjectIdentity
+    格式化后未必与请求里写的字面量相同。
+
+    **必须剔掉三种无效值。** 直接 `str(value)` 会拿到字面量 `"NoSuchObject"`，
+    而它会被当成一台设备的型号或名称存进库——设备不提供 sysName 是常见的
+    （有些老固件只配了 sysDescr），存进去之后台账上就出现一个叫
+    `NoSuchObject` 的交换机，而且再也分不清它是设备报的还是我们自己造的。
+    """
     from pysnmp.hlapi.v3arch.asyncio import (
         ContextData, ObjectIdentity, ObjectType, SnmpEngine,
         UdpTransportTarget, get_cmd,
     )
+    from pysnmp.proto import rfc1905
 
     engine = SnmpEngine()
+    values: dict[str, str] = {}
     try:
         target = await UdpTransportTarget.create(
-            (credentials["ip_address"], port), timeout=4, retries=1)
+            (credentials["ip_address"], port), timeout=timeout, retries=retries)
         err_indication, err_status, _i, varbinds = await asyncio.wait_for(
             get_cmd(engine, _userdata(credentials), target, ContextData(),
-                    ObjectType(ObjectIdentity(oid))), timeout=8)
+                    *[ObjectType(ObjectIdentity(oid)) for oid in oids]),
+            # **余量按 timeout 等比给，不要写死 +4。** 写死 +4 时，
+            # 批量快路径传进来的 1~2 秒预算会被这个常数放大成 5~6 秒，
+            # 「逐级递减传预算」就白做了——总时限仍是满的。
+            timeout=timeout * (retries + 1) + max(1.0, timeout))
         if err_indication or err_status or not varbinds:
-            return None
-        return str(varbinds[0][1])
+            return {}
+        for index, oid in enumerate(oids):
+            if index >= len(varbinds):
+                break
+            value = varbinds[index][1]
+            if isinstance(value, (rfc1905.NoSuchObject, rfc1905.NoSuchInstance,
+                                  rfc1905.EndOfMibView)):
+                continue
+            text = str(value)
+            if text:
+                values[oid] = text
+        return values
     except (asyncio.TimeoutError, Exception):  # noqa: B014
-        return None
+        return {}
     finally:
         engine.close_dispatcher()
+
+
+async def _read_identity(credentials: dict, timeout: float = 4,
+                         retries: int = SINGLE_PROBE_RETRIES) -> dict:
+    """一次 GET 读回系统组三个标量。返回 {sys_name, model, firmware, vendor_oid}。
+
+    型号与名称是**两件独立的事**：有的设备报得出型号但不配 sysName
+    （sysName 是可写项，默认可以为空），也有反来的。所以清洗分开做，
+    不用对方的空值去连带对方。
+
+    `timeout` 是给批量快路径用的，批量那边传进来的往往是**剩余预算**而不是 4 秒。
+    `retries` 同 `_has_rows`：批量 0、单台 1。
+    """
+    raw = await _get_scalars(credentials, SYSTEM_GROUP, timeout=timeout, retries=retries)
+    model, firmware = parse_sysdescr(raw.get(SYSDESCR, ""))
+    return {
+        "sys_name": parse_sysname(raw.get(SYSNAME, "")),
+        "model": model,
+        "firmware": firmware,
+        "vendor_oid": (raw.get(SYSOBJECTID) or None),
+    }
 
 
 def _userdata(credentials: dict):
@@ -131,8 +287,13 @@ def _userdata(credentials: dict):
     )
 
 
-async def _has_rows(credentials: dict, base: str, port: int = 161) -> bool:
-    """GETNEXT 走几步，看这张表有没有行。不读内容、不缓存。"""
+async def _has_rows(credentials: dict, base: str, port: int = 161,
+                    timeout: float = 4, retries: int = SINGLE_PROBE_RETRIES) -> bool:
+    """GETNEXT 走几步，看这张表有没有行。不读内容、不缓存。
+
+    `timeout` 同 `_get_scalars`：批量快路径传的是**剩余预算**。
+    `retries` 批量传 0、单台传 1，见 BATCH_PROBE_RETRIES 的说明。
+    """
     from pysnmp.hlapi.v3arch.asyncio import (
         ContextData, ObjectIdentity, ObjectType, SnmpEngine,
         UdpTransportTarget, next_cmd,
@@ -141,7 +302,7 @@ async def _has_rows(credentials: dict, base: str, port: int = 161) -> bool:
     engine = SnmpEngine()
     try:
         target = await UdpTransportTarget.create(
-            (credentials["ip_address"], port), timeout=4, retries=1)
+            (credentials["ip_address"], port), timeout=timeout, retries=retries)
         ctx = ContextData()
         creds = _userdata(credentials)
         cursor = base
@@ -149,7 +310,9 @@ async def _has_rows(credentials: dict, base: str, port: int = 161) -> bool:
             try:
                 err_indication, err_status, _i, varbinds = await asyncio.wait_for(
                     next_cmd(engine, creds, target, ctx,
-                             ObjectType(ObjectIdentity(cursor))), timeout=8)
+                             ObjectType(ObjectIdentity(cursor))),
+                    # 同上：余量随 timeout 走，不写死 8 秒
+                    timeout=timeout * 2)
             except asyncio.TimeoutError:
                 return False
             if err_indication or err_status:
@@ -176,11 +339,22 @@ def _decode_l2mam_index(index_tail: str):
     而 §4.3 的空表语义会把空表当成「这台交换机没有 MAC」，进而把在线终端打成离线。
 
     MAC 不带长度前缀——agent 直接把 6 个字节写成 6 个子标识符。
+
+    **VLAN 那一段按 0..4094 判，不是 0..255（2026-10-13 修正）。**
+    原来用 0..255 卡是错的：VLAN ID 是 12 位字段，现场 `.26` 实测出现 VLAN 300，
+    于是**这些行被静默丢弃**——该设备 424 行里丢了 46 行（10.8%），
+    而 §4.3 的空表/少表语义会把「少读」当成「设备上的 MAC 就是这些」，
+    指向它们的台账行会被按 §4.5 推进 miss_rounds，**把在线终端打成离线**。
+    丢弃是**静默**的：不报错、不计数、结果里也看不出来，**与设备真的少报
+    在现象上完全无法区分**——这正是 AGENTS.md 那条 must 要防的情况。
     """
     parts = index_tail.split(".")
     if len(parts) < L2MAM_INDEX_MIN_SEGMENTS:
         return None
-    if not all(p.isdigit() and 0 <= int(p) <= 255 for p in parts[:7]):
+    if not all(p.isdigit() and 0 <= int(p) <= 255 for p in parts[:6]):
+        return None
+    # VLAN 单独判：它不是一字节字段。
+    if not parts[6].isdigit() or not 0 <= int(parts[6]) <= L2MAM_VLAN_MAX:
         return None
     mac = ":".join(f"{int(p):02x}" for p in parts[:6])
     vlan = int(parts[6])
@@ -235,11 +409,16 @@ async def _l2mam_rows(credentials: dict):
     return rows
 
 
-def _cli_has_rows(credentials: dict) -> bool:
+def _cli_has_rows(credentials: dict, conn_timeout: int = 15,
+                  read_timeout: int = 40) -> bool:
     """经 Netmiko 跑一次 display mac-address，用锁定版模板解析。
 
     走 Netmiko 而不是裸 paramiko：VRP 会分页，裸 exec_command 会在几十行后
     打出 `---- More ----`，模板直接抛 TextFSMError。见 V7 §4.3。
+
+    `conn_timeout` 与 `read_timeout` 都由批量快路径按**剩余预算**传进来。
+    两个都要有界：只收 conn_timeout 的话，一台已连接但命令迟迟不回的设备
+    还能靠 read_timeout=40 把预算吃光——那正是批量最怕的「连接得上但读不出来」。
     """
     from netmiko import ConnectHandler
     from ntc_templates.parse import parse_output
@@ -253,12 +432,12 @@ def _cli_has_rows(credentials: dict) -> bool:
             port=int(credentials.get("ssh_port") or 22),
             username=credentials["ssh_username"],
             password=credentials["ssh_password"],
-            conn_timeout=15, timeout=30, fast_cli=False,
+            conn_timeout=conn_timeout, timeout=30, fast_cli=False,
         )
     except Exception:
         return False
     try:
-        raw = conn.send_command("display mac-address", read_timeout=40)
+        raw = conn.send_command("display mac-address", read_timeout=read_timeout)
     except Exception:
         return False
     finally:
@@ -281,31 +460,149 @@ def _cli_has_rows(credentials: dict) -> bool:
         return False
 
 
+async def _any_l2mam_fdb(credentials: dict, timeout: float = 4,
+                        retries: int = SINGLE_PROBE_RETRIES) -> tuple[str, bool]:
+    """两棵私有子树依次试，返回 (命中的 OID 前缀, 是否有行)。
+
+    **为什么两棵都要试，而不是按 sysObjectID 选一棵**：实测两棵树在设备上互斥
+    （`.51` 只有 56813 有行、`.26` 只有 2011 有行），所以「按 sysObjectID 选」
+    在这两个样本上也对。但那是**两点拟合**，不是规律——sysObjectID 是设备**自报**的，
+    OEM 固件的 sysObjectID 未必与它实现 MIB 的企业号一致（这正是本例的情况：
+    产品线是华为的，sysObjectID 却是 FutureMatrix 的）。**按实测把两棵都试一遍，
+    代价是每台多一次 GETNEXT（不通时约 1 个包），换来的是不依赖那个假设。**
+    """
+    for oid in L2MAM_FDB_PORTS:
+        if await _has_rows(credentials, oid, timeout=timeout, retries=retries):
+            return oid, True
+    return L2MAM_FDB_PORTS[0], False
+
+
 async def _probe_async(credentials: dict) -> dict:
-    # 型号与固件先取。sysDescr 是标准 MIB 的系统组，和 MAC 表无关，取不到也不影响下面。
-    model, firmware = parse_sysdescr(
-        (await _get_scalar(credentials, SYSDESCR)) or "")
+    # 身份先取。系统组三个标量同属一棵子树，一次 GET 就够，取不到也不影响下面。
+    identity = await _read_identity(credentials)
 
     # 第 1 级：标准 Q-BRIDGE
     if await _has_rows(credentials, QBRIDGE_FDB):
-        return {"mac_source": "snmp", "model": model, "firmware": firmware}
-    # 第 2 级：华为私有 hwdbDynFdbTable（仍不占 SSH）
-    if await _has_rows(credentials, L2MAM_DYN_FDB_PORT):
-        return {"mac_source": "snmp_l2mam", "model": model, "firmware": firmware}
+        return {"mac_source": "snmp", **identity}
+    # 第 2 级：私有 hwdbDynFdbTable（仍不占 SSH）。**两棵企业号子树都试**，
+    # 见 _any_l2mam_fdb 的说明。
+    _hit, found = await _any_l2mam_fdb(credentials)
+    if found:
+        return {"mac_source": "snmp_l2mam", **identity}
+    # 第 2.5 级：标准 BRIDGE-MIB 兜底（**仍不占 SSH**）。两棵私有子树都试过
+    # 还没有行，只说明**我们不认识这台设备的企业号**，不说明它读不到 FDB——
+    # 企业号不认识不该直接退到 CLI：CLI 一次要一个 SSH 会话（§2.2 的 K_i），
+    # 而且非华为固件的 ntc-templates 根本解析不了。标准表与厂商无关，
+    # 实测华为 2011 / 智选 56813 / S2700 / YunShan V600 四代四款全部有行。
+    if await _has_rows(credentials, STANDARD_FDB_FALLBACK):
+        return {"mac_source": "snmp", **identity}
     # 第 3 级：CLI（占一次 SSH）
     if _cli_has_rows(credentials):
-        return {"mac_source": "cli", "model": model, "firmware": firmware}
-    # 三条都不通。型号照样有效——「这台是什么型号」和「MAC 走哪条路」是两件事，
+        return {"mac_source": "cli", **identity}
+    # 三条都不通。身份照样有效——「这台是什么型号」和「MAC 走哪条路」是两件事，
     # 不能因为 FDB 一条都读不到就把型号也一起丢掉。
-    return {"mac_source": MAC_SOURCE_UNKNOWN, "model": model, "firmware": firmware}
+    return {"mac_source": MAC_SOURCE_UNKNOWN, **identity}
+
+
+async def _probe_async_fast(credentials: dict, deadline: float,
+                           retries: int = BATCH_PROBE_RETRIES) -> dict:
+    """批量登记用的快路径：**整台探测共享一个总时限**，逐级递减传下去。
+
+    为什么需要它（2026-10-13 实测）：完整判据对一个**不通**的地址要等满
+    sysDescr(12s) → Q-BRIDGE(8s) → L2MAM(8s) → SSH(15s)，实测 **25.7 秒（无 SSH 档案）
+    / 40.3 秒（有 SSH 档案）**。一段 127 个地址的网段里绝大多数是空的，
+    按 25~40 秒算，127 台 ÷ 并发 4 要 **13~21 分钟**——单个 HTTP 请求撑不到那么久，
+    表现就是一句笼统的「请求失败」，且服务端其实**根本没有结论**。
+
+    做法是把剩余时间当预算逐级传：还剩 2 秒就去试 L2MAM 只会白等 8 秒。
+    **不通的地址越早判定为不可达越好**——它本来就不进台账，
+    慢一点等来的结论和早一点等来的结论是同一个。
+    """
+    loop = asyncio.get_event_loop()
+
+    def left() -> float:
+        return deadline - loop.time()
+
+    identity = await _read_identity(credentials, timeout=max(1.0, min(4.0, left())),
+                                    retries=retries)
+
+    remaining = left()
+    if remaining <= 0:
+        return {"mac_source": MAC_SOURCE_UNKNOWN, **identity}
+    # 第 1、2 级：不占 SSH，按剩余时间给上限
+    if await _has_rows(credentials, QBRIDGE_FDB, timeout=max(1.0, min(4.0, remaining)),
+                       retries=retries):
+        return {"mac_source": "snmp", **identity}
+    remaining = left()
+    if remaining <= 0:
+        return {"mac_source": MAC_SOURCE_UNKNOWN, **identity}
+    _hit, found = await _any_l2mam_fdb(credentials,
+                                       timeout=max(1.0, min(4.0, remaining)),
+                                       retries=retries)
+    if found:
+        return {"mac_source": "snmp_l2mam", **identity}
+    # 第 2.5 级：标准 BRIDGE-MIB 兜底（**仍不占 SSH**）。理由见 _probe_async 的同级。
+    # 预算在这里要重新看一眼：走到这一级说明前两级都没读到，多半是不认识的
+    # 企业号，也可能整台不通——**不通的地址越早收手越好**，不能让它突破总时限。
+    remaining = left()
+    if remaining <= 0:
+        return {"mac_source": MAC_SOURCE_UNKNOWN, **identity}
+    if await _has_rows(credentials, STANDARD_FDB_FALLBACK,
+                       timeout=max(1.0, min(4.0, remaining)), retries=retries):
+        return {"mac_source": "snmp", **identity}
+    # 第 3 级：CLI。**保留它**——现场 192.127.241.50-.60 整段、以及 320/362 都是
+    # 只有走这条才读得到 FDB，去掉它们就纳管不了了（2026-10-13 用户确认不接受）。
+    # 没有 SSH 凭证时直接不进这一级，省掉那 15 秒的连接超时。
+    if not (credentials.get("ssh_username") and credentials.get("ssh_password")):
+        return {"mac_source": MAC_SOURCE_UNKNOWN, **identity}
+    remaining = left()
+    if remaining <= 0:
+        return {"mac_source": MAC_SOURCE_UNKNOWN, **identity}
+    # **conn_timeout 用剩余时间，不设下限。** 原先写的是 `max(2, int(remaining))`，
+    # 那个下限 2 秒会让这一级在预算只剩 1 秒时**突破总时限**——
+    # 批量登记 128 台时，每一台都可能被这一级多偷走 2 秒。
+    # 同时把 read_timeout 也按剩余时间收，SSH 会话本身也要有界：
+    # `_cli_has_rows` 里 send_command 的 read_timeout 固定 40 秒，
+    # 一台卡住的设备会把 60 秒预算吃掉大半。
+    budget_left = max(1, int(remaining))
+    if _cli_has_rows(credentials, conn_timeout=budget_left,
+                     read_timeout=max(5, budget_left)):
+        return {"mac_source": "cli", **identity}
+    return {"mac_source": MAC_SOURCE_UNKNOWN, **identity}
 
 
 def probe(switch_id: int, credentials: dict) -> dict:
     """同步入口。调用方在 Celery worker 里用它（Netmiko 是阻塞库）。
 
-    返回 {"mac_source": ..., "model": ..., "firmware": ...}。
-    model / firmware 认不出时是 None，**调用方要保持原值不动，不要拿 None 覆盖**。
+    返回 {"mac_source", "sys_name", "model", "firmware", "vendor_oid"}。
+    sys_name / model / firmware 认不出时是 None，**调用方要保持原值不动，不要拿 None 覆盖**。
     """
     if not credentials or not credentials.get("ip_address"):
         raise CollectionNotReady("没有可用凭证")
     return asyncio.run(_probe_async(credentials))
+
+
+def probe_fast(credentials: dict, budget: float = BATCH_PROBE_BUDGET) -> dict:
+    """批量登记专用：整台探测有总时限。见 _probe_async_fast 的理由。
+
+    `budget` 是**这一台的上限秒数**（相对量），不是绝对时间戳。
+
+    **这里踩过一个很隐蔽的坑**：最初写成 `asyncio.run(_probe_async_fast(credentials, budget))`
+    ——把 60.0 这个**相对秒数**直接当成了**绝对 deadline** 传进去。而 `_probe_async_fast`
+    里的 `left()` 是 `deadline - loop.time()`，`loop.time()` 在这台机器上是 1923302，
+    于是 `left()` 恒为约 **-1923242**，**每一级都被 `remaining <= 0` 短路**，
+    函数 0.1 秒就返回 `unknown`——CLI 那一级**一次都没被调用过**。
+    现场表现是「批量说进不去、同一台单独登记却正常」。
+
+    正确的换算在下面：`deadline = loop.time() + budget`。**单位不一致的量不要互相传。**
+    """
+    if not credentials or not credentials.get("ip_address"):
+        raise CollectionNotReady("没有可用凭证")
+
+    async def _run() -> dict:
+        loop = asyncio.get_event_loop()
+        # budget 是「还能花多少秒」，deadline 是「时间轴上的哪个点」——
+        # 两者不是一个量纲，必须在这里换算一次。
+        return await _probe_async_fast(credentials, loop.time() + budget)
+
+    return asyncio.run(_run())

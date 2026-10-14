@@ -81,6 +81,52 @@ button, input, textarea { font-family: inherit; }
 }
 .table-tools .tool-icon { color: var(--np-mute); font-size: 15px; }
 
+/* ---- 交换机页：登记动作条 / 过程条 / 结果摘要 ----
+   两张登记表单收进对话框后，页面上只剩这三样常驻元素。
+   顺序是刻意的：动作条最上（入口），过程条只在跑的时候出现，
+   台账卡片往下就是焦点本身。 */
+
+/* 登记入口。**不做成卡片**：它是台账的附属操作，单独框起来会让人
+   以为还有另一块功能区，跟 .table-tools 同理。 */
+.sw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.sw-actions .sw-tally { margin-left: auto; color: var(--np-mute); font-size: 13px; }
+
+/* 过程状态。**只在操作进行中存在**，跑完即隐藏——进度留在页面上不撤，
+   过一会儿就没人知道它说的是哪一次操作了。 */
+.sw-progress { margin-bottom: 12px; }
+.sw-progress .sw-progress-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 13px;
+  color: #4e5969;
+}
+.sw-progress .el-progress { --el-text-color-auxiliary: var(--np-mute); }
+
+/* 跑完之后的结论。**默认只有一行**，明细按「查看明细」再展开：
+   明细表一放开就是 420px，跑完还常驻会把台账挤到下面去。 */
+.sw-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--np-line);
+  font-size: 13px;
+  color: #4e5969;
+}
+.sw-summary .sw-summary-ops { margin-left: auto; display: flex; gap: 4px; }
+.sw-summary .sw-summary-detail { margin-top: 12px; }
+.sw-summary-alert { margin-top: 10px; }
+
 /* 探测时间超期。颜色只用来提示，不用来报错——它不是故障，是「该重探了」。 */
 .stale-mark { color: #b88230; font-weight: 600; cursor: help; }
 .hint { color: var(--np-mute); font-size: 13px; line-height: 1.6; }
@@ -110,6 +156,8 @@ button, input, textarea { font-family: inherit; }
   .wizard-grid { grid-template-columns: 1fr; }
   .page-head { flex-direction: column; }
   .el-main { padding: 16px; }
+  /* 窄屏不再让登记按钮独占一行，右边的计数回到底部占满一行。 */
+  .sw-actions .sw-tally { margin-left: 0; width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {

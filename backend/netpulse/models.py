@@ -114,6 +114,11 @@ class Switch(Base):
     # 于是按 §4.5 把指向它的台账行推进 miss_rounds，静默把在线终端打成离线。
     mac_source = Column(String(10), default="unknown")
     mac_source_checked_at = Column(DateTime(timezone=True))
+    # 固件版本，探测顺带从 sysDescr 按 V<三位>R<三位> 抽出后落库（§4.3.1）。
+    # 用途一：§5.2 第 6 条判 isolate_vlan 的固件白名单——键是它，不是型号。
+    # 用途二：§十八「固件升级后不会自动重探」的比对基线。
+    # 认不出时保持原值不动，不用 None 覆盖——与 model 同一条纪律。
+    firmware_version = Column(String(32))
     last_collect_time = Column(DateTime(timezone=True))
     last_backup_time = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=_now())

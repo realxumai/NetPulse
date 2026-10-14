@@ -81,6 +81,9 @@ CREATE TABLE switches (
     -- MAC 采集路径，一次探测后落库，不由请求体直填。默认 unknown 而非 snmp，见 V7 §4.3.1
     mac_source                      VARCHAR(10) DEFAULT 'unknown',  -- unknown/snmp/snmp_l2mam/cli
     mac_source_checked_at           TIMESTAMP,
+    -- 固件版本，探测回写（V<三位>R<三位>，实测最长 18 字符）。
+    -- isolate_vlan 固件白名单的键是它，不是型号，见 V7 §5.2 第 6 条
+    firmware_version                VARCHAR(32),
     last_collect_time               TIMESTAMP,
     last_backup_time                TIMESTAMP,
     created_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,

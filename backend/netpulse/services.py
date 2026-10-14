@@ -1,6 +1,7 @@
 """一期业务。不写阻断，不改 trunk，不把采集失败记进 miss_rounds。"""
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from netpulse.auth import hash_password, verify_password
 from netpulse.checks import (
     AUTH_PROTOCOLS,
+    CHAR_CAP,
     MAC_SOURCES,
     MAC_SOURCES_VIA_SNMP,
     MAC_SOURCE_UNKNOWN,
@@ -28,7 +30,10 @@ from netpulse.db import reload
 from netpulse.errors import ApiError
 from netpulse.fingerprint import request_fingerprint
 from netpulse.guard import phase1_enforce_jobs
+from netpulse.iprange import expand_ip_range
+from netpulse.mac_probe import is_huawei
 from netpulse.snmp_source import CollectionNotReady, probe
+from netpulse.mac_probe import probe_fast
 from netpulse.mac import normalize_mac
 from netpulse.models import (
     ApiIdempotency,
@@ -45,6 +50,35 @@ from netpulse.wizard import w_init
 
 PORT_ROLES = frozenset({"user", "uplink", "trusted", "phone", "ap", "unknown"})
 WHITELIST_STATUS = frozenset({"active", "disabled"})
+
+# 批量登记时同时探测几台。
+#
+# **不是 V7 §2.2 里的 K_i，也不要往那个公式上靠。** K_i 算的是「稳态周期采集需要同时
+# 占多少条会话」，这里算的是「一次性扫一段网段的最优并发」，两者生命周期不同：采集
+# 是常驻的、每轮都要准点跑完；批量登记是人在界面上点一下、跑完就结束。把 K_i 的结论
+# 搬过来会让日常维护窗口里的登记变得极慢，或者反过来把稳态采集撑爆。
+#
+# 取 4：每台的探测开一次 SNMP 会话，CLI 那一级还会开一次 SSH。更高时目标网段的
+# agent 在几台同时应答下容易丢包，失败率上升，而且**丢包在结果里长得和「设备不可达」
+# 一模一样**——归因时会先怀疑设备而不是探针，这正是 AGENTS.md 那条 must 要防的事。
+# 更低只是白等：探测之间彼此独立，没有共享状态要保护，串行没有任何正确性好处。
+BATCH_PROBE_WORKERS = 4
+
+# 批量重探的单批台数上限。**这一条是权威值**，界面按时间预算算出的分段可能比它小
+# （见前端 PROBE_REPROBE_* 常量），但不会比它大——两边不一致时用户会先在前端看到
+# 「超了」却不知道真正的界在哪，这样提交后才吃后端的拒绝。
+BATCH_REPROBE_LIMIT = 64
+
+# 批量重探的单台预算（秒）。**必须不小于批量登记的 mac_probe.BATCH_PROBE_BUDGET（60）。**
+# 这两个数字用途不同，但很容易被"顺手统一"掉：
+# 批量登记里探不通就「不登记」，判错只影响这一台能不能进台账；
+# 批量重探是**写操作**，判错会把库里已有的正确结论覆盖成 unknown——
+# 现场 21 台里有 2 台（320、362）只有走 CLI 才读得到 FDB，
+# 预算不够就会把它们判成不可达，`probe_mac_source` 照样落库，把一条对的结论改错。
+# 取 75 是盖住实测最坏 40.3 秒之后仍留出余量，
+# 这样预算充足时快路径与完整判据（_probe_async）逐级等价，不会比单台按钮少给机会。
+# 代价是最坏情况下每一批更慢，界面按这个数分段（见前端 PROBE_BATCH_PER_SWITCH）。
+BATCH_REPROBE_BUDGET = 75.0
 
 
 def _audit(session: Session, username: str, action: str, target_type: str, target_id: str, detail: dict, now: datetime, ip_source: str | None):
@@ -543,6 +577,53 @@ def _profile_views(session: Session) -> dict[int, CredentialProfile]:
     return {int(row.id): row for row in session.scalars(select(CredentialProfile))}
 
 
+def _switch_probe_credentials(keys, ip_address: str, snmp_profile: CredentialProfile | None,
+                              ssh_profile: CredentialProfile | None) -> dict:
+    """从**档案行**解出探测凭证，不从 switches 行。
+
+    批量登记时设备还没入库，switches 上那套解析快照还不存在（那是 resolve_profile 写的），
+    所以只能拿档案现解一次。凭证只在这次探测调用内使用，不落库、不回传。
+
+    字段与 _probe_credentials 保持一致，mac_probe 只认这一套名字。
+    """
+    def plain(profile: CredentialProfile | None, column: str):
+        if profile is None:
+            return None
+        value = getattr(profile, column, None)
+        return decrypt(keys, value) if value else None
+
+    return {
+        "ip_address": ip_address,
+        "snmp_version": (snmp_profile.snmp_version if snmp_profile else None) or "v2c",
+        "community": plain(snmp_profile, "snmp_community_encrypted"),
+        "v3_user": snmp_profile.snmp_v3_user if snmp_profile else None,
+        "auth_protocol": snmp_profile.snmp_auth_protocol if snmp_profile else None,
+        "auth_key": plain(snmp_profile, "snmp_auth_key_encrypted"),
+        "priv_protocol": snmp_profile.snmp_priv_protocol if snmp_profile else None,
+        "priv_key": plain(snmp_profile, "snmp_priv_key_encrypted"),
+        "ssh_port": (ssh_profile.ssh_port if ssh_profile else None) or 22,
+        "ssh_username": ssh_profile.ssh_username if ssh_profile else None,
+        "ssh_password": plain(ssh_profile, "ssh_password_encrypted"),
+    }
+
+
+def _fit_name(raw: str | None, ip_address: str) -> tuple[str, bool]:
+    """把设备自报的 sysName 压成一条能入库的名字。返回 (值, 是否被截断)。
+
+    应用层按**字符数**卡，列宽是字节、达梦这台实例 `LENGTH_IN_CHAR=0`（§17.2）。
+    sysName 上限 255 而 `CHAR_CAP['name']` 是 100，所以会超。
+
+    **超长截断，不拒绝。** 名字太长是设备的命名风格问题，拦住它等于让一台好设备
+    进不了台账。截断这件事必须随结果返回出去——不然看的人无从判断台账上那条名字
+    是设备就这么叫的，还是我们自己砍了一半。
+    """
+    candidate = _clean(raw) or ip_address
+    limit = CHAR_CAP["name"]
+    if len(candidate) <= limit:
+        return candidate, False
+    return candidate[:limit], True
+
+
 def create_switch(
     session: Session,
     *,
@@ -556,7 +637,23 @@ def create_switch(
     keys,
     now: datetime,
     ip_source: str | None = None,
+    probed: dict | None = None,
 ) -> dict:
+    """登记一台交换机。**先探测再入库**——探不通的地址不进台账，见 V7 §4.3.1。
+
+    「探不通」直接取 `mac_probe.probe()` 的结论，不另写一套判活：那个函数跑完
+    三级判据，返回 `snmp` / `snmp_l2mam` / `cli` 就是「至少有一条路进得去」，
+    `unknown` 才是都进不去。再叠一层 ping 或端口判活只会得到一个**不同的、更弱的**
+    结论（ping 通不代表 SNMP 放行），还得多发一批包。
+
+    `name` 传空就**用设备的 sysName 回填**，见 `_fit_name`。已经填了的一律不动——
+    台账里的名称是人工维护的标签，设备改一次名字就跟一次会让「这台是 A 楼那台」
+    这种记法失效。见 probe_mac_source 里的 _apply_identity，两处走同一套回填规则。
+
+    `SNMP_PROBE_ENABLED=0` 时整段探测跳过，退回「登记即成功」。
+    **不要为了让这个函数在测试里好跑而反过来判它**——测试本来就该压住这个开关，
+    见 AGENTS.md 那条 must。
+    """
     if vendor != "huawei":
         raise ApiError(400, "vendor")
     require_chars("name", name)
@@ -570,34 +667,383 @@ def create_switch(
         raise ApiError(400, "snmp_profile_id")
     if not profile.enabled:
         raise ApiError(409, "snmp_profile_id")
+    # 原先这里**不校验** SSH 档案，于是传一个 kind='snmp' 的档案 id 也照收，
+    # resolve_profile 按 snmp 分支走，把值写进了 ssh_* 几列。
+    # rebind_switch_credentials 一直是对的，这里照它的口径补上。
+    ssh_profile = None
+    if ssh_profile_id is not None:
+        ssh_profile = session.get(CredentialProfile, ssh_profile_id)
+        if ssh_profile is None or ssh_profile.kind != "ssh":
+            raise ApiError(400, "ssh_profile_id")
+        if not ssh_profile.enabled:
+            raise ApiError(409, "ssh_profile_id")
+
+    found: dict | None = probed
+    probe_reason: str | None = None
+    if probed is not None:
+        # 调用方已经探过了（批量登记按 IP 逐台并发探测）。**不要再探一次**——
+        # 同一台探两遍不只是慢一倍：第二次的结论可能与第一次不同，
+        # 于是「决定要不要登记」用的是第一次的结论、真正落库的是第二次的。
+        probe_reason = "probed_by_caller"
+    elif probe_enabled():
+        try:
+            found = probe(0, _switch_probe_credentials(keys, ip_address, profile, ssh_profile))
+        except CollectionNotReady as exc:
+            # 采样夹具没过，不连设备。**不因此拒绝登记**——「还没能力探测」和
+            # 「探了没通」是两件事，前者只会在 §15.1 之前发生。
+            probe_reason = str(exc)
+    else:
+        probe_reason = "probe_disabled"
+
+    if found is not None:
+        source = found.get("mac_source")
+        if source not in MAC_SOURCES:
+            raise ApiError(502, "mac_source")
+        if source == MAC_SOURCE_UNKNOWN:
+            # SNMP 与 SSH 都进不去。登记它等于往台账里塞一台注定采不到 MAC 的设备，
+            # 而 §4.3 的空表语义随后会把指向它的台账行静默推进 miss_rounds。
+            raise ApiError(502, "device_unreachable", {
+                "ip_address": ip_address,
+                "sys_name": found.get("sys_name"),
+                "model": found.get("model"),
+            })
+
+    wanted = (name or "").strip()
+    if wanted:
+        resolved_name, truncated = _fit_name(wanted, ip_address)
+        name_from = "input"
+    else:
+        resolved_name, truncated = _fit_name((found or {}).get("sys_name"), ip_address)
+        name_from = "sysname" if (found or {}).get("sys_name") else "ip_address"
+    require_chars("name", resolved_name)
+
+    # 型号：设备自报的优先。认不出时保持请求体给的值，不拿 None 覆盖。
+    resolved_model = (found or {}).get("model") or model
+    source_value = (found or {}).get("mac_source") or MAC_SOURCE_UNKNOWN
+
     row = Switch(
-        name=name,
+        name=resolved_name,
         ip_address=ip_address,
         vendor="huawei",
-        model=model,
+        model=resolved_model,
+        # 固件版本同样「认不出就留空，不用 None 覆盖」——新建的行本来就是空，
+        # 这里写的是探测当场读到的值。它现在是 isolate_vlan 固件白名单的键（§5.2 第 6 条）
+        firmware_version=(found or {}).get("firmware"),
         snmp_profile_id=profile.id,
-        ssh_profile_id=ssh_profile_id,
+        ssh_profile_id=ssh_profile.id if ssh_profile else None,
         is_active=True,
         arp_via_cli=False,
+        mac_source=source_value,
+        mac_source_checked_at=now if source_value != MAC_SOURCE_UNKNOWN else None,
     )
-    session.add(row)
+    # **SAVEPOINT，必须在 session.add 之前开。**
+    # 顺序很要紧：`session.add(row)` 只是把对象挂进 session，真正的 INSERT 发生在
+    # 下一次 flush。而 `begin_nested()` 自己就会触发一次 autoflush——所以 savepoint
+    # 开在 add 之后的话，那个 INSERT 是在**任何 savepoint 之外**执行的，撞唯一约束时
+    # IntegrityError 直接冲出去，整段事务作废。savepoint 开在 add 之前，INSERT 才落在
+    # 它里面，回滚只影响这一台。
+    #
+    # 用 SAVEPOINT 而不是 `session.rollback()`：整段批量登记是一个事务（路由层最后
+    # commit 一次），裸 rollback 会把本段里**已经登记成功的那些行**一起回滚掉。
+    # 单个调用时看不出问题，一旦嵌在批量里就是「第 50 台失败 → 前 49 台全部消失，
+    # 而接口仍然报「登记 49 台」」。
+    savepoint = session.begin_nested()
     try:
+        session.add(row)
         session.flush()
     except IntegrityError as exc:
-        session.rollback()
+        # 回滚到 savepoint，段内此前的登记不动。转成 409 上抛给调用方处理。
+        savepoint.rollback()
+        # **不要在 rollback 之后再 expunge。** rollback 已经把这个 pending 对象
+        # 从 session 里摘掉了，再 expunge 会抛
+        # `Instance ... is not present in this Session`——把一个本该翻译成
+        # 「这台已存在」的冲突，换成了一条谁也看不懂的内部错误。
         raise ApiError(409, "ip_address") from exc
+    else:
+        # **只在成功时 commit savepoint。** 写进 finally 会在 rollback 之后再 commit
+        # 一次，把 savepoint 重新拉回「已提交」状态，随后 resolve_profile 的
+        # INSERT 就在一个已经结束的 savepoint 里执行——达梦报 -6607 外键冲突，
+        # 而错误栈指向的是 resolve_profile，和真正的病因隔着两层。
+        savepoint.commit()
     session.expunge(row)
     saved = reload(session, Switch, ip_address=ip_address)
     resolve_profile(session, operator=operator, profile_id=profile.id, keys=keys, now=now, ip_source=ip_source)
-    if ssh_profile_id is not None:
-        resolve_profile(session, operator=operator, profile_id=ssh_profile_id, keys=keys, now=now,
+    if ssh_profile is not None:
+        resolve_profile(session, operator=operator, profile_id=ssh_profile.id, keys=keys, now=now,
                         ip_source=ip_source)
     _audit(session, operator, "switch.create", "switch", saved.id,
-           {"ip_address": ip_address, "vendor": "huawei", "snmp_profile_id": int(profile.id)}, now, ip_source)
-    return {"id": int(saved.id), "name": saved.name, "ip_address": saved.ip_address,
+           {"ip_address": ip_address, "vendor": "huawei", "snmp_profile_id": int(profile.id),
+            "ssh_profile_id": int(ssh_profile.id) if ssh_profile else None,
+            "name_from": name_from, "name_truncated": truncated, "mac_source": source_value,
+            # 固件版本既留在审计里，也落 switches.firmware_version（§7.3）。
+            # 后者是 isolate_vlan 固件白名单的键，见 §5.2 第 6 条与 006_firmware_version.sql
+            "firmware": (found or {}).get("firmware")},
+           now, ip_source)
+    return {"id": int(saved.id), "name": saved.name, "name_from": name_from,
+            "name_truncated": truncated, "ip_address": saved.ip_address,
             "vendor": saved.vendor, "model": saved.model,
+            "firmware_version": saved.firmware_version,
+            "mac_source": source_value,
+            "mac_source_checked_at": _iso(saved.mac_source_checked_at),
+            "probed": found is not None, "probe_reason": probe_reason,
             "snmp_profile_id": int(saved.snmp_profile_id or 0),
             "ssh_profile_id": int(saved.ssh_profile_id or 0)}
+
+
+def _apply_identity(switch: Switch, found: dict) -> tuple[dict, bool, bool]:
+    """把探测到的设备身份回填到一行 switches 上。返回 (结论, name 变了, 型号变了)。
+
+    **名称的回填规则只有一条：当前值不是人填的就改，是人填的就不动。**
+    判据是「当前 name 等于 ip_address」——那是登记时探不到 sysName 用的兜底值，
+    等于说这一格从来没有人替它做过决定，可以放心交给设备名接管。
+    反过来，只要操作者在界面上填过别的字，一律保持原样。
+
+    **不跟着设备改名**：设备侧把 sysName 改掉之后，重探不会把台账里的名字一起改掉。
+    台账的名字是运维之间的称呼，「三楼那台」这类叫法必须能活过设备改名。
+
+    型号认不出时保持原值不动。拿 None 去覆盖，会把人工填过的型号抹成空，
+    之后再也分不清是「这次没读到」还是「设备真的没有型号」。固件版本同理。
+    """
+    summary: dict = {"name": None, "name_changed": False, "name_truncated": False,
+                     "model": None, "model_changed": False,
+                     "firmware_version": None, "firmware_changed": False}
+    sys_name = (found.get("sys_name") or "").strip()
+    if sys_name and (switch.name or "").strip() == (switch.ip_address or "").strip():
+        fitted, truncated = _fit_name(sys_name, switch.ip_address)
+        switch.name = fitted
+        summary["name"] = fitted
+        summary["name_changed"] = True
+        summary["name_truncated"] = truncated
+
+    model = found.get("model")
+    if model and model != (switch.model or "").strip():
+        switch.model = model
+        summary["model"] = model
+        summary["model_changed"] = True
+
+    # 固件版本同样「认不出就不动」。它现在不只是备查：§5.2 第 6 条的 isolate_vlan
+    # 固件白名单拿这一列当键，每次阻断都要直接读这一行，审计日志是留痕不是查询接口，
+    # 替代不了。「只留在审计里备查」是 2026-10-14 定案前的旧理由，已随定案撤销。
+    firmware = found.get("firmware")
+    if firmware and firmware != (switch.firmware_version or "").strip():
+        switch.firmware_version = firmware
+        summary["firmware_version"] = firmware
+        summary["firmware_changed"] = True
+    return summary, summary["name_changed"], summary["model_changed"]
+
+
+def batch_register_switches(
+    session: Session,
+    *,
+    operator: str,
+    ip_range: str,
+    vendor: str,
+    snmp_profile_id: int,
+    ssh_profile_id: int | None = None,
+    keys,
+    now: datetime,
+    ip_source: str | None = None,
+) -> dict:
+    # `probe_fast` 的单台总时限。这个值决定了整段最坏耗时
+    # ≈ 地址数 × BATCH_PROBE_BUDGET ÷ BATCH_PROBE_WORKERS，
+    # 也就是**界面上单次请求能挂多久**。默认 8 秒、并发 4、上限 128 时约 4.3 分钟，
+    # 再长就会被浏览器或代理掐断——那时界面上只剩一句「请求失败」，
+    # 而服务端其实什么都没说。前端据此分段提交，见 §4.3.6。
+    """按 IP 范围批量登记。**登记的前提是凭证真的能进这台设备**，见 V7 §4.3.1。
+
+    前提条件直接取 `probe()` 的结论：snmp / snmp_l2mam / cli 三者取一就是
+    「至少有一条路进得去」，unknown 判为不可达并跳过，不进台账。单独 ping 一遍
+    判不出这个——ping 通而 SNMP 视图不放行是现场常见配置（§4.3.1 记的那台）。
+
+    **并发只用在网络探测上，落库全部回到调用线程。**
+    `probe()` 是纯网络 I/O（PySNMP + Netmiko），把它丢进线程池并发跑；
+    SQLAlchemy 的 Session 不是线程安全的，所以写库这一步一次都没有离开当前线程。
+    「把整段 IP 按 IP 哈希到固定队列」那套在这里同样不适用，见 AGENTS.md 的 must。
+
+    **一台失败不影响其余。** 每台单独 catch，失败原因按台记进结果里。
+    整段 60 台里有一台 community 不对就作废另外 59 台，是不能接受的。
+
+    返回结果**按 IP 顺序**排列，与扫描顺序一致，查问题时能对着网段逐行看。
+    """
+    if vendor != "huawei":
+        raise ApiError(400, "vendor")
+    addresses = expand_ip_range(ip_range)
+
+    profile = session.get(CredentialProfile, snmp_profile_id)
+    if profile is None or profile.kind != "snmp":
+        raise ApiError(400, "snmp_profile_id")
+    if not profile.enabled:
+        raise ApiError(409, "snmp_profile_id")
+    ssh_profile = None
+    if ssh_profile_id is not None:
+        ssh_profile = session.get(CredentialProfile, ssh_profile_id)
+        if ssh_profile is None or ssh_profile.kind != "ssh":
+            raise ApiError(400, "ssh_profile_id")
+        if not ssh_profile.enabled:
+            raise ApiError(409, "ssh_profile_id")
+
+    # 已经登记过的直接挑出来，不浪费一次探测。含已停用的——ip_address 上有唯一约束，
+    # 停用的那一行仍然挡着，重新登记必然 409，先说清楚比事后撞 409 省事。
+    existing = {
+        str(row.ip_address): row
+        for row in session.scalars(
+            select(Switch).where(Switch.ip_address.in_(addresses))
+        )
+    }
+
+    if not probe_enabled():
+        # 开关关着就不探测。整段按「未探测」登记，不假装跑过——结果里逐台标 probed=false。
+        return _batch_result(session, addresses, existing, profile, ssh_profile,
+                             keys=keys, operator=operator, now=now, ip_source=ip_source,
+                             allow_unreachable=True)
+
+    def probe_one(address: str) -> tuple[str, dict | None, str | None]:
+        credentials = _switch_probe_credentials(keys, address, profile, ssh_profile)
+        try:
+            # **用 probe_fast，不是 probe。** 完整判据对一个不通的地址要等满
+            # 25~40 秒（实测），一段 127 个地址的网段里绝大多数是空的，
+            # 那样整段要 13~21 分钟，单个 HTTP 请求根本撑不到。
+            # 快路径把单台总时限压到 BATCH_PROBE_BUDGET，实测降到 2.5 秒。
+            # 代价：走 CLI 的老设备会被判为不可达，见 mac_probe.BATCH_PROBE_BUDGET 的说明。
+            return address, probe_fast(credentials), None
+        except CollectionNotReady as exc:
+            return address, None, str(exc)
+        except Exception as exc:  # noqa: BLE001
+            # 一台设备把整个线程打死会让整段没有结论。按台吞掉，理由写进结果。
+            return address, None, f"{type(exc).__name__}: {exc}"
+
+    # max_workers 见 CHANGELOG 同日条目。4 台的依据：每台的探测会开一次 SNMP 会话，
+    # CLI 那一级还会开一次 SSH。并发更高时目标网段的 agent 容易丢包，失败率上升；
+    # 并发更低只是白等，探测之间彼此独立，没有共享状态要保护。
+    with ThreadPoolExecutor(max_workers=BATCH_PROBE_WORKERS) as pool:
+        probed = dict((address, (result, reason))
+                      for address, result, reason in pool.map(probe_one, addresses))
+
+    reachable: dict[str, dict] = {}
+    unreachable: dict[str, str] = {}
+    for address, (result, reason) in probed.items():
+        if result is None:
+            unreachable[address] = reason or "probe_failed"
+            continue
+        if result.get("mac_source") in MAC_SOURCES - {MAC_SOURCE_UNKNOWN}:
+            reachable[address] = result
+        else:
+            # 三条路都进不去：sys_name / model 照样带出去，界面上要能看到「这台探到了
+            # 但进不去」，和「这台压根没响应」区分得开。
+            unreachable[address] = "device_unreachable"
+
+    return _batch_result(session, addresses, existing, profile, ssh_profile,
+                         reachable=reachable, unreachable=unreachable,
+                         keys=keys, operator=operator, now=now, ip_source=ip_source)
+
+
+def _batch_result(session: Session, addresses: list[str], existing: dict,
+                  profile: CredentialProfile, ssh_profile: CredentialProfile | None,
+                  *, keys, operator: str, now: datetime, ip_source: str | None,
+                  reachable: dict[str, dict] | None = None,
+                  unreachable: dict[str, str] | None = None,
+                  allow_unreachable: bool = False) -> dict:
+    """把探测结论逐台落库并汇总。可达的一律登记；已有的、不可达的原样报回去。
+
+    `allow_unreachable=True` 是 SNMP_PROBE_ENABLED=0 那条路径：没探测就没有结论，
+    此时按一期最早的行为登记（凭据对不对由后续采集或手动重探去暴露），并在结果里
+    逐台标 `probed: false`。**不能因为「探不到」就把开关的作用扩大成「不许登记」**，
+    那个开关管的是探测，不是登记。
+    """
+    reachable = reachable or {}
+    unreachable = unreachable or {}
+    results: list[dict] = []
+    registered = 0
+    skipped = 0
+    failed = 0
+    for address in addresses:
+        row = existing.get(address)
+        if row is not None:
+            skipped += 1
+            results.append({
+                "ip_address": address, "registered": False, "skipped": True,
+                "reason": "already_registered", "switch_id": int(row.id), "name": row.name,
+                "is_active": bool(row.is_active),
+            })
+            continue
+        found = reachable.get(address)
+        if found is None and not allow_unreachable:
+            failed += 1
+            results.append({
+                "ip_address": address, "registered": False, "skipped": False,
+                "reason": unreachable.get(address) or "probe_failed",
+                "sys_name": None, "model": None, "is_huawei": False,
+            })
+            continue
+        # **用 SAVEPOINT，不用 session.rollback()。**
+        # 整段是**一个**事务（路由层最后才 commit 一次），`session.rollback()`
+        # 会把本段里已经登记成功的那些行一起回滚掉——那台失败在第 50 位的话，
+        # 前面 49 台就白登了，接口还会返回「登记 49 台」。SAVEPOINT 只回滚这一台。
+        # 外层再套一层 SAVEPOINT：create_switch 自己那次失败（比如 409）
+        # 已经回滚了内层，但**校验类**的 ApiError（400 name、409 档案停用等）
+        # 是在 flush 之前抛的，此时本台可能只改动了内存里的对象。
+        # 这一层保证「一台失败」在任何路径下都只影响这一台。
+        # create_switch 内部自己也会开一层，两层各自独立，层级顺序不要调换。
+        savepoint = session.begin_nested()
+        try:
+            created = create_switch(
+                session,
+                operator=operator,
+                # **不传 name。** 名字由设备自报的 sysName 决定，走的是和单个登记
+                # 一样的回填路径。让调用方先填一遍就等于把回填绕过去了。
+                name="",
+                ip_address=address,
+                vendor="huawei",
+                model=None,
+                snmp_profile_id=int(profile.id),
+                ssh_profile_id=int(ssh_profile.id) if ssh_profile else None,
+                keys=keys,
+                now=now,
+                ip_source=ip_source,
+                # 探测结论直接用批量阶段探出来的那份，**不要在这一台再探一遍**。
+                probed=found,
+            )
+        except ApiError as exc:
+            # 登记这一台失败（例如两段范围里同一个 IP 出现了两次）。
+            # 记下来继续走下一台，不让一台的问题带走整段。
+            if savepoint.is_active:
+                savepoint.rollback()
+            failed += 1
+            results.append({
+                "ip_address": address, "registered": False, "skipped": False,
+                "reason": exc.message, "http_status": exc.status,
+                "sys_name": (found or {}).get("sys_name"), "model": (found or {}).get("model"),
+                "is_huawei": is_huawei((found or {}).get("vendor_oid")),
+            })
+            continue
+        else:
+            # 同 create_switch：只在成功时 commit。写进 finally 会在 rollback 之后
+            # 再次 commit，把 savepoint 拉回已提交状态，后续操作就在一个已经结束的
+            # savepoint 里跑——表现为一连串与病因无关的约束冲突。
+            if savepoint.is_active:
+                savepoint.commit()
+        registered += 1
+        results.append({
+            "ip_address": address, "registered": True, "skipped": False,
+            "switch_id": created["id"], "name": created["name"],
+            "name_from": created["name_from"], "name_truncated": created["name_truncated"],
+            "model": created["model"], "mac_source": created["mac_source"],
+            "sys_name": (found or {}).get("sys_name"),
+            "is_huawei": is_huawei((found or {}).get("vendor_oid")),
+            "probed": created["probed"], "reason": created["probe_reason"],
+        })
+    _audit(session, operator, "switch.batch_register", "switch", "-",
+           {"total": len(addresses), "registered": registered, "skipped": skipped,
+            "failed": failed, "snmp_profile_id": int(profile.id),
+            "ssh_profile_id": int(ssh_profile.id) if ssh_profile else None},
+           now, ip_source)
+    return {
+        "total": len(addresses),
+        "registered": registered,
+        "skipped": skipped,
+        "failed": failed,
+        "results": results,
+    }
 
 
 def probe_mac_source(
@@ -608,15 +1054,22 @@ def probe_mac_source(
     keys,
     now: datetime,
     ip_source: str | None = None,
+    probed: dict | None = None,
 ) -> dict:
     """重新探测这台设备的 MAC 采集路径，把结论落到 switches 上。见 V7 §4.3.1。
+
+    `probed` 非 None 表示「调用方已经探过了」（批量重探并发阶段的结果），**不要再探一次**。
+    与 `create_switch` 的同名参数同一口径：同一台探两遍不只是慢一倍，第二次的结论可能
+    与第一次不同，于是「决定要不要登记」用的是第一次的结论、真正落库的是第二次的。
+    这个坑在批量登记时踩过（见 `batch_register_switches` 的同名字段）。
 
     落库而不是每轮判断：采集 worker 是多副本常驻的，内存缓存会让每个副本各探一次，
     进程重启后又回到未探测。存库则所有副本读同一行、跨重启存活、结论可追溯。
     参照 LibreNMS 的 devices.features（§1.6）。
 
-    同时用同一趟 SNMP 把 sysDescr 读回来补全 `switches.model`——**型号由采集回写，
-    不由人工填**，见 V7 §7.3。sysDescr 走标准 MIB，不占 SSH。
+    同一趟 SNMP 还补全 `switches.model`（sysDescr）与 `switches.name`（sysName）——
+    **两者都由采集回写，不由人工填**，见 V7 §7.3 与 §4.3.1。回填规则见 _apply_identity：
+    名称只在还是 IP 兜底值时才被设备名接管，人工填的一律不动。
 
     本函数**不结算**任何东西：不碰 miss_rounds，不刷新 last_collect_time。
     探测不通过时保持 unknown 且**不写** mac_source_checked_at——没有结论就没有时间戳，
@@ -635,24 +1088,30 @@ def probe_mac_source(
             "mac_source_checked_at": _iso(switch.mac_source_checked_at),
             "mac_via_snmp": switch.mac_source in MAC_SOURCES_VIA_SNMP,
             "model": switch.model,
+            "name": switch.name,
             "probed": False,
             "reason": "probe_disabled",
         }
 
-    try:
-        found = probe(int(switch.id), _probe_credentials(keys, switch))
-    except CollectionNotReady as exc:
-        # 采样夹具没过，不连设备。结论保持 unknown，但不写成失败——
-        # 「还没能力探测」和「探测了没通过」是两件事，后者要等 §15.1 通了才会发生。
-        return {
-            "switch_id": int(switch.id),
-            "mac_source": MAC_SOURCE_UNKNOWN,
-            "mac_source_checked_at": _iso(switch.mac_source_checked_at),
-            "mac_via_snmp": False,
-            "model": switch.model,
-            "probed": False,
-            "reason": str(exc),
-        }
+    if probed is not None:
+        # 调用方已经并发探过了。这里只负责落库，**不再发起任何设备连接**。
+        found = probed
+    else:
+        try:
+            found = probe(int(switch.id), _probe_credentials(keys, switch))
+        except CollectionNotReady as exc:
+            # 采样夹具没过，不连设备。结论保持 unknown，但不写成失败——
+            # 「还没能力探测」和「探测了没通过」是两件事，后者要等 §15.1 通了才会发生。
+            return {
+                "switch_id": int(switch.id),
+                "mac_source": MAC_SOURCE_UNKNOWN,
+                "mac_source_checked_at": _iso(switch.mac_source_checked_at),
+                "mac_via_snmp": False,
+                "model": switch.model,
+                "name": switch.name,
+                "probed": False,
+                "reason": str(exc),
+            }
 
     source = found.get("mac_source")
     if source not in MAC_SOURCES:
@@ -662,22 +1121,24 @@ def probe_mac_source(
     switch.mac_source = source
     switch.mac_source_checked_at = now if source != MAC_SOURCE_UNKNOWN else None
 
-    # 型号：认不出时保持原值不动。拿 None 去覆盖，会把人工填过的型号抹成空，
-    # 之后再也分不清是「这次没读到」还是「设备真的没有型号」。
-    model = found.get("model")
-    model_changed = False
-    if model and model != (switch.model or "").strip():
-        switch.model = model
-        model_changed = True
+    identity, name_changed, model_changed = _apply_identity(switch, found)
+    # 固件这一列是 2026-10-14 才加的，存量设备普遍为空。**要能说清「这一台原来有没有固件」**，
+    # 否则界面上只能显示「探测成功」，看不出这次到底补上了什么。
+    # 与 model 同一条纪律：认不出时保持原值不动，所以 firmware_changed 为假可能意味着
+    # 「没变」也可能是「没读出来」——firmware 字段是设备这次自报的，null 就是没读出来。
+    firmware_changed = bool(identity["firmware_changed"])
 
     session.flush()
     _audit(
         session, operator, "switch.probe_mac_source", "switch", str(switch.id),
         {
             "mac_source": {"from": previous, "to": source},
-            "model": {"to": model, "changed": model_changed},
-            # 固件版本不单独存列，只留在审计里备查。要做「固件升级后自动重探」
-            # 才需要持久化 sysDescr 快照，那是 V7 §十八 的待补项。
+            "model": {"to": found.get("model"), "changed": model_changed},
+            # 名称只在还是 IP 兜底值时才被接管，见 _apply_identity
+            "name": {"to": identity["name"], "changed": name_changed},
+            "sys_name": found.get("sys_name"),
+            # 固件版本现在也落 switches.firmware_version（§7.3），理由见 _apply_identity。
+            # 顺带补上了 §十八 那条遗留缺的「比对基线」，但「版本一变就自动重探」仍未实现。
             "firmware": found.get("firmware"),
         },
         now, ip_source,
@@ -689,9 +1150,192 @@ def probe_mac_source(
         "mac_via_snmp": source in MAC_SOURCES_VIA_SNMP,
         "model": switch.model,
         "model_changed": model_changed,
+        "name": switch.name,
+        "name_changed": name_changed,
+        "name_truncated": identity["name_truncated"],
+        "sys_name": found.get("sys_name"),
         "firmware": found.get("firmware"),
+        "firmware_version": switch.firmware_version,
+        "firmware_changed": firmware_changed,
         "probed": True,
         "changed": previous != source,
+    }
+
+
+def batch_probe_switches(
+    session: Session,
+    *,
+    operator: str,
+    switch_ids: list,
+    keys,
+    now: datetime,
+    ip_source: str | None = None,
+) -> dict:
+    """对台账里已登记的设备批量重新探测，逐台落库。见 V7 §4.3.1。
+
+    与批量登记（`batch_register_switches`）共用三条纪律，不要在实现时简化掉：
+
+    **1. 并发只用在网络探测上，落库全部回到调用线程。** `probe_fast` 是纯网络 I/O
+    （PySNMP + Netmiko），可以丢进线程池并发跑；SQLAlchemy 的 Session 不是线程安全的，
+    写库这一步一次都不能离开当前线程。
+
+    **2. 一台失败不影响其余。** 每台单独 catch，失败原因按台记进结果。整段 60 台里
+    有一台 community 不对就作废另外 59 台，是不能接受的。
+
+    **3. SAVEPOINT，不用 session.rollback()。** 整段是一个事务（路由层最后 commit 一次），
+    裸 rollback 会把本段里已经落库的设备一起回滚掉——而接口还会返回「成功 N 台」。
+
+    **顺序按请求给的 id 顺序返回，不按完成顺序**，查问题时能对着选择列表逐行看。
+    """
+    ids: list[int] = []
+    for raw in switch_ids or []:
+        # 去重但**保序**。界面上同一台被选两次没有意义，后端也不该因此探两次。
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            raise ApiError(400, "switch_ids") from None
+        if value not in ids:
+            ids.append(value)
+
+    if not ids:
+        raise ApiError(400, "switch_ids")
+    if len(ids) > BATCH_REPROBE_LIMIT:
+        raise ApiError(400, "switch_ids", {"count": len(ids), "limit": BATCH_REPROBE_LIMIT})
+
+    found_rows = {
+        int(row.id): row
+        for row in session.scalars(select(Switch).where(Switch.id.in_(ids)))
+    }
+
+    # 逐台校验放在**探测之前**：不存在的、已停用的、非华为的都不该占一次网络往返。
+    # 原因码与单台接口的 404 同义（"switch"），界面上两种情况的处置是一样的。
+    targets: list[Switch] = []
+    skipped: dict[int, str] = {}
+    for switch_id in ids:
+        row = found_rows.get(switch_id)
+        if row is None or not row.is_active or row.vendor != "huawei":
+            skipped[switch_id] = "switch"
+        else:
+            targets.append(row)
+
+    # 探测关闭时**照样逐台走 probe_mac_source**：它自己会返回 probed=false +
+    # reason=probe_disabled。**不要在这里提前返回**，否则界面拿到的是「批量接口坏了」
+    # 而不是「主动探测没开」——这两件事的处置完全不同。
+    if probe_enabled() and targets:
+        # 凭证在主线程构造：解密要用 session 里读出来的密文，线程里拿不到。
+        prepared = [(int(row.id), _probe_credentials(keys, row)) for row in targets]
+
+        def probe_one(item) -> tuple[int, dict | None, str | None]:
+            switch_id, credentials = item
+            try:
+                return switch_id, probe_fast(credentials, budget=BATCH_REPROBE_BUDGET), None
+            except CollectionNotReady as exc:
+                # 采样夹具没过，不连设备。与「探了没通」是两件事。
+                return switch_id, None, str(exc)
+            except Exception as exc:  # noqa: BLE001
+                # 一台设备把整个线程打死会让整段没有结论。按台吞掉，理由写进结果。
+                return switch_id, None, f"{type(exc).__name__}: {exc}"
+
+        with ThreadPoolExecutor(max_workers=BATCH_PROBE_WORKERS) as pool:
+            probed = {sid: (result, reason) for sid, result, reason in pool.map(probe_one, prepared)}
+    else:
+        probed = {}
+
+    results: list[dict] = []
+    ok = 0
+    failed = 0
+    unchanged = 0
+    firmware_filled = 0
+    for switch_id in ids:
+        row = found_rows.get(switch_id)
+        if switch_id in skipped:
+            failed += 1
+            results.append({
+                "switch_id": switch_id, "probed": False, "reason": skipped[switch_id],
+            })
+            continue
+        result, reason = probed.get(switch_id, (None, None))
+        # 与批量登记同一套 savepoint 嵌套：外层保证「一台失败」在任何路径下都只影响这一台，
+        # 内层由 probe_mac_source 自己开。
+        savepoint = session.begin_nested()
+        try:
+            # 探到了就把结论交给 probe_mac_source 落库，**不在这一层再探一遍**
+            # （probed= 参数）。探不通（result is None）时同样传 None，
+            # 让它走「未探测」的早退分支，而不是在这里自己造一份结论。
+            data = probe_mac_source(
+                session,
+                operator=operator,
+                switch_id=switch_id,
+                keys=keys,
+                now=now,
+                ip_source=ip_source,
+                probed=result,
+            )
+        except ApiError as exc:
+            if savepoint.is_active:
+                savepoint.rollback()
+            failed += 1
+            results.append({
+                "switch_id": switch_id, "probed": False,
+                "reason": exc.message, "http_status": exc.status,
+            })
+            continue
+        except Exception as exc:  # noqa: BLE001
+            if savepoint.is_active:
+                savepoint.rollback()
+            failed += 1
+            results.append({
+                "switch_id": switch_id, "probed": False,
+                "reason": f"{type(exc).__name__}: {exc}",
+            })
+            continue
+        else:
+            if savepoint.is_active:
+                savepoint.commit()
+
+        if data.get("probed"):
+            ok += 1
+            if not data.get("changed"):
+                unchanged += 1
+            # 固件从空变成有值单独计一个数：这一列是 10-14 才加的，存量设备普遍为空，
+            # 界面上的「本次补上 N 台固件」比「探测成功 N 台」有用得多。
+            if data.get("firmware_changed"):
+                firmware_filled += 1
+            results.append({
+                "switch_id": switch_id, "probed": True, "reason": None,
+                "name": data.get("name"),
+                "ip_address": (row.ip_address if row is not None else None),
+                "mac_source": data.get("mac_source"),
+                "mac_source_checked_at": data.get("mac_source_checked_at"),
+                "changed": bool(data.get("changed")),
+                "model": data.get("model"), "model_changed": bool(data.get("model_changed")),
+                "firmware": data.get("firmware"),
+                "firmware_version": data.get("firmware_version"),
+                "firmware_changed": bool(data.get("firmware_changed")),
+                "name_changed": bool(data.get("name_changed")),
+            })
+        else:
+            # probe_disabled / §15.1 未通过都走这里。**不算 failed**：
+            # 「没探测」不是「探测失败」，把它算进失败数会让人以为设备出了问题。
+            results.append({
+                "switch_id": switch_id, "probed": False,
+                "reason": reason or data.get("reason") or "probe_failed",
+                "name": data.get("name"),
+                "ip_address": (row.ip_address if row is not None else None),
+            })
+
+    _audit(session, operator, "switch.batch_probe", "switch", "-",
+           {"total": len(ids), "probed": ok, "unchanged": unchanged, "failed": failed,
+            "firmware_filled": firmware_filled,
+            "switch_ids": ids},
+           now, ip_source)
+    return {
+        "total": len(ids),
+        "probed": ok,
+        "unchanged": unchanged,
+        "failed": failed,
+        "firmware_filled": firmware_filled,
+        "results": results,
     }
 
 
@@ -929,6 +1573,7 @@ def switch_public(row: Switch, profiles: dict[int, CredentialProfile] | None = N
         "ip_address": row.ip_address,
         "vendor": row.vendor,
         "model": row.model,
+        "firmware_version": row.firmware_version,
         "is_active": bool(row.is_active),
         "status": row.status,
         "snmp_profile_id": int(row.snmp_profile_id) if row.snmp_profile_id else None,

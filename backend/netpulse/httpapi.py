@@ -19,6 +19,8 @@ from netpulse.errors import ApiError, StoreDown
 from netpulse.services import (
     confirm_replicas,
     change_own_password,
+    batch_register_switches,
+    batch_probe_switches,
     create_credential_profile,
     create_manual_whitelist,
     create_switch,
@@ -216,11 +218,17 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
 
     @app.post("/api/v1/switches")
     async def add_switch(request: Request):
+        """登记一台。**整个函数放线程池**——create_switch 现在会先探测再入库，
+        CLI 那一级要开 SSH、VRP 还会分页，整趟可能几十秒。跑在事件循环上会卡住
+        整个服务，而且探测内部用 asyncio.run 驱动 PySNMP，在事件循环里调用直接抛
+        RuntimeError。与 probe-mac-source 是同一个理由。
+        """
         body = parse_json(await request.body())
         with Session(engine) as session:
             user = user_from_session(session, bearer(request.headers), master_raw, clock())
             try:
-                data = create_switch(
+                data = await run_in_threadpool(
+                    create_switch,
                     session,
                     operator=user.username,
                     name=body.get("name") or "",
@@ -229,6 +237,74 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                     model=body.get("model"),
                     snmp_profile_id=body.get("snmp_profile_id"),
                     ssh_profile_id=body.get("ssh_profile_id"),
+                    keys=master_keys,
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/switches/batch")
+    async def add_switches_batch(request: Request):
+        """按 IP 范围批量登记。探不通的不进台账，见 V7 §4.3.1。
+
+        **请求体会挂很久**：每个地址跑一遍完整的三级探测，一个 Cidr 的代价是
+        「地址数 × 探测耗时 ÷ 4」。所以 `iprange.SCAN_LIMIT` 卡在 128，界面也据此
+        提示用户分段提交。不要为了「让接口快一点」把探测砍成只 ping —— 那会得到
+        一个和实际纳管条件不同的结论。
+
+        整个函数放线程池，理由同 add_switch。
+        """
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = await run_in_threadpool(
+                    batch_register_switches,
+                    session,
+                    operator=user.username,
+                    ip_range=body.get("ip_range") or "",
+                    vendor=body.get("vendor") or "",
+                    snmp_profile_id=body.get("snmp_profile_id"),
+                    ssh_profile_id=body.get("ssh_profile_id"),
+                    keys=master_keys,
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/switches/batch-probe")
+    async def batch_probe(request: Request):
+        """对**已登记**的设备批量重新探测，逐台落库。
+
+        与 `switches/batch`（批量登记）是两件事，不要合并：那个是往台账里加行，
+        探不通就不加；这个是对已经在册的设备刷新结论，探不通的**照旧留在台账里**，
+        只是 `mac_source` 保持原样。这是台账从 `unknown` 刷成真结论、
+        以及回填 `firmware_version` 的入口。
+
+        **请求体会挂很久**：每台一次真探测，并发 4，见 services 的 BATCH_REPROBE_BUDGET。
+        所以界面上按时间预算分段提交，后端另有单批台数上限 `BATCH_REPROBE_LIMIT`。
+        不要为了「让接口快一点」把探测砍成只 ping —— 那会得到一个与纳管条件不同的结论，
+        而且这里判错会**覆盖掉库里已有的正确结论**。
+
+        整个函数放线程池，理由同 add_switch。
+        """
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = await run_in_threadpool(
+                    batch_probe_switches,
+                    session,
+                    operator=user.username,
+                    switch_ids=body.get("switch_ids") or [],
                     keys=master_keys,
                     now=clock(),
                     ip_source=request.client.host if request.client else None,

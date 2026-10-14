@@ -294,35 +294,27 @@
           </el-dialog>
 
           <section v-show="page === 'switches'" class="stack">
-            <el-card shadow="never">
-              <template #header>登记交换机</template>
-              <el-form label-position="top" @submit.prevent="addSwitch">
-                <el-row :gutter="16">
-                  <el-col :xs="24" :md="8"><el-form-item label="名称"><el-input v-model="switchForm.name"></el-input></el-form-item></el-col>
-                  <el-col :xs="24" :md="8"><el-form-item label="IP"><el-input v-model="switchForm.ip_address"></el-input></el-form-item></el-col>
-                  <el-col :xs="24" :md="8"><el-form-item label="型号"><el-input v-model="switchForm.model"></el-input></el-form-item></el-col>
-                  <el-col :xs="24" :md="8">
-                    <el-form-item label="SNMP 档案">
-                      <el-select v-model="switchForm.snmp_profile_id" placeholder="选择一个启用的 SNMP 档案">
-                        <el-option v-for="item in snmpProfileOptions" :key="item.id" :label="item.name" :value="item.id"></el-option>
-                      </el-select>
-                    </el-form-item>
-                  </el-col>
-                  <el-col :xs="24" :md="8">
-                    <el-form-item label="SSH 档案">
-                      <el-select v-model="switchForm.ssh_profile_id" clearable placeholder="暂不绑定">
-                        <el-option v-for="item in sshProfileOptions" :key="item.id" :label="item.name" :value="item.id"></el-option>
-                      </el-select>
-                    </el-form-item>
-                  </el-col>
-                </el-row>
-                <el-alert type="info" :closable="false" show-icon class="page-hint">
-                  SNMP 档案必选，它是唯一的采集主路径。SSH 档案留空表示这台设备不参与 CLI 回退、配置备份、隔离 VLAN 与上联 trunk 追加。
-                </el-alert>
-                <el-button type="primary" native-type="submit">登记</el-button>
-              </el-form>
-            </el-card>
-            <el-card shadow="never">
+            <!-- 登记入口。**两张表单收进对话框之后这里只剩一行**——
+                 首屏过去要先滚过两张表单卡才看得到台账，而台账才是天天用的那块。
+                 表格的搜索与筛选仍然留在台账卡片内部，不搬到这里。 -->
+            <div class="sw-actions">
+              <el-button type="primary" @click="openRegister('single')">＋ 登记交换机</el-button>
+              <el-button @click="openRegister('batch')">批量登记</el-button>
+              <span class="sw-tally">在册 {{ switches.length }} 台 · 筛选后 {{ filteredSwitches.length }} 台</span>
+            </div>
+
+            <!-- 过程状态。progress 只在操作进行中非空，跑完即置空，
+                 所以这条是「现在正在干什么」，不是「上一次干成了什么」。 -->
+            <div v-if="progress" class="sw-progress">
+              <div class="sw-progress-text">
+                <span>{{ progress.text }}</span>
+                <span class="count" v-if="progress.total > 1">{{ progress.cur }} / {{ progress.total }}</span>
+              </div>
+              <el-progress :percentage="progressPercent" :stroke-width="4" :show-text="false"></el-progress>
+            </div>
+
+            <!-- sw-ledger：台账卡片。app.js 按这个标记量高度，不要改名。 -->
+            <el-card shadow="never" class="sw-ledger">
               <template #header>已登记 <span class="count">{{ filteredSwitches.length }} / {{ switches.length }}</span></template>
               <el-empty v-if="!switches.length" description="还没有交换机"></el-empty>
               <el-empty v-else-if="!filteredSwitches.length" description="没有匹配的交换机"></el-empty>
@@ -350,14 +342,47 @@
                     <el-option label="未绑定" value="unbound"></el-option>
                     <el-option label="已生效" value="active"></el-option>
                   </el-select>
+                  <el-button type="primary" plain :disabled="!selectedSwitches.length || busy"
+                             :loading="probeBatchRunning" @click="batchProbe">
+                    批量探测<span v-if="selectedSwitches.length">（{{ selectedSwitches.length }}）</span>
+                  </el-button>
+                  <el-button v-if="selectedSwitches.length" link @click="clearSwitchSelection">清空选择</el-button>
                 </div>
-                <el-table :data="filteredSwitches">
+                <el-alert v-if="selectedSwitches.length" type="info" :closable="false" class="page-hint"
+                          style="margin-bottom: 12px">
+                  已选 {{ selectedSwitches.length }} 台。批量探测会真的连设备读一次 sysDescr 与 FDB 表，
+                  逐台把 MAC 来源、型号、固件版本写回台账。一台不通不影响其余，也不影响它继续留在台账里。
+                  <span v-if="probeBatchBatchCount > 1">
+                    按时间预算将分 {{ probeBatchBatchCount }} 批提交；关掉页面会中断剩下的批次，已经跑完的那几批已落库。
+                  </span>
+                </el-alert>
+                <!-- :height 让表格内部滚动、把剩余视口高度占满。**窄屏算不出高度时
+                     必须传空串而不是 undefined**——Element Plus 的 setHeight 只在值是
+                     数字或字符串时才写 style，两者都不是时**原样保留上一次的 style**，
+                     于是「切回窄屏」会留着一张 509px 高的表，看上去像没生效。
+                     ledgerTableHeight 在 app.js 里，量的时候按视口算。 -->
+                <el-table :data="filteredSwitches" row-key="id" ref="switchTableRef"
+                          :height="ledgerTableHeight || ''"
+                          @selection-change="onSwitchSelectionChange">
+                <el-table-column type="selection" width="46" :selectable="switchSelectable"></el-table-column>
+                <el-table-column label="#" type="index" width="52" align="right"></el-table-column>
                 <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip></el-table-column>
                 <el-table-column prop="ip_address" label="IP" min-width="130"></el-table-column>
                 <el-table-column prop="vendor" label="厂商" width="80"></el-table-column>
                 <el-table-column label="型号" min-width="130">
                   <template #default="scope">
                     <span>{{ scope.row.model || '—' }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="固件版本" min-width="120">
+                  <template #default="scope">
+                    <span v-if="scope.row.firmware_version">{{ scope.row.firmware_version }}</span>
+                    <!-- 空值不等于「设备没有固件」，多半是**还没探测过**（这一列 2026-10-14 才加）。
+                         批量探测就是用来填它的，所以提示直接指到那个按钮。 -->
+                    <el-tooltip v-else content="这一列 2026-10-14 才加，存量设备还没有值。选上这几台点「批量探测」即可回填。"
+                                placement="top">
+                      <el-tag size="small" type="info" effect="plain">未回填</el-tag>
+                    </el-tooltip>
                   </template>
                 </el-table-column>
                 <el-table-column label="SNMP 档案" min-width="130">
@@ -405,7 +430,196 @@
                 </el-table-column>
               </el-table>
               </template>
+
+              <!-- 结论摘要。**默认只有一行**，明细按「查看明细」展开：
+                   两张明细表一放开各 420px，跑完还常驻会把台账挤到视口之外。
+                   折叠不等于丢弃——V7 §4.3.6 要求三类结果分得开、§4.3.7 要求逐台可见，
+                   所以两张表都原样留着，一个字节都没少。 -->
+              <div v-if="batchResult.total || probeBatchResult.total" class="sw-summary">
+                <span v-if="batchResult.total">
+                  批量登记 · 共 {{ batchResult.total }} 个地址：登记 {{ batchResult.registered }}，
+                  已存在跳过 {{ batchResult.skipped }}，未登记 {{ batchResult.failed }}
+                </span>
+                <span v-if="probeBatchResult.total">
+                  批量探测 · 探测 {{ probeBatchResult.probed }} / {{ probeBatchResult.total }}，
+                  未探测 {{ probeBatchResult.total - probeBatchResult.probed - probeBatchResult.failed }}，
+                  失败 {{ probeBatchResult.failed }}，补上固件 {{ probeBatchResult.firmware_filled }}
+                </span>
+                <div class="sw-summary-ops">
+                  <el-button link type="primary" @click="detailOpen = !detailOpen">
+                    {{ detailOpen ? "收起明细" : "查看明细" }}
+                  </el-button>
+                  <el-button link @click="clearBatchSummaries">清空</el-button>
+                </div>
+              </div>
+
+              <!-- 中途失败。**不受「查看明细」控制**：它是异常结论，
+                   藏在需要点一下才能看到的地方等于没提示。 -->
+              <el-alert v-if="batchNotice" type="warning" :closable="false" show-icon class="sw-summary-alert">
+                {{ batchNotice }}
+              </el-alert>
+
+              <div v-if="detailOpen && batchResult.results.length" class="sw-summary-detail">
+                <el-table :data="batchResult.results" max-height="420" size="small">
+                  <el-table-column prop="ip_address" label="批量登记 · IP" width="150"></el-table-column>
+                  <el-table-column label="登记" width="110">
+                    <template #default="scope">
+                      <el-tag v-if="scope.row.registered" size="small" type="success" effect="plain">已登记</el-tag>
+                      <el-tag v-else-if="scope.row.skipped" size="small" type="info" effect="plain">已存在</el-tag>
+                      <el-tag v-else size="small" type="warning" effect="plain">已跳过</el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="结果" min-width="220">
+                    <template #default="scope">
+                      <span v-if="scope.row.registered">名称 {{ scope.row.name }}<span v-if="scope.row.name_from === 'sysname'">（取自 sysName）</span></span>
+                      <span v-else-if="scope.row.reason === 'already_registered'">已在台账，名称 {{ scope.row.name }}</span>
+                      <span v-else>{{ batchReasonText(scope.row.reason) }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="型号" min-width="140">
+                    <template #default="scope">
+                      <span>{{ scope.row.model || '—' }}</span>
+                      <el-tag v-if="scope.row.registered && !scope.row.is_huawei" size="small" type="danger" effect="plain">非华为</el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="MAC 来源" width="130">
+                    <template #default="scope">
+                      <span>{{ scope.row.registered ? probeSourceText(scope.row.mac_source) : '—' }}</span>
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </div>
+
+              <div v-if="detailOpen && probeBatchResult.total" class="sw-summary-detail">
+                <el-alert v-if="probeBatchNotice" type="warning" :closable="false" show-icon class="page-hint">
+                  {{ probeBatchNotice }}
+                </el-alert>
+                <el-table :data="probeBatchResult.results" max-height="420" size="small">
+                  <el-table-column prop="name" label="批量探测 · 名称" min-width="130" show-overflow-tooltip></el-table-column>
+                  <el-table-column prop="ip_address" label="IP" width="140"></el-table-column>
+                  <el-table-column label="结果" width="110">
+                    <template #default="scope">
+                      <el-tag v-if="!scope.row.probed && scope.row.reason === 'switch'" size="small" type="info" effect="plain">不在册</el-tag>
+                      <el-tag v-else-if="!scope.row.probed" size="small" type="warning" effect="plain">未探测</el-tag>
+                      <el-tag v-else-if="scope.row.changed" size="small" type="success" effect="plain">路径已变</el-tag>
+                      <el-tag v-else size="small" type="success" effect="plain">已刷新</el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="MAC 来源" min-width="150">
+                    <template #default="scope">
+                      <span v-if="scope.row.probed">{{ probeSourceText(scope.row.mac_source) }}</span>
+                      <span v-else>—</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="型号" min-width="130">
+                    <template #default="scope">
+                      <span>{{ scope.row.model || '—' }}</span>
+                      <el-tag v-if="scope.row.model_changed" size="small" type="success" effect="plain">已更新</el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="固件版本" min-width="150">
+                    <template #default="scope">
+                      <span v-if="scope.row.firmware_version">{{ scope.row.firmware_version }}</span>
+                      <span v-else>—</span>
+                      <el-tag v-if="scope.row.firmware_changed" size="small" type="success" effect="plain">已回填</el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="说明" min-width="220">
+                    <template #default="scope">
+                      <span v-if="scope.row.probed && !scope.row.changed && !scope.row.model_changed && !scope.row.firmware_changed">各项都没变</span>
+                      <span v-else-if="!scope.row.probed">{{ probeReasonText(scope.row.reason) }}</span>
+                      <span v-else-if="!scope.row.firmware">这次没读出固件串，保持原值不动</span>
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </div>
             </el-card>
+
+            <el-dialog v-model="registerVisible" title="登记交换机" width="760px" destroy-on-close>
+              <el-tabs v-model="registerTab">
+                <el-tab-pane label="单台登记" name="single">
+                  <el-form label-position="top" @submit.prevent="addSwitch">
+                    <el-row :gutter="16">
+                      <el-col :xs="24" :md="12">
+                        <el-form-item label="名称">
+                          <el-input v-model="switchForm.name" placeholder="留空则用设备 sysName"></el-input>
+                        </el-form-item>
+                      </el-col>
+                      <el-col :xs="24" :md="12"><el-form-item label="IP"><el-input v-model="switchForm.ip_address"></el-input></el-form-item></el-col>
+                      <el-col :xs="24" :md="12"><el-form-item label="型号"><el-input v-model="switchForm.model" placeholder="留空则用设备 sysDescr"></el-input></el-form-item></el-col>
+                      <el-col :xs="24" :md="12">
+                        <el-form-item label="SNMP 档案">
+                          <el-select v-model="switchForm.snmp_profile_id" placeholder="选择一个启用的 SNMP 档案">
+                            <el-option v-for="item in snmpProfileOptions" :key="item.id" :label="item.name" :value="item.id"></el-option>
+                          </el-select>
+                        </el-form-item>
+                      </el-col>
+                      <el-col :xs="24" :md="12">
+                        <el-form-item label="SSH 档案">
+                          <el-select v-model="switchForm.ssh_profile_id" clearable placeholder="暂不绑定">
+                            <el-option v-for="item in sshProfileOptions" :key="item.id" :label="item.name" :value="item.id"></el-option>
+                          </el-select>
+                        </el-form-item>
+                      </el-col>
+                    </el-row>
+                    <el-alert type="info" :closable="false" show-icon class="page-hint">
+                      SNMP 档案必选，它是唯一的采集主路径。SSH 档案留空表示这台设备不参与 CLI 回退、配置备份、隔离 VLAN 与上联 trunk 追加。
+                    </el-alert>
+                    <el-alert type="warning" :closable="false" show-icon class="page-hint">
+                      登记前会先探测一次：SNMP 与 SSH 都进不去的设备会被拒绝登记，进来的会顺手用设备的 sysName 与 sysDescr 补全名称与型号。所以点下去可能要等几秒到几十秒。
+                    </el-alert>
+                    <el-button type="primary" native-type="submit" :loading="busy">登记</el-button>
+                    <el-button @click="registerVisible = false">取消</el-button>
+                  </el-form>
+                </el-tab-pane>
+
+                <el-tab-pane label="批量登记" name="batch">
+                  <el-form label-position="top" @submit.prevent="batchRegister">
+                    <el-alert type="info" :closable="false" show-icon class="page-hint">
+                      输入 IP 范围，逐个探测。**只有 SNMP 或 SSH 至少有一条路能进得去的才会登记**，
+                      探不通的会在结果里标出来、不会进台账。并发 4 台，60 个地址可能要几分钟。
+                    </el-alert>
+                    <el-row :gutter="16">
+                      <el-col :xs="24" :md="12">
+                        <el-form-item label="IP 范围">
+                          <el-input v-model="batchForm.ip_range" @input="previewBatchRange"
+                                    placeholder="10.1.1.1-10.1.1.60、10.1.1.0/24，或 10.1.1.5,10.1.1.9"></el-input>
+                        </el-form-item>
+                      </el-col>
+                      <el-col :xs="24" :md="6">
+                        <el-form-item label="SNMP 档案">
+                          <el-select v-model="batchForm.snmp_profile_id" placeholder="选择一个启用的 SNMP 档案">
+                            <el-option v-for="item in snmpProfileOptions" :key="item.id" :label="item.name" :value="item.id"></el-option>
+                          </el-select>
+                        </el-form-item>
+                      </el-col>
+                      <el-col :xs="24" :md="6">
+                        <el-form-item label="SSH 档案">
+                          <el-select v-model="batchForm.ssh_profile_id" clearable placeholder="暂不绑定">
+                            <el-option v-for="item in sshProfileOptions" :key="item.id" :label="item.name" :value="item.id"></el-option>
+                          </el-select>
+                        </el-form-item>
+                      </el-col>
+                    </el-row>
+                    <template v-if="batchForm.parsed">
+                      <el-tag class="page-hint" :type="batchBatchCount > 1 ? 'warning' : 'info'" effect="plain">
+                        将探测 {{ batchForm.parsed }} 个地址<template v-if="batchBatchCount > 1">，分 {{ batchBatchCount }} 次提交（每段最多 {{ BATCH_CHUNK }} 个）</template>
+                      </el-tag>
+                    </template>
+                    <el-alert v-if="batchTooLarge" type="warning" :closable="false" show-icon class="page-hint">
+                      这一段有 {{ batchForm.parsed }} 个地址，超过单次请求上限 {{ BATCH_LIMIT }} 个。
+                      <template v-if="batchSplitHint">可以拆成：{{ batchSplitHint }}。</template>
+                    </el-alert>
+                    <el-alert v-else-if="batchBatchCount > 1" type="info" :closable="false" show-icon class="page-hint">
+                      地址数没超上限，但一次请求挂太久会被网关掐断，所以会自动分 {{ batchBatchCount }} 次提交
+                      （每段最多 {{ BATCH_CHUNK }} 个，预计每段 {{ BATCH_SECONDS }} 秒内返回）。中途失败时已完成的结果会保留。
+                    </el-alert>
+                    <el-button type="primary" native-type="submit" :loading="busy">批量登记</el-button>
+                    <el-button @click="registerVisible = false">取消</el-button>
+                  </el-form>
+                </el-tab-pane>
+              </el-tabs>
+            </el-dialog>
 
             <el-dialog v-model="rebindVisible" :title="'改绑档案 · ' + rebindName" width="520px" destroy-on-close>
               <el-alert type="warning" :closable="false" show-icon class="page-hint">
