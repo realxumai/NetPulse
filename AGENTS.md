@@ -15,7 +15,7 @@
 - `NetPulse 轻量级网络准入产品设计与技术方案 V7.md` — **当前规格**，所有设计改动都写在这里。
 - `CHANGELOG.md` — 变更日志，**每次改动后必须维护**（见下节）。
 - `AGENTS.md` — 本文件。
-- `backend/` — 一期骨架。不连接交换机，不投递 `enforce`，不做解除阻断、隔离 VLAN、LLDP 入库、trunk 追加、配置备份和 Trap。
+- `backend/` — 一期骨架。不连接交换机，不投递 `enforce`，不做解除阻断、隔离 VLAN、LLDP 入库、trunk 追加、配置备份和 Trap destination 下发（后者 **2026-10-14 已出设计**，见 V7 §21.6，代码未写，属三期）。
 - `frontend/static/` — 一期界面。登录、华为登记、端口角色、全局白名单、台账、告警、审计、副本数向导。不做拓扑和阻断。Vue 与 Element Plus 用 `vendor/npm` 里的锁定包。
 - `test/` — **临时测试与验证工作区**（见下节）。PoC 脚本、解析样本、输出留档、一次性笔记放这里。
 
@@ -79,14 +79,34 @@
 
 以下每一条的存在，都是因为缺失它会让产品出问题（审计过程见 V6 §1.1、§1.2 与 §1.4；复用边界见 V7 §1.6）。任何触及检测、阻断或数据模型的改动都必须保持这些约束：
 
-- **默认动作是 `alert`，绝不能是 `shutdown`。** 三级降级（`alert` → `isolate_vlan` → `shutdown`）只在误报率被证明可控后才逐步放开。永远不要引入默认阻断。
+- **默认动作是 `alert`，绝不能是 `shutdown`。** 三级降级（`alert` → `isolate_vlan` → `shutdown`）只在误报率被证明可控后才逐步放开。永远不要引入默认阻断。**`isolate_vlan` 还要多过一道固件白名单**（V7 §5.2 第 6 条、§5.6 第 2 条，2026-10-14 定案走方向②）：它只在**已实测**支持隔离 VLAN 命令的固件上执行，其余固件（含 `firmware_version` 为空、认不出，以及清单为空）一律降级为 `shutdown`，且降级必须在 `block_records.action_taken` 与 `detection_events.detail` 里显式留痕。**禁止静默替换**——`isolate_vlan` 保留二层可达性，`shutdown` 是断链路，静默换掉等于运维以为做了隔离、实际把人踢下线了。清单的键是 `switches.firmware_version`，**不是型号**；初始为空即全网降级；入册只认实测，不认官方文档，也不做自动探测（判定要发**写**命令）。固件能力判定排在 §5.5 预检之前。
 - **只有显式标注 `role='user'` 的端口才可能被阻断。** 护栏为白名单式（V4 审计 `V5-P0-4` 引入）：`uplink`/`trusted`/`phone`/`ap`/`unknown` 全部永不阻断，`unknown`（含新纳管端口）降级为 `alert`。任何新增阻断路径都必须先过这一关。
 - **`miss_rounds` 只在一轮成功采集结算时更新。** 禁止每台交换机返回时给「本表没有的 MAC」加一。只处理 `current_switch_id` 落在本轮成功交换机上的台账行；采集失败、被丢弃、超时、熔断期间不增不减，也不刷新 `last_collect_time`。barrier 的分母是本轮 `vendor=huawei` 且 `is_active=true` 的设备。熔断在投递前就记为终态。终态是成功、失败、丢弃、超时、熔断。上一轮 barrier 未结束时不投下一轮。不在时钟到达时把还在执行的交换机当成失败。离线阈值是 `ceil(MAC_AGING_SEC / P) + 1`（默认老化 300 秒），不是固定 3 轮。采集健康度看 `last_collect_time` 是否超过 `2 × P`（V6-P0-2、V6-P1-7）。
 - **并发度分两项。** `K_i` 只数 SSH，默认 `K_ssh(P) = P/3600`（MAC、ARP、LLDP 走 SNMP，只把每小时一次的配置备份摊进 VTY）。净空是 `S = Σ(T_round,i) / W`，`T_round` 是该设备这一轮的墙钟秒数。工人副本数按 V7 §2.5 的工时 `Load` 计算。周期采集每轮算一次，禁止把 `T_snmp` 或 `T_round` 乘上 `K_ssh` / `K_cli`。全网退回 CLI 时才使用 V6 的包络 `K(P) = 1 + P/1800 + P/3600`，此时 `T_round = T × K(P)`，已生效的副本数不得低于 2 / 5 / 14。禁止把这份包络当成 SNMP 主路径的建议 `W`。向导用 `T_onboard = 15s` 预填初值（默认档 8 / 18 / 48），这个数不是建议 `W`，也不是 `T_snmp`。建议值未经人工确认不得改 `COLLECT_REPLICAS`。应用不挂载 Docker socket，不自己启停容器。禁止使用未分项的常数 `1.2`。同一台的 CLI 回退合并进一次 SSH，用实测秒数作为 `T_round`，禁止把全网 K 写成 `2.2`（V6-P0-1，V7 §2.1、§2.2、§2.5）。
 - **端口下发的变更不回写 `switch_ports` 配置列**，一律由采集轮询回写（单一真相原则）。阻断前必须快照到 `port_config_snapshots`，否则解除阻断时无原值可恢复（V4-P0-3）。
 - **单端口 MAC 数大于阈值标记 `suspect_cascade`，该端口禁止自动阻断。** 每轮按当前 MAC 数重算，小于或等于阈值必须清除，禁止一次误标后永久粘住。下挂小交换机/AP/话机共口会导致按端口阻断连带切断合法设备（V4-P0-5，V6-P1-4）。
-- **准入的 `shutdown` 与 `isolate_vlan` 绝不下发保存命令。** 不执行 `write memory` / `save`。设备重启后端口必须自动恢复——这是最后一道兜底。重启或人工把端口带回启动配置后，下一轮可以再次下发，仍然不保存。唯一例外是 V7 §二十一：上联 trunk 追加在读回成功后，可以按 PoC 记录的命令保存这一跳。任何路径都禁止调用 Netmiko `save_config()`。
+- **准入的 `shutdown` 与 `isolate_vlan` 绝不下发保存命令。** 不执行 `write memory` / `save`。设备重启后端口必须自动恢复——这是最后一道兜底。重启或人工把端口带回启动配置后，下一轮可以再次下发，仍然不保存。**例外只有两处，都不是准入路径**——V7 §二十一 上联 trunk 追加在读回成功后按 PoC 记录的命令保存这一跳；V7 §21.6 Trap destination 下发**默认不保存**，保存是 **per-operation 显式勾选项**（照 SolarWinds NCM 的形态），勾选后仍在读回一致才保存。任何路径都禁止调用 Netmiko `save_config()`。
+  - **§21.6 比 §21.4 更保守，这是有意的**：§21.4 是"读回一致且确实变了就自动保存"，§21.6 改成"默认不勾、勾了才保存"。SolarWinds 官方社区里其人员给的理由是：*"If a change happens to cause problems, you can relatively quickly recover from it with a reboot of the device **as long as the change is not written to memory**"*。**把保存做成显式动作，比系统替操作者决定更稳。**
+  - **默认不保存与防自激环冲突时以接收侧为准**：设备侧的"屏蔽 NetPulse 账号上报"若未保存，重启即失效，所以 §3.3 第 5 条要求**接收侧那半边不依赖设备侧任何配置**，必须始终生效。
 - **检测以轮询为主，不是以 Trap 为主。** SNMP Trap 走 UDP 会丢包，且 MIB-II 根本没有"新 MAC 出现"这类事件。Trap 只作为"立即触发一次轮询"的信号，永远不是判定依据。Trap 不得推迟周期轮询，也不得给缺席 MAC 增加 `miss_rounds`（V6-P1-11）。
+  - **Trap 的"立即触发一次轮询"是自写，不是抄 SolarWinds。** NPM 全站**没有**这条链路（唯一的即时轮询是人工 `Poll Now`），它的加速手段是 **fast-poll**——轮询失败后 120 秒内密集重试。引用时不要把这段说成业界通行做法。
+  - **"trap 不可靠"是 RFC 层面的事实，不是任何厂商的书面结论。** SolarWinds 当前官方文档里**没有一页**说过它不可靠、需轮询兜底或两者会不一致。引就引协议层，**不要假借厂商背书**（V7 §1.6 SolarWinds 行末已标注）。
+  - **Trap 接收用 PySNMP 的底层 API，不是 hlapi。** `pysnmp==7.1.30` 的 `hlapi/v3arch/asyncio/` 下只有 `ntforg.py`（发送），**没有接收接口**；Trap 接收只有 `pysnmp/entity/rfc3413/ntfrcv.py` 的 `NotificationReceiver(snmpEngine, cbFun, cbCtx=None)`。V7 §3.2 原先只写"由锁定版本的 PySNMP 接收"，没写层级。
+  - **防自激环（V7 §3.3 第 5 条）**：NetPulse 自己下发配置所产生的 Trap 必须丢弃，否则批量下发会自激成任务风暴。**原前四条管的是端口级洪峰，自激环是设备级——总量在阈值之下，但每台被下发的设备都会触发一次自己的采集，量小不代表不成立。**必须双向做（接收侧按 per-host 锁名单丢弃 + 设备侧屏蔽自身账号上报），只做一侧都不够。
+  - **收到未翻译的原始 TrapOID 是接收端的锅。** 文本里出现 `iso.3.6.1.6.3.1.1.4.1.0` 即 MIB 装载有问题，报错放弃处理，别去查设备。已实测：无 MIB 时 `snmpTrapOID.0` 就是数字 OID，**分不出 linkUp 和 linkDown**。
+  - **v3 TRAP 接收端走 `securityEngineId`，不是 `securityName`（本仓库第 6 次同款错误，2026-10-14 实测更正）。** `securityName` 是**用户名**（源码 `if securityName is None: securityName = userName`），填 engineID 会让 `usmUserEntry` 索引对不上、**静默收不到任何 trap**。**成因与上面那条 OID 同款：凭印象写参数名，没打开源码。**照抄 net-snmp 的 `createUser -e <engineID>` 直接套到 PySNMP 上会错——两者参数不同源。
+  - **engineID 传错时，口令全对也验签失败**，因为 PySNMP 在 `add_v3_user` 里当场做密钥本地化 `localize_key(masterKey, securityEngineId)`，而 **USM 密钥本地化依赖引擎 ID**（RFC 3414 A.2）。所以 `switches.snmp_engine_id` 存在**不是因为索引要对上，是因为本地化要用对引擎**。
+  - **取值坑（均已实测）**：`OctetString(hexValue=...)` **不带 `0x` 前缀**（带了 pyasn1 `ValueError`）；engineID 必须传 `OctetString`，传裸字符串静默失败；PySNMP 7 **没有 `VbString`**，varbind 值必须传 pyasn1 的 `Integer`，方法是 `add_varbinds`（snake_case），`UdpTransportTarget` 在 `pysnmp.hlapi.v3arch.asyncio.transport`。
+  - **本仓库第 6 次同款错误的共同形状**：拿一个没核实过的标识符（OID、参数名、命令语法）去测/去写，把"没核过"当成"就是这样"，再用它支持一个预设判断。**查源码时才发现的，说明前一次是凭印象。**
+- **Trap destination 走 `inform`，不走 `trap`（2026-10-14 真机 `?` 确认，V7 §21.6.2）。** 华为 VRP **支持 `snmp-agent target-host inform`**。INFORM 的权威引擎在**接收方**、`createUser` **不需要 `-e`**，所以逐台 engineID 这个最大负担直接消失：`switches.snmp_engine_id` 与 `sql/dm8/007_snmp_engine_id.sql` **只服务 TRAP 路线**，INFORM 走通后可撤。PySNMP 也**不用写应答代码**——`ntfrcv.py` 的 `process_pdu` 对 `CONFIRMED_CLASS_PDUS` 已内置 `return_response_pdu`。
+- **`snmp-agent sys-info version` 分 Polling 与 Trap 两套，不是"一个版本开关"。** `.27` 实测输出两行而配置里只有一行，**Trap 侧全 disable 时配好 target-host 也不会发 trap**。V7 §21.6.3 第 3 条原写的"版本要与 sys-info 一致"是**理解错了**，已更正。**dry-run 必须读 `Trap` 那一行。**
+- **★ 用 `?` 做 CLI 探针有两条硬事实（2026-10-14 实测踩出来的，已造成一次真实误下发）：**
+  - **`?` 在参数已完整时不触发帮助，而是直接把命令执行掉。** 本次 `snmp-agent trap enable feature-name ifnet ?` 就这么下发了一条真实配置——因为 `trap-name` 可选、帮助里给了 `<cr>`。**任何 `?` 探针列表都不能包含一条本身就能 `<cr>` 执行的命令。**
+  - **裸 `snmp-agent trap enable` = 全局打开所有 trap**，且弹 `[Y/N]`。**绝不能发裸形态**；而这条提示本身也是陷阱——弹出后**后续命令的首字母会被当成 Y/N 的答案，整个序列错乱**。
+  - **推论：探针只能对「还有必填参数」的层级打 `?`，绝不打到 `<cr>` 可用的那一层。**
+- **★ 定位"那台可写设备"不要用 `ssh_profile_id`。** 它是**共享档案**——`151` 绑着 **76 台**。按它查出来的第一条是另一台**生产设备**，本次因此在一台上进了 `system-view`。**按 `switches.id = 3172` 精确定位**，并在连上后**先比 sysname，不符立即断开、一条命令都不跑**。§15.9 记的写入实验机是 `id=3172`（S5735S-S48T4X-A / V200R022C00SPC500 / sysname `test`）。
+- **★ 写类实验前后要比 running config 的哈希。** 本次就是靠它抓到了 `?` 静默执行导致的配置变化——**那一发无回显、不报错，只表现为哈希变了**，没有这道比对就发现不了。这是 §15.9「写动作与记录动作分离」的延伸：**记录动作本身也要能被校验**。
+- **达梦两个已踩到的写法坑**：`model` 是**保留字**，`where(Switch.model == ...)` 报 `[CODE:-2007]`；`dm_dialect.DMBoolean` **只重写了 `bind_processor`、没重写 `literal_processor`**，所以 `.is_(True)` 生成 `= true` 同样报错，要用 `== True`。**待确认生产代码里有没有 `is_(True)` 的用法——若有则是潜伏缺陷。**
 - **自动阻断必须晚于本轮 MAC 结算。** 单台采集回调只入缓冲。先合并本轮成功表、处理 `mac_flap` 与 `suspect_cascade`，再投递 `enforce`。同一端口已有未释放成功阻断、且采集仍看到阻断效果时，不再投递。采集看到端口已回到启动配置时写 `block_drift`，记录保持未释放，下一轮可以再下发，下发前重新快照。同一端口不保留两条未释放成功记录。采集 worker 共用一个 `collect` 队列，禁止按 IP 哈希到固定队列（V6-P0-4、V6-P1-9）。
 - **MAC 地址在所有入口统一归一化为小写冒号格式**（`aa:bb:cc:dd:ee:ff`）。示例中出现的 `AA-BB-CC-DD-EE-FF` 必须在入库前归一化。
 - **端口双字段存储** —— `port_ifindex`（定位用）与 `port_name`（展示用）。绑定与阻断都以 ifIndex 为准。各厂商命名不同（`Gi0/5` / `GigabitEthernet0/5` / `GE0/0/5`）。
@@ -99,7 +119,7 @@
   - **探测要放线程池。** `POST /switches/{id}/probe-mac-source` 里用 `run_in_threadpool` 包住整个 `probe_mac_source`。CLI 那一级要开 SSH 会话、VRP 还会分页翻页，整趟可能 20 秒以上；跑在事件循环上会把整个服务卡死，而且探测内部用 `asyncio.run` 驱动 PySNMP，在事件循环里调用直接抛 `RuntimeError`。
 - **协议栈和队列不自写。** SNMP 只用锁定版本的 PySNMP，SSH 只用锁定版本的 Netmiko，任务只用 Celery。MAC / ARP / LLDP 的默认路径是标准 MIB，叶名对照 `SNMP::Info`。禁止把 PacketFence 或 FreeNAC 的源码放进仓库；FreeNAC 不作为参考实现。禁止调用 Netmiko `save_config()`。
 - **第一版只适配华为 VRP。** 只调度 `vendor=huawei`。思科、H3C、锐捷、中兴是 TODO，不写驱动、不采集、不阻断、不改 trunk。路径上出现非华为交换机，trunk apply 整单拒绝。海康摄像头不登录。
-- **华为 VRP 的 CLI 回退只用锁定版本的 ntc-templates。** MAC 模板是 `huawei_vrp_display_mac-address`。该固件的现场样本未通过前，不得让该型号走 CLI 回退。解析失败或条目没有端口时，本轮记失败，不用残表结算。不要把这套模板用于华为以外的设备。LLDP 第一版只有 SNMP。walk 成功且 0 行记成功空表；失败不加 `K_i`，不编造 `display lldp`。SNMP 主路径只 walk 基础 community 上的 `dot1qTpFdbPort`（索引含 `dot1qFdbId`）。`dot1dTpFdbPort` 不采 MAC。`hwL2IfPortIfIndex` 在 Q-BRIDGE 有行时也要用来做端口映射。`community@vlan` 为空不能单独触发 CLI。
+- **华为 VRP 的 CLI 回退只用锁定版本的 ntc-templates。** MAC 模板是 `huawei_vrp_display_mac-address`。该固件的现场样本未通过前，不得让该型号走 CLI 回退。解析失败或条目没有端口时，本轮记失败，不用残表结算。不要把这套模板用于华为以外的设备。LLDP 第一版只有 SNMP。walk 成功且 0 行记成功空表；失败不加 `K_i`，不编造 `display lldp`。SNMP 主路径只 walk 基础 community 上的 `dot1qTpFdbPort`（索引含 `dot1qFdbId`）。**取数阶梯四级**：Q-BRIDGE `dot1qTpFdbPort`（记 `snmp`）→ 私有 `hwdbDynFdbPort` 的 2011/56813 **两棵都试**（记 `snmp_l2mam`）→ **标准 BRIDGE-MIB `dot1dTpFdbPort`（`1.3.6.1.2.1.17.4.3.1.2`，记 `snmp`）**→ CLI（记 `cli`）。第③级是**企业号不认识时的兜底**，命中就不要退去占 SSH 会话；它返回桥端口号，要经 `dot1dBasePortIfIndex` 映射，且索引里没有 VLAN，所以排在私有表后面。**别再把它记成「读不到 / 不采 MAC」**——那是 2026-10-13 拿不存在的 OID `.4.3.1.1.2` 测出来的错结论，见 V7 §4.3.1 更正框（这是本仓库第 5 次同款 OID 错误）。`hwL2IfPortIfIndex` 在 Q-BRIDGE 有行时也要用来做端口映射。`community@vlan` 为空不能单独触发 CLI。
 - **SNMP walk 只有一份实现：`backend/netpulse/snmp_walk.py` 的 `walk_column()`。** 各处探测脚本
   不许各写一份 walk，逐表逐设备的差异用 `method` 参数表达（`"bulk"` / `"next"`），不靠复制粘贴改。
   **GETBULK 会把下一个列的条目混进同一个响应**（现场 YunShan / V600R023C00SPC500 的
