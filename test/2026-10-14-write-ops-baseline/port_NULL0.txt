@@ -1,0 +1,4 @@
+#
+interface NULL0
+#
+return

@@ -1,0 +1,5 @@
+#
+interface GigabitEthernet0/0/11
+ shutdown
+#
+return

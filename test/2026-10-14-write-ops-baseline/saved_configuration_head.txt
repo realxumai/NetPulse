@@ -1,0 +1,40 @@
+!Software Version V200R022C00SPC500
+#
+sysname test
+#
+vlan batch 177 241 321
+#
+undo authentication unified-mode
+#
+telnet server enable
+telnet server-source all-interface
+#
+clock timezone BJ add 08:00:00
+#
+radius-server template default
+radius-server template rd1
+ radius-server shared-key cipher %^%#Vms\$"Ha_9'ndv4-v5^A%i0o!^|g&O+:d-F+JseH%^%#
+ radius-server authentication 10.119.0.42 1812 weight 80
+ radius-server accounting 10.119.0.42 1813 weight 80
+#
+pki realm default
+ certificate-check none
+#
+aaa
+ authentication-scheme abc
+  authentication-mode radius
+ authentication-scheme default
+  authentication-mode local
+ authentication-scheme radius
+  authentication-mode radius
+ authorization-scheme default
+  authorization-mode local
+ accounting-scheme default
+  accounting-mode none
+ local-aaa-user password policy administrator
+  password history record number 0
+  password expire 0
+ domain changqu
+  authentication-scheme abc
+  accounting-scheme default
+  radius-server rd1

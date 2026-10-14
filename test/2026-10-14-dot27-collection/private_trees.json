@@ -1,0 +1,92 @@
+{
+ "switch_id": 3172,
+ "method": "bulk",
+ "mac": {
+  "2011": {
+   "base": "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "rows": 0,
+   "seconds": 0.199
+  },
+  "56813": {
+   "base": "1.3.6.1.4.1.56813.5.25.42.2.1.3.1.4",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "rows": 8,
+   "seconds": 0.201
+  }
+ },
+ "map": {
+  "2011": {
+   "base": "1.3.6.1.4.1.2011.5.25.42.1.1.1.3.1.2",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "rows": 0,
+   "seconds": 0.139
+  },
+  "56813": {
+   "base": "1.3.6.1.4.1.56813.5.25.42.1.1.1.3.1.2",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "rows": 52,
+   "seconds": 0.128
+  }
+ },
+ "pvid": {
+  "2011": {
+   "base": "1.3.6.1.4.1.2011.5.25.42.1.1.1.3.1.4",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "rows": 0,
+   "seconds": 0.14
+  },
+  "56813": {
+   "base": "1.3.6.1.4.1.56813.5.25.42.1.1.1.3.1.4",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "rows": 52,
+   "seconds": 0.128
+  }
+ },
+ "port_map_compare": {
+  "private_tree": "56813",
+  "private_rows": 52,
+  "bridge_rows": 52,
+  "diff_by_index": {},
+  "only_private": [],
+  "only_bridge": [],
+  "shared_values": 52
+ },
+ "bridge_map_rows": 52,
+ "mac_pairs_sample": {
+  "56813": [
+   [
+    "1.3.6.1.4.1.56813.5.25.42.2.1.3.1.4.0.43.103.207.36.82.321.1.48",
+    "7"
+   ],
+   [
+    "1.3.6.1.4.1.56813.5.25.42.2.1.3.1.4.0.228.79.104.11.73.321.1.48",
+    "54"
+   ],
+   [
+    "1.3.6.1.4.1.56813.5.25.42.2.1.3.1.4.60.199.134.167.133.221.241.1.48",
+    "54"
+   ],
+   [
+    "1.3.6.1.4.1.56813.5.25.42.2.1.3.1.4.96.207.132.131.8.106.321.1.48",
+    "54"
+   ],
+   [
+    "1.3.6.1.4.1.56813.5.25.42.2.1.3.1.4.156.116.111.38.141.34.241.1.48",
+    "54"
+   ]
+  ]
+ }
+}

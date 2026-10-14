@@ -1,0 +1,17 @@
+{
+  "raw_cfg": [
+    "interface GigabitEthernet0/0/11",
+    " shutdown",
+    " port link-type trunk",
+    " port trunk allow-pass vlan 177 241 321"
+  ],
+  "fields": {
+    "link_type": "trunk",
+    "access_vlan": null,
+    "native_vlan": null,
+    "allowed_vlans": "177 241 321",
+    "voice_vlan": null,
+    "admin_status": "down",
+    "port_role": "N/A（switch_ports.role，非设备字段）"
+  }
+}

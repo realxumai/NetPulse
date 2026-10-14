@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "switch_id": 3172,
+    "model": "S5735S-S48T4X-A",
+    "ip": "192.127.241.27",
+    "firmware": "V200R022C00SPC500",
+    "name": "test",
+    "ssh_profile": "HuaWei",
+    "snmp_profile": "u1"
+  },
+  "display": [
+    {
+      "cmd": "display snmp-agent sys-info version",
+      "ok": true,
+      "text": "   SNMP version running in the system:\n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable"
+    },
+    {
+      "cmd": "display snmp-agent target-host",
+      "ok": true,
+      "text": ""
+    },
+    {
+      "cmd": "display snmp-agent usm-user",
+      "ok": true,
+      "text": "   User name: u1\n       Engine ID: 8000DDED033CC786D87450 active\n       Authentication Protocol: sha\n       Privacy Protocol: aes128\n       Group name: nms01"
+    },
+    {
+      "cmd": "display snmp-agent group v3",
+      "ok": true,
+      "text": ""
+    },
+    {
+      "cmd": "display snmp-agent mib-view",
+      "ok": true,
+      "text": "   View name:HWview\n       MIB Subtree:internet\n       Subtree mask:F0(Hex)\n       Storage-type: nonVolatile\n       View Type:included\n       View status:active\n\n   View name:HWview\n       MIB Subtree:lldpRemEntry\n       Subtree mask:FFC0(Hex)\n       Storage-type: nonVolatile\n       View Type:included\n       View status:active\n\n   View name:ViewDefault\n       MIB Subtree:internet\n       Subtree mask:F0(Hex)\n       Storage-type: nonVolatile\n       View Type:included\n       View status:active\n\n   View name:ViewDefault\n       MIB Subtree:snmpUsmMIB\n       Subtree mask:FE(Hex)\n       Storage-type: nonVolatile\n       View Type:excluded\n       View status:active\n\n   View name:ViewDefault\n       MIB Subtree:snmpVacmMIB\n       Subtree mask:FE(Hex)\n       Storage-type: nonVolatile\n       View Type:excluded\n       View status:active\n\n   View name:ViewDefault\n       MIB Subtree:snmpCommunityMIB\n       Subtree mask:FE(Hex)\n       Storage-type: nonVolatile\n       View Type:excluded\n       View status:active"
+    }
+  ],
+  "help": [
+    {
+      "cmd": "snmp-agent target-host ?",
+      "ok": true,
+      "text": "  inform  Specify the target to be inform host\n  trap    Set the parameters of SNMP trap/notification\n\n[test]snmp-agent target-host\n                             ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "cmd": "snmp-agent target-host inform ?",
+      "ok": true,
+      "text": "  address  Specify the transport addresses to be used in the generation of SNMP\n           messages\n\n[test]snmp-agent target-host inform\n                                    ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "cmd": "snmp-agent target-host trap ?",
+      "ok": true,
+      "text": "  address  Specify the transport addresses to be used in the generation of SNMP\n           messages\n  ipv6     Specify the target address in IPv6 format\n\n[test]snmp-agent target-host trap\n                                  ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "cmd": "snmp-agent target-host trap address ?",
+      "ok": true,
+      "text": "  udp-domain  Specify transport domain over UDP for the target host\n\n[test]snmp-agent target-host trap address\n                                          ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "cmd": "snmp-agent trap enable feature-name ?",
+      "ok": true,
+      "text": "  acle           Enable ACL resource full trap\n  arp            Enable ARP traps\n  bfd            Enable BFD traps\n  bgp            Enable BGP traps\n  bulkstat       Enable BULKSTAT traps\n  capwap         Enable CAPWAP traps\n  cfgmgr         Enable cfgmgr traps\n  configuration  Enable CONFIGURATION traps\n  datasync       Enable DATASYNC traps\n  dhcp           Enable DHCP traps\n  dldp           Enable DLDP TRAP\n  easyoperatrap  Enable EASYOPERATRAP\n  efm            Enable EFM traps\n  emdi           Enable The monitor indicator exceeded the threshold\n  entityexttrap  Enable ENTITYEXTTRAP\n  entitymib      Enable ENTITYMIB traps\n  entitytrap     Enable ENTITYTRAP\n  eoam-1ag       Enable EOAM-1AG traps\n  eoam-y1731     Enable EOAM-Y1731 traps\n  erps           Enable ERPS traps\n  error-down     Enable ERROR-DOWN traps\n  etrunk         Enable E-Trunk traps\n  fm             Enable FM traps\n  ftp_server     Enable FTP server traps\n  gtl            Enable GTL traps\n  hgmp           Enable HGMP traps\n  hsb-trap       Enable Hot Standby Group Traps\n  http           Enable HTTP traps\n  ifnet          Enable IFNET traps\n  ifpdt          Enable Stack port traps\n  igmp           Enable IGMP traps\n  info           Enable INFO traps\n  ip             Enable IP traps\n  ipca           Enable Enable IPLPM global traps\n  ipsec          Enable IPSEC traps\n  ipv6           Enable IPv6 traps\n  isis           Enable ISIS traps\n  l2bptnl        Enable L2BPTNL traps\n  l2if           Enable L2IF traps\n  l2ifppi        Enable PORTACTION traps\n  l3mb           Enable resource lack trap\n  l3vpn          Enable L3VPN traps\n  lacp           Enable LACP traps\n  lbdt           Enable LBDT traps\n  line           Enable LINE traps\n  lldptrap       Enable LLDPTRAP\n  mad            Enable MAD TRAP\n  mcast          Enable L2MC traps\n  mid_aaa        Enable VASP_MID_AAA\n  mid_am         Enable VASP_AM_MID\n  mid_eapol      Enable VASP_MID_EAPOL\n  mid_haca       Enable VASP_MID_HACA\n  mid_web        Enable VASP_MID_WEB\n  mld            Enable MLD traps\n  mrm            Enable MCAST MFIB traps\n  msdp           Enable MSDP traps\n  mstp           Enable MSTP traps\n  ntp            Enable NTP traps\n  ospf           Enable OSPF traps\n  ospfv3         Enable OSPFv3 traps\n  pim            Enable PIM traps\n  pim-std        Enable PIM traps\n  pki            Enable pki traps\n  pm             Enable PM traps\n  poetrap        Enable POETRAP\n  radius         Enable radius traps\n  rip            Enable RIP traps\n  rm             Enable RM traps\n  rmon           Enable RMON traps\n  rrpp           Enable RRPP traps\n  rumng          Enable Remote unit traps\n  securitytrap   Enable SECURITYTRAP\n  snmp           Enable the standard SNMP trap packets\n  spmtrap        Enable SPM traps\n  srmtrap        Enable SRMTRAP\n  ssl            Enable SSL Traps\n  sspadp         Enable Patch deleted needs restart trap\n  stack          Enable Stack traps\n  swithsrvres    Enable SWITHSRVRES\n  sysres         Enable System Resource traps\n  system         Enable SYSTEM traps\n  tcp            Enable TCP traps\n  trunk          Enable TRUNK traps\n  usbloadtrap    Enable USBLOADTRAP\n  vbst           Enable VBST traps\n  vcmp           Enable VCMP traps\n  vfs            Enable VFS traps\n  vrrp           Enable VRRP traps\n\n[test]snmp-agent trap enable feature-name\n                                          ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "cmd": "snmp-agent trap enable feature-name ifnet ?",
+      "ok": true,
+      "text": "  trap-name  Set the trap name\n  <cr>\n\n[test]snmp-agent trap enable feature-name ifnet"
+    }
+  ],
+  "cfg_hash": {
+    "before_help": "dc87191d01820d7e9bd3aaf366e56a0e39ae87a0b6fe801f0a65226396a082ff",
+    "after_help": "173699cad626986bc4e67c03d6e2817eacd94cb992d6b8c1a24aaf570cd68f16",
+    "unchanged": false
+  }
+}

@@ -1,0 +1,207 @@
+目标：id=3172 S5735S-S48T4X-A  (192.127.241.27)  固件 V200R022C00SPC500  sysname='test'
+实际登录到的 sysname = 'test'（期望 'test'）
+sysname 校验通过。
+
+=== display ===
+
+--- display snmp-agent sys-info version ---
+   SNMP version running in the system:
+           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable
+           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable
+
+--- display snmp-agent target-host ---
+
+
+--- display snmp-agent usm-user ---
+   User name: u1
+       Engine ID: 8000DDED033CC786D87450 active
+       Authentication Protocol: sha
+       Privacy Protocol: aes128
+       Group name: nms01
+
+--- display snmp-agent group v3 ---
+
+
+--- display snmp-agent mib-view ---
+   View name:HWview
+       MIB Subtree:internet
+       Subtree mask:F0(Hex)
+       Storage-type: nonVolatile
+       View Type:included
+       View status:active
+
+   View name:HWview
+       MIB Subtree:lldpRemEntry
+       Subtree mask:FFC0(Hex)
+       Storage-type: nonVolatile
+       View Type:included
+       View status:active
+
+   View name:ViewDefault
+       MIB Subtree:internet
+       Subtree mask:F0(Hex)
+       Storage-type: nonVolatile
+       View Type:included
+       View status:active
+
+   View name:ViewDefault
+       MIB Subtree:snmpUsmMIB
+       Subtree mask:FE(Hex)
+       Storage-type: nonVolatile
+       View Type:excluded
+       View status:active
+
+   View name:ViewDefault
+       MIB Subtree:snmpVacmMIB
+       Subtree mask:FE(Hex)
+       Storage-type: nonVolatile
+       View Type:excluded
+       View status:active
+
+   View name:ViewDefault
+       MIB Subtree:snmpCommunityMIB
+       Subtree mask:FE(Hex)
+       Storage-type: nonVolatile
+       View Type:excluded
+       View status:active
+
+=== help（进入 system-view 打 `?`） ===
+进入前 running config sha256 = dc87191d01820d7e…
+
+--- (system-view) snmp-agent target-host ? ---
+  inform  Specify the target to be inform host
+  trap    Set the parameters of SNMP trap/notification
+
+[test]snmp-agent target-host
+                             ^
+Error:Incomplete command found at '^' position.
+
+--- (system-view) snmp-agent target-host inform ? ---
+  address  Specify the transport addresses to be used in the generation of SNMP
+           messages
+
+[test]snmp-agent target-host inform
+                                    ^
+Error:Incomplete command found at '^' position.
+
+--- (system-view) snmp-agent target-host trap ? ---
+  address  Specify the transport addresses to be used in the generation of SNMP
+           messages
+  ipv6     Specify the target address in IPv6 format
+
+[test]snmp-agent target-host trap
+                                  ^
+Error:Incomplete command found at '^' position.
+
+--- (system-view) snmp-agent target-host trap address ? ---
+  udp-domain  Specify transport domain over UDP for the target host
+
+[test]snmp-agent target-host trap address
+                                          ^
+Error:Incomplete command found at '^' position.
+
+--- (system-view) snmp-agent trap enable feature-name ? ---
+  acle           Enable ACL resource full trap
+  arp            Enable ARP traps
+  bfd            Enable BFD traps
+  bgp            Enable BGP traps
+  bulkstat       Enable BULKSTAT traps
+  capwap         Enable CAPWAP traps
+  cfgmgr         Enable cfgmgr traps
+  configuration  Enable CONFIGURATION traps
+  datasync       Enable DATASYNC traps
+  dhcp           Enable DHCP traps
+  dldp           Enable DLDP TRAP
+  easyoperatrap  Enable EASYOPERATRAP
+  efm            Enable EFM traps
+  emdi           Enable The monitor indicator exceeded the threshold
+  entityexttrap  Enable ENTITYEXTTRAP
+  entitymib      Enable ENTITYMIB traps
+  entitytrap     Enable ENTITYTRAP
+  eoam-1ag       Enable EOAM-1AG traps
+  eoam-y1731     Enable EOAM-Y1731 traps
+  erps           Enable ERPS traps
+  error-down     Enable ERROR-DOWN traps
+  etrunk         Enable E-Trunk traps
+  fm             Enable FM traps
+  ftp_server     Enable FTP server traps
+  gtl            Enable GTL traps
+  hgmp           Enable HGMP traps
+  hsb-trap       Enable Hot Standby Group Traps
+  http           Enable HTTP traps
+  ifnet          Enable IFNET traps
+  ifpdt          Enable Stack port traps
+  igmp           Enable IGMP traps
+  info           Enable INFO traps
+  ip             Enable IP traps
+  ipca           Enable Enable IPLPM global traps
+  ipsec          Enable IPSEC traps
+  ipv6           Enable IPv6 traps
+  isis           Enable ISIS traps
+  l2bptnl        Enable L2BPTNL traps
+  l2if           Enable L2IF traps
+  l2ifppi        Enable PORTACTION traps
+  l3mb           Enable resource lack trap
+  l3vpn          Enable L3VPN traps
+  lacp           Enable LACP traps
+  lbdt           Enable LBDT traps
+  line           Enable LINE traps
+  lldptrap       Enable LLDPTRAP
+  mad            Enable MAD TRAP
+  mcast          Enable L2MC traps
+  mid_aaa        Enable VASP_MID_AAA
+  mid_am         Enable VASP_AM_MID
+  mid_eapol      Enable VASP_MID_EAPOL
+  mid_haca       Enable VASP_MID_HACA
+  mid_web        Enable VASP_MID_WEB
+  mld            Enable MLD traps
+  mrm            Enable MCAST MFIB traps
+  msdp           Enable MSDP traps
+  mstp           Enable MSTP traps
+  ntp            Enable NTP traps
+  ospf           Enable OSPF traps
+  ospfv3         Enable OSPFv3 traps
+  pim            Enable PIM traps
+  pim-std        Enable PIM traps
+  pki            Enable pki traps
+  pm             Enable PM traps
+  poetrap        Enable POETRAP
+  radius         Enable radius traps
+  rip            Enable RIP traps
+  rm             Enable RM traps
+  rmon           Enable RMON traps
+  rrpp           Enable RRPP traps
+  rumng          Enable Remote unit traps
+  securitytrap   Enable SECURITYTRAP
+  snmp           Enable the standard SNMP trap packets
+  spmtrap        Enable SPM traps
+  srmtrap        Enable SRMTRAP
+  ssl            Enable SSL Traps
+  sspadp         Enable Patch deleted needs restart trap
+  stack          Enable Stack traps
+  swithsrvres    Enable SWITHSRVRES
+  sysres         Enable System Resource traps
+  system         Enable SYSTEM traps
+  tcp            Enable TCP traps
+  trunk          Enable TRUNK traps
+  usbloadtrap    Enable USBLOADTRAP
+  vbst           Enable VBST traps
+  vcmp           Enable VCMP traps
+  vfs            Enable VFS traps
+  vrrp           Enable VRRP traps
+
+[test]snmp-agent trap enable feature-name
+                                          ^
+Error:Incomplete command found at '^' position.
+
+--- (system-view) snmp-agent trap enable feature-name ifnet ? ---
+  trap-name  Set the trap name
+  <cr>
+
+[test]snmp-agent trap enable feature-name ifnet
+
+已回用户视图：True
+退出后 running config sha256 = 173699cad626986b…
+比对结果：**配置变了，必须查清为什么**
+
+留档：D:\test\NetPulse\test\2026-10-14-trap-readonly\step1_results.json

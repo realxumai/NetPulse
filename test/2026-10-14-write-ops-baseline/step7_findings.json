@@ -1,0 +1,21 @@
+[
+  {
+    "item": "下发阶段",
+    "detail": "AssertionError: 起点不是基线，终止",
+    "ok": false
+  },
+  {
+    "item": "重启后端口自动恢复",
+    "detail": "['interface GigabitEthernet0/0/6', ' shutdown', ' port link-type access', ' port default vlan 13'] vs 基线 ['interface GigabitEthernet0/0/6', ' port link-type access', ' port default vlan 13']",
+    "ok": false
+  },
+  {
+    "item": "重启后 running 中无 shutdown",
+    "detail": "['interface GigabitEthernet0/0/6', ' shutdown', ' port link-type access', ' port default vlan 13']",
+    "ok": false
+  },
+  {
+    "item": "重启后仍有端口在线",
+    "detail": "['GigabitEthernet0/0/1', 'GigabitEthernet0/0/48'] … 共 2 个 GE 口 PHY=up"
+  }
+]

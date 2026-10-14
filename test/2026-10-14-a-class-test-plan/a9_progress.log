@@ -1,0 +1,13 @@
+17:57:56 plan（只读）：192.127.241.27 S5735S-S48T4X-A sysname=test
+17:57:56 ifName 57 行 / ifAdminStatus 57 行 / ifOperStatus 57 行  (completed=True,True,True)
+17:57:56 计划已落 2026-10-14-a-class-test-plan/a9_plan.json（**未发任何 SET**）
+17:58:25 apply：GigabitEthernet0/0/5 ifIndex=11  （第二道闸通过：白名单放行：GigabitEthernet0/0/5）
+17:58:25   基线  admin=1 oper=2
+17:58:25   SET down -> exception  AttributeError: 'int' object has no attribute 'getTagSet'
+17:58:25   **结论：SET_不可用**（exception / AttributeError: 'int' object has no attribute 'getTagSet'） -> enforce 只能走 CLI（§15.3 的 ❌ 维持）
+17:58:25 结果已落 2026-10-14-a-class-test-plan/a9_set_result.json
+18:00:55 apply：GigabitEthernet0/0/5 ifIndex=11  （第二道闸通过：白名单放行：GigabitEthernet0/0/5）
+18:00:55   基线  admin=1 oper=2
+18:00:55   SET down -> status_error  authorizationError
+18:00:55   **结论：SET_不可用（VACM 授权限制：认证通过但该视图不允许写）**（status_error / 16 / authorizationError）
+18:00:55 结果已落 2026-10-14-a-class-test-plan/a9_set_result.json

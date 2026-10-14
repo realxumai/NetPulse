@@ -1,0 +1,27 @@
+[
+  {
+    "cmd": "display version",
+    "ok": true,
+    "chars": 824
+  },
+  {
+    "cmd": "display current-configuration | include sysname",
+    "ok": true,
+    "chars": 12
+  },
+  {
+    "cmd": "display interface brief",
+    "ok": true,
+    "chars": 4692
+  },
+  {
+    "cmd": "display current-configuration | include interface",
+    "ok": true,
+    "chars": 1952
+  },
+  {
+    "cmd": "display saved-configuration",
+    "ok": true,
+    "chars": 7541
+  }
+]

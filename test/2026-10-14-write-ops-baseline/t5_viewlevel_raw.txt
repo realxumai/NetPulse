@@ -1,0 +1,7 @@
+system-view
+Enter system view, return user view with Ctrl+Z.
+[test]undo shutdown
+           ^
+Error: Unrecognized command found at '^' position.
+[test]return
+<test>

@@ -1,0 +1,16 @@
+{
+  "raw_cfg": [
+    "interface GigabitEthernet0/0/3",
+    " port link-type access",
+    " port default vlan 13"
+  ],
+  "fields": {
+    "link_type": "access",
+    "access_vlan": 13,
+    "native_vlan": null,
+    "allowed_vlans": null,
+    "voice_vlan": null,
+    "admin_status": "down",
+    "port_role": "N/A（switch_ports.role，非设备字段）"
+  }
+}

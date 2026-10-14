@@ -1,0 +1,28 @@
+==============================================================================
+T7 阶段一：下发 shutdown + 取证 + 重启
+==============================================================================
+    起点：['interface GigabitEthernet0/0/6', ' port link-type access', ' port default vlan 13']
+    下发后：['interface GigabitEthernet0/0/6', ' shutdown', ' port link-type access', ' port default vlan 13']
+    running 段：['interface GigabitEthernet0/0/6', ' shutdown', ' port link-type access', ' port default vlan 13']
+    saved   段：['interface GigabitEthernet0/0/6', ' port link-type access', ' port default vlan 13']
+    [OK  ] shutdown 在 running 中
+           True
+    [OK  ] shutdown 不在 saved 中（不保存的静态证明）
+           False
+
+==============================================================================
+执行 reboot（save or not → N；Continue → Y）
+==============================================================================
+    [FAIL] reboot 交互
+           ReadTimeout: 
+Pattern not detected: 'save or not' in output.
+
+Things you might try to fix this:
+1. Explicitly set your pattern using the expect_string argument.
+2. Increase the read_timeout to a larger value.
+
+You can also look at the Netmiko session_log or debug log for more information.
+
+
+
+阶段一完成。请运行 step7c_phase2_verify.py 等设备回来并验证。

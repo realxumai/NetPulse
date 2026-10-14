@@ -1,0 +1,24 @@
+[
+  {
+    "item": "access 端口可得字段",
+    "detail": "link_type=access / access_vlan=13 / admin_status=down；native_vlan、allowed_vlans、voice_vlan 均为 None（未配置即不出现）"
+  },
+  {
+    "item": "trunk 端口读得到的字段",
+    "detail": "['admin_status', 'allowed_vlans', 'link_type', 'port_role']"
+  },
+  {
+    "item": "trunk 端口读不到的字段",
+    "detail": "['access_vlan', 'native_vlan', 'voice_vlan']"
+  },
+  {
+    "item": "GigabitEthernet0/0/3 恢复基线",
+    "detail": "['interface GigabitEthernet0/0/3', ' port link-type access', ' port default vlan 13']",
+    "ok": true
+  },
+  {
+    "item": "GigabitEthernet0/0/11 恢复基线",
+    "detail": "['interface GigabitEthernet0/0/11', ' shutdown']",
+    "ok": true
+  }
+]

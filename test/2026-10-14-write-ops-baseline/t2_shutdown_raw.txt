@@ -1,0 +1,6 @@
+system-view
+Enter system view, return user view with Ctrl+Z.
+[test]interface GigabitEthernet0/0/2
+[test-GigabitEthernet0/0/2]shutdown
+[test-GigabitEthernet0/0/2]return
+<test>

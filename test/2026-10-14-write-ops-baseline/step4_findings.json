@@ -1,0 +1,68 @@
+[
+  {
+    "section": "T2",
+    "item": "shutdown 使 PHY 进入 *down",
+    "detail": "PHY=down Protocol=down -> PHY=*down Protocol=down",
+    "ok": true
+  },
+  {
+    "section": "T2",
+    "item": "running-config 出现 shutdown",
+    "detail": "['interface GigabitEthernet0/0/2', ' shutdown', ' port link-type access', ' port default vlan 13']",
+    "ok": true
+  },
+  {
+    "section": "T2",
+    "item": "shutdown 在 running 中",
+    "detail": "True",
+    "ok": true
+  },
+  {
+    "section": "T2",
+    "item": "shutdown 不在 saved 中",
+    "detail": "True（应为 False）",
+    "ok": false
+  },
+  {
+    "section": "T2",
+    "item": "undo shutdown 后 PHY 回落",
+    "detail": "PHY=down Protocol=down",
+    "ok": true
+  },
+  {
+    "section": "T3",
+    "item": "被设备接受的隔离命令",
+    "detail": "['port-isolate enable']",
+    "ok": true
+  },
+  {
+    "section": "T3",
+    "item": "隔离命令进了 running-config",
+    "detail": "['interface GigabitEthernet0/0/4', ' port link-type access', ' port default vlan 13', ' port-isolate enable group 1']",
+    "ok": true
+  },
+  {
+    "section": "T3",
+    "item": "access VLAN 是否被连带改动",
+    "detail": "port default vlan 仍为 13 = True",
+    "ok": true
+  },
+  {
+    "section": "T3",
+    "item": "undo 后回到基线",
+    "detail": "['interface GigabitEthernet0/0/4', ' port link-type access', ' port default vlan 13'] vs ['interface GigabitEthernet0/0/4', ' port link-type access', ' port default vlan 13']",
+    "ok": true
+  },
+  {
+    "section": "T2/T3",
+    "item": "GigabitEthernet0/0/2 已恢复基线",
+    "detail": "['interface GigabitEthernet0/0/2', ' port link-type access', ' port default vlan 13']",
+    "ok": true
+  },
+  {
+    "section": "T2/T3",
+    "item": "GigabitEthernet0/0/4 已恢复基线",
+    "detail": "['interface GigabitEthernet0/0/4', ' port link-type access', ' port default vlan 13']",
+    "ok": true
+  }
+]

@@ -1,0 +1,122 @@
+=== 1. firmware_version 分布 ===
+total=77 null=77 null_or_blank=77
+
+=== 2. mac_source 分布（探测有没有跑过）===
+mac_source='snmp_l2mam'  行数=77
+
+=== 3. mac_source_checked_at 是否为空 ===
+checked_at 为空的行数=0  最早=2026-10-13 08:55:15.049682  最晚=2026-10-13 09:51:24.904688
+
+=== 4. created_at / updated_at 的时间跨度 ===
+created_at=2026-10-12 11:07:38.965080  行数=1
+created_at=2026-10-12 16:12:05.880479  行数=1
+created_at=2026-10-12 16:12:45.738201  行数=1
+created_at=2026-10-12 17:13:41.801415  行数=1
+created_at=2026-10-12 17:14:31.440605  行数=1
+created_at=2026-10-12 17:15:47.863727  行数=1
+created_at=2026-10-12 17:17:47.098570  行数=1
+created_at=2026-10-12 17:18:38.349230  行数=1
+created_at=2026-10-13 09:28:49.913782  行数=1
+created_at=2026-10-13 09:29:17.543034  行数=1
+created_at=2026-10-13 09:29:50.756112  行数=1
+created_at=2026-10-13 09:30:42.565422  行数=1
+created_at=2026-10-13 09:31:52.434082  行数=1
+created_at=2026-10-13 09:37:43.122711  行数=1
+created_at=2026-10-13 09:38:14.101820  行数=1
+created_at=2026-10-13 09:38:53.553731  行数=1
+created_at=2026-10-13 09:39:11.171545  行数=1
+created_at=2026-10-13 09:40:09.091892  行数=1
+created_at=2026-10-13 09:40:28.701500  行数=1
+created_at=2026-10-13 09:43:26.172942  行数=1
+created_at=2026-10-13 09:44:22.694592  行数=1
+created_at=2026-10-13 15:00:13.553465  行数=1
+created_at=2026-10-13 15:26:28.818700  行数=1
+created_at=2026-10-13 15:26:28.862557  行数=1
+created_at=2026-10-13 15:26:46.952525  行数=1
+created_at=2026-10-13 15:26:46.986670  行数=1
+created_at=2026-10-13 15:26:47.014304  行数=1
+created_at=2026-10-13 15:26:50.741342  行数=1
+created_at=2026-10-13 15:26:50.779114  行数=1
+created_at=2026-10-13 15:27:40.164551  行数=1
+created_at=2026-10-13 15:27:40.199571  行数=1
+created_at=2026-10-13 15:35:38.733766  行数=1
+created_at=2026-10-13 15:35:38.773312  行数=1
+created_at=2026-10-13 15:35:38.804011  行数=1
+created_at=2026-10-13 15:35:49.288100  行数=1
+created_at=2026-10-13 15:36:33.375590  行数=1
+created_at=2026-10-13 15:36:44.897787  行数=1
+created_at=2026-10-13 15:36:44.937424  行数=1
+created_at=2026-10-13 15:38:37.282206  行数=1
+created_at=2026-10-13 15:38:37.331492  行数=1
+created_at=2026-10-13 15:38:37.369755  行数=1
+created_at=2026-10-13 15:38:58.731819  行数=1
+created_at=2026-10-13 15:38:58.773626  行数=1
+created_at=2026-10-13 15:38:58.807264  行数=1
+created_at=2026-10-13 15:39:21.617945  行数=1
+created_at=2026-10-13 15:39:21.658520  行数=1
+created_at=2026-10-13 15:39:21.691612  行数=1
+created_at=2026-10-13 15:39:43.821291  行数=1
+created_at=2026-10-13 15:39:43.870091  行数=1
+created_at=2026-10-13 15:39:43.906674  行数=1
+created_at=2026-10-13 15:39:56.356208  行数=1
+created_at=2026-10-13 15:39:56.396762  行数=1
+created_at=2026-10-13 16:00:00.231720  行数=1
+created_at=2026-10-13 16:00:00.272613  行数=1
+created_at=2026-10-13 16:00:21.378086  行数=1
+created_at=2026-10-13 16:00:21.426997  行数=1
+created_at=2026-10-13 16:00:21.468455  行数=1
+created_at=2026-10-13 16:00:56.248948  行数=1
+created_at=2026-10-13 16:00:56.294146  行数=1
+created_at=2026-10-13 16:01:17.115326  行数=1
+created_at=2026-10-13 16:01:17.163308  行数=1
+created_at=2026-10-13 16:01:17.204579  行数=1
+created_at=2026-10-13 16:01:42.427466  行数=1
+created_at=2026-10-13 16:01:42.475108  行数=1
+created_at=2026-10-13 16:01:42.512785  行数=1
+created_at=2026-10-13 16:02:02.457554  行数=1
+created_at=2026-10-13 16:02:02.501406  行数=1
+created_at=2026-10-13 16:02:27.445469  行数=1
+created_at=2026-10-13 16:02:27.491517  行数=1
+created_at=2026-10-13 16:02:27.529251  行数=1
+created_at=2026-10-13 16:02:51.501165  行数=1
+created_at=2026-10-13 16:02:51.551142  行数=1
+created_at=2026-10-13 16:10:46.267282  行数=1
+created_at=2026-10-13 16:17:10.397353  行数=1
+created_at=2026-10-13 16:17:10.702219  行数=1
+created_at=2026-10-13 17:33:59.711412  行数=1
+created_at=2026-10-13 17:51:59.434461  行数=1
+
+=== 5. model 是否也为空（探测回写的另一个字段）===
+model 为空的行数=0  model 空串的行数=0
+
+=== 6. 前 10 行样貌 ===
+id=111 name='241.26|4#3F_ICN' model='S5720-52P-LI-AC' fw=None mac_source='snmp_l2mam' created=2026-10-12 11:07:38.965080
+id=319 name='241.21|4#1F_LT' model='S2700-18TP-EI-AC' fw=None mac_source='snmp_l2mam' created=2026-10-12 16:12:05.880479
+id=320 name='241.12|17#_SBJ_HJ' model='S5735S-S24T4X-XA' fw=None mac_source='snmp_l2mam' created=2026-10-12 16:12:45.738201
+id=340 name='241.42|8#_PenQi' model='S5735-L24P4S-A1' fw=None mac_source='snmp_l2mam' created=2026-10-12 17:13:41.801415
+id=362 name='8.10|Security' model='S5735-L48T4S-A1' fw=None mac_source='snmp_l2mam' created=2026-10-12 17:14:31.440605
+id=405 name='241.38|15-3#_ZL' model='S5720S-28P-LI-AC' fw=None mac_source='snmp_l2mam' created=2026-10-12 17:15:47.863727
+id=406 name='241.254|10-1#HJ' model='S6730-H48X6C' fw=None mac_source='snmp_l2mam' created=2026-10-12 17:17:47.098570
+id=407 name='241.187|XH303#ZL' model='Huawei YunShan OS' fw=None mac_source='snmp_l2mam' created=2026-10-12 17:18:38.349230
+id=818 name='8.2|Router' model='S12700E-4 assembly chassis' fw=None mac_source='snmp_l2mam' created=2026-10-13 09:28:49.913782
+id=819 name='8.26|DataCenter' model='S6730-H48X6C' fw=None mac_source='snmp_l2mam' created=2026-10-13 09:29:17.543034
+
+=== 7. 列的定义与建表时间 ===
+('FIRMWARE_VERSION', 'VARCHAR', Decimal('32'), 'Y', None)
+
+=== 8. 审计日志里有没有 switch.create / probe ===
+action='switch.probe_mac_source' 次数=115
+action='switch.batch_register' 次数=80
+action='switch.create' 次数=77
+action='switch.credentials' 次数=7
+
+=== 9. 审计日志里 firmware 字段出现过吗 ===
+detail 里含 'firmware' 的审计条数 = switch.credentials
+
+=== 10. 库里有哪些表（看是否已有 credential_profiles / 白名单表）===
+表共 26 张：
+ALERT_CHANNELS, API_CLIENTS, API_IDEMPOTENCY, API_TOKENS, AUDIT_LOGS, BLOCK_POLICIES, BLOCK_RECORDS, CONFIG_BACKUPS, CREDENTIAL_PROFILES, DETECTION_EVENTS, DEVICE_LEDGER, DEVICE_LOCATION_HISTORY, LLDP_NEIGHBORS, PERMISSIONS, PORT_CONFIG_SNAPSHOTS, ROLES, ROLE_PERMISSIONS, SWITCHES, SWITCHES_DELETED_LOG, SWITCH_PORTS, SWITCH_SVIS, TASK_RUNS, USERS, USER_ROLES, WHITELISTS, WHITELIST_BINDINGS
+
+=== 11. 实际代码里登记时的固件来源（离线核对）===
+services.py:715  row.firmware_version = (found or {}).get('firmware')
+006_firmware_version.sql 只 ADD COLUMN，不回填任何行

@@ -1,0 +1,12 @@
+reboot
+Info: The system is now comparing the configuration, please wait..
+Warning: The configuration has been modified, and it will be saved to the next startup saved-configuration file flash:/vrpcfg.zip. Continue? [Y/N]:
+---
+N
+Info: If want to reboot with saving diagnostic information, input 'N' and then execute 'reboot save diagnostic-information'.
+System will reboot! Continue?[Y/N]:
+---
+Y
+Comparing the firmware versions
+The latest firmware version is in use.
+Info: System is rebooting, please wait...

@@ -1,0 +1,38 @@
+=== A. 时间线：这一列加上之后，有几行被写路径碰过？===
+（firmware_version 列是 2026-10-14 由 006_firmware_version.sql 加入的）
+created_at 最早=2026-10-12 11:07:38.965080 最晚=2026-10-13 17:51:59.434461
+updated_at 最早=2026-10-13 17:51:59.449377 最晚=2026-10-13 17:51:59.475742
+10-14 之后新建的行数=0
+10-14 之后被更新过的行数=0
+
+→ 列加了之后，这一批设备一次都没有被重探或重新登记过。
+→ 所以 firmware_version 全 NULL 是必然，不是代码没写。
+
+=== B. 审计日志里 firmware 字段（达梦 detail 是 CLOB，重查一次）===
+detail 含 'firmware' 的审计条数 = 168
+最后一条 switch.create 审计的时间 = 2026-10-13 09:51:24.904688
+最后一条 switch.probe_mac_source 审计的时间 = 2026-10-13 08:56:24.971394
+
+=== C. 拿库里第一台设备，真机走一遍当前探测代码（只读 SNMP）===
+选中设备 id=111（IP 不打印）型号='S5720-52P-LI-AC' 库里的 firmware_version=None
+
+--- 设备真实 sysDescr 原文（逐行，去掉 CR）---
+  第1行: 'S5720-52P-LI-AC '
+  第2行: 'Huawei Versatile Routing Platform Software '
+  第3行: ' VRP (R) software,Version 5.170 (S5720 V200R010C00SPC600) '
+  第4行: ' Copyright (C) 2007 Huawei Technologies Co., Ltd.'
+
+parse_sysdescr() 返回: model='S5720-52P-LI-AC' firmware='V200R010C00SPC600'
+→ 代码路径本身是好的，能抽到固件串。
+
+=== D. 走完整 probe()，看它实际返回什么 ===
+probe() 返回的键 = ['firmware', 'mac_source', 'model', 'sys_name', 'vendor_oid']
+probe() 的 model='S5720-52P-LI-AC' firmware='V200R010C00SPC600' mac_source='snmp_l2mam'
+
+=== E. 结论 ===
+全 NULL 的原因是：这 77 行登记于 2026-10-12 ~ 10-13，
+而 firmware_version 是 2026-10-14 才加的列 + 才加的回写逻辑。
+列的迁移脚本只 ADD COLUMN，不回填历史行；
+这批设备在列存在之后一次都没有被重探或重新登记过。
+修法：对这 77 台各跑一次『重新探测』（POST /switches/{id}/probe-mac-source），
+     _apply_identity 会把 firmware 回填进这一列。

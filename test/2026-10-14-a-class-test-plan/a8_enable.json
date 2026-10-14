@@ -1,0 +1,72 @@
+{
+ "result": {
+  "steps": [
+   {
+    "label": "开 v2c（追加，保留 v3）",
+    "cmd": "snmp-agent sys-info version v2c",
+    "skipped": true
+   },
+   {
+    "label": "建只读 community",
+    "cmd": "snmp-agent community read a8cmp2026",
+    "seconds": 2.202,
+    "error": false,
+    "output": "",
+    "snmp_rows": [
+     "snmp-agent",
+     "snmp-agent local-engineid 8000DDED033CC786D87450",
+     "snmp-agent community read cipher %^%#v5x]A\\TjgFZ:7ZG(YC{P\"~Yz:/fME6V\\e%N'lzBV'N4\"SW-ce,pEv~8fH<h@pgg0F'FOTGh-BE:}C)|:%^%#",
+     "snmp-agent sys-info version v2c v3",
+     "snmp-agent group v3 nms01 privacy read-view HWview",
+     "snmp-agent mib-view included HWview internet",
+     "snmp-agent mib-view included HWview lldpRemEntry",
+     "snmp-agent usm-user v3 u1",
+     "snmp-agent usm-user v3 u1 group nms01",
+     "snmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#",
+     "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#",
+     "undo snmp-agent trap enable feature-name IFNET",
+     "snmp-agent protocol source-status all-interface",
+     "undo snmp-agent protocol source-status ipv6 all-interface"
+    ]
+   }
+  ],
+  "aborted_at": null,
+  "config_after": [
+   "snmp-agent",
+   "snmp-agent local-engineid 8000DDED033CC786D87450",
+   "snmp-agent community read cipher %^%#v5x]A\\TjgFZ:7ZG(YC{P\"~Yz:/fME6V\\e%N'lzBV'N4\"SW-ce,pEv~8fH<h@pgg0F'FOTGh-BE:}C)|:%^%#",
+   "snmp-agent sys-info version v2c v3",
+   "snmp-agent group v3 nms01 privacy read-view HWview",
+   "snmp-agent mib-view included HWview internet",
+   "snmp-agent mib-view included HWview lldpRemEntry",
+   "snmp-agent usm-user v3 u1",
+   "snmp-agent usm-user v3 u1 group nms01",
+   "snmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#",
+   "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#",
+   "undo snmp-agent trap enable feature-name IFNET",
+   "snmp-agent protocol source-status all-interface",
+   "undo snmp-agent protocol source-status ipv6 all-interface"
+  ],
+  "entered_system_view": true,
+  "v3_still_works": true
+ },
+ "state": {
+  "version_line": "snmp-agent sys-info version v2c v3",
+  "has_v3": true,
+  "has_v2c": true,
+  "has_v1": false,
+  "community_lines": [
+   "snmp-agent community read cipher %^%#v5x]A\\TjgFZ:7ZG(YC{P\"~Yz:/fME6V\\e%N'lzBV'N4\"SW-ce,pEv~8fH<h@pgg0F'FOTGh-BE:}C)|:%^%#"
+  ],
+  "usm_user_lines": [
+   "snmp-agent usm-user v3 u1",
+   "snmp-agent usm-user v3 u1 group nms01",
+   "snmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#",
+   "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#"
+  ],
+  "group_lines": [
+   "snmp-agent group v3 nms01 privacy read-view HWview"
+  ]
+ },
+ "v3_still_works": true
+}

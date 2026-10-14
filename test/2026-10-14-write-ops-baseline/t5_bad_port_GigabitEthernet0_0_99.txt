@@ -1,0 +1,10 @@
+system-view
+Enter system view, return user view with Ctrl+Z.
+[test]interface GigabitEthernet0/0/99
+                ^
+Error: Wrong parameter found at '^' position.
+[test]shutdown
+      ^
+Error: Unrecognized command found at '^' position.
+[test]return
+<test>

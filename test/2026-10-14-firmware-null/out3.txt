@@ -1,0 +1,25 @@
+探测前 id=111 model='S5720-52P-LI-AC' firmware_version=None mac_source='snmp_l2mam'
+探测前 id=319 model='S2700-18TP-EI-AC' firmware_version=None mac_source='snmp_l2mam'
+
+=== 调用 batch_probe_switches（真机，只读 SNMP）===
+budget = services.BATCH_REPROBE_BUDGET = 75.0 秒，workers = 4
+返回: total=3 probed=2 unchanged=2 failed=1 firmware_filled=2
+  switch_id=111 probed=True reason=None mac_source='snmp_l2mam' model='S5720-52P-LI-AC' firmware='V200R010C00SPC600' firmware_version='V200R010C00SPC600' firmware_changed=True changed=False
+  switch_id=319 probed=True reason=None mac_source='snmp_l2mam' model='S2700-18TP-EI-AC' firmware='V100R006C05' firmware_version='V100R006C05' firmware_changed=True changed=False
+  switch_id=999999 probed=False reason='switch' mac_source=None model=None firmware=None firmware_version=None firmware_changed=None changed=None
+
+=== 事务内读到的行（随后会被 rollback）===
+id=111 探测后 model='S5720-52P-LI-AC' firmware_version='V200R010C00SPC600' mac_source='snmp_l2mam'
+id=319 探测后 model='S2700-18TP-EI-AC' firmware_version='V100R006C05' mac_source='snmp_l2mam'
+
+=== 前后对比 ===
+id=111 mac_source 'snmp_l2mam' -> 'snmp_l2mam' ；firmware None -> 'V200R010C00SPC600' ；model 'S5720-52P-LI-AC' -> 'S5720-52P-LI-AC'
+id=319 mac_source 'snmp_l2mam' -> 'snmp_l2mam' ；firmware None -> 'V100R006C05' ；model 'S2700-18TP-EI-AC' -> 'S2700-18TP-EI-AC'
+
+=== 回滚后复查（库里应当原样）===
+id=111 与探测前一致？True  （model='S5720-52P-LI-AC' firmware_version=None mac_source='snmp_l2mam'）
+id=319 与探测前一致？True  （model='S2700-18TP-EI-AC' firmware_version=None mac_source='snmp_l2mam'）
+
+=== 汇总 ===
+验证通过：真机探测、并发、逐台结果、固件回填、savepoint 都走到了。
+**库里的改动已全部回滚**，界面上的批量探测按钮尚未在本机点过。

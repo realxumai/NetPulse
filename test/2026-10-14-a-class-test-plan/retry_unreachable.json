@@ -1,0 +1,78 @@
+{
+ "lazy": {
+  "timeout": 3,
+  "retries": 1
+ },
+ "wide": {
+  "timeout": 8,
+  "retries": 2
+ },
+ "report": {
+  "822": {
+   "meta": {
+    "name": "241.25|10-1#-LiKu",
+    "model": "S2700-9TP-SI-AC",
+    "mac_source": "unknown",
+    "profile": 349,
+    "ip": "192.127.241.25"
+   },
+   "lazy": {
+    "ok": false,
+    "error": "No SNMP response received before timeout"
+   },
+   "wide": {
+    "ok": false,
+    "error": "No SNMP response received before timeout"
+   },
+   "lazy_seconds": 6.75,
+   "wide_seconds": 26.29
+  },
+  "2612": {
+   "meta": {
+    "name": "241.50|17-2#BZJ2",
+    "model": "S5735S-L24P4S-A2",
+    "mac_source": "snmp_l2mam",
+    "profile": 152,
+    "ip": "192.127.241.50"
+   },
+   "lazy": {
+    "ok": true,
+    "values": {
+     "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+     "1.3.6.1.2.1.1.3.0": "60689"
+    }
+   },
+   "wide": {
+    "ok": true,
+    "values": {
+     "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+     "1.3.6.1.2.1.1.3.0": "60698"
+    }
+   },
+   "lazy_seconds": 0.09,
+   "wide_seconds": 0.09
+  },
+  "2797": {
+   "meta": {
+    "name": "241.51|17-2#_BZJ3",
+    "model": "S5735S-L24P4S-A2",
+    "mac_source": "unknown",
+    "profile": 152,
+    "ip": "192.127.241.51"
+   },
+   "lazy": {
+    "ok": false,
+    "error": "No SNMP response received before timeout"
+   },
+   "wide": {
+    "ok": false,
+    "error": "No SNMP response received before timeout"
+   },
+   "lazy_seconds": 6.72,
+   "wide_seconds": 26.28
+  }
+ },
+ "recovered": [
+  "2612"
+ ]
+}

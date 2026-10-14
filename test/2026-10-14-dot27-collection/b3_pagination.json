@@ -1,0 +1,50 @@
+{
+ "target_last_octet": "27",
+ "cmd": "display current-configuration",
+ "device_type": "huawei_vrp",
+ "runs": [
+  {
+   "run": 1,
+   "seconds": 1.915,
+   "chars": 5782,
+   "lines": 275,
+   "more_markers": 0,
+   "first_nonempty": "!Software Version V200R022C00SPC500",
+   "last_nonempty": "return",
+   "ends_with_return": true
+  },
+  {
+   "run": 2,
+   "seconds": 1.961,
+   "chars": 5782,
+   "lines": 275,
+   "more_markers": 0,
+   "first_nonempty": "!Software Version V200R022C00SPC500",
+   "last_nonempty": "return",
+   "ends_with_return": true
+  },
+  {
+   "run": 3,
+   "seconds": 1.482,
+   "chars": 5782,
+   "lines": 275,
+   "more_markers": 0,
+   "first_nonempty": "!Software Version V200R022C00SPC500",
+   "last_nonempty": "return",
+   "ends_with_return": true
+  }
+ ],
+ "baseline_compare": {
+  "baseline_chars": 5782,
+  "baseline_lines": 275,
+  "now_chars": 5782,
+  "now_lines": 275,
+  "same_char_count": true
+ },
+ "verdict": {
+  "no_more_markers": true,
+  "stable_line_count": true,
+  "ends_with_return": true,
+  "starts_with_sysname": false
+ }
+}

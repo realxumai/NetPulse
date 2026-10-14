@@ -1,0 +1,5 @@
+#
+interface Vlanif241
+ ip address 192.127.241.27 255.255.255.0
+#
+return

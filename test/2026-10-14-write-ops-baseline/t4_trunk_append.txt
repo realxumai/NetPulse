@@ -1,0 +1,4 @@
+interface GigabitEthernet0/0/10
+ shutdown
+ port link-type trunk
+ port trunk allow-pass vlan 177 241 321

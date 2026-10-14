@@ -1,0 +1,17 @@
+[
+  {
+    "item": "shutdown 在 running 中",
+    "detail": "True",
+    "ok": true
+  },
+  {
+    "item": "shutdown 不在 saved 中（不保存的静态证明）",
+    "detail": "False",
+    "ok": true
+  },
+  {
+    "item": "reboot 交互",
+    "detail": "ReadTimeout: \nPattern not detected: 'save or not' in output.\n\nThings you might try to fix this:\n1. Explicitly set your pattern using the expect_string argument.\n2. Increase the read_timeout to a larger value.\n\nYou can also look at the Netmiko session_log or debug log for more information.\n\n",
+    "ok": false
+  }
+]

@@ -1,0 +1,68 @@
+[
+  {
+    "section": "T1",
+    "item": "send_config_set 自动切视图",
+    "detail": "8.94s 返回，未抛异常",
+    "ok": true
+  },
+  {
+    "section": "T1",
+    "item": "shutdown 真的进了 running-config",
+    "detail": "读回 = ['interface GigabitEthernet0/0/2', ' shutdown', ' port link-type access', ' port default vlan 13']",
+    "ok": true
+  },
+  {
+    "section": "T1",
+    "item": "会话仍可用",
+    "detail": "读回 = 'shutdown'",
+    "ok": true
+  },
+  {
+    "section": "T5",
+    "item": "重复下发 shutdown 幂等",
+    "detail": "第二次读回 ['interface GigabitEthernet0/0/2', ' shutdown', ' port link-type access', ' port default vlan 13']；shutdown 行数 = 1",
+    "ok": true
+  },
+  {
+    "section": "T1",
+    "item": "undo shutdown 后回到基线",
+    "detail": "读回 ['interface GigabitEthernet0/0/2', ' port link-type access', ' port default vlan 13'] vs 基线 ['interface GigabitEthernet0/0/2', ' port link-type access', ' port default vlan 13']",
+    "ok": true
+  },
+  {
+    "section": "T5",
+    "item": "不存在端口 GigabitEthernet0/0/99 的回显形态",
+    "detail": "未抛异常，需按回显文本判定失败"
+  },
+  {
+    "section": "T5",
+    "item": "不存在端口 GigabitEthernet9/9/99 的回显形态",
+    "detail": "未抛异常，需按回显文本判定失败"
+  },
+  {
+    "section": "T5",
+    "item": "视图外下发行为",
+    "detail": "在 system-view 下发 undo shutdown（对默认端口无副作用）"
+  },
+  {
+    "section": "T5",
+    "item": "`display current-configuration` 耗时",
+    "detail": "2.09s，5782 字符 / 275 行"
+  },
+  {
+    "section": "T5",
+    "item": "`display interface brief` 耗时",
+    "detail": "4.27s，4692 字符 / 69 行"
+  },
+  {
+    "section": "T5",
+    "item": "`display mac-address` 耗时",
+    "detail": "0.51s，908 字符 / 13 行"
+  },
+  {
+    "section": "T1",
+    "item": "GE0/0/2 已恢复基线",
+    "detail": "读回 ['interface GigabitEthernet0/0/2', ' port link-type access', ' port default vlan 13']",
+    "ok": true
+  }
+]

@@ -1,0 +1,546 @@
+﻿15:37:22 A4 寮€濮嬶細77 鍙?脳 20 杞?脳 闃舵鍙ｅ緞锛屽苟鍙?3
+15:37:22 鍗曡疆棰勭畻 90.0s锛岃繛缁?2 杞秴鏃舵斁寮冭鍙?
+15:37:22 START [111]  26 S5720-52P-LI-AC        db_mac_source=snmp_l2mam
+15:37:22 START [319]  21 S2700-18TP-EI-AC       db_mac_source=snmp_l2mam
+15:37:22 START [320]  12 S5735S-S24T4X-XA       db_mac_source=snmp_l2mam
+15:37:39   PROGRESS [320] 5/20 valid=5
+15:37:56   PROGRESS [320] 10/20 valid=10
+15:37:57   PROGRESS [111] 5/20 valid=5
+15:38:12   PROGRESS [320] 15/20 valid=15
+15:38:20   PROGRESS [319] 5/20 valid=5
+15:38:29   PROGRESS [320] 20/20 valid=20
+15:38:29 DONE   [320] valid=20/20 p95=3.749s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:38:29 START [340]  42 S5735-L24P4S-A1        db_mac_source=snmp_l2mam
+15:38:31   PROGRESS [111] 10/20 valid=10
+15:38:45   PROGRESS [340] 5/20 valid=5
+15:39:01   PROGRESS [340] 10/20 valid=10
+15:39:06   PROGRESS [111] 15/20 valid=15
+15:39:16   PROGRESS [319] 10/20 valid=10
+15:39:17   PROGRESS [340] 15/20 valid=15
+15:39:33   PROGRESS [340] 20/20 valid=20
+15:39:33 DONE   [340] valid=20/20 p95=3.335s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:39:33 START [362]  10 S5735-L48T4S-A1        db_mac_source=snmp_l2mam
+15:39:41   PROGRESS [111] 20/20 valid=20
+15:39:41 DONE   [111] valid=20/20 p95=7.172s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:39:41 START [405]  38 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:39:50   PROGRESS [362] 5/20 valid=5
+15:39:56   PROGRESS [405] 5/20 valid=5
+15:40:08   PROGRESS [362] 10/20 valid=10
+15:40:11   PROGRESS [405] 10/20 valid=10
+15:40:14   PROGRESS [319] 15/20 valid=15
+15:40:26   PROGRESS [405] 15/20 valid=15
+15:40:27   PROGRESS [362] 15/20 valid=15
+15:40:42   PROGRESS [405] 20/20 valid=20
+15:40:42 DONE   [405] valid=20/20 p95=3.478s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:40:42 START [406] 254 S6730-H48X6C           db_mac_source=snmp_l2mam
+15:40:44   PROGRESS [362] 20/20 valid=20
+15:40:44 DONE   [362] valid=20/20 p95=3.892s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:40:44 START [407] 187 Huawei YunShan OS      db_mac_source=snmp_l2mam
+15:40:50   PROGRESS [406] 5/20 valid=5
+15:40:59   PROGRESS [406] 10/20 valid=10
+15:41:08   PROGRESS [406] 15/20 valid=15
+15:41:16   PROGRESS [406] 20/20 valid=20
+15:41:16 DONE   [406] valid=20/20 p95=1.841s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:41:16 START [818]   2 S12700E-4 assembly cha db_mac_source=snmp_l2mam
+15:41:16   PROGRESS [319] 20/20 valid=20
+15:41:16 DONE   [319] valid=20/20 p95=12.588s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:41:16 START [819]  26 S6730-H48X6C           db_mac_source=snmp_l2mam
+15:41:24   PROGRESS [819] 5/20 valid=5
+15:41:24   PROGRESS [818] 5/20 valid=5
+15:41:31   PROGRESS [819] 10/20 valid=10
+15:41:33   PROGRESS [818] 10/20 valid=10
+15:41:40   PROGRESS [819] 15/20 valid=15
+15:41:42   PROGRESS [818] 15/20 valid=15
+15:41:48   PROGRESS [819] 20/20 valid=20
+15:41:48 DONE   [819] valid=20/20 p95=1.843s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:41:48 START [820]  22 S2700-18TP-EI-AC       db_mac_source=snmp_l2mam
+15:41:50   PROGRESS [818] 20/20 valid=20
+15:41:50 DONE   [818] valid=20/20 p95=2.061s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:41:50 START [821]  23 S5700S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:42:15   PROGRESS [407] 5/20 valid=5
+15:42:36   PROGRESS [820] 5/20 valid=5
+15:43:07   PROGRESS [407] 10/20 valid=10
+15:43:12   PROGRESS [821] 5/20 valid=5
+15:43:25   PROGRESS [820] 10/20 valid=10
+15:44:14   PROGRESS [820] 15/20 valid=15
+15:44:18   PROGRESS [407] 15/20 valid=15
+15:44:34   PROGRESS [821] 10/20 valid=10
+15:45:02   PROGRESS [820] 20/20 valid=20
+15:45:02 DONE   [820] valid=20/20 p95=10.624s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:45:02 START [822]  25 S2700-9TP-SI-AC        db_mac_source=unknown
+15:45:06   PROGRESS [407] 20/20 valid=20
+15:45:06 DONE   [407] valid=20/20 p95=28.283s tier=鈶?BRIDGE 鍏滃簳 measured=snmp abandoned=False
+15:45:06 START [848]  32 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:45:16   PROGRESS [848] 5/20 valid=5
+15:45:25   PROGRESS [848] 10/20 valid=10
+15:45:34   PROGRESS [848] 15/20 valid=15
+15:45:37   PROGRESS [822] 5/20 valid=5
+15:45:45   PROGRESS [848] 20/20 valid=20
+15:45:45 DONE   [848] valid=20/20 p95=2.425s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:45:45 START [849]  33 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:45:53   PROGRESS [821] 15/20 valid=15
+15:45:59   PROGRESS [849] 5/20 valid=5
+15:46:12   PROGRESS [849] 10/20 valid=10
+15:46:12   PROGRESS [822] 10/20 valid=10
+15:46:25   PROGRESS [849] 15/20 valid=15
+15:46:38   PROGRESS [849] 20/20 valid=20
+15:46:38 DONE   [849] valid=20/20 p95=3.279s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:46:38 START [850]  34 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:46:47   PROGRESS [822] 15/20 valid=15
+15:46:53   PROGRESS [850] 5/20 valid=5
+15:47:07   PROGRESS [850] 10/20 valid=10
+15:47:16   PROGRESS [821] 20/20 valid=20
+15:47:16 DONE   [821] valid=20/20 p95=18.068s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:47:16 START [851]  35 S5735S-L24P4S-A        db_mac_source=snmp_l2mam
+15:47:22   PROGRESS [822] 20/20 valid=20
+15:47:22 DONE   [822] valid=20/20 p95=7.69s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:47:22 START [852]  36 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:47:23   PROGRESS [850] 15/20 valid=15
+15:47:32   PROGRESS [851] 5/20 valid=5
+15:47:39   PROGRESS [850] 20/20 valid=20
+15:47:39 DONE   [850] valid=20/20 p95=3.484s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:47:39 START [853]  37 S5735S-L24P4S-A        db_mac_source=snmp_l2mam
+15:47:39   PROGRESS [852] 5/20 valid=5
+15:47:46   PROGRESS [851] 10/20 valid=10
+15:47:53   PROGRESS [853] 5/20 valid=5
+15:47:56   PROGRESS [852] 10/20 valid=10
+15:48:02   PROGRESS [851] 15/20 valid=15
+15:48:08   PROGRESS [853] 10/20 valid=10
+15:48:12   PROGRESS [852] 15/20 valid=15
+15:48:17   PROGRESS [851] 20/20 valid=20
+15:48:17 DONE   [851] valid=20/20 p95=3.111s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:48:17 START [881]  39 S5735S-L24P4S-A        db_mac_source=snmp_l2mam
+15:48:23   PROGRESS [853] 15/20 valid=15
+15:48:29   PROGRESS [852] 20/20 valid=20
+15:48:29 DONE   [852] valid=20/20 p95=3.86s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:48:29 START [882]  40 S5735-L24P4S-A1        db_mac_source=snmp_l2mam
+15:48:31   PROGRESS [881] 5/20 valid=5
+15:48:38   PROGRESS [853] 20/20 valid=20
+15:48:38 DONE   [853] valid=20/20 p95=3.15s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:48:38 START [2612]  50 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:48:45   PROGRESS [881] 10/20 valid=10
+15:48:47   PROGRESS [882] 5/20 valid=5
+15:48:56   PROGRESS [2612] 5/20 valid=5
+15:49:00   PROGRESS [881] 15/20 valid=15
+15:49:05   PROGRESS [882] 10/20 valid=10
+15:49:14   PROGRESS [881] 20/20 valid=20
+15:49:14 DONE   [881] valid=20/20 p95=2.957s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:49:14 START [2797]  51 S5735S-L24P4S-A2       db_mac_source=unknown
+15:49:15   PROGRESS [2612] 10/20 valid=10
+15:49:22   PROGRESS [882] 15/20 valid=15
+15:49:31   PROGRESS [2612] 15/20 valid=15
+15:49:38   PROGRESS [882] 20/20 valid=20
+15:49:38 DONE   [882] valid=20/20 p95=3.785s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:49:38 START [2798]  52 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:49:48   PROGRESS [2612] 20/20 valid=20
+15:49:48 DONE   [2612] valid=20/20 p95=3.951s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:49:48 START [2799]  53 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:49:54   PROGRESS [2798] 5/20 valid=5
+15:50:04   PROGRESS [2799] 5/20 valid=5
+15:50:11   PROGRESS [2798] 10/20 valid=10
+15:50:22   PROGRESS [2799] 10/20 valid=10
+15:50:28   PROGRESS [2798] 15/20 valid=15
+15:50:38   PROGRESS [2799] 15/20 valid=15
+15:50:45   PROGRESS [2798] 20/20 valid=20
+15:50:45 DONE   [2798] valid=20/20 p95=3.794s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:50:45 START [2800]  54 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:50:56   PROGRESS [2799] 20/20 valid=20
+15:50:56 DONE   [2799] valid=20/20 p95=4.159s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:50:56 START [2801]  55 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:51:01   PROGRESS [2800] 5/20 valid=5
+15:51:13   PROGRESS [2801] 5/20 valid=5
+15:51:17   PROGRESS [2800] 10/20 valid=10
+15:51:29   PROGRESS [2801] 10/20 valid=10
+15:51:33   PROGRESS [2800] 15/20 valid=15
+15:51:47   PROGRESS [2801] 15/20 valid=15
+15:51:49   PROGRESS [2800] 20/20 valid=20
+15:51:49 DONE   [2800] valid=20/20 p95=3.631s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:51:49 START [2802]  56 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:52:03   PROGRESS [2801] 20/20 valid=20
+15:52:03 DONE   [2801] valid=20/20 p95=3.754s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:52:03 START [2803]  58 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:52:04   PROGRESS [2802] 5/20 valid=5
+15:52:20   PROGRESS [2803] 5/20 valid=5
+15:52:20   PROGRESS [2802] 10/20 valid=10
+15:52:36   PROGRESS [2802] 15/20 valid=15
+15:52:37   PROGRESS [2803] 10/20 valid=10
+15:52:51   PROGRESS [2802] 20/20 valid=20
+15:52:51 DONE   [2802] valid=20/20 p95=3.426s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:52:51 START [2804]  59 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:52:53   PROGRESS [2803] 15/20 valid=15
+15:53:09   PROGRESS [2804] 5/20 valid=5
+15:53:10   PROGRESS [2803] 20/20 valid=20
+15:53:10 DONE   [2803] valid=20/20 p95=3.981s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:53:10 START [2805]  60 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:53:25   PROGRESS [2805] 5/20 valid=5
+15:53:25   PROGRESS [2804] 10/20 valid=10
+15:53:40   PROGRESS [2805] 10/20 valid=10
+15:53:42   PROGRESS [2804] 15/20 valid=15
+15:53:55   PROGRESS [2805] 15/20 valid=15
+15:53:59   PROGRESS [2804] 20/20 valid=20
+15:53:59 DONE   [2804] valid=20/20 p95=3.754s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:53:59 START [2806]  41 S5735-L24P4S-A1        db_mac_source=snmp_l2mam
+15:54:10   PROGRESS [2805] 20/20 valid=20
+15:54:10 DONE   [2805] valid=20/20 p95=3.652s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:54:10 START [2807]  43 S5735-L24P4S-A1        db_mac_source=snmp_l2mam
+15:54:17   PROGRESS [2806] 5/20 valid=5
+15:54:26   PROGRESS [2807] 5/20 valid=5
+15:54:34   PROGRESS [2806] 10/20 valid=10
+15:54:43   PROGRESS [2807] 10/20 valid=10
+15:54:51   PROGRESS [2806] 15/20 valid=15
+15:55:01   PROGRESS [2807] 15/20 valid=15
+15:55:08   PROGRESS [2806] 20/20 valid=20
+15:55:08 DONE   [2806] valid=20/20 p95=3.613s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:55:08 START [2808]  44 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:55:18   PROGRESS [2807] 20/20 valid=20
+15:55:18 DONE   [2807] valid=20/20 p95=3.604s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+15:55:18 START [2809]  45 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:55:25   PROGRESS [2808] 5/20 valid=5
+15:55:35   PROGRESS [2809] 5/20 valid=5
+15:55:42   PROGRESS [2808] 10/20 valid=10
+15:55:51   PROGRESS [2809] 10/20 valid=10
+15:55:58   PROGRESS [2808] 15/20 valid=15
+15:56:08   PROGRESS [2809] 15/20 valid=15
+15:56:15   PROGRESS [2808] 20/20 valid=20
+15:56:15 DONE   [2808] valid=20/20 p95=3.707s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:56:15 START [2810]  46 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:56:25   PROGRESS [2809] 20/20 valid=20
+15:56:25 DONE   [2809] valid=20/20 p95=4.11s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:56:25 START [2811]  47 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:56:33   PROGRESS [2810] 5/20 valid=5
+15:56:43   PROGRESS [2811] 5/20 valid=5
+15:56:49   PROGRESS [2810] 10/20 valid=10
+15:56:59   PROGRESS [2811] 10/20 valid=10
+15:57:07   PROGRESS [2810] 15/20 valid=15
+15:57:16   PROGRESS [2811] 15/20 valid=15
+15:57:24   PROGRESS [2810] 20/20 valid=20
+15:57:24 DONE   [2810] valid=20/20 p95=3.671s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:57:24 START [2812]  49 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:57:32   PROGRESS [2811] 20/20 valid=20
+15:57:32 DONE   [2811] valid=20/20 p95=3.673s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:57:32 START [2813]  61 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:57:41   PROGRESS [2812] 5/20 valid=5
+15:57:48   PROGRESS [2813] 5/20 valid=5
+15:57:58   PROGRESS [2812] 10/20 valid=10
+15:58:03   PROGRESS [2813] 10/20 valid=10
+15:58:15   PROGRESS [2812] 15/20 valid=15
+15:58:19   PROGRESS [2813] 15/20 valid=15
+15:58:33   PROGRESS [2812] 20/20 valid=20
+15:58:33 DONE   [2812] valid=20/20 p95=4.072s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:58:33 START [2814]  62 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:58:34   PROGRESS [2813] 20/20 valid=20
+15:58:34 DONE   [2813] valid=20/20 p95=3.692s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:58:34 START [2815]  63 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:58:50   PROGRESS [2814] 5/20 valid=5
+15:58:51   PROGRESS [2815] 5/20 valid=5
+15:59:05   PROGRESS [2814] 10/20 valid=10
+15:59:06   PROGRESS [2815] 10/20 valid=10
+15:59:22   PROGRESS [2814] 15/20 valid=15
+15:59:22   PROGRESS [2815] 15/20 valid=15
+15:59:38   PROGRESS [2815] 20/20 valid=20
+15:59:38 DONE   [2815] valid=20/20 p95=3.408s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:59:38 START [2816]  64 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:59:39   PROGRESS [2814] 20/20 valid=20
+15:59:39 DONE   [2814] valid=20/20 p95=3.814s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+15:59:39 START [2817]  65 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:59:55   PROGRESS [2817] 5/20 valid=5
+15:59:56   PROGRESS [2816] 5/20 valid=5
+16:00:12   PROGRESS [2817] 10/20 valid=10
+16:00:13   PROGRESS [2816] 10/20 valid=10
+16:00:29   PROGRESS [2817] 15/20 valid=15
+16:00:30   PROGRESS [2816] 15/20 valid=15
+16:00:47   PROGRESS [2817] 20/20 valid=20
+16:00:47 DONE   [2817] valid=20/20 p95=4.015s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:00:47 START [2818]  66 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:00:48   PROGRESS [2816] 20/20 valid=20
+16:00:48 DONE   [2816] valid=20/20 p95=4.039s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:00:48 START [2819]  67 S5735S-L48P4S-A1       db_mac_source=snmp_l2mam
+16:01:03   PROGRESS [2818] 5/20 valid=5
+16:01:14   PROGRESS [2819] 5/20 valid=5
+16:01:18   PROGRESS [2818] 10/20 valid=10
+16:01:34   PROGRESS [2818] 15/20 valid=15
+16:01:40   PROGRESS [2819] 10/20 valid=10
+16:01:49   PROGRESS [2818] 20/20 valid=20
+16:01:49 DONE   [2818] valid=20/20 p95=3.607s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:01:49 START [2820]  68 S5735S-L48P4S-A1       db_mac_source=snmp_l2mam
+16:02:05   PROGRESS [2819] 15/20 valid=15
+16:02:14   PROGRESS [2820] 5/20 valid=5
+16:02:30   PROGRESS [2819] 20/20 valid=20
+16:02:30 DONE   [2819] valid=20/20 p95=5.545s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:02:30 START [2821]  69 S5735S-L48P4S-A1       db_mac_source=snmp_l2mam
+16:02:41   PROGRESS [2820] 10/20 valid=10
+16:02:54   PROGRESS [2821] 5/20 valid=5
+16:03:06   PROGRESS [2820] 15/20 valid=15
+16:03:17   PROGRESS [2821] 10/20 valid=10
+16:03:32   PROGRESS [2820] 20/20 valid=20
+16:03:32 DONE   [2820] valid=20/20 p95=5.569s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:03:32 START [2822]  70 S5735S-L48P4S-A1       db_mac_source=snmp_l2mam
+16:03:42   PROGRESS [2821] 15/20 valid=15
+16:03:57   PROGRESS [2822] 5/20 valid=5
+16:04:06   PROGRESS [2821] 20/20 valid=20
+16:04:06 DONE   [2821] valid=20/20 p95=5.153s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:04:06 START [2823]  71 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:04:21   PROGRESS [2823] 5/20 valid=5
+16:04:22   PROGRESS [2822] 10/20 valid=10
+16:04:37   PROGRESS [2823] 10/20 valid=10
+16:04:49   PROGRESS [2822] 15/20 valid=15
+16:04:52   PROGRESS [2823] 15/20 valid=15
+16:05:08   PROGRESS [2823] 20/20 valid=20
+16:05:08 DONE   [2823] valid=20/20 p95=3.378s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:05:08 START [2824]  73 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:05:15   PROGRESS [2822] 20/20 valid=20
+16:05:15 DONE   [2822] valid=20/20 p95=5.573s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:05:15 START [2825]  74 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:05:16 DONE   [2797] valid=0/20 p95=-s tier=None measured=None abandoned=False
+16:05:16 START [2826]  75 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:05:25   PROGRESS [2824] 5/20 valid=5
+16:05:29   PROGRESS [2825] 5/20 valid=5
+16:05:34   PROGRESS [2826] 5/20 valid=5
+16:05:43   PROGRESS [2824] 10/20 valid=10
+16:05:43   PROGRESS [2825] 10/20 valid=10
+16:05:53   PROGRESS [2826] 10/20 valid=10
+16:05:57   PROGRESS [2825] 15/20 valid=15
+16:06:02   PROGRESS [2824] 15/20 valid=15
+16:06:11   PROGRESS [2826] 15/20 valid=15
+16:06:11   PROGRESS [2825] 20/20 valid=20
+16:06:11 DONE   [2825] valid=20/20 p95=3.082s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:06:11 START [2873] 173 S5735-L48T4S-A1        db_mac_source=snmp_l2mam
+16:06:20   PROGRESS [2824] 20/20 valid=20
+16:06:20 DONE   [2824] valid=20/20 p95=4.125s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:06:20 START [2874] 174 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:06:27   PROGRESS [2826] 20/20 valid=20
+16:06:27 DONE   [2826] valid=20/20 p95=3.913s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:06:27 START [2875] 175 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:07:37   PROGRESS [2874] 5/20 valid=4
+16:07:43   PROGRESS [2873] 5/20 valid=5
+16:08:28   PROGRESS [2875] 10/20 valid=9
+16:08:56   PROGRESS [2874] 10/20 valid=7
+16:09:40   PROGRESS [2873] 15/20 valid=13
+16:09:58   PROGRESS [2874] 15/20 valid=12
+16:10:15   PROGRESS [2875] 15/20 valid=14
+16:11:06   PROGRESS [2873] 20/20 valid=17
+16:11:06 DONE   [2873] valid=17/20 p95=34.964s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:11:06 START [2876] 176 S5700S-28P-LI-AC       db_mac_source=snmp_l2mam
+16:11:18   PROGRESS [2874] 20/20 valid=17
+16:11:18 DONE   [2874] valid=17/20 p95=33.285s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:11:18 START [2877] 177 S5735S-L24P4S-A2       db_mac_source=snmp
+16:11:48   PROGRESS [2875] 20/20 valid=18
+16:11:48 DONE   [2875] valid=18/20 p95=44.237s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:11:48 START [2878] 179 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:12:07   PROGRESS [2877] 5/20 valid=5
+16:12:39   PROGRESS [2876] 5/20 valid=4
+16:13:03   PROGRESS [2878] 5/20 valid=5
+16:13:34   PROGRESS [2877] 10/20 valid=9
+16:14:13   PROGRESS [2876] 10/20 valid=9
+16:14:18   PROGRESS [2878] 10/20 valid=9
+16:14:48   PROGRESS [2877] 15/20 valid=13
+16:15:12   PROGRESS [2878] 15/20 valid=14
+16:15:19   PROGRESS [2876] 15/20 valid=14
+16:16:13   PROGRESS [2877] 20/20 valid=18
+16:16:13 DONE   [2877] valid=18/20 p95=25.117s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:16:13 START [2879] 180 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:16:27   PROGRESS [2878] 20/20 valid=19
+16:16:27 DONE   [2878] valid=19/20 p95=24.739s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:16:27 START [2880] 181 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:16:37 DONE   [2876] valid=17/20 p95=28.279s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+16:16:37 START [2881] 182 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:17:25   PROGRESS [2879] 5/20 valid=5
+16:17:33   PROGRESS [2880] 5/20 valid=5
+16:18:16   PROGRESS [2881] 5/20 valid=4
+16:18:55   PROGRESS [2880] 10/20 valid=10
+16:20:27   PROGRESS [2881] 10/20 valid=7
+16:22:30 DONE   [2879] valid=14/20 p95=29.063s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:22:30 START [2882] 183 S5735S-L24P4S-A2       db_mac_source=snmp
+16:23:06   PROGRESS [2881] 15/20 valid=9
+16:23:13   PROGRESS [2880] 20/20 valid=18
+16:23:13 DONE   [2880] valid=18/20 p95=42.038s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:23:13 START [2883] 184 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:25:30   PROGRESS [2881] 20/20 valid=13
+16:25:30 DONE   [2881] valid=13/20 p95=45.501s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:25:30 START [2884] 185 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:26:15   PROGRESS [2883] 10/20 valid=7
+16:29:38   PROGRESS [2883] 20/20 valid=12
+16:29:38 DONE   [2883] valid=12/20 p95=37.707s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:29:38 START [2885] 186 S5735S-L24P4S-A2       db_mac_source=snmp
+16:31:26 DONE   [2882] valid=9/20 p95=46.52s tier=鈶?BRIDGE 鍏滃簳 measured=snmp abandoned=False
+16:31:26 START [2886] 188 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:31:34   PROGRESS [2884] 15/20 valid=11
+16:33:36   PROGRESS [2884] 20/20 valid=14
+16:33:36 DONE   [2884] valid=14/20 p95=38.195s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:33:36 START [2887] 189 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:33:45   PROGRESS [2886] 5/20 valid=4
+16:33:56   PROGRESS [2885] 10/20 valid=7
+16:36:07   PROGRESS [2887] 5/20 valid=2
+16:36:22   PROGRESS [2885] 15/20 valid=12
+16:37:22   PROGRESS [2887] 10/20 valid=7
+16:38:28   PROGRESS [2886] 20/20 valid=16
+16:38:28 DONE   [2886] valid=16/20 p95=42.334s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:38:28 START [2888] 190 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:38:36 DONE   [2885] valid=14/20 p95=37.809s tier=鈶?BRIDGE 鍏滃簳 measured=snmp abandoned=False
+16:38:36 START [2889] 191 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:40:34   PROGRESS [2888] 5/20 valid=3
+16:42:03   PROGRESS [2889] 5/20 valid=5
+16:42:24   PROGRESS [2887] 20/20 valid=15
+16:42:24 DONE   [2887] valid=15/20 p95=42.694s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:42:24 START [2890] 192 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:42:25   PROGRESS [2888] 10/20 valid=8
+16:44:04   PROGRESS [2890] 5/20 valid=4
+16:44:23   PROGRESS [2888] 15/20 valid=11
+16:44:30   PROGRESS [2889] 10/20 valid=8
+16:45:25   PROGRESS [2888] 20/20 valid=15
+16:45:25 DONE   [2888] valid=15/20 p95=41.949s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:45:25 START [2891] 193 S5735S-L24P4S-A2       db_mac_source=snmp
+16:45:37   PROGRESS [2889] 15/20 valid=13
+16:45:38   PROGRESS [2890] 10/20 valid=9
+16:46:30   PROGRESS [2889] 20/20 valid=18
+16:46:30 DONE   [2889] valid=18/20 p95=51.054s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:46:30 START [2892] 194 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+16:46:54   PROGRESS [2891] 5/20 valid=5
+16:46:58   PROGRESS [2890] 15/20 valid=13
+16:47:34   PROGRESS [2892] 5/20 valid=5
+16:47:55   PROGRESS [2891] 10/20 valid=9
+16:47:57   PROGRESS [2890] 20/20 valid=18
+16:47:57 DONE   [2890] valid=18/20 p95=29.754s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:47:57 START [2893] 219 S5735S-L24T4S-A1       db_mac_source=snmp_l2mam
+16:48:44   PROGRESS [2892] 10/20 valid=9
+16:48:59   PROGRESS [2893] 5/20 valid=5
+16:49:20   PROGRESS [2891] 15/20 valid=13
+16:49:43   PROGRESS [2892] 15/20 valid=14
+16:49:53   PROGRESS [2893] 10/20 valid=6
+16:50:14   PROGRESS [2891] 20/20 valid=18
+16:50:14 DONE   [2891] valid=18/20 p95=29.139s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:50:14 START [2894] 253 S500-32ST4X            db_mac_source=snmp_l2mam
+16:50:41   PROGRESS [2892] 20/20 valid=18
+16:50:41 DONE   [2892] valid=18/20 p95=25.127s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:50:41 START [2895] 254 S5731S-H24T4X-A        db_mac_source=snmp_l2mam
+16:50:54   PROGRESS [2894] 5/20 valid=5
+16:51:14   PROGRESS [2893] 15/20 valid=11
+16:52:10   PROGRESS [2894] 10/20 valid=10
+16:52:54   PROGRESS [2893] 20/20 valid=16
+16:52:54 DONE   [2893] valid=16/20 p95=25.812s tier=鈶?BRIDGE 鍏滃簳 measured=snmp abandoned=False
+16:52:54 START [3172]  27 S5735S-S48T4X-A        db_mac_source=snmp_l2mam
+16:53:01   PROGRESS [3172] 5/20 valid=5
+16:53:08   PROGRESS [3172] 10/20 valid=10
+16:53:10   PROGRESS [2894] 15/20 valid=14
+16:53:15   PROGRESS [3172] 15/20 valid=15
+16:53:23   PROGRESS [3172] 20/20 valid=20
+16:53:23 DONE   [3172] valid=20/20 p95=1.866s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:53:23 START [3173]  62 S5735-L48T4S-A1        db_mac_source=snmp_l2mam
+16:53:36   PROGRESS [2895] 10/20 valid=9
+16:53:38   PROGRESS [3173] 5/20 valid=5
+16:53:53   PROGRESS [3173] 10/20 valid=10
+16:54:08   PROGRESS [3173] 15/20 valid=15
+16:54:22   PROGRESS [3173] 20/20 valid=20
+16:54:22 DONE   [3173] valid=20/20 p95=3.456s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:54:25   PROGRESS [2895] 15/20 valid=14
+16:54:28   PROGRESS [2894] 20/20 valid=19
+16:54:28 DONE   [2894] valid=19/20 p95=30.293s tier=鈶?绉佹湁 56813 measured=snmp_l2mam abandoned=False
+16:55:01   PROGRESS [2895] 20/20 valid=19
+16:55:01 DONE   [2895] valid=19/20 p95=36.667s tier=鈶?绉佹湁 2011 measured=snmp_l2mam abandoned=False
+
+========================================================================================
+A4 瀹屾垚锛氬閽?77.6 鍒嗛挓锛屾湁鏁堟牱鏈殑璁惧 76 / 77
+========================================================================================
+
+id     鏈    鍨嬪彿                        n     涓綅    P95     鏈€澶ч樁姊?           瀹炴祴鏉ユ簮          搴撳唴
+------------------------------------------------------------------------------------------------------------
+2889   191   S5735S-L24P4S-A2         18  16.05  51.05  51.05鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2882   183   S5735S-L24P4S-A2          9  28.87  46.52  46.52鈶?BRIDGE 鍏滃簳   snmp          snmp
+2881   182   S5735S-L24P4S-A2         13  25.44  45.50  45.50鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2875   175   S5735S-L24P4S-A2         18  12.16  44.24  44.24鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2887   189   S5735S-L24P4S-A2         15  24.34  42.69  42.69鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2886   188   S5735S-L24P4S-A2         16  17.89  42.33  42.33鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2880   181   S5735S-L24P4S-A2         18  20.07  42.04  42.04鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2888   190   S5735S-L24P4S-A2         15  20.14  41.95  41.95鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2884   185   S5735S-L24P4S-A2         14  22.46  38.20  38.20鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2885   186   S5735S-L24P4S-A2         14  28.69  37.81  37.81鈶?BRIDGE 鍏滃簳   snmp          snmp
+2883   184   S5735S-L24P4S-A2         12  15.76  37.71  37.71鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2895   254   S5731S-H24T4X-A          19  10.57  36.67  36.67鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+2873   173   S5735-L48T4S-A1          17  13.07  34.96  34.96鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2874   174   S5735S-L24P4S-A2         17  11.94  33.28  33.28鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2894   253   S500-32ST4X              19  12.39  30.29  30.29鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2890   192   S5735S-L24P4S-A2         18  16.16  29.75  29.75鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2891   193   S5735S-L24P4S-A2         18  13.88  29.14  29.14鈶?绉佹湁 56813    snmp_l2mam    snmp
+2879   180   S5735S-L24P4S-A2         14  18.20  29.06  29.06鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+407    187   Huawei YunShan OS        20  11.67  28.28  31.60鈶?BRIDGE 鍏滃簳   snmp          snmp_l2mam
+2876   176   S5700S-28P-LI-AC         17  15.16  28.28  28.28鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+2893   219   S5735S-L24T4S-A1         16  16.25  25.81  25.81鈶?BRIDGE 鍏滃簳   snmp          snmp_l2mam
+2892   194   S5735S-L24P4S-A2         18  11.40  25.13  25.13鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2877   177   S5735S-L24P4S-A2         18  11.54  25.12  25.12鈶?绉佹湁 56813    snmp_l2mam    snmp
+2878   179   S5735S-L24P4S-A2         19  12.04  24.74  24.74鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+821    23    S5700S-28P-LI-AC         20  15.95  18.07  18.13鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+319    21    S2700-18TP-EI-AC         20  11.61  12.59  12.97鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+820    22    S2700-18TP-EI-AC         20   9.60  10.62  10.97鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+822    25    S2700-9TP-SI-AC          20   6.96   7.69   7.88鈶?绉佹湁 2011     snmp_l2mam    unknown
+111    26    S5720-52P-LI-AC          20   6.98   7.17   7.17鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+2822   70    S5735S-L48P4S-A1         20   5.26   5.57   5.69鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2820   68    S5735S-L48P4S-A1         20   5.05   5.57   6.18鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2819   67    S5735S-L48P4S-A1         20   5.04   5.54   5.59鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2821   69    S5735S-L48P4S-A1         20   4.80   5.15   5.24鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2799   53    S5735S-L24P4S-A2         20   3.31   4.16   4.28鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2824   73    S5735S-L24P4S-A2         20   3.66   4.12   4.16鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2809   45    S5735S-L24P4S-A2         20   3.29   4.11   4.16鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2812   49    S5735S-L24P4S-A2         20   3.42   4.07   4.12鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2816   64    S5735S-L24P4S-A2         20   3.37   4.04   4.21鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2817   65    S5735S-L24P4S-A2         20   3.29   4.01   4.58鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2803   58    S5735S-L24P4S-A2         20   3.24   3.98   4.42鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2612   50    S5735S-L24P4S-A2         20   3.40   3.95   3.96鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2826   75    S5735S-L24P4S-A2         20   3.57   3.91   4.17鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+362    10    S5735-L48T4S-A1          20   3.59   3.89   4.05鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+852    36    S5720S-28P-LI-AC         20   3.33   3.86   3.96鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+2814   62    S5735S-L24P4S-A2         20   3.21   3.81   4.33鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2798   52    S5735S-L24P4S-A2         20   3.35   3.79   4.02鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+882    40    S5735-L24P4S-A1          20   3.44   3.79   3.89鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+2801   55    S5735S-L24P4S-A2         20   3.30   3.75   3.89鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2804   59    S5735S-L24P4S-A2         20   3.30   3.75   3.78鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+320    12    S5735S-S24T4X-XA         20   3.26   3.75   3.87鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2808   44    S5735S-L24P4S-A2         20   3.31   3.71   3.95鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2813   61    S5735S-L24P4S-A2         20   3.04   3.69   3.79鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2811   47    S5735S-L24P4S-A2         20   3.31   3.67   3.73鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2810   46    S5735S-L24P4S-A2         20   3.35   3.67   3.87鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2805   60    S5735S-L24P4S-A2         20   2.96   3.65   3.71鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2800   54    S5735S-L24P4S-A2         20   3.12   3.63   3.89鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2806   41    S5735-L24P4S-A1          20   3.46   3.61   3.72鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+2818   66    S5735S-L24P4S-A2         20   3.06   3.61   3.78鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2807   43    S5735-L24P4S-A1          20   3.40   3.60   3.61鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+850    34    S5720S-28P-LI-AC         20   2.95   3.48   3.73鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+405    38    S5720S-28P-LI-AC         20   2.97   3.48   3.80鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+3173   62    S5735-L48T4S-A1          20   2.91   3.46   3.67鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2802   56    S5735S-L24P4S-A2         20   3.07   3.43   4.07鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2815   63    S5735S-L24P4S-A2         20   3.21   3.41   3.73鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+2823   71    S5735S-L24P4S-A2         20   3.07   3.38   3.57鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+340    42    S5735-L24P4S-A1          20   3.23   3.33   3.39鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+849    33    S5720S-28P-LI-AC         20   2.63   3.28   3.35鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+853    37    S5735S-L24P4S-A          20   2.93   3.15   3.31鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+851    35    S5735S-L24P4S-A          20   3.02   3.11   3.12鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+2825   74    S5735S-L24P4S-A2         20   2.76   3.08   3.18鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+881    39    S5735S-L24P4S-A          20   2.90   2.96   2.98鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+848    32    S5720S-28P-LI-AC         20   1.83   2.42   2.44鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+818    2     S12700E-4 assembly cha   20   1.75   2.06   2.15鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+3172   27    S5735S-S48T4X-A          20   1.37   1.87   2.12鈶?绉佹湁 56813    snmp_l2mam    snmp_l2mam
+819    26    S6730-H48X6C             20   1.55   1.84   1.89鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+406    254   S6730-H48X6C             20   1.66   1.84   2.04鈶?绉佹湁 2011     snmp_l2mam    snmp_l2mam
+2797   51    S5735S-L24P4S-A2          0      -      -      --             -             unknown
+
+鍏ㄧ綉閫愬彴 P95 鐨勫垎甯冿紙n=76 鍙帮級锛?
+  鏈€灏?1.84s   涓綅 4.03s   鏈€澶?51.05s
+  鍏ㄧ綉鏈€澶у崟鍙?P95 = 51.05s锛埪?.5 鍙栦繚瀹堝€兼椂鐪嬭繖涓級
+
+閫愬垪鍒嗛」鑰楁椂锛堝悇鍙?20 杞殑鍒楀潎鍊硷紝鍐嶅鍏ㄧ綉鍙栦腑浣嶏級锛?
+  鈶?BRIDGE 鍏滃簳        涓綅  3.867s   鏈€澶?12.256s   锛?1 鍙帮級
+  鈶?绉佹湁 56813         涓綅  1.406s   鏈€澶? 8.247s   锛?6 鍙帮級
+  ARP                涓綅  0.973s   鏈€澶? 3.746s   锛?6 鍙帮級
+  鈶?绉佹湁 2011          涓綅  0.599s   鏈€澶? 8.198s   锛?6 鍙帮級
+  LLDP 閭诲眳            涓綅  0.291s   鏈€澶? 3.607s   锛?6 鍙帮級
+  鎺ュ彛鍚?ifName         涓綅  0.291s   鏈€澶? 2.721s   锛?6 鍙帮級
+  鎺ュ彛鐘舵€?ifOperStatus  涓綅  0.284s   鏈€澶? 2.176s   锛?6 鍙帮級
+  绔彛 PVID            涓綅  0.271s   鏈€澶? 3.377s   锛?6 鍙帮級
+  鈶?Q-BRIDGE         涓綅  0.201s   鏈€澶? 5.546s   锛?6 鍙帮級
+
+闃舵鍛戒腑锛歿'鈶?绉佹湁 2011': 22, '鈶?绉佹湁 56813': 50, '鈶?BRIDGE 鍏滃簳': 4}
+瀹炴祴 mac_source锛歿'snmp_l2mam': 72, 'snmp': 4}
+
+搴撳唴 mac_source 涓庡疄娴嬩笉绗︾殑锛? 鍙?[407, 822, 2877, 2891, 2893]锛堝壇浜х墿锛屼笉鍐欏簱锛屼氦浜у搧渚ф壒閲忛噸鎺㈠埛鏂帮級
+LLDP 閫氶亾鏈夊け璐ヨ疆娆＄殑锛?3 鍙?[(407, 1), (2873, 1), (2879, 1), (2880, 2), (2881, 2), (2884, 1), (2885, 1), (2886, 3), (2887, 3), (2888, 2), (2892, 1), (2893, 1), (2895, 1)]锛堜笉浣滃簾鏁磋疆锛屄?5.5锛?
+绋虫€佸垪琛屾暟鏈夋尝鍔ㄧ殑锛氭棤
+16:55:01 鏄庣粏宸茶惤 2026-10-14-a-class-test-plan/a4_fleet_p95.json

@@ -1,0 +1,25 @@
+{
+ "verdict": "SET_不可用（VACM 授权限制：认证通过但该视图不允许写）",
+ "ifindex": null,
+ "ifname": null,
+ "base_admin": "1",
+ "admin_final": "1",
+ "oper_final": "2",
+ "recovered": true,
+ "steps": [
+  {
+   "step": "baseline",
+   "admin": "1",
+   "oper": "2"
+  },
+  {
+   "step": "set_down",
+   "ok": false,
+   "kind": "status_error",
+   "detail": "authorizationError",
+   "error_status": 16,
+   "oid": "1.3.6.1.2.1.2.2.1.7.11",
+   "value": 2
+  }
+ ]
+}

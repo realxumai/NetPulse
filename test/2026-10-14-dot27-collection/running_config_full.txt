@@ -1,0 +1,275 @@
+!Software Version V200R022C00SPC500
+#
+sysname test
+#
+vlan batch 177 241 321
+#
+undo authentication unified-mode
+#
+telnet server enable
+telnet server-source all-interface
+#
+clock timezone BJ add 08:00:00
+#
+radius-server template default
+radius-server template rd1
+ radius-server shared-key cipher %^%#Vms\$"Ha_9'ndv4-v5^A%i0o!^|g&O+:d-F+JseH%^%#
+ radius-server authentication 10.119.0.42 1812 weight 80
+ radius-server accounting 10.119.0.42 1813 weight 80
+#
+pki realm default
+ certificate-check none
+#
+aaa
+ authentication-scheme abc
+  authentication-mode radius
+ authentication-scheme default
+  authentication-mode local
+ authentication-scheme radius
+  authentication-mode radius
+ authorization-scheme default
+  authorization-mode local
+ accounting-scheme default
+  accounting-mode none
+ local-aaa-user password policy administrator
+  password history record number 0
+  password expire 0
+ domain changqu
+  authentication-scheme abc
+  accounting-scheme default
+  radius-server rd1
+ domain default
+  authentication-scheme radius
+  accounting-scheme default
+  radius-server default
+ domain default_admin
+  authentication-scheme default
+  accounting-scheme default
+ local-user admin password irreversible-cipher $1c$~kCyBv%[V,$UKmt,2mdz7N,HENA$WOMf<\bNi!t_!r07(Nrg!A'$
+ local-user admin privilege level 3
+ local-user admin service-type telnet terminal ssh http
+#
+interface Vlanif241
+ ip address 192.127.241.27 255.255.255.0
+#
+interface MEth0/0/1
+ shutdown
+ ip address 192.168.1.253 255.255.255.0
+#
+interface GigabitEthernet0/0/1
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/2
+ port link-type access
+ port default vlan 13
+#
+interface GigabitEthernet0/0/3
+ port link-type access
+ port default vlan 13
+#
+interface GigabitEthernet0/0/4
+ port link-type access
+ port default vlan 13
+#
+interface GigabitEthernet0/0/5
+ port link-type access
+ port default vlan 13
+#
+interface GigabitEthernet0/0/6
+ port link-type access
+ port default vlan 13
+#
+interface GigabitEthernet0/0/7
+ shutdown
+#
+interface GigabitEthernet0/0/8
+ shutdown
+#
+interface GigabitEthernet0/0/9
+ shutdown
+#
+interface GigabitEthernet0/0/10
+ shutdown
+#
+interface GigabitEthernet0/0/11
+ shutdown
+#
+interface GigabitEthernet0/0/12
+ shutdown
+#
+interface GigabitEthernet0/0/13
+ shutdown
+#
+interface GigabitEthernet0/0/14
+ shutdown
+#
+interface GigabitEthernet0/0/15
+ shutdown
+#
+interface GigabitEthernet0/0/16
+ shutdown
+#
+interface GigabitEthernet0/0/17
+ shutdown
+#
+interface GigabitEthernet0/0/18
+ shutdown
+#
+interface GigabitEthernet0/0/19
+ shutdown
+#
+interface GigabitEthernet0/0/20
+ shutdown
+#
+interface GigabitEthernet0/0/21
+ shutdown
+#
+interface GigabitEthernet0/0/22
+ shutdown
+#
+interface GigabitEthernet0/0/23
+ shutdown
+#
+interface GigabitEthernet0/0/24
+ shutdown
+#
+interface GigabitEthernet0/0/25
+ shutdown
+#
+interface GigabitEthernet0/0/26
+ shutdown
+#
+interface GigabitEthernet0/0/27
+ shutdown
+#
+interface GigabitEthernet0/0/28
+ shutdown
+#
+interface GigabitEthernet0/0/29
+ shutdown
+#
+interface GigabitEthernet0/0/30
+ shutdown
+#
+interface GigabitEthernet0/0/31
+ shutdown
+#
+interface GigabitEthernet0/0/32
+ shutdown
+#
+interface GigabitEthernet0/0/33
+ shutdown
+#
+interface GigabitEthernet0/0/34
+ shutdown
+#
+interface GigabitEthernet0/0/35
+ shutdown
+#
+interface GigabitEthernet0/0/36
+ shutdown
+#
+interface GigabitEthernet0/0/37
+ shutdown
+#
+interface GigabitEthernet0/0/38
+ shutdown
+#
+interface GigabitEthernet0/0/39
+ shutdown
+#
+interface GigabitEthernet0/0/40
+ shutdown
+#
+interface GigabitEthernet0/0/41
+ shutdown
+#
+interface GigabitEthernet0/0/42
+ shutdown
+#
+interface GigabitEthernet0/0/43
+ shutdown
+#
+interface GigabitEthernet0/0/44
+ shutdown
+#
+interface GigabitEthernet0/0/45
+ shutdown
+#
+interface GigabitEthernet0/0/46
+ shutdown
+#
+interface GigabitEthernet0/0/47
+ description to_91.60_Port22
+ port link-type trunk
+ undo port trunk allow-pass vlan 1
+ port trunk allow-pass vlan 13 81 91
+#
+interface GigabitEthernet0/0/48
+ description uplink-trunk-to-26
+ port link-type trunk
+ undo port trunk allow-pass vlan 1
+ port trunk allow-pass vlan 177 241 321
+#
+interface XGigabitEthernet0/0/1
+ shutdown
+#
+interface XGigabitEthernet0/0/2
+ shutdown
+#
+interface XGigabitEthernet0/0/3
+ shutdown
+#
+interface XGigabitEthernet0/0/4
+ shutdown
+#
+interface NULL0
+#
+undo icmp name timestamp-request receive
+#
+ip route-static 0.0.0.0 0.0.0.0 10.119.91.126
+ip route-static 0.0.0.0 0.0.0.0 192.127.241.254
+#
+snmp-agent
+snmp-agent local-engineid 8000DDED033CC786D87450
+snmp-agent sys-info version v3
+snmp-agent group v3 nms01 privacy read-view HWview
+snmp-agent mib-view included HWview internet
+snmp-agent mib-view included HWview lldpRemEntry
+snmp-agent usm-user v3 u1
+snmp-agent usm-user v3 u1 group nms01
+snmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#
+snmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#
+snmp-agent protocol source-status all-interface
+undo snmp-agent protocol source-status ipv6 all-interface
+#
+stelnet server enable
+ssh user admin
+ssh user admin authentication-type password
+ssh user admin service-type all
+ssh server-source all-interface
+ssh server cipher aes256_ctr aes128_ctr
+ssh server hmac sha2_256
+ssh server key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256
+ssh client cipher aes256_ctr aes128_ctr
+ssh client hmac sha2_256
+ssh client key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256
+ssh server dh-exchange min-len 2048
+ssh server publickey rsa_sha2_512 rsa_sha2_256
+#
+user-interface con 0
+ authentication-mode aaa
+user-interface vty 0 4
+ acl 2000 inbound
+ authentication-mode aaa
+ user privilege level 3
+ idle-timeout 3 0
+ protocol inbound all
+user-interface vty 16 20
+#
+ops
+#
+remote-unit
+#
+return

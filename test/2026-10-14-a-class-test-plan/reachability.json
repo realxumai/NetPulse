@@ -1,0 +1,274 @@
+{
+ "targets": [
+  320,
+  362,
+  111,
+  319,
+  406,
+  407
+ ],
+ "concurrency": 4,
+ "wall_seconds": 10.75,
+ "meta": {
+  "320": {
+   "name": "241.12|17#_SBJ_HJ",
+   "model": "S5735S-S24T4X-XA",
+   "db_mac_source": "snmp_l2mam",
+   "db_firmware": "V200R021C01SPC200",
+   "ip_last_octet": "12"
+  },
+  "362": {
+   "name": "8.10|Security",
+   "model": "S5735-L48T4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "db_firmware": "V200R021C00SPC100",
+   "ip_last_octet": "10"
+  },
+  "111": {
+   "name": "241.26|4#3F_ICN",
+   "model": "S5720-52P-LI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "db_firmware": "V200R010C00SPC600",
+   "ip_last_octet": "26"
+  },
+  "319": {
+   "name": "241.21|4#1F_LT",
+   "model": "S2700-18TP-EI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "db_firmware": "V100R006C05",
+   "ip_last_octet": "21"
+  },
+  "406": {
+   "name": "241.254|10-1#HJ",
+   "model": "S6730-H48X6C",
+   "db_mac_source": "snmp_l2mam",
+   "db_firmware": "V200R022C00SPC500",
+   "ip_last_octet": "254"
+  },
+  "407": {
+   "name": "241.187|XH303#ZL",
+   "model": "Huawei YunShan OS",
+   "db_mac_source": "snmp_l2mam",
+   "db_firmware": "V600R023C00SPC500",
+   "ip_last_octet": "187"
+  }
+ },
+ "results": {
+  "320": {
+   "reachable": true,
+   "sys_object_id": "1.3.6.1.4.1.56813.2.23.1006",
+   "enterprise_id": "56813",
+   "sysdescr": "S5735S-S24T4X-XA FutureMatrix Versatile Routing Platform Software   VRP (R) software,Versi",
+   "mac_qbridge": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_2011": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_56813": {
+    "rows": 305,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_dot1d": {
+    "rows": 304,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "map_dot1d": {
+    "rows": 28,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "lldp": {
+    "rows": 5,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   }
+  },
+  "362": {
+   "reachable": true,
+   "sys_object_id": "1.3.6.1.4.1.56813.2.23.891",
+   "enterprise_id": "56813",
+   "sysdescr": "S5735-L48T4S-A1 FutureMatrix Versatile Routing Platform Software   VRP (R) software,Versio",
+   "mac_qbridge": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_2011": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_56813": {
+    "rows": 8,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_dot1d": {
+    "rows": 8,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "map_dot1d": {
+    "rows": 52,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "lldp": {
+    "rows": 1,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   }
+  },
+  "111": {
+   "reachable": true,
+   "sys_object_id": "1.3.6.1.4.1.2011.2.23.425",
+   "enterprise_id": "2011",
+   "sysdescr": "S5720-52P-LI-AC  Huawei Versatile Routing Platform Software   VRP (R) software,Version 5.1",
+   "mac_qbridge": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_2011": {
+    "rows": 356,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_56813": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_dot1d": {
+    "rows": 355,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "map_dot1d": {
+    "rows": 52,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "lldp": {
+    "rows": 4,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   }
+  },
+  "319": {
+   "reachable": true,
+   "sys_object_id": "1.3.6.1.4.1.2011.2.23.116",
+   "enterprise_id": "2011",
+   "sysdescr": "S2700-18TP-EI-AC  Huawei Versatile Routing Platform Software   VRP (R) software,Version 5.",
+   "mac_qbridge": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_2011": {
+    "rows": 360,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_56813": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_dot1d": {
+    "rows": 359,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "map_dot1d": {
+    "rows": 18,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "lldp": {
+    "rows": 1,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   }
+  },
+  "406": {
+   "reachable": true,
+   "sys_object_id": "1.3.6.1.4.1.2011.2.23.665",
+   "enterprise_id": "2011",
+   "sysdescr": "S6730-H48X6C  Huawei Versatile Routing Platform Software   VRP (R) software,Version 5.170 ",
+   "mac_qbridge": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_2011": {
+    "rows": 385,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_56813": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_dot1d": {
+    "rows": 385,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "map_dot1d": {
+    "rows": 51,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "lldp": {
+    "rows": 8,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   }
+  },
+  "407": {
+   "reachable": true,
+   "sys_object_id": "1.3.6.1.4.1.2011.2.23.1265",
+   "enterprise_id": "2011",
+   "sysdescr": "Huawei YunShan OS  Version 1.23.0.1 (S310 V600R023C00SPC500)  Copyright (C) 2021-2023 Huaw",
+   "mac_qbridge": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_2011": {
+    "rows": 217,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_private_56813": {
+    "rows": 0,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "mac_dot1d": {
+    "rows": 217,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "map_dot1d": {
+    "rows": 28,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   },
+   "lldp": {
+    "rows": 8,
+    "completed": true,
+    "stop_reason": "end_of_column"
+   }
+  }
+ }
+}

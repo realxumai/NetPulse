@@ -1,0 +1,69 @@
+PHY: Physical
+*down: administratively down
+#down: LBDT down
+-down: link flap down
+(l): loopback
+(s): spoofing
+(E): E-Trunk down
+(b): BFD down
+(e): ETHOAM down
+(dl): DLDP down
+(lb): LBDT block
+(o): Observe-port forwarding down
+InUti/OutUti: input utility/output utility
+Interface                   PHY   Protocol  InUti OutUti   inErrors  outErrors
+GigabitEthernet0/0/1        up    up           0%     0%          0          0
+GigabitEthernet0/0/2        down  down         0%     0%          0          0
+GigabitEthernet0/0/3        down  down         0%     0%          0          0
+GigabitEthernet0/0/4        down  down         0%     0%          0          0
+GigabitEthernet0/0/5        down  down         0%     0%          0          0
+GigabitEthernet0/0/6        down  down         0%     0%          0          0
+GigabitEthernet0/0/7        *down down         0%     0%          0          0
+GigabitEthernet0/0/8        *down down         0%     0%          0          0
+GigabitEthernet0/0/9        *down down         0%     0%          0          0
+GigabitEthernet0/0/10       *down down         0%     0%          0          0
+GigabitEthernet0/0/11       *down down         0%     0%          0          0
+GigabitEthernet0/0/12       *down down         0%     0%          0          0
+GigabitEthernet0/0/13       *down down         0%     0%          0          0
+GigabitEthernet0/0/14       *down down         0%     0%          0          0
+GigabitEthernet0/0/15       *down down         0%     0%          0          0
+GigabitEthernet0/0/16       *down down         0%     0%          0          0
+GigabitEthernet0/0/17       *down down         0%     0%          0          0
+GigabitEthernet0/0/18       *down down         0%     0%          0          0
+GigabitEthernet0/0/19       *down down         0%     0%          0          0
+GigabitEthernet0/0/20       *down down         0%     0%          0          0
+GigabitEthernet0/0/21       *down down         0%     0%          0          0
+GigabitEthernet0/0/22       *down down         0%     0%          0          0
+GigabitEthernet0/0/23       *down down         0%     0%          0          0
+GigabitEthernet0/0/24       *down down         0%     0%          0          0
+GigabitEthernet0/0/25       *down down         0%     0%          0          0
+GigabitEthernet0/0/26       *down down         0%     0%          0          0
+GigabitEthernet0/0/27       *down down         0%     0%          0          0
+GigabitEthernet0/0/28       *down down         0%     0%          0          0
+GigabitEthernet0/0/29       *down down         0%     0%          0          0
+GigabitEthernet0/0/30       *down down         0%     0%          0          0
+GigabitEthernet0/0/31       *down down         0%     0%          0          0
+GigabitEthernet0/0/32       *down down         0%     0%          0          0
+GigabitEthernet0/0/33       *down down         0%     0%          0          0
+GigabitEthernet0/0/34       *down down         0%     0%          0          0
+GigabitEthernet0/0/35       *down down         0%     0%          0          0
+GigabitEthernet0/0/36       *down down         0%     0%          0          0
+GigabitEthernet0/0/37       *down down         0%     0%          0          0
+GigabitEthernet0/0/38       *down down         0%     0%          0          0
+GigabitEthernet0/0/39       *down down         0%     0%          0          0
+GigabitEthernet0/0/40       *down down         0%     0%          0          0
+GigabitEthernet0/0/41       *down down         0%     0%          0          0
+GigabitEthernet0/0/42       *down down         0%     0%          0          0
+GigabitEthernet0/0/43       *down down         0%     0%          0          0
+GigabitEthernet0/0/44       *down down         0%     0%          0          0
+GigabitEthernet0/0/45       *down down         0%     0%          0          0
+GigabitEthernet0/0/46       *down down         0%     0%          0          0
+GigabitEthernet0/0/47       down  down         0%     0%          0          0
+GigabitEthernet0/0/48       up    up           0%     0%          0          0
+MEth0/0/1                   *down down         0%     0%          0          0
+NULL0                       up    up(s)        0%     0%          0          0
+Vlanif241                   up    up           --     --          0          0
+XGigabitEthernet0/0/1       *down down         0%     0%          0          0
+XGigabitEthernet0/0/2       *down down         0%     0%          0          0
+XGigabitEthernet0/0/3       *down down         0%     0%          0          0
+XGigabitEthernet0/0/4       *down down         0%     0%          0          0

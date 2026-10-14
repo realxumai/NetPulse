@@ -1,0 +1,38 @@
+{
+ "target": {
+  "ip": "192.127.241.27",
+  "name": "test",
+  "model": "S5735S-S48T4X-A"
+ },
+ "snmp_rows": [
+  "snmp-agent",
+  "snmp-agent local-engineid 8000DDED033CC786D87450",
+  "snmp-agent sys-info version v3",
+  "snmp-agent group v3 nms01 privacy read-view HWview",
+  "snmp-agent mib-view included HWview internet",
+  "snmp-agent mib-view included HWview lldpRemEntry",
+  "snmp-agent usm-user v3 u1",
+  "snmp-agent usm-user v3 u1 group nms01",
+  "snmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#",
+  "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#",
+  "undo snmp-agent trap enable feature-name IFNET",
+  "snmp-agent protocol source-status all-interface",
+  "undo snmp-agent protocol source-status ipv6 all-interface"
+ ],
+ "state": {
+  "version_line": "snmp-agent sys-info version v3",
+  "has_v3": true,
+  "has_v2c": false,
+  "has_v1": false,
+  "community_lines": [],
+  "usm_user_lines": [
+   "snmp-agent usm-user v3 u1",
+   "snmp-agent usm-user v3 u1 group nms01",
+   "snmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#",
+   "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#"
+  ],
+  "group_lines": [
+   "snmp-agent group v3 nms01 privacy read-view HWview"
+  ]
+ }
+}

@@ -1,0 +1,1020 @@
+{
+ "sample_ids": [
+  3172,
+  111,
+  319,
+  320,
+  362,
+  406,
+  407
+ ],
+ "sysnames": {
+  "3172": "test",
+  "111": "241.26|4#3F_ICN",
+  "319": "241.21|4#1F_LT",
+  "320": "241.12|17#_SBJ_HJ",
+  "362": "8.10|Security",
+  "406": "241.254|10-1#HJ",
+  "407": "241.187|XH303#ZL"
+ },
+ "sysname_reference_set": [
+  "241.12|17#_SBJ_HJ",
+  "241.187|XH303#ZL",
+  "241.21|4#1F_LT",
+  "241.254|10-1#HJ",
+  "241.26|4#3F_ICN",
+  "8.10|Security",
+  "test"
+ ],
+ "candidate_oids": {
+  "1": "1.0.8802.1.1.2.1.4.1.1.1",
+  "2": "1.0.8802.1.1.2.1.4.1.1.2",
+  "3": "1.0.8802.1.1.2.1.4.1.1.3",
+  "4": "1.0.8802.1.1.2.1.4.1.1.4",
+  "5": "1.0.8802.1.1.2.1.4.1.1.5",
+  "6": "1.0.8802.1.1.2.1.4.1.1.6",
+  "7": "1.0.8802.1.1.2.1.4.1.1.7",
+  "8": "1.0.8802.1.1.2.1.4.1.1.8",
+  "9": "1.0.8802.1.1.2.1.4.1.1.9"
+ },
+ "standard_guess": {
+  "1": "lldpRemTimeMark",
+  "2": "lldpRemLocalPortNum",
+  "3": "lldpRemIndex",
+  "4": "lldpRemChassisIdSubtype",
+  "5": "lldpRemChassisId",
+  "6": "lldpRemPortIdSubtype",
+  "7": "lldpRemPortId",
+  "8": "lldpRemPortDesc",
+  "9": "lldpRemSysName"
+ },
+ "v7_claimed_portid_col": 4,
+ "column_rows": {
+  "1": 0,
+  "2": 0,
+  "3": 0,
+  "4": 28,
+  "5": 28,
+  "6": 28,
+  "7": 28,
+  "8": 28,
+  "9": 28
+ },
+ "columns_unreachable": [
+  1,
+  2,
+  3
+ ],
+ "localport_col_readable": false,
+ "derived": {
+  "sysname_col": 9,
+  "sysname_hits": 3,
+  "portid_col": 7
+ },
+ "per_switch": {
+  "3172": {
+   "1": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.131
+   },
+   "2": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.128
+   },
+   "3": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.129
+   },
+   "4": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 2,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.0.1.1",
+      "7"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.0.48.1",
+      "4"
+     ]
+    ],
+    "seconds": 0.191
+   },
+   "5": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 2,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.0.1.1",
+      "LAPTOP-TP"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.0.48.1",
+      "Ä¸´Tgp"
+     ]
+    ],
+    "seconds": 0.173
+   },
+   "6": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 2,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.0.1.1",
+      "3"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.0.48.1",
+      "5"
+     ]
+    ],
+    "seconds": 0.172
+   },
+   "7": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 2,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.0.1.1",
+      "\u0000+gÏ$R"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.0.48.1",
+      "GigabitEthernet0/0/8"
+     ]
+    ],
+    "seconds": 0.169
+   },
+   "8": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 2,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.0.1.1",
+      ""
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.0.48.1",
+      "-------------------->xumai-use-for-test"
+     ]
+    ],
+    "seconds": 0.151
+   },
+   "9": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 2,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.0.1.1",
+      ""
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.0.48.1",
+      "241.26|4#3F_ICN"
+     ]
+    ],
+    "seconds": 0.144
+   }
+  },
+  "111": {
+   "1": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.207
+   },
+   "2": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.414
+   },
+   "3": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.21
+   },
+   "4": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 3,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.8413.8.1",
+      "4"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.8413.12.1",
+      "7"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.8413.52.1",
+      "4"
+     ]
+    ],
+    "seconds": 0.8
+   },
+   "5": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 3,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.8413.8.1",
+      "<ÇØtP"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.8413.12.1",
+      "WORKPC"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.8413.52.1",
+      "to& "
+     ]
+    ],
+    "seconds": 0.59
+   },
+   "6": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 3,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.8413.8.1",
+      "5"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.8413.12.1",
+      "3"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.8413.52.1",
+      "5"
+     ]
+    ],
+    "seconds": 0.577
+   },
+   "7": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 3,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.8413.8.1",
+      "GigabitEthernet0/0/48"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.8413.12.1",
+      "`Ï\bj"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.8413.52.1",
+      "XGigabitEthernet0/0/3"
+     ]
+    ],
+    "seconds": 0.59
+   },
+   "8": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 3,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.8413.8.1",
+      "uplink-trunk-to-26"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.8413.12.1",
+      ""
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.8413.52.1",
+      "to_241.26|4#3F_ICN@GE0/0/52"
+     ]
+    ],
+    "seconds": 0.821
+   },
+   "9": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 3,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.8413.8.1",
+      "test"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.8413.12.1",
+      ""
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.8413.52.1",
+      "241.254|10-1#HJ"
+     ]
+    ],
+    "seconds": 0.629
+   }
+  },
+  "319": {
+   "1": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 1.491
+   },
+   "2": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.42
+   },
+   "3": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.36
+   },
+   "4": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.1625.18.1",
+      "4"
+     ]
+    ],
+    "seconds": 0.932
+   },
+   "5": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.1625.18.1",
+      "<Ç¨|"
+     ]
+    ],
+    "seconds": 0.735
+   },
+   "6": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.1625.18.1",
+      "5"
+     ]
+    ],
+    "seconds": 1.337
+   },
+   "7": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.1625.18.1",
+      "GigabitEthernet0/0/52"
+     ]
+    ],
+    "seconds": 1.615
+   },
+   "8": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.1625.18.1",
+      "to_241.21|4#1F_LT@GE0/0/52"
+     ]
+    ],
+    "seconds": 1.181
+   },
+   "9": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.1625.18.1",
+      "241.67|4#1F_LT"
+     ]
+    ],
+    "seconds": 0.695
+   }
+  },
+  "320": {
+   "1": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.144
+   },
+   "2": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.141
+   },
+   "3": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.143
+   },
+   "4": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 5,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.0.24.1",
+      "4"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.0.25.1",
+      "4"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.0.26.1",
+      "4"
+     ]
+    ],
+    "seconds": 0.217
+   },
+   "5": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 5,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.0.24.1",
+      "¤\u0016çIñ"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.0.25.1",
+      "\u0017?\u0019Îy"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.0.26.1",
+      "to& "
+     ]
+    ],
+    "seconds": 0.211
+   },
+   "6": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 5,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.0.24.1",
+      "5"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.0.25.1",
+      "5"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.0.26.1",
+      "5"
+     ]
+    ],
+    "seconds": 0.209
+   },
+   "7": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 5,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.0.24.1",
+      "GigabitEthernet0/0/24"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.0.25.1",
+      "GigabitEthernet0/0/28"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.0.26.1",
+      "XGigabitEthernet0/0/7"
+     ]
+    ],
+    "seconds": 0.216
+   },
+   "8": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 5,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.0.24.1",
+      "to_17#SBJ_241.12P24"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.0.25.1",
+      "to_17#HJ_241.12@24"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.0.26.1",
+      "to_241.12|17#_SBJ_HJ@XGE0/0/2"
+     ]
+    ],
+    "seconds": 0.201
+   },
+   "9": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 5,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.0.24.1",
+      "241.33|17#HJ_SBJ"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.0.25.1",
+      "241.38|15-3#_ZL"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.0.26.1",
+      "241.254|10-1#HJ"
+     ]
+    ],
+    "seconds": 0.202
+   }
+  },
+  "362": {
+   "1": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.266
+   },
+   "2": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.15
+   },
+   "3": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.145
+   },
+   "4": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.0.1.1",
+      "4"
+     ]
+    ],
+    "seconds": 0.331
+   },
+   "5": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.0.1.1",
+      "4syj)g"
+     ]
+    ],
+    "seconds": 0.211
+   },
+   "6": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.0.1.1",
+      "3"
+     ]
+    ],
+    "seconds": 0.336
+   },
+   "7": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.0.1.1",
+      "4syj)g"
+     ]
+    ],
+    "seconds": 0.203
+   },
+   "8": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.0.1.1",
+      ""
+     ]
+    ],
+    "seconds": 0.199
+   },
+   "9": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 1,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.0.1.1",
+      ""
+     ]
+    ],
+    "seconds": 0.269
+   }
+  },
+  "406": {
+   "1": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.115
+   },
+   "2": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.114
+   },
+   "3": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.125
+   },
+   "4": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.0.1.1",
+      "4"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.0.2.1",
+      "4"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.0.3.1",
+      "4"
+     ]
+    ],
+    "seconds": 0.161
+   },
+   "5": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.0.1.1",
+      "<Ç¨|"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.0.2.1",
+      "HÕ9\u001fW\u0018"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.0.3.1",
+      "Ä¸´Tgp"
+     ]
+    ],
+    "seconds": 0.199
+   },
+   "6": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.0.1.1",
+      "5"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.0.2.1",
+      "5"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.0.3.1",
+      "5"
+     ]
+    ],
+    "seconds": 0.15
+   },
+   "7": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.0.1.1",
+      "GigabitEthernet0/0/49"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.0.2.1",
+      "GigabitEthernet0/0/28"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.0.3.1",
+      "GigabitEthernet0/0/52"
+     ]
+    ],
+    "seconds": 0.145
+   },
+   "8": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.0.1.1",
+      "to_241.254_XGE01"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.0.2.1",
+      "description to_241.254|10-1#HJ@XGE0/0/2"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.0.3.1",
+      "GigabitEthernet0/0/52"
+     ]
+    ],
+    "seconds": 0.14
+   },
+   "9": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.0.1.1",
+      "241.67|4#1F_LT"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.0.2.1",
+      "241.23|4#2F_SBJ"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.0.3.1",
+      "241.26|4#3F_ICN"
+     ]
+    ],
+    "seconds": 0.164
+   }
+  },
+  "407": {
+   "1": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.674
+   },
+   "2": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.791
+   },
+   "3": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 0,
+    "sample": [],
+    "seconds": 0.679
+   },
+   "4": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.24808647.1.1",
+      "4"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.24808647.2.1",
+      "4"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.4.24808647.3.1",
+      "4"
+     ]
+    ],
+    "seconds": 1.414
+   },
+   "5": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.24808647.1.1",
+      "<Ç§\u000fF"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.24808647.2.1",
+      "<Ç§\u000f\n"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.5.24808647.3.1",
+      "<Ç§\u0012~"
+     ]
+    ],
+    "seconds": 1.42
+   },
+   "6": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.24808647.1.1",
+      "5"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.24808647.2.1",
+      "5"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.6.24808647.3.1",
+      "5"
+     ]
+    ],
+    "seconds": 1.697
+   },
+   "7": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.24808647.1.1",
+      "GigabitEthernet0/0/24"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.24808647.2.1",
+      "GigabitEthernet0/0/24"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.7.24808647.3.1",
+      "GigabitEthernet0/0/24"
+     ]
+    ],
+    "seconds": 1.177
+   },
+   "8": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.24808647.1.1",
+      "to_XH303#ZL_GE1/0/1"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.24808647.2.1",
+      "to_XH303#ZL_GE1/0/2"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.8.24808647.3.1",
+      "to_XH303#ZL_GE1/0/3"
+     ]
+    ],
+    "seconds": 1.265
+   },
+   "9": {
+    "completed": true,
+    "stop_reason": "end_of_column",
+    "error": null,
+    "rows": 8,
+    "sample": [
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.24808647.1.1",
+      "241.185|XH303-6"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.24808647.2.1",
+      "241.183|XH303-4"
+     ],
+     [
+      "1.0.8802.1.1.2.1.4.1.1.9.24808647.3.1",
+      "241.182|XH303-3"
+     ]
+    ],
+    "seconds": 1.089
+   }
+  }
+ }
+}

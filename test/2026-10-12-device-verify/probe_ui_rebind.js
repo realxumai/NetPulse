@@ -209,7 +209,12 @@ const LOCATE_PROFILE_TABLE = `
   const matched = searchResult.rows.filter((r) => (r[0] || "").includes(needle));
   step(`搜「${needle}」只剩命中行`, searchResult.rows.length === matched.length && matched.length >= 1,
        `命中 ${searchResult.rows.length} 行 / 期望 ${matched.length}`);
-  step("搜索后计数同步变化", new RegExp(`${matched.length}\\s*/\\s*8`).test(searchResult.header),
+  // 分母**从表头读，不写死 8**。库里早就是 77 台，写死的断言必然红，
+  // 而它红的原因跟界面无关——**一条与本次改动无关的红断言会让人误以为
+  // 是自己刚把界面改坏了**，下次就懒得看它了。
+  const ledgerTotal = ((sw.headerText || "").match(/\d+\s*\/\s*(\d+)/) || [])[1];
+  step(`搜索后计数同步变化（分母 ${ledgerTotal || "?"}）`,
+       !!ledgerTotal && new RegExp(`${matched.length}\\s*/\\s*${ledgerTotal}`).test(searchResult.header),
        searchResult.header);
 
   // 型号列：探测后应当有值

@@ -1,0 +1,6 @@
+#
+interface GigabitEthernet0/0/5
+ port link-type access
+ port default vlan 13
+#
+return

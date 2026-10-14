@@ -1,0 +1,472 @@
+{
+ "target": {
+  "ip": "192.127.241.27",
+  "name": "test",
+  "model": "S5735S-S48T4X-A"
+ },
+ "interfaces": [
+  {
+   "ifindex": 1,
+   "ifname": "InLoopBack0",
+   "admin": "1",
+   "oper": "1",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：InLoopBack0"
+  },
+  {
+   "ifindex": 2,
+   "ifname": "NULL0",
+   "admin": "1",
+   "oper": "1",
+   "gate_ok": false,
+   "gate_why": "禁碰端口，拒绝：NULL0"
+  },
+  {
+   "ifindex": 3,
+   "ifname": "Console9/0/0",
+   "admin": "1",
+   "oper": "1",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：Console9/0/0"
+  },
+  {
+   "ifindex": 4,
+   "ifname": "MEth0/0/1",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "禁碰端口，拒绝：MEth0/0/1"
+  },
+  {
+   "ifindex": 7,
+   "ifname": "GigabitEthernet0/0/1",
+   "admin": "1",
+   "oper": "1",
+   "gate_ok": false,
+   "gate_why": "禁碰端口，拒绝：GigabitEthernet0/0/1"
+  },
+  {
+   "ifindex": 8,
+   "ifname": "GigabitEthernet0/0/2",
+   "admin": "1",
+   "oper": "2",
+   "gate_ok": true,
+   "gate_why": "白名单放行：GigabitEthernet0/0/2"
+  },
+  {
+   "ifindex": 9,
+   "ifname": "GigabitEthernet0/0/3",
+   "admin": "1",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/3"
+  },
+  {
+   "ifindex": 10,
+   "ifname": "GigabitEthernet0/0/4",
+   "admin": "1",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/4"
+  },
+  {
+   "ifindex": 11,
+   "ifname": "GigabitEthernet0/0/5",
+   "admin": "1",
+   "oper": "2",
+   "gate_ok": true,
+   "gate_why": "白名单放行：GigabitEthernet0/0/5"
+  },
+  {
+   "ifindex": 12,
+   "ifname": "GigabitEthernet0/0/6",
+   "admin": "1",
+   "oper": "2",
+   "gate_ok": true,
+   "gate_why": "白名单放行：GigabitEthernet0/0/6"
+  },
+  {
+   "ifindex": 13,
+   "ifname": "GigabitEthernet0/0/7",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/7"
+  },
+  {
+   "ifindex": 14,
+   "ifname": "GigabitEthernet0/0/8",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/8"
+  },
+  {
+   "ifindex": 15,
+   "ifname": "GigabitEthernet0/0/9",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/9"
+  },
+  {
+   "ifindex": 16,
+   "ifname": "GigabitEthernet0/0/10",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": true,
+   "gate_why": "白名单放行：GigabitEthernet0/0/10"
+  },
+  {
+   "ifindex": 17,
+   "ifname": "GigabitEthernet0/0/11",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": true,
+   "gate_why": "白名单放行：GigabitEthernet0/0/11"
+  },
+  {
+   "ifindex": 18,
+   "ifname": "GigabitEthernet0/0/12",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/12"
+  },
+  {
+   "ifindex": 19,
+   "ifname": "GigabitEthernet0/0/13",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/13"
+  },
+  {
+   "ifindex": 20,
+   "ifname": "GigabitEthernet0/0/14",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/14"
+  },
+  {
+   "ifindex": 21,
+   "ifname": "GigabitEthernet0/0/15",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/15"
+  },
+  {
+   "ifindex": 22,
+   "ifname": "GigabitEthernet0/0/16",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/16"
+  },
+  {
+   "ifindex": 23,
+   "ifname": "GigabitEthernet0/0/17",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/17"
+  },
+  {
+   "ifindex": 24,
+   "ifname": "GigabitEthernet0/0/18",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/18"
+  },
+  {
+   "ifindex": 25,
+   "ifname": "GigabitEthernet0/0/19",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/19"
+  },
+  {
+   "ifindex": 26,
+   "ifname": "GigabitEthernet0/0/20",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/20"
+  },
+  {
+   "ifindex": 27,
+   "ifname": "GigabitEthernet0/0/21",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/21"
+  },
+  {
+   "ifindex": 28,
+   "ifname": "GigabitEthernet0/0/22",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/22"
+  },
+  {
+   "ifindex": 29,
+   "ifname": "GigabitEthernet0/0/23",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/23"
+  },
+  {
+   "ifindex": 30,
+   "ifname": "GigabitEthernet0/0/24",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/24"
+  },
+  {
+   "ifindex": 31,
+   "ifname": "GigabitEthernet0/0/25",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/25"
+  },
+  {
+   "ifindex": 32,
+   "ifname": "GigabitEthernet0/0/26",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/26"
+  },
+  {
+   "ifindex": 33,
+   "ifname": "GigabitEthernet0/0/27",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/27"
+  },
+  {
+   "ifindex": 34,
+   "ifname": "GigabitEthernet0/0/28",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/28"
+  },
+  {
+   "ifindex": 35,
+   "ifname": "GigabitEthernet0/0/29",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/29"
+  },
+  {
+   "ifindex": 36,
+   "ifname": "GigabitEthernet0/0/30",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/30"
+  },
+  {
+   "ifindex": 37,
+   "ifname": "GigabitEthernet0/0/31",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/31"
+  },
+  {
+   "ifindex": 38,
+   "ifname": "GigabitEthernet0/0/32",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/32"
+  },
+  {
+   "ifindex": 39,
+   "ifname": "GigabitEthernet0/0/33",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/33"
+  },
+  {
+   "ifindex": 40,
+   "ifname": "GigabitEthernet0/0/34",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/34"
+  },
+  {
+   "ifindex": 41,
+   "ifname": "GigabitEthernet0/0/35",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/35"
+  },
+  {
+   "ifindex": 42,
+   "ifname": "GigabitEthernet0/0/36",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/36"
+  },
+  {
+   "ifindex": 43,
+   "ifname": "GigabitEthernet0/0/37",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/37"
+  },
+  {
+   "ifindex": 44,
+   "ifname": "GigabitEthernet0/0/38",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/38"
+  },
+  {
+   "ifindex": 45,
+   "ifname": "GigabitEthernet0/0/39",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/39"
+  },
+  {
+   "ifindex": 46,
+   "ifname": "GigabitEthernet0/0/40",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/40"
+  },
+  {
+   "ifindex": 47,
+   "ifname": "GigabitEthernet0/0/41",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/41"
+  },
+  {
+   "ifindex": 48,
+   "ifname": "GigabitEthernet0/0/42",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/42"
+  },
+  {
+   "ifindex": 49,
+   "ifname": "GigabitEthernet0/0/43",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/43"
+  },
+  {
+   "ifindex": 50,
+   "ifname": "GigabitEthernet0/0/44",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/44"
+  },
+  {
+   "ifindex": 51,
+   "ifname": "GigabitEthernet0/0/45",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/45"
+  },
+  {
+   "ifindex": 52,
+   "ifname": "GigabitEthernet0/0/46",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/46"
+  },
+  {
+   "ifindex": 53,
+   "ifname": "GigabitEthernet0/0/47",
+   "admin": "1",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：GigabitEthernet0/0/47"
+  },
+  {
+   "ifindex": 54,
+   "ifname": "GigabitEthernet0/0/48",
+   "admin": "1",
+   "oper": "1",
+   "gate_ok": false,
+   "gate_why": "禁碰端口，拒绝：GigabitEthernet0/0/48"
+  },
+  {
+   "ifindex": 55,
+   "ifname": "XGigabitEthernet0/0/1",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：XGigabitEthernet0/0/1"
+  },
+  {
+   "ifindex": 56,
+   "ifname": "XGigabitEthernet0/0/2",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：XGigabitEthernet0/0/2"
+  },
+  {
+   "ifindex": 57,
+   "ifname": "XGigabitEthernet0/0/3",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：XGigabitEthernet0/0/3"
+  },
+  {
+   "ifindex": 58,
+   "ifname": "XGigabitEthernet0/0/4",
+   "admin": "2",
+   "oper": "2",
+   "gate_ok": false,
+   "gate_why": "不在实验端口白名单，拒绝：XGigabitEthernet0/0/4"
+  },
+  {
+   "ifindex": 114,
+   "ifname": "Vlanif241",
+   "admin": "1",
+   "oper": "1",
+   "gate_ok": false,
+   "gate_why": "禁碰端口，拒绝：Vlanif241"
+  }
+ ],
+ "allowed": [
+  "GigabitEthernet0/0/2",
+  "GigabitEthernet0/0/5",
+  "GigabitEthernet0/0/6",
+  "GigabitEthernet0/0/10",
+  "GigabitEthernet0/0/11"
+ ]
+}

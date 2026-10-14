@@ -1,0 +1,6 @@
+#
+interface GigabitEthernet0/0/1
+ port link-type access
+ port default vlan 321
+#
+return

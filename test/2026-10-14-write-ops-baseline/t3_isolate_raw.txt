@@ -1,0 +1,6 @@
+system-view
+Enter system view, return user view with Ctrl+Z.
+[test]interface GigabitEthernet0/0/4
+[test-GigabitEthernet0/0/4]port-isolate enable
+[test-GigabitEthernet0/0/4]return
+<test>

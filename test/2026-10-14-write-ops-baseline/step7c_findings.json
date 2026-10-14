@@ -1,0 +1,22 @@
+[
+  {
+    "item": "重启后端口自动恢复",
+    "detail": "['interface GigabitEthernet0/0/6', ' port link-type access', ' port default vlan 13']",
+    "ok": true
+  },
+  {
+    "item": "重启后 running 中已无 shutdown",
+    "detail": "['interface GigabitEthernet0/0/6', ' port link-type access', ' port default vlan 13', '#']",
+    "ok": true
+  },
+  {
+    "item": "重启后设备仍在线",
+    "detail": "['GigabitEthernet0/0/1', 'GigabitEthernet0/0/48']",
+    "ok": true
+  },
+  {
+    "item": "Vlanif241 仍在",
+    "detail": "True",
+    "ok": true
+  }
+]

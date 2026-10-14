@@ -1,0 +1,8 @@
+#
+interface GigabitEthernet0/0/48
+ description uplink-trunk-to-26
+ port link-type trunk
+ undo port trunk allow-pass vlan 1
+ port trunk allow-pass vlan 177 241 321
+#
+return
