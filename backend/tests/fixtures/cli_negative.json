@@ -1,0 +1,50 @@
+{
+ "schema": "netpulse.fixture/1",
+ "what": "CLI 回退的负例：真机 V600 片段（模板吃不下）+ 合成缺端口片段",
+ "source": {
+  "kind": "mixed",
+  "files": [
+   "test/2026-10-13-measure-plan/fdb_raw_display_v600_407.txt"
+  ],
+  "built": "2026-10-15"
+ },
+ "caveat": "V600 那段是真机原文；缺端口那段是合成的，现场没抓到过",
+ "cases": [
+  {
+   "name": "v600_real",
+   "kind": "device_observed",
+   "why": "锁定版 huawei_vrp_display_mac-address 吃不下：表头多 4 行、列名与数据行多 Age、结尾是 Total items: 206 而模板只认 Total items displayed = 416。按 §4.3，该型号现阶段不得走 CLI 回退",
+   "head": [
+    "Flags: * - Backup  ",
+    "       # - forwarding logical interface, operations cannot be performed based ",
+    "           on the interface.",
+    "BD   : bridge-domain   Age : dynamic MAC learned time in seconds",
+    "-------------------------------------------------------------------------------",
+    "MAC Address    VLAN/VSI/BD   Learned-From        Type                Age",
+    "-------------------------------------------------------------------------------",
+    "2432-aee4-6a78 179/-/-       10GE1/0/1           dynamic            8819",
+    "2432-aee4-6a7a 179/-/-       10GE1/0/1           dynamic            7226",
+    "2432-aee4-6a7b 179/-/-       10GE1/0/1           dynamic            6419",
+    "2432-aee4-6a7c 179/-/-       10GE1/0/1           dynamic            2819",
+    "2432-aeff-1f4c 179/-/-       10GE1/0/1           dynamic             119",
+    "2432-aeff-1f53 179/-/-       10GE1/0/1           dynamic            2819",
+    "2432-aeff-1f58 179/-/-       10GE1/0/1           dynamic           23752"
+   ],
+   "tail": [
+    "48d5-391f-4b9c 241/-/-       10GE1/0/1           dynamic              86",
+    "a82b-cd61-83a2 241/-/-       10GE1/0/1           dynamic          942733",
+    "-------------------------------------------------------------------------------",
+    "Total items: 206"
+   ]
+  },
+  {
+   "name": "missing_port",
+   "kind": "synthetic",
+   "why": "第二条没有端口列。按 §4.3，条目缺端口时本轮记失败，不用残表结算",
+   "text": "-------------------------------------------------------------------------------\nVLAN    MAC Address       Type     Learned-From        Type        Age\n-------------------------------------------------------------------------------\n 179    2432-aee4-6a78    D-0       10GE1/0/1                      120\n 179    000d-810d-19b4    D-0\n 179    000d-810d-57e7    D-0       GE1/0/1                         35\n-------------------------------------------------------------------------------\nTotal items: 3\n"
+  }
+ ],
+ "method": "next",
+ "completed": true,
+ "stop_reason": "end_of_column"
+}

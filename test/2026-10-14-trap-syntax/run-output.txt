@@ -1,0 +1,46 @@
+目标 id=3172 S5735S-S48T4X-A sysname='test'
+基线 sha256 = 3963c5541a304e6a…
+
+--- 基线 sys-info version ---
+   SNMP version running in the system:
+           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable
+           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable
+
+--- 基线 target-host ---
+（空）
+
+--- 下发（故意漏 v3 privacy） ---
+                                                                                          ^
+Error:Incomplete command found at '^' position.
+
+--- 读回 display snmp-agent target-host ---
+（空）
+
+--- 读回 sys-info version（Trap 行跟着变了吗） ---
+   SNMP version running in the system:
+           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable
+           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable
+
+--- 读回 running config target-host 行 ---
+（空 —— 未生效）
+
+--- 撤销（用第 1 条验出的截断形态） ---
+Error: The specified target host does not exist.
+
+--- 撤销后 target-host ---
+（空）
+
+--- 撤销后 sys-info version ---
+   SNMP version running in the system:
+           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable
+           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable
+
+清理后 sha256 = 3963c5541a304e6a…  与基线一致 ✓
+
+--- 最终 trap enable 行 ---
+undo snmp-agent trap enable feature-name IFNET
+
+--- saved-configuration 相关行 ---
+（无 ✓）
+
+留档：D:\test\NetPulse\test\2026-10-14-trap-syntax\step4_results.json

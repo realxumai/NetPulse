@@ -1,0 +1,832 @@
+{
+  "candidates": [
+    {
+      "switch_id": 111,
+      "ip": "192.127.241.26",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.425",
+        "1.3.6.1.2.1.1.1.0": "S5720-52P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5720 V200R010C00SPC600) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.26|4#3F_ICN",
+        "1.3.6.1.2.1.1.3.0": "49419092"
+      }
+    },
+    {
+      "switch_id": 320,
+      "ip": "192.127.241.12",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.1006",
+        "1.3.6.1.2.1.1.1.0": "S5735S-S24T4X-XA\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-S24T4X-XA V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.12|17#_SBJ_HJ",
+        "1.3.6.1.2.1.1.3.0": "257636122"
+      }
+    },
+    {
+      "switch_id": 340,
+      "ip": "192.127.241.42",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.878",
+        "1.3.6.1.2.1.1.1.0": "S5735-L24P4S-A1 \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735 V200R020C10SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.42|8#_PenQi",
+        "1.3.6.1.2.1.1.3.0": "120675135"
+      }
+    },
+    {
+      "switch_id": 362,
+      "ip": "192.127.8.10",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.891",
+        "1.3.6.1.2.1.1.1.0": "S5735-L48T4S-A1\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735-L48T4S-A1 V200R021C00SPC100) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "8.10|Security",
+        "1.3.6.1.2.1.1.3.0": "2105593681"
+      }
+    },
+    {
+      "switch_id": 405,
+      "ip": "192.127.241.38",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.403",
+        "1.3.6.1.2.1.1.1.0": "S5720S-28P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5720 V200R019C10SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.38|15-3#_ZL",
+        "1.3.6.1.2.1.1.3.0": "198832269"
+      }
+    },
+    {
+      "switch_id": 406,
+      "ip": "192.127.241.254",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.665",
+        "1.3.6.1.2.1.1.1.0": "S6730-H48X6C \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S6730 V200R022C00SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.254|10-1#HJ",
+        "1.3.6.1.2.1.1.3.0": "2156540097"
+      }
+    },
+    {
+      "switch_id": 407,
+      "ip": "192.128.241.187",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.1265",
+        "1.3.6.1.2.1.1.1.0": "Huawei YunShan OS \r\nVersion 1.23.0.1 (S310 V600R023C00SPC500) \r\nCopyright (C) 2021-2023 Huawei Technologies Co., Ltd. \r\nHUAWEI eKitEngine S310 \r\n",
+        "1.3.6.1.2.1.1.5.0": "241.187|XH303#ZL",
+        "1.3.6.1.2.1.1.3.0": "112130168"
+      }
+    },
+    {
+      "switch_id": 818,
+      "ip": "192.127.8.2",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.279.6",
+        "1.3.6.1.2.1.1.1.0": "S12700E-4 assembly chassis\r\nHuawei Versatile Routing Platform Software\r\nVRP (R) Software, Version 5.170 (S12700 V200R022C00SPC500)\r\nCopyright (c) 2000-2022 Huawei Technologies Co., Ltd\r\n",
+        "1.3.6.1.2.1.1.5.0": "8.2|Router",
+        "1.3.6.1.2.1.1.3.0": "2156540318"
+      }
+    },
+    {
+      "switch_id": 819,
+      "ip": "192.127.8.26",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.665",
+        "1.3.6.1.2.1.1.1.0": "S6730-H48X6C \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S6730 V200R022C00SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "8.26|DataCenter",
+        "1.3.6.1.2.1.1.3.0": "2156539765"
+      }
+    },
+    {
+      "switch_id": 820,
+      "ip": "192.127.241.22",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.116",
+        "1.3.6.1.2.1.1.1.0": "S2700-18TP-EI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.70 (S2700 V100R006C05) \r\n Copyright (C) 2003-2013 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.22|4#1F_JY",
+        "1.3.6.1.2.1.1.3.0": "120705478"
+      }
+    },
+    {
+      "switch_id": 821,
+      "ip": "192.127.241.23",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.181",
+        "1.3.6.1.2.1.1.1.0": "S5700S-28P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.160 (S5700 V200R008C00SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.23|4#2F_SBJ",
+        "1.3.6.1.2.1.1.3.0": "120701237"
+      }
+    },
+    {
+      "switch_id": 822,
+      "ip": "192.127.241.25",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.120",
+        "1.3.6.1.2.1.1.1.0": "S2700-9TP-SI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.70 (S2700 V100R006C05) \r\n Copyright (C) 2003-2013 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.25|10-1#-LiKu",
+        "1.3.6.1.2.1.1.3.0": "7261591"
+      }
+    },
+    {
+      "switch_id": 848,
+      "ip": "192.127.241.32",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.403",
+        "1.3.6.1.2.1.1.1.0": "S5720S-28P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5720 V200R019C10SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.32|15-3#_SMT",
+        "1.3.6.1.2.1.1.3.0": "9394251"
+      }
+    },
+    {
+      "switch_id": 849,
+      "ip": "192.127.241.33",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.403",
+        "1.3.6.1.2.1.1.1.0": "S5720S-28P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5720 V200R019C10SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.33|17#HJ_SBJ",
+        "1.3.6.1.2.1.1.3.0": "257635216"
+      }
+    },
+    {
+      "switch_id": 850,
+      "ip": "192.127.241.34",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.403",
+        "1.3.6.1.2.1.1.1.0": "S5720S-28P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5720 V200R019C10SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.34|17-1#_ZL",
+        "1.3.6.1.2.1.1.3.0": "248890791"
+      }
+    },
+    {
+      "switch_id": 851,
+      "ip": "192.127.241.35",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.722",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735 V200R019C00SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.35|17-1#_ZL",
+        "1.3.6.1.2.1.1.3.0": "248894415"
+      }
+    },
+    {
+      "switch_id": 852,
+      "ip": "192.127.241.36",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.403",
+        "1.3.6.1.2.1.1.1.0": "S5720S-28P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5720 V200R019C10SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.36|17-2#_ZL",
+        "1.3.6.1.2.1.1.3.0": "248892569"
+      }
+    },
+    {
+      "switch_id": 853,
+      "ip": "192.127.241.37",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.722",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735 V200R019C00SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.37|17-2#_ZL",
+        "1.3.6.1.2.1.1.3.0": "248894087"
+      }
+    },
+    {
+      "switch_id": 881,
+      "ip": "192.127.241.39",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.722",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735 V200R019C00SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.39|15-3#_ZL",
+        "1.3.6.1.2.1.1.3.0": "198836265"
+      }
+    },
+    {
+      "switch_id": 882,
+      "ip": "192.127.241.40",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.878",
+        "1.3.6.1.2.1.1.1.0": "S5735-L24P4S-A1 \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735 V200R020C10SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.40|ky4F",
+        "1.3.6.1.2.1.1.3.0": "118303654"
+      }
+    },
+    {
+      "switch_id": 2612,
+      "ip": "192.127.241.50",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.50|17-2#BZJ2",
+        "1.3.6.1.2.1.1.3.0": "939673"
+      }
+    },
+    {
+      "switch_id": 2797,
+      "ip": "192.127.241.51",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.51|17-2#_BZJ3",
+        "1.3.6.1.2.1.1.3.0": "197101"
+      }
+    },
+    {
+      "switch_id": 2798,
+      "ip": "192.127.241.52",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.52|17-2#_BZJ5",
+        "1.3.6.1.2.1.1.3.0": "953217"
+      }
+    },
+    {
+      "switch_id": 2799,
+      "ip": "192.127.241.53",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.53|17-2#_BZJ5",
+        "1.3.6.1.2.1.1.3.0": "991206"
+      }
+    },
+    {
+      "switch_id": 2800,
+      "ip": "192.127.241.54",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.54|17-2#_ZZJ",
+        "1.3.6.1.2.1.1.3.0": "953863"
+      }
+    },
+    {
+      "switch_id": 2801,
+      "ip": "192.127.241.55",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.55|17-2#_ZZJ",
+        "1.3.6.1.2.1.1.3.0": "953849"
+      }
+    },
+    {
+      "switch_id": 2802,
+      "ip": "192.127.241.56",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.56|17-2#_CSJ1",
+        "1.3.6.1.2.1.1.3.0": "933667"
+      }
+    },
+    {
+      "switch_id": 2803,
+      "ip": "192.127.241.58",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.58|17-2#_BZJ1",
+        "1.3.6.1.2.1.1.3.0": "1053158"
+      }
+    },
+    {
+      "switch_id": 2804,
+      "ip": "192.127.241.59",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.59|17-2#BZJ1",
+        "1.3.6.1.2.1.1.3.0": "1053133"
+      }
+    },
+    {
+      "switch_id": 2805,
+      "ip": "192.127.241.60",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.60|17-2#_BZJ",
+        "1.3.6.1.2.1.1.3.0": "1003741"
+      }
+    },
+    {
+      "switch_id": 2806,
+      "ip": "192.127.241.41",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.878",
+        "1.3.6.1.2.1.1.1.0": "S5735-L24P4S-A1 \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735 V200R020C10SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.41|8#",
+        "1.3.6.1.2.1.1.3.0": "120675500"
+      }
+    },
+    {
+      "switch_id": 2807,
+      "ip": "192.127.241.43",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.878",
+        "1.3.6.1.2.1.1.1.0": "S5735-L24P4S-A1 \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735 V200R020C10SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.43|10#_ReChuLi",
+        "1.3.6.1.2.1.1.3.0": "119531698"
+      }
+    },
+    {
+      "switch_id": 2808,
+      "ip": "192.127.241.44",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.44|17-1#_ZL",
+        "1.3.6.1.2.1.1.3.0": "248893837"
+      }
+    },
+    {
+      "switch_id": 2809,
+      "ip": "192.127.241.45",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.45|17-1#_CSJ3",
+        "1.3.6.1.2.1.1.3.0": "947153"
+      }
+    },
+    {
+      "switch_id": 2810,
+      "ip": "192.127.241.46",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.46|17-1#_CSJ3",
+        "1.3.6.1.2.1.1.3.0": "919027"
+      }
+    },
+    {
+      "switch_id": 2811,
+      "ip": "192.127.241.47",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.47|17-1#_HYS",
+        "1.3.6.1.2.1.1.3.0": "730741050"
+      }
+    },
+    {
+      "switch_id": 2812,
+      "ip": "192.127.241.49",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.49|17-2#_ZL",
+        "1.3.6.1.2.1.1.3.0": "248893543"
+      }
+    },
+    {
+      "switch_id": 2813,
+      "ip": "192.127.241.61",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.61|17-2#_BZJ",
+        "1.3.6.1.2.1.1.3.0": "1003907"
+      }
+    },
+    {
+      "switch_id": 2814,
+      "ip": "192.127.241.62",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.62|15-3#_ZL",
+        "1.3.6.1.2.1.1.3.0": "198835822"
+      }
+    },
+    {
+      "switch_id": 2815,
+      "ip": "192.127.241.63",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.63|15-3#_DZJ",
+        "1.3.6.1.2.1.1.3.0": "1041448"
+      }
+    },
+    {
+      "switch_id": 2816,
+      "ip": "192.127.241.64",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.64|15-3#_DZJ",
+        "1.3.6.1.2.1.1.3.0": "1041548"
+      }
+    },
+    {
+      "switch_id": 2817,
+      "ip": "192.127.241.65",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.65|15-3#_DZJ",
+        "1.3.6.1.2.1.1.3.0": "998198"
+      }
+    },
+    {
+      "switch_id": 2818,
+      "ip": "192.127.241.66",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.66|15-3#_DZJ",
+        "1.3.6.1.2.1.1.3.0": "998218"
+      }
+    },
+    {
+      "switch_id": 2823,
+      "ip": "192.127.241.71",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.71|CD",
+        "1.3.6.1.2.1.1.3.0": "120706014"
+      }
+    },
+    {
+      "switch_id": 2824,
+      "ip": "192.127.241.73",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.73|10-1#2F_SBJ",
+        "1.3.6.1.2.1.1.3.0": "1102358667"
+      }
+    },
+    {
+      "switch_id": 2825,
+      "ip": "192.127.241.74",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R022C00SPC500) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.74|17-1#_TDM",
+        "1.3.6.1.2.1.1.3.0": "248894680"
+      }
+    },
+    {
+      "switch_id": 2826,
+      "ip": "192.127.241.75",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.75|JY",
+        "1.3.6.1.2.1.1.3.0": "120706039"
+      }
+    },
+    {
+      "switch_id": 2873,
+      "ip": "192.128.241.173",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.891",
+        "1.3.6.1.2.1.1.1.0": "S5735-L48T4S-A1\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735-L48T4S-A1 V200R021C00SPC100) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.173|XH304-TDM-C",
+        "1.3.6.1.2.1.1.3.0": "112148504"
+      }
+    },
+    {
+      "switch_id": 2874,
+      "ip": "192.128.241.174",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.174|XH304-TDM-A",
+        "1.3.6.1.2.1.1.3.0": "94835429"
+      }
+    },
+    {
+      "switch_id": 2875,
+      "ip": "192.128.241.175",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R022C00SPC500) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.175|XH304-TDM-B",
+        "1.3.6.1.2.1.1.3.0": "94835216"
+      }
+    },
+    {
+      "switch_id": 2876,
+      "ip": "192.128.241.176",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.181",
+        "1.3.6.1.2.1.1.1.0": "S5700S-28P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5700 V200R011C10SPC600) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.176|XH201",
+        "1.3.6.1.2.1.1.3.0": "70409209"
+      }
+    },
+    {
+      "switch_id": 2877,
+      "ip": "192.128.241.177",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.177|XH102",
+        "1.3.6.1.2.1.1.3.0": "112147675"
+      }
+    },
+    {
+      "switch_id": 2878,
+      "ip": "192.128.241.179",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.179|XH212",
+        "1.3.6.1.2.1.1.3.0": "70412375"
+      }
+    },
+    {
+      "switch_id": 2879,
+      "ip": "192.128.241.180",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.180|XH303-1",
+        "1.3.6.1.2.1.1.3.0": "112147731"
+      }
+    },
+    {
+      "switch_id": 2880,
+      "ip": "192.128.241.181",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.181|XH303-2",
+        "1.3.6.1.2.1.1.3.0": "112147670"
+      }
+    },
+    {
+      "switch_id": 2881,
+      "ip": "192.128.241.182",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.182|XH303-3",
+        "1.3.6.1.2.1.1.3.0": "112147594"
+      }
+    },
+    {
+      "switch_id": 2882,
+      "ip": "192.128.241.183",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.183|XH303-4",
+        "1.3.6.1.2.1.1.3.0": "112147690"
+      }
+    },
+    {
+      "switch_id": 2883,
+      "ip": "192.128.241.184",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.184|XH303-5",
+        "1.3.6.1.2.1.1.3.0": "112147764"
+      }
+    },
+    {
+      "switch_id": 2884,
+      "ip": "192.128.241.185",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.185|XH303-6",
+        "1.3.6.1.2.1.1.3.0": "112147729"
+      }
+    },
+    {
+      "switch_id": 2885,
+      "ip": "192.128.241.186",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.186|XH303-7",
+        "1.3.6.1.2.1.1.3.0": "112147751"
+      }
+    },
+    {
+      "switch_id": 2886,
+      "ip": "192.128.241.188",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.188|XH201#",
+        "1.3.6.1.2.1.1.3.0": "70412470"
+      }
+    },
+    {
+      "switch_id": 2887,
+      "ip": "192.128.241.189",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.189|XH208#",
+        "1.3.6.1.2.1.1.3.0": "70412440"
+      }
+    },
+    {
+      "switch_id": 2888,
+      "ip": "192.128.241.190",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.190|XH312#",
+        "1.3.6.1.2.1.1.3.0": "299947723"
+      }
+    },
+    {
+      "switch_id": 2889,
+      "ip": "192.128.241.191",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.191|XH310#",
+        "1.3.6.1.2.1.1.3.0": "70412508"
+      }
+    },
+    {
+      "switch_id": 2890,
+      "ip": "192.128.241.192",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.192|XH307#",
+        "1.3.6.1.2.1.1.3.0": "70412495"
+      }
+    },
+    {
+      "switch_id": 2891,
+      "ip": "192.128.241.193",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R021C01SPC200) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.193_XH306#KZJ",
+        "1.3.6.1.2.1.1.3.0": "112161858"
+      }
+    },
+    {
+      "switch_id": 2892,
+      "ip": "192.128.241.194",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.994",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V200R022C00SPC500) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.194_XH306_ZWJ",
+        "1.3.6.1.2.1.1.3.0": "112161582"
+      }
+    },
+    {
+      "switch_id": 2893,
+      "ip": "192.128.241.219",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.865",
+        "1.3.6.1.2.1.1.1.0": "S5735S-L24T4S-A1\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24T4S-A1 V200R022C00SPC500) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.219|XH-ZHK",
+        "1.3.6.1.2.1.1.3.0": "112147904"
+      }
+    },
+    {
+      "switch_id": 2894,
+      "ip": "192.128.241.253",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.914",
+        "1.3.6.1.2.1.1.1.0": "S500-32ST4X\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S500-32ST4X V200R021C00SPC100) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.253|XH-HJ|301#",
+        "1.3.6.1.2.1.1.3.0": "538269105"
+      }
+    },
+    {
+      "switch_id": 2895,
+      "ip": "192.128.241.254",
+      "group": "2011",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.2011.2.23.761",
+        "1.3.6.1.2.1.1.1.0": "S5731S-H24T4X-A \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5731 V200R022C00SPC500) \r\n Copyright (C) 2007 Huawei Technologies Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "241.254|XH-HX|KeBao",
+        "1.3.6.1.2.1.1.3.0": "112160843"
+      }
+    },
+    {
+      "switch_id": 3172,
+      "ip": "192.127.241.27",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.796",
+        "1.3.6.1.2.1.1.1.0": "S5735S-S48T4X-A\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-S48T4X-A V200R022C00SPC500) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "test",
+        "1.3.6.1.2.1.1.3.0": "9213257"
+      }
+    },
+    {
+      "switch_id": 3173,
+      "ip": "10.51.6.62",
+      "group": "56813",
+      "identity": {
+        "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.891",
+        "1.3.6.1.2.1.1.1.0": "S5735-L48T4S-A1\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735-L48T4S-A1 V200R021C10SPC600) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+        "1.3.6.1.2.1.1.5.0": "6.62|10-1#APP",
+        "1.3.6.1.2.1.1.3.0": "2156545231"
+      }
+    }
+  ],
+  "skipped": [
+    {
+      "ip": "192.127.241.21",
+      "switch_id": 319,
+      "reason": "no_response",
+      "detail": "no_response:No SNMP response received before timeout"
+    },
+    {
+      "ip": "192.127.241.67",
+      "switch_id": 2819,
+      "reason": "no_response",
+      "detail": "no_response:No SNMP response received before timeout"
+    },
+    {
+      "ip": "192.127.241.68",
+      "switch_id": 2820,
+      "reason": "no_response",
+      "detail": "no_response:No SNMP response received before timeout"
+    },
+    {
+      "ip": "192.127.241.69",
+      "switch_id": 2821,
+      "reason": "no_response",
+      "detail": "no_response:No SNMP response received before timeout"
+    },
+    {
+      "ip": "192.127.241.70",
+      "switch_id": 2822,
+      "reason": "no_response",
+      "detail": "no_response:No SNMP response received before timeout"
+    }
+  ],
+  "by_group": {
+    "2011": 22,
+    "56813": 50
+  }
+}

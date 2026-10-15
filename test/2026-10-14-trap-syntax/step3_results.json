@@ -1,0 +1,65 @@
+{
+  "meta": {
+    "id": 3172,
+    "ip": "192.127.241.27",
+    "model": "S5735S-S48T4X-A",
+    "firmware": "V200R022C00SPC500",
+    "name": "test"
+  },
+  "probe_ip": "192.0.2.100",
+  "steps": [
+    {
+      "name": "基线 target-host 行",
+      "output": "（空）"
+    },
+    {
+      "name": "① 短命令（不带 params）",
+      "output": "                                                                   ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "name": "① 读回 running config target-host 行",
+      "output": "（空 —— 未生效）"
+    },
+    {
+      "name": "② 长命令（带 params securityname u1 v3 privacy）",
+      "output": ""
+    },
+    {
+      "name": "② 读回 running config target-host 行",
+      "output": "snmp-agent target-host inform address udp-domain 192.0.2.100 params securityname u1 v3 privacy"
+    },
+    {
+      "name": "display snmp-agent target-host",
+      "output": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.0.2.100\n  Domain        : -\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : inform\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------"
+    },
+    {
+      "name": "undo",
+      "output": "                                                                        ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "name": "清理后 running config target-host 行",
+      "output": "snmp-agent target-host inform address udp-domain 192.0.2.100 params securityname u1 v3 privacy"
+    },
+    {
+      "name": "清理后 display snmp-agent target-host",
+      "output": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.0.2.100\n  Domain        : -\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : inform\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------"
+    },
+    {
+      "name": "最终 running config 里 trap enable 相关行",
+      "output": "undo snmp-agent trap enable feature-name IFNET"
+    }
+  ],
+  "hash": {
+    "before": "3963c5541a304e6a409e5f8ff3955b89e8de8e399bcb5fb51fbe2883b53a9d45",
+    "after": "6726a2506500c13608b0735f341dbd5baada2527025df0b8f5bf3ff8ea27c8a7",
+    "unchanged": false
+  },
+  "final_trap_enable_lines": [
+    "undo snmp-agent trap enable feature-name IFNET"
+  ],
+  "verdict": {
+    "short_cmd_accepted": false,
+    "short_cmd": "snmp-agent target-host inform address udp-domain 192.0.2.100",
+    "long_cmd": "snmp-agent target-host inform address udp-domain 192.0.2.100 params securityname u1 v3 privacy"
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "meta": {
+    "id": 3172,
+    "ip": "192.127.241.27",
+    "model": "S5735S-S48T4X-A",
+    "firmware": "V200R022C00SPC500"
+  },
+  "no_version_cmd": "snmp-agent target-host inform address udp-domain 192.0.2.100 params securityname u1",
+  "steps": [
+    {
+      "name": "基线 sys-info version",
+      "output": "   SNMP version running in the system:\n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable"
+    },
+    {
+      "name": "基线 target-host",
+      "output": ""
+    },
+    {
+      "name": "下发（故意漏 v3 privacy）",
+      "output": "                                                                                          ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "name": "读回 display snmp-agent target-host",
+      "output": ""
+    },
+    {
+      "name": "读回 sys-info version（Trap 行跟着变了吗）",
+      "output": "   SNMP version running in the system:\n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable"
+    },
+    {
+      "name": "读回 running config target-host 行",
+      "output": "（空 —— 未生效）"
+    },
+    {
+      "name": "撤销（用第 1 条验出的截断形态）",
+      "output": "Error: The specified target host does not exist."
+    },
+    {
+      "name": "撤销后 target-host",
+      "output": ""
+    },
+    {
+      "name": "撤销后 sys-info version",
+      "output": "   SNMP version running in the system:\n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable"
+    },
+    {
+      "name": "最终 trap enable 行",
+      "output": "undo snmp-agent trap enable feature-name IFNET"
+    },
+    {
+      "name": "saved-configuration 相关行",
+      "output": "（无 ✓）"
+    }
+  ],
+  "hash": {
+    "before": "3963c5541a304e6a409e5f8ff3955b89e8de8e399bcb5fb51fbe2883b53a9d45",
+    "after": "3963c5541a304e6a409e5f8ff3955b89e8de8e399bcb5fb51fbe2883b53a9d45",
+    "unchanged": true
+  },
+  "final_trap_enable": [
+    "undo snmp-agent trap enable feature-name IFNET"
+  ]
+}

@@ -1,0 +1,59 @@
+{
+ "schema": "netpulse.fixture/1",
+ "what": "非法 / 不可解码的索引样本，全部应被跳过（不报错、不计数、不影响其余行）",
+ "source": {
+  "kind": "synthetic",
+  "files": [
+   "AGENTS.md §17",
+   "backend/netpulse/checks.py::L2MAM_INDEX_MIN_SEGMENTS"
+  ],
+  "built": "2026-10-15"
+ },
+ "oid_base": "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4",
+ "caveat": "真机上没有这类样本，所以这是「按已实测的坑造的」，不是抓来的",
+ "token_fallback": {
+  "note": "token() 的兜底分支返回 \"m?\" + clean[:8]，是**原文前 8 个字符**。解析侧见到这个形态要知道它是兜底产物，不能当哈希或 MAC 处理",
+  "examples": [
+   "m?<çª",
+   "m?127.0.0.1",
+   "m?00:04:5f:a"
+  ]
+ },
+ "entries": [
+  {
+   "index": "0.1.2.3",
+   "why": "段数不足 8 段：索引被截断"
+  },
+  {
+   "index": "0.1.2.3.4.5",
+   "why": "段数不足 8 段"
+  },
+  {
+   "index": "0.1.2.3.4.5.6",
+   "why": "缺 VLAN 与 VSI 长度两段"
+  },
+  {
+   "index": "256.1.2.3.4.5.13.0",
+   "why": "MAC 首字节 > 255"
+  },
+  {
+   "index": "0.1.2.3.4.5.4095.0",
+   "why": "VLAN 4095 越界（合法上限 4094）"
+  },
+  {
+   "index": "0.1.2.3.4.5.13.2.65",
+   "why": "VSI 名长度 2 但只跟了 1 个字节"
+  },
+  {
+   "index": "",
+   "why": "空索引"
+  },
+  {
+   "index": "abc.def.1.2.3.4.5.13.0",
+   "why": "非数字段"
+  }
+ ],
+ "method": "next",
+ "completed": true,
+ "stop_reason": "end_of_column"
+}

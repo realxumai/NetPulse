@@ -1705,5 +1705,97 @@ class BatchProbeDmTests(DmFixture, unittest.TestCase):
         self.assertEqual(detail["failed"], 0)
 
 
+class MigrationScriptTests(unittest.TestCase):
+    """增量脚本 `sql/dm8/003_credentials.sql` 的静态形态。
+
+    **不需要连库**：这一类约束是「写法本身就不被达梦接受」，连不连库都得拦住。
+    2026-10-15 的 D1 实测（`test/2026-10-15-offline-fixtures/run_d1_legacy_alter.py`）发现
+    `ALTER TABLE … ADD COLUMN … REFERENCES … ON DELETE RESTRICT` 直接被拒：
+
+        [CODE:-2751] 增加列时不允许同时建立引用约束
+
+    分成 `ADD COLUMN` + `ADD CONSTRAINT … FOREIGN KEY` 两句则正常。
+    脚本修好之后，这条断言就是防它改回去的护栏——**旧库升级脚本坏掉时没有任何现场会报错**，
+    只有一个用户升级到一半才发现，而那已经晚了。
+    """
+
+    SCRIPT = Path(__file__).resolve().parents[2] / "sql" / "dm8" / "003_credentials.sql"
+    DM8 = Path(__file__).resolve().parents[2] / "sql" / "dm8"
+
+    def read(self, name: str) -> str:
+        return (self.DM8 / name).read_text(encoding="utf-8")
+
+    def statements_of(self, name: str) -> list[str]:
+        body = []
+        for line in self.read(name).splitlines():
+            cut = line.find("--")
+            body.append(line[:cut] if cut >= 0 else line)
+        return [s.strip() for s in "\n".join(body).split(";") if s.strip()]
+
+    def statements(self) -> list[str]:
+        body = []
+        for line in self.SCRIPT.read_text(encoding="utf-8").splitlines():
+            cut = line.find("--")
+            body.append(line[:cut] if cut >= 0 else line)
+        return [s.strip() for s in "\n".join(body).split(";") if s.strip()]
+
+    def test_no_add_column_may_carry_an_inline_reference(self):
+        for statement in self.statements():
+            upper = statement.upper()
+            if upper.startswith("ALTER TABLE") and "ADD COLUMN" in upper:
+                self.assertNotIn(
+                    "REFERENCES", upper,
+                    "达梦禁止在 ADD COLUMN 里同时建立引用约束（CODE -2751）：" + statement)
+
+    def test_the_two_profile_foreign_keys_are_added_separately(self):
+        adds = [s for s in self.statements() if "ADD CONSTRAINT" in s.upper()]
+        joined = " ".join(adds).upper()
+        self.assertEqual(len(adds), 2, "两个档案外键必须各自一句 ADD CONSTRAINT")
+        self.assertIn("FOREIGN KEY (SNMP_PROFILE_ID)", joined)
+        self.assertIn("FOREIGN KEY (SSH_PROFILE_ID)", joined)
+        # 档案不物理删除：必须是 RESTRICT 而不是 CASCADE / SET NULL
+        self.assertEqual(joined.count("ON DELETE RESTRICT"), 2)
+        self.assertNotIn("ON DELETE CASCADE", joined)
+        self.assertNotIn("ON DELETE SET NULL", joined)
+
+    def test_all_five_columns_are_added_before_any_constraint(self):
+        """先加列、再加约束。顺序反了会报「列不存在」。"""
+        seen_constraint = False
+        for statement in self.statements():
+            upper = statement.upper()
+            if "ADD CONSTRAINT" in upper:
+                seen_constraint = True
+            elif "ADD COLUMN" in upper and seen_constraint:
+                self.fail(f"ADD COLUMN 出现在 ADD CONSTRAINT 之后：{statement}")
+
+    def test_the_script_keeps_its_empty_database_ward(self):
+        """空库不要执行本文件——这条注释是给操作者的，别在整理格式时删掉。"""
+        head = self.SCRIPT.read_text(encoding="utf-8")[:400]
+        self.assertIn("空库不要执行本文件", head)
+
+    def test_the_other_two_legacy_scripts_keep_their_shape(self):
+        """002 与 007 也在 2026-10-15 验过，同样用静态断言钉住形态。
+
+        这两条与 003 的区别：它们的写法**本身**没有语法问题（真跑通过了），
+        所以这里守的是「别把结论删掉」与「别加回退」——
+        尤其 007 **不许加回填 UPDATE**，那会让「执行这条脚本」静默变成对全网发一轮 SNMP。
+        """
+        fk = self.read("002_legacy_fk.sql")
+        adds = [s for s in self.statements_of("002_legacy_fk.sql")
+                if "ADD CONSTRAINT" in s.upper()]
+        self.assertEqual(len(adds), 2, "config_backups / task_runs 各一句")
+        self.assertEqual(" ".join(adds).upper().count("ON DELETE RESTRICT"), 2)
+        for name in ("config_backups_switch_id_fkey", "task_runs_switch_id_fkey"):
+            self.assertIn(name, fk, "约束名固定下来，撤销脚本才找得到它")
+        # 注释里记着「达梦是替换不是并存」，删掉就会有人以为必须手工 DROP
+        self.assertIn("替换", fk)
+
+        engine_id = self.read("007_snmp_engine_id.sql")
+        self.assertIn("VARCHAR(128)", engine_id)
+        self.assertNotIn("UPDATE", engine_id.upper(),
+                         "007 只加列不回填：回填要逐台连设备读 SNMP")
+        self.assertIn("SELECT COUNT(*)", engine_id, "脚本自带的核查 SELECT 要留着")
+
+
 if __name__ == "__main__":
     unittest.main()

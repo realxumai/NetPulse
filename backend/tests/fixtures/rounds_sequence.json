@@ -1,0 +1,754 @@
+{
+ "schema": "netpulse.fixture/1",
+ "what": "同一台设备连续 8 轮的 MAC 集合，用于结算层判据（真值取自 2011 全表）",
+ "source": {
+  "kind": "synthetic",
+  "files": [
+   "test/2026-10-12-device-verify/fdb_snmp_now.json",
+   "test/2026-10-14-a-class-test-plan/a4_fleet_p95.json"
+  ],
+  "built": "2026-10-15"
+ },
+ "oid_base": "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4",
+ "caveat": "MAC/VLAN/端口取自真机；**轮的进出是造出来的**，真机没有落盘时序",
+ "threshold_hint": {
+  "mac_aging_sec": 300,
+  "period_sec": 60,
+  "offline_rounds": "ceil(300/60)+1 = 6"
+ },
+ "cascade_port": 56,
+ "leaver": "00:0d:81:0d:5b:b1",
+ "returner": "00:12:31:b2:c6:f0",
+ "rounds": [
+  {
+   "round": 1,
+   "scenario": "稳定",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "seconds": 6.98,
+   "rows": [
+    {
+     "mac": "00:e4:4f:68:0b:49",
+     "vlan": 321,
+     "port": 10
+    },
+    {
+     "mac": "50:e5:38:86:65:b5",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:86:65:c1",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:bc:50:5a",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "60:cf:84:83:08:6a",
+     "vlan": 321,
+     "port": 16
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:94",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:95",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "00:04:5f:a8:e7:dd",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:19:b4",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:57:e7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b1",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0e:c6:9d:09:b7",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0f:0e:00:22:58",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:c6:f0",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d0:6c",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d6:e8",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d7:64",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:42:1f:ac:e9",
+     "vlan": 300,
+     "port": 56
+    }
+   ]
+  },
+  {
+   "round": 2,
+   "scenario": "稳定",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "seconds": 7.08,
+   "rows": [
+    {
+     "mac": "00:e4:4f:68:0b:49",
+     "vlan": 321,
+     "port": 10
+    },
+    {
+     "mac": "50:e5:38:86:65:b5",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:86:65:c1",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:bc:50:5a",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "60:cf:84:83:08:6a",
+     "vlan": 321,
+     "port": 16
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:94",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:95",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "00:04:5f:a8:e7:dd",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:19:b4",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:57:e7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b1",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0e:c6:9d:09:b7",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0f:0e:00:22:58",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:c6:f0",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d0:6c",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d6:e8",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d7:64",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:42:1f:ac:e9",
+     "vlan": 300,
+     "port": 56
+    }
+   ]
+  },
+  {
+   "round": 3,
+   "scenario": "稳定",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "seconds": 6.73,
+   "rows": [
+    {
+     "mac": "00:e4:4f:68:0b:49",
+     "vlan": 321,
+     "port": 10
+    },
+    {
+     "mac": "50:e5:38:86:65:b5",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:86:65:c1",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:bc:50:5a",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "60:cf:84:83:08:6a",
+     "vlan": 321,
+     "port": 16
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:94",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:95",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "00:04:5f:a8:e7:dd",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:19:b4",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:57:e7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b1",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0e:c6:9d:09:b7",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0f:0e:00:22:58",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:c6:f0",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d0:6c",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d6:e8",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d7:64",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:42:1f:ac:e9",
+     "vlan": 300,
+     "port": 56
+    }
+   ]
+  },
+  {
+   "round": 4,
+   "scenario": "稳定",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "seconds": 7.05,
+   "rows": [
+    {
+     "mac": "00:e4:4f:68:0b:49",
+     "vlan": 321,
+     "port": 10
+    },
+    {
+     "mac": "50:e5:38:86:65:b5",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:86:65:c1",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:bc:50:5a",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "60:cf:84:83:08:6a",
+     "vlan": 321,
+     "port": 16
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:94",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:95",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "00:04:5f:a8:e7:dd",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:19:b4",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:57:e7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b1",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0e:c6:9d:09:b7",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0f:0e:00:22:58",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:c6:f0",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d0:6c",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d6:e8",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d7:64",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:42:1f:ac:e9",
+     "vlan": 300,
+     "port": 56
+    }
+   ]
+  },
+  {
+   "round": 5,
+   "scenario": "一个 MAC 消失（离线条 1）",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "seconds": 6.74,
+   "rows": [
+    {
+     "mac": "00:e4:4f:68:0b:49",
+     "vlan": 321,
+     "port": 10
+    },
+    {
+     "mac": "50:e5:38:86:65:b5",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:86:65:c1",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:bc:50:5a",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "60:cf:84:83:08:6a",
+     "vlan": 321,
+     "port": 16
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:94",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:95",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "00:04:5f:a8:e7:dd",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:19:b4",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:57:e7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0e:c6:9d:09:b7",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0f:0e:00:22:58",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:c6:f0",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d0:6c",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d6:e8",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d7:64",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:42:1f:ac:e9",
+     "vlan": 300,
+     "port": 56
+    }
+   ]
+  },
+  {
+   "round": 6,
+   "scenario": "同一 MAC 仍缺席（离线条 2）",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "seconds": 6.98,
+   "rows": [
+    {
+     "mac": "00:e4:4f:68:0b:49",
+     "vlan": 321,
+     "port": 10
+    },
+    {
+     "mac": "50:e5:38:86:65:b5",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:86:65:c1",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:bc:50:5a",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "60:cf:84:83:08:6a",
+     "vlan": 321,
+     "port": 16
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:94",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:95",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "00:04:5f:a8:e7:dd",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:19:b4",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:57:e7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0e:c6:9d:09:b7",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0f:0e:00:22:58",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:c6:f0",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d0:6c",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d6:e8",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d7:64",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:42:1f:ac:e9",
+     "vlan": 300,
+     "port": 56
+    }
+   ]
+  },
+  {
+   "round": 7,
+   "scenario": "同一 MAC 又回来（flap）",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "seconds": 7.0,
+   "rows": [
+    {
+     "mac": "00:e4:4f:68:0b:49",
+     "vlan": 321,
+     "port": 10
+    },
+    {
+     "mac": "50:e5:38:86:65:b5",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:86:65:c1",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "50:e5:38:bc:50:5a",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "60:cf:84:83:08:6a",
+     "vlan": 321,
+     "port": 16
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:94",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "8c:22:d2:5f:ca:95",
+     "vlan": 190,
+     "port": 52
+    },
+    {
+     "mac": "00:04:5f:a8:e7:dd",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:19:b4",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:57:e7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b1",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0d:81:0d:5b:b7",
+     "vlan": 192,
+     "port": 56
+    },
+    {
+     "mac": "00:0e:c6:9d:09:b7",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:0f:0e:00:22:58",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d0:6c",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d6:e8",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:d7:64",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:42:1f:ac:e9",
+     "vlan": 300,
+     "port": 56
+    },
+    {
+     "mac": "00:12:31:b2:c6:f0",
+     "vlan": 300,
+     "port": 56
+    }
+   ]
+  },
+  {
+   "round": 8,
+   "scenario": "本轮采集失败：不增不减、不刷新 last_collect_time",
+   "completed": false,
+   "stop_reason": "error",
+   "error": "No SNMP response received before timeout",
+   "seconds": 8.0,
+   "rows": null
+  }
+ ],
+ "method": "next",
+ "completed": true,
+ "stop_reason": "end_of_column"
+}

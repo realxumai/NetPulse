@@ -1,0 +1,70 @@
+{
+ "schema": "netpulse.fixture/1",
+ "what": "Trap / INFORM 接收端的三条负例用例与结论（本地回环实测，不碰真机）",
+ "source": {
+  "kind": "device_observed",
+  "files": [
+   "test/2026-10-14-trap-v3-loopback/",
+   "test/2026-10-14-trap-inform/",
+   "AGENTS.md"
+  ],
+  "built": "2026-10-15"
+ },
+ "method": "walk_not_applicable",
+ "oid_base": null,
+ "evidence_method": "loopback",
+ "completed": true,
+ "stop_reason": "end_of_column",
+ "caveat": "**这些是回环结论，不是真机 trap。** 真机华为交换机发来的 trap 能否被收下仍未测（阻塞 §21.6 apply 的 1~5 条）",
+ "cases": [
+  {
+   "name": "engine_id_correct",
+   "kind": "trap_v3",
+   "expected": "收到 3 个 varbind",
+   "engine_id": "0x80007db034c0ffee0001",
+   "asserts": "收到的 snmpTrapOID.0 = 1.3.6.1.6.3.1.1.5.3（linkDown）、ifIndex.1 = 7"
+  },
+  {
+   "name": "engine_id_absent",
+   "kind": "trap_v3",
+   "expected": "收不到",
+   "engine_id": null,
+   "asserts": "TRAP 路线的权威引擎是**发送方**，不传就无从本地化"
+  },
+  {
+   "name": "engine_id_wrong",
+   "kind": "trap_v3",
+   "expected": "收不到（静默）",
+   "engine_id": "0xdeadbeefdeadbeef0002",
+   "asserts": "口令全对也验签失败：add_v3_user 里当场 localize_key(masterKey, securityEngineId)，RFC 3414 A.2"
+  },
+  {
+   "name": "inform_engine_id_absent",
+   "kind": "inform",
+   "expected": "收得到",
+   "engine_id": null,
+   "asserts": "INFORM 的权威引擎在接收方，默认就是它自己那一个"
+  },
+  {
+   "name": "inform_engine_id_wrong",
+   "kind": "inform",
+   "expected": "收不到（静默）",
+   "engine_id": "0xdeadbeefdeadbeef0002",
+   "asserts": "**照「不需要 engineID」实现成每台填一个，会全网静默失败**"
+  },
+  {
+   "name": "no_mib_loaded",
+   "kind": "trap_v3",
+   "expected": "收到，但 OID 是数字",
+   "engine_id": "0x80007db034c0ffee0001",
+   "asserts": "snmpTrapOID.0 打印成 1.3.6.1.6.3.1.1.4.1.0 → 分不出 linkUp/linkDown。**收到未翻译的原始 TrapOID 是接收端的锅，报错放弃处理，别去查设备**"
+  }
+ ],
+ "pysnmp_pitfalls": [
+  "OctetString(hexValue=...) 不带 0x 前缀，带了 pyasn1 ValueError",
+  "engineID 必须传 OctetString，传裸十六进制字符串会静默本地化算错",
+  "varbind 值必须是 pysnmp.proto.rfc1902.Integer，不是 Python int",
+  "PySNMP 7 没有 VbString 这个名字",
+  "参数名是 securityEngineId，不是 securityName（后者是用户名）"
+ ]
+}

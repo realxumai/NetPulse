@@ -1,0 +1,34 @@
+============================================================================
+§15.10 第 8 条 —— INFORM 是否真的不需要逐台 engineID（本地闭环）
+pysnmp : D:\test\NetPulse\backend\.venv\Lib\site-packages\pysnmp\__init__.py
+USM    : u1 / SHA / AES-128
+设备 engineID（模拟）: 0x80007db034c0ffee0001
+============================================================================
+
+--- 用例 F（期望：收到）（ INFORM 的核心假设：接收端不需要知道发送方 engineID ） ---
+    notifyType=inform  接收端 securityEngineId=未传（用本地默认）
+    [F] 收到 15600664 的通知，varbind 数=3
+    发送端：拿到应答
+    结果：收到（1 条）→ 符合预期
+
+--- 用例 G（期望：收不到）（传错也必须收不到 —— INFORM 是「固定用接收端自己那个」，不是「随便传」） ---
+    notifyType=inform  接收端 securityEngineId=0x80007db034c0ffee0002
+    发送端：拿到应答
+    结果：未收到（0 条）→ 符合预期
+
+--- 用例 H（期望：收不到）（对照：TRAP 传错仍必须收不到，否则说明实验本身有问题 ） ---
+    notifyType=trap  接收端 securityEngineId=0x80007db034c0ffee0002
+    发送端：拿到应答
+    结果：未收到（0 条）→ 符合预期
+
+============================================================================
+汇总
+============================================================================
+  F inform + 接收端不传 securityEngineId: 通过
+  G inform + 接收端传错误 engineID: 通过
+  H trap + 接收端传错误 engineID（对照）: 通过
+
+INFORM 场景下发送端是否拿到应答：是
+（INFORM 属 CONFIRMED_CLASS_PDUS，需要接收端应答。拿到应答即说明 PySNMP 的 NotificationReceiver 已自动应答，NetPulse 侧不必另写应答代码。）
+
+总判定：全部符合预期

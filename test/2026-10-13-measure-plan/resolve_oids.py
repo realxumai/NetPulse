@@ -20,12 +20,27 @@ D = ROOT / "vendor" / "mibs" / "huawei"
 
 # 官方根。HUAWEI-MIB 里 hwDatacomm ::= { huaweiMgmt 25 }，huaweiMgmt 是 2011.5。
 # 这几项在 vendor/mibs/README.md 里已对着原文核过。
+#
+# ★ 2026-10-15 删掉一条**错的**常量，并记下成因：
+#   原先这里有 `"ifMIB": "1.3.6.1.2.1.2"`，**和 `interfaces` 是同一个值**。
+#   IF-MIB 原文（RFC 2863，第 51 行）写的是 `ifMIB … ::= { mib-2 31 }`
+#   —— 也就是 **1.3.6.1.2.1.31**，而 1.3.6.1.2.1.2 是 `interfaces` 的值。
+#   错的后果不是「某条 OID 查不到」，而是**整棵 ifX 子树被挪到 ifTable 底下**：
+#   ifName 被解成 `1.3.6.1.2.1.2.1.1.1.1`（ifTable 的第 12 列），
+#   而产品真正用的是 `1.3.6.1.2.1.31.1.1.1.1`（ifXTable 的第 1 列）。
+#   **两者都不是「读不到」，而是读得出一个错的**——比查不到更坏，
+#   因为「查不到」会进例外表被人看见。
+#   之所以一直没被发现：**IF-MIB 当时根本没落盘**，
+#   没有任何对象要从 `ifMIB` 这条链上解析，那个错值就永远没被走到。
+#   上面那句注释「已对着原文核过」当时是**假的**——没有原文可核。
+#   现在 `IF-MIB` 落盘了，直接删掉这条常量，让它从原文解析出来。
+#   `backend/tests/test_oid_sources.py::test_the_roots_constants_agree_with_the_bundled_originals`
+#   现在会逐条比「常量 vs 原文」，**再有错值会当场红**。
 ROOTS = {
     "iso": "1.3.6.1",
     "internet": "1.3.6.1.3.1",
     "mgmt": "1.3.6.1.2",
     "mib-2": "1.3.6.1.2.1",
-    "ifMIB": "1.3.6.1.2.1.2",
     "interfaces": "1.3.6.1.2.1.2",
     "ipMIB": "1.3.6.1.2.1.4",
     "bridgeMIB": "1.3.6.1.2.1.17",
@@ -60,6 +75,17 @@ DEF_LINE = re.compile(r"^\s*([A-Za-z][A-Za-z0-9_-]*)\s*::=\s*\{([^{}]*)\}\s*$")
 STMT_START = re.compile(
     r"^\s*([A-Za-z][A-Za-z0-9_-]*)\s+(" + "|".join(DEF_KEYWORDS) + r")\b")
 NAME_ONLY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+# 已知缺口（2026-10-15 记，LLDP-MIB 落盘时暴露）：`名字(数字)` 这种写法认不出来，
+# 例如 LLDP-MIB 的
+#     lldpMIB ... ::= { iso std(0) iso8802(8802) ieee802dot1(1) ieee802dot1mibs(1) 2 }
+# 整条赋值跨行且含 `(数字)`，`DEF_LINE` / `STMT_START` 都不匹配，
+# 于是 `lldpMIB` 只在 `defs` 里留下一段**原文文本**（未展开），
+# `resolve("lldpMIB")` 走的是上面 `ROOTS` 常量的短路分支——
+# **根节点 `1.0.8802.1.1.2` 并不来自原文**。叶子列（`lldpRemPortId` 等）是来自原文的。
+# 两边由 `backend/tests/test_lldp_columns.py::test_the_root_anchor_is_pinned_…` 钉在一起。
+# 补齐方式：给 `NAME_ONLY` 旁边加一条接受 `名字(数字)` 的正则，并在 `resolve` 里
+# 把 `名字(数字)` 折成「上一层名字 + 数字」。**改之前先跑全量单测**——
+# 解析器一改，全部 MIB 的解析结果都可能动。
 
 
 HEADER_ON_SAME_LINE = re.compile(

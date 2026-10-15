@@ -40,10 +40,24 @@ CREATE INDEX ix_credential_profile_kind ON credential_profiles(kind, enabled);
 
 -- 2. switches 的五个新列。两个外键都是 RESTRICT：档案不物理删除。
 -- 列宽与 001_schema.sql 里 switches 同名列一致。
-ALTER TABLE switches ADD COLUMN snmp_profile_id BIGINT REFERENCES credential_profiles(id) ON DELETE RESTRICT;
-ALTER TABLE switches ADD COLUMN ssh_profile_id BIGINT REFERENCES credential_profiles(id) ON DELETE RESTRICT;
+--
+-- **必须分两步，不能在 ADD COLUMN 里写 REFERENCES（2026-10-15 实测，D1）。**
+-- 达梦直接拒绝：
+--     [CODE:-2751] 增加列时不允许同时建立引用约束
+-- 分成 ADD COLUMN + ADD CONSTRAINT 两句则正常（已在临时 schema 上验过，
+-- 脚本见 test/2026-10-15-offline-fixtures/run_d1_legacy_alter.py）。
+-- **空库的 001_schema.sql 里写在 CREATE TABLE 内部是合法的**——那里不是「增加列」，
+-- 两处写法不同不是笔误，是达梦对 ALTER TABLE ADD COLUMN 的限制。
+ALTER TABLE switches ADD COLUMN snmp_profile_id BIGINT;
+ALTER TABLE switches ADD COLUMN ssh_profile_id BIGINT;
 ALTER TABLE switches ADD COLUMN snmp_profile_revision INTEGER;
 ALTER TABLE switches ADD COLUMN ssh_profile_revision INTEGER;
 ALTER TABLE switches ADD COLUMN credential_resolved_at TIMESTAMP;
+
+-- 外键单独建。名字与 001_schema.sql 隐式生成的名字不同，这里显式命名便于查约束。
+ALTER TABLE switches ADD CONSTRAINT fk_switches_snmp_profile
+    FOREIGN KEY (snmp_profile_id) REFERENCES credential_profiles(id) ON DELETE RESTRICT;
+ALTER TABLE switches ADD CONSTRAINT fk_switches_ssh_profile
+    FOREIGN KEY (ssh_profile_id) REFERENCES credential_profiles(id) ON DELETE RESTRICT;
 
 COMMIT;

@@ -98,12 +98,36 @@
   - **engineID 传错时，口令全对也验签失败**，因为 PySNMP 在 `add_v3_user` 里当场做密钥本地化 `localize_key(masterKey, securityEngineId)`，而 **USM 密钥本地化依赖引擎 ID**（RFC 3414 A.2）。所以 `switches.snmp_engine_id` 存在**不是因为索引要对上，是因为本地化要用对引擎**。
   - **取值坑（均已实测）**：`OctetString(hexValue=...)` **不带 `0x` 前缀**（带了 pyasn1 `ValueError`）；engineID 必须传 `OctetString`，传裸字符串静默失败；PySNMP 7 **没有 `VbString`**，varbind 值必须传 pyasn1 的 `Integer`，方法是 `add_varbinds`（snake_case），`UdpTransportTarget` 在 `pysnmp.hlapi.v3arch.asyncio.transport`。
   - **本仓库第 6 次同款错误的共同形状**：拿一个没核实过的标识符（OID、参数名、命令语法）去测/去写，把"没核过"当成"就是这样"，再用它支持一个预设判断。**查源码时才发现的，说明前一次是凭印象。**
-- **Trap destination 走 `inform`，不走 `trap`（2026-10-14 真机 `?` 确认，V7 §21.6.2）。** 华为 VRP **支持 `snmp-agent target-host inform`**。INFORM 的权威引擎在**接收方**、`createUser` **不需要 `-e`**，所以逐台 engineID 这个最大负担直接消失：`switches.snmp_engine_id` 与 `sql/dm8/007_snmp_engine_id.sql` **只服务 TRAP 路线**，INFORM 走通后可撤。PySNMP 也**不用写应答代码**——`ntfrcv.py` 的 `process_pdu` 对 `CONFIRMED_CLASS_PDUS` 已内置 `return_response_pdu`。
-- **`snmp-agent sys-info version` 分 Polling 与 Trap 两套，不是"一个版本开关"。** `.27` 实测输出两行而配置里只有一行，**Trap 侧全 disable 时配好 target-host 也不会发 trap**。V7 §21.6.3 第 3 条原写的"版本要与 sys-info 一致"是**理解错了**，已更正。**dry-run 必须读 `Trap` 那一行。**
-- **★ 用 `?` 做 CLI 探针有两条硬事实（2026-10-14 实测踩出来的，已造成一次真实误下发）：**
-  - **`?` 在参数已完整时不触发帮助，而是直接把命令执行掉。** 本次 `snmp-agent trap enable feature-name ifnet ?` 就这么下发了一条真实配置——因为 `trap-name` 可选、帮助里给了 `<cr>`。**任何 `?` 探针列表都不能包含一条本身就能 `<cr>` 执行的命令。**
+- **Trap destination 走 `inform`，不走 `trap`（2026-10-14 真机 `?` 确认 + 本地回环验证，V7 §21.6.2）。** 华为 VRP **支持 `snmp-agent target-host inform`**；INFORM 的权威引擎在**接收方**、`createUser` **不需要 `-e`**；PySNMP **不用写应答代码**——`ntfrcv.py` 的 `process_pdu` 对 `CONFIRMED_CLASS_PDUS` 已内置 `return_response_pdu`（**实测发送端拿到了应答**）。
+  - **⚠ "一条 usmUser 收全网"的准确含义是「`securityEngineId` 只配一次（或干脆不传）」，不是「engineID 可以随便填」。** 实测：**不传 → 收得到**（默认就是接收端自己那个）；**传错 → 收不到**（本地化密钥按错值算的）。**照「随便填」实现成每台一个，就是全网收不到且没有任何报错。**
+  - `switches.snmp_engine_id` 与 `sql/dm8/007_snmp_engine_id.sql` **只服务 TRAP 路线**，INFORM 全链路真机跑通后即可撤。
+- **验证「某参数不重要」必须配一个反向用例。** 本次只跑「不传 → 通过」会得出过度泛化的结论，而那个结论恰好会诱导出错误实现。**推不出「完全不重要」，只能证明「不重要」的一个方向。**
+- **`snmp-agent sys-info version` 的 Trap 行不是独立开关，而是随 target-host 联动（2026-10-14 实测，原结论已作废）。**
+  `.27` 实测：配 inform v3 之前 Trap 行 `SNMPv3:disable` → 配完 **`enable`** → **undo 掉 target-host 后自动回到 `disable`**；
+  而 running config 里 `sys-info version` **始终只有一行**（Polling 侧）。
+  **所以「必须先单独下 `sys-info version trap v3`」是错的——那条命令不存在、也不该找。**
+  版本与级别写在 target-host 的 `params` 里就够了。**读这一行仍有价值：Trap 行全 disable 就说明这台还没有 target-host，直接判 `refused`。**
+- **「用报错信息当答案」比打 `?` 安全，优先用。** `Error: Incomplete command found at '^' position.` 里的 `^`
+  指向的正是**第一个不被接受的位置**，由此直接得出「`params` 必填」「版本必填」等结论；
+  `Error: Too many parameters found` 说明**参数给多了**（写 `undo` 时尤其有用）；
+  `Error: The specified target host does not exist.` 说明**撤销的正确性可验证**（找不到对象 = 本来就没有），
+  比「undo 无回显」好用。**`?` 一旦参数够全就会执行命令，报错则完全不会动任何东西——两者不可互换。**
+- **「漏写 SNMP 版本会静默降级成 v1」在 `.27`（V200R022C00SPC500）上不成立——设备直接拒绝。**
+  实测漏写 `v3 privacy` 回 `Error:Incomplete command found at '^' position.`，`^` 落在用户名之后 → **版本是必填项**。
+  **但这不等于全局结论**：官方文档 EDOC1100208827 明写 *"If no SNMP version is specified… SNMPv1 is used by default"*，
+  **实测赢文档只能限定在这一台这一版上，其他固件（尤其 V600）仍按「可能静默降级」对待。**
+  **写代码时不要把「本固件会静默降级」写进注释或错误处理**——按拒绝处理即可，**对不存在的行为做防御是另一类错误**。
+- **★ 用 `?` 做 CLI 探针的安全判据只有一条：只对「还有必填参数没给」的那一层打 `?`。**
+  此时命令不完整，帮助必然打印，不可能执行。（2026-10-14 三次安全探针全部符合，哈希前后一致。）
+  **`?` 的边界**：末层给出的是**值格式**（如 `X.X.X.X  IP address of target host`）而不是关键字列表，
+  说明该关键字是这层的最后一个——**此时 `?` 已经答不了「它后面还有什么」，只能真配一次看报错。**
+  - **`?` 在参数已完整时不触发帮助，而是直接把命令执行掉。** `snmp-agent trap enable feature-name ifnet ?`
+    就这么下发了一条真实配置——因为 `trap-name` 可选、帮助里给了 `<cr>`。**任何 `?` 探针列表都不能包含一条本身就能 `<cr>` 执行的命令。**
   - **裸 `snmp-agent trap enable` = 全局打开所有 trap**，且弹 `[Y/N]`。**绝不能发裸形态**；而这条提示本身也是陷阱——弹出后**后续命令的首字母会被当成 Y/N 的答案，整个序列错乱**。
-  - **推论：探针只能对「还有必填参数」的层级打 `?`，绝不打到 `<cr>` 可用的那一层。**
+- **`undo` 的参数形态可能与正向命令不同，**不要照抄。实测三写法：正向完整形式
+  `… params securityname u1 v3 privacy` → **`Too many parameters`**；**`… params securityname u1`（截断到用户名）→ 成功**；
+  不带 `params` → `Incomplete command`。**「不为反向操作另写模板」这条纪律的具体反例：形态相同不代表参数集合相同。**
+  **且撤销后必须读回确认**——`trap enable` 那次撤销就留下了不可再撤的 `undo …` 残留行。
 - **★ 定位"那台可写设备"不要用 `ssh_profile_id`。** 它是**共享档案**——`151` 绑着 **76 台**。按它查出来的第一条是另一台**生产设备**，本次因此在一台上进了 `system-view`。**按 `switches.id = 3172` 精确定位**，并在连上后**先比 sysname，不符立即断开、一条命令都不跑**。§15.9 记的写入实验机是 `id=3172`（S5735S-S48T4X-A / V200R022C00SPC500 / sysname `test`）。
 - **★ 写类实验前后要比 running config 的哈希。** 本次就是靠它抓到了 `?` 静默执行导致的配置变化——**那一发无回显、不报错，只表现为哈希变了**，没有这道比对就发现不了。这是 §15.9「写动作与记录动作分离」的延伸：**记录动作本身也要能被校验**。
 - **达梦两个已踩到的写法坑**：`model` 是**保留字**，`where(Switch.model == ...)` 报 `[CODE:-2007]`；`dm_dialect.DMBoolean` **只重写了 `bind_processor`、没重写 `literal_processor`**，所以 `.is_(True)` 生成 `= true` 同样报错，要用 `== True`。**待确认生产代码里有没有 `is_(True)` 的用法——若有则是潜伏缺陷。**

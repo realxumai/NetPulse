@@ -1,0 +1,125 @@
+{
+  "switch_id": 822,
+  "ip": "192.127.241.25",
+  "firmware": "V100R006C05",
+  "stale": false,
+  "column_reports": {
+    "fdb_port_56813": {
+      "rows": 0,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "crossed_mid_walk": 0
+    },
+    "map_ifindex_56813": {
+      "rows": 0,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "crossed_mid_walk": 0
+    },
+    "fdb_port_std": {
+      "rows": 23,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "crossed_mid_walk": 0
+    },
+    "base_port_ifindex_std": {
+      "rows": 9,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "crossed_mid_walk": 0
+    }
+  },
+  "J5_complete": true,
+  "J6_no_cross": true,
+  "usable": true,
+  "J1_index_shapes": {
+    "histogram": {},
+    "known": [
+      8,
+      9
+    ],
+    "new": [],
+    "pass": true,
+    "unknown_rows": []
+  },
+  "J2_row_compare": {
+    "key": "mac（两侧键空间不同：私有含 VLAN，标准表不含）",
+    "alignment": "私有值=ifIndex，标准值=二层接口号（用私有映射列反查逐行验证，不写死偏移）",
+    "private_rows": 0,
+    "private_macs": 0,
+    "standard_rows": 23,
+    "standard_odd_rows": 0,
+    "common": 0,
+    "private_values_inside_ifindex_set": "0/0",
+    "multi_vlan_macs": 0,
+    "multi_vlan_examples": [],
+    "ifindex_conflicts": [],
+    "only_private": [],
+    "only_private_count": 0,
+    "only_standard": [
+      "00:0d:81:0d:19:b4",
+      "00:0d:81:0d:57:e7",
+      "00:0d:81:0d:5b:b1",
+      "00:0d:81:0d:5b:b7",
+      "00:e0:0a:b8:63:86",
+      "08:3a:88:6d:a5:26",
+      "08:3a:88:6d:a5:70",
+      "0c:75:12:02:db:50",
+      "0c:75:12:33:ec:50",
+      "0c:75:12:ef:58:20",
+      "14:09:dc:af:66:a6",
+      "34:bd:20:19:35:c5",
+      "34:bd:20:19:35:d1",
+      "3c:c7:86:a7:85:dd",
+      "68:ed:a4:3b:68:3f",
+      "70:ca:4d:06:11:61",
+      "70:ca:4d:06:11:74",
+      "70:ca:4d:06:11:79",
+      "9c:74:6f:26:8d:22",
+      "9c:74:6f:26:8d:2d"
+    ],
+    "only_standard_count": 23,
+    "aligned_count": 0,
+    "value_mismatch": [],
+    "value_mismatch_count": 0,
+    "unaligned": [],
+    "unaligned_count": 0,
+    "pass": false
+  },
+  "reference_quality": {
+    "dot1dBasePortIfIndex_identity": true,
+    "dot1dBasePortIfIndex_sample": {
+      "1": 1,
+      "2": 2,
+      "3": 3,
+      "4": 4,
+      "5": 5,
+      "6": 6
+    },
+    "suspicious_value_1500": false,
+    "note": "恒等映射与 ifName 自相矛盾时，**不能用它当映射**；用它算出的 mismatch 属于参照物缺陷，不能记到 56813 头上"
+  },
+  "J3_map_values": {
+    "rows": 0,
+    "shapes": {},
+    "ifindex_set_from_private_map": 0,
+    "unverified_rows": 0,
+    "pass": true,
+    "note": "上一版拿 `dot1dBasePortIfIndex` 的值域当「合法 ifIndex 集合」，于是报出 5 个「孤儿」——**那 5 个只是桥端口表没覆盖到的口（l2if 24..28 → ifIndex 29..33，桥端口只到 28）**，不是坏值。**参照物的覆盖范围被当成了值域合法性的判据**，这是判据本身的错。"
+  },
+  "J4_map_shape": {
+    "shapes": {},
+    "known": [
+      1
+    ],
+    "pass": true,
+    "unverified": [],
+    "note": "同机 2011 树与 56813 树互斥，J4 的「与 2011 同构」只能跨设备比；本项只判「索引形态是否已知」"
+  },
+  "pass_all": false,
+  "claimed_group": null,
+  "group": null,
+  "valid": false,
+  "invalid_reason": "这轮采的是 2011 设备，但采集脚本把私有子树根硬编码成 56813（11:31 已修）。**私有列的 0 行是探针 OID 写错，不是设备没有这张表。**同一样本里的标准表列（dot1dTpFdbPort / 桥端口表）与私有根无关，仍然有效。",
+  "private_root_used": "1.3.6.1.4.1.56813.5.25.42（错的：这批设备是 2011）"
+}

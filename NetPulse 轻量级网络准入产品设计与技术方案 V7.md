@@ -398,6 +398,13 @@ linkUp/linkDown 在 STP 收敛、核心上联口震荡时会成片产生，若�
   - `community@vlan` 在华为上为空，不能单独当作这张表为空。基础 community 的 `dot1qTpFdbPort` 有行，就停在 SNMP。
   - 接口名用 `IF-MIB` 的 `ifName`。
   - **取数阶梯（2026-10-14 新增，四级）**：`①` 标准 Q-BRIDGE `dot1qTpFdbPort`（记 `snmp`）→ `②` 华为私有 `hwdbDynFdbPort`，**2011 与 56813 两棵子树都试**（记 `snmp_l2mam`）→ `③` 标准 BRIDGE-MIB `dot1dTpFdbPort`（记 `snmp`）→ `④` CLI `display mac-address`（记 `cli`）。**② 排在③ 前面不是因为②更标准，而是因为它更富**：私有表的 `hwDynFdbPort` 直接给 ifIndex、索引里还带 VLAN；标准表给的是**桥端口号**，要再经 `dot1dBasePortIfIndex` 映射，且**索引里没有 VLAN**。③ 是**企业号不认识时的兜底**——两棵私有子树都不认，只说明我们没有那台的 MIB，不说明它读不到 FDB，此时不该直接退去占一个 SSH 会话（§2.2 的 `K_i`）。**③④ 之间只差一个判断，不要把③ 省掉**：非华为固件的 ntc-templates 本来也解析不了，④对真正的异厂商设备是死路。
+  - **★ 两棵私有子树的 FDB 表在 72 台设备上逐行对拍通过（2026-10-15），第③级的换算在 56813 设备上同样成立。** 采样与判据见 `test/2026-10-15-56813-sampling/`，**56813 50 台 + 2011 22 台**：
+    - **`hwDynFdbPort` 的值就是 ifIndex** —— 56813 组 50 台的私有列值 **12,443/12,443 落在标准 `dot1dBasePortIfIndex` 给出的 ifIndex 集合内且逐行相等**；**② 路径不需要任何映射**，这条不变；
+    - **标准 `dot1dTpFdbPort` 给的是桥端口号，经 `dot1dBasePortIfIndex`（`1.3.6.1.2.1.17.1.4.1.2`）换算后与私有列逐行相等**（2011 组另 5,379 行同样全中）。**所以「③ 要经 `dot1dBasePortIfIndex` 换 ifIndex」这条原设计在两棵子树的设备上都成立**；
+    - ★ **但 `dot1dBasePortIfIndex` 的 OID 在 `dot1Base` 子树（`.17.1.4`）下，不在 `dot1dBridge`（`.17.4`）下** —— `.17.4.4.1.1` 是 **`dot1dTpPort`**（值本来就是 ifIndex），`.17.4.1.2` 一带是 **`dot1dTpPortMaxInfo`**（1500 是上限值）。**这两个都别拿来做映射**。
+    **同一轮里我因为把这两个 OID 标错，得出了「③ 的映射在智选设备上不可用、会把 ifIndex 稳定算错 5」的错误结论，并已写进本节；现撤销。** 错因与经过：见 `test/2026-10-15-56813-sampling/NOTES.md` §十三。**教训不是「OID 要小心」，而是「写进规格的每个 OID 都要能当场用解析器指出它叫什么」** —— `resolve_oids.py` 一条命令就能查，而我当时是凭印象写的。
+  - **索引形态与子树/固件族相关（2026-10-15 实测 72 台）**：**56813 组 50 台全部 9 段**，8 段形态**一台都没出现**；**2011 组 22 台里 21 台 9 段、1 台 8 段**，而那 1 台正是 YunShan V600R023C00SPC500（`407`）—— 与本节形态表里的旧记录一致。**所以「8 段」目前只在 2011 侧的 V600 上见过，不能跨组假设**；同样，**「56813 恒为 9 段」也不是恒等式**，那只是这 50 台的实测结果。
+  - **采样比对出现「差一条」时先重读，别下结论**：全量轮里 3 台各出现 1 个「仅标准表有、私有表没有」的 MAC（`2612` / `2804` / `340`），**私有列先读、标准列后读，中间新学到的 MAC 只会出现在后者**；三次重读全部转为 PASS。**方向性是关键判据**：设备漏报会稳定复现，重读即消失的差异属于采样时刻。
   - **推进判据写死：某一级只有在「`completed` 为真 且 `rows > 0`」时才被采纳，否则下推。** 2026-10-14 全网复测给出了不能按 `completed` 推进的硬证据：**可达 75 台的 Q-BRIDGE 全部「子树实装、表存在但空」**（`completed=True` 而 `rows=0`），若按 `completed` 采纳第①级，**全网都会拿到空表、把所有在线终端判成离线**——§4.3「成功的空表」陷阱在本批固件上是**必然发生**，不是小概率。**同一轮实测给出③的实际形态**：`dot1dTpFdbPort` 在 75 台里 **73 台有行**（中位 323 行、最大 434、合计 19765），**覆盖面远广于①**；即本批设备的阶梯实际执行路径是 **② → ③**，①恒空、④只在 SNMP 整体不通时用。
 
 #### 4.3.1 采集路径按型号分叉（V7 实测后新增）
@@ -559,6 +566,14 @@ HwdbDynFdbEntry ::= SEQUENCE {
 |---|---|---|---|
 | 111 S5720 / V200R010 | `'0'`（长度 1） | **9** | `0.13.129.13.25.180.192.1.48` = `00:0d:81:0d:19:b4` / VLAN 192 / ifIndex 56 |
 | 407 YunShan / V600R023 | 空（长度 0） | **8** | `36.50.174.228.106.120.179.0` = `24:32:ae:e4:6a:78` / VLAN 179 / ifIndex 25 |
+
+> **2026-10-15 补一次横向实测（`test/2026-10-15-56813-sampling/`）**：**56813 组 50 台全量采下来，
+> 索引形态无一例外全是 9 段**（`MAC6 + VLAN + 1 + 48`），覆盖固件
+> `V200R021C01SPC200`(22) / `V200R021C10SPC600`(20) / `V200R022C00SPC500`(5) / `V200R021C00SPC100`(3)，
+> 型号 6 种、含 `.27` 与新纳管的 `10.51.6.62`。**8 段形态一台都没出现**。
+> **所以「8 段」目前只在 2011 侧见过（YunShan V600）**——
+> **形态与子树/固件族相关，不能跨组假设**：56813 设备上把段数写死 9 恰好是对的，
+> 但那是**这 50 台的实测结果，不是恒等式**，与下面那条警告并不冲突。
 
 **把段数写死成 9 的后果很隐蔽**：表明明有 192 行，解码后却一条不剩，
 于是「有数据」被误判成「空表」——而 §4.3 的空表语义会把空表当成「这台交换机没有 MAC」，
@@ -2762,7 +2777,13 @@ LLDP 用 PySNMP 读 `LLDP-MIB` 的 `lldpRemTable`（`lldpRemChassisId`、`lldpRe
   ```
 
   **LLDP 的根 `1.0.8802` 不在 `internet`（`1.3.6.1`）之下**，所以只含 `internet` 的视图读不到 LLDP——walk 会失败或读到 0 行，**而这两个表现与「对端没开 LLDP」完全一样**，排查时必然归因错。这是**配置前置条件，代码绕不过去**：须进部署文档与 §15.5 的验收前提，不能等到现场读不到再查。同一份配置也反证了 §4.3.3 的一个疑问：`HWview` 含整个 `internet`（含 `1.3.6.1.4.1.2011`），所以测试机上私有子树读到 0 行**不是视图限制**，是 agent 没实装。
-- ~~**列的编号（`vendor/mibs` 里没有 LLDP-MIB，按外部 MIB 手工拼，写出推导）**：`lldpMIB` 根 `1.0.8802.1.1.2`（IEEE 802.1AB）→ `lldpRemTable` = `…2.1.4.1` → `lldpRemEntry` = `…2.1.4.1.1`，列序 TimeMark=1 / LocalPortNum=2 / Index=3 / **PortId=4**，所以读邻居取 `1.0.8802.1.1.2.1.4.1.1.4`，**行数即邻居数**。~~ **2026-10-14 实测证伪：PortId 不是列 4，是列 7。**
+- ~~**列的编号（`vendor/mibs` 里没有 LLDP-MIB，按外部 MIB 手工拼，写出推导）**：`lldpMIB` 根 `1.0.8802.1.1.2`（IEEE 802.1AB）→ `lldpRemTable` = `…2.1.4.1` → `lldpRemEntry` = `…2.1.4.1.1`，列序 TimeMark=1 / LocalPortNum=2 / Index=3 / **PortId=4**，所以读邻居取 `1.0.8802.1.1.2.1.4.1.1.4`，**行数即邻居数**。~~ **2026-10-14 实测证伪：PortId 不是列 4，是列 7。** **2026-10-15 与标准对齐并落盘原文**：`vendor/mibs/huawei/LLDP-MIB` 已取自 IEEE 802.1 MIB 模块页发布的 `LLDP-MIB-200505060000Z.mib`（= IEEE Std 802.1AB-2005 §12.1，2005-05-06 版，该页明写 *"Users may freely reproduce the MIB modules"*）。九列逐条**从原文解出 OID** 核对，全部一致——`lldpRemTimeMark=1` / `lldpRemLocalPortNum=2` / `lldpRemIndex=3`（这三列原文标 `not-accessible`，**是索引不是数据列**，与真机 `rows=0` 吻合）/ `lldpRemChassisIdSubtype=4` / `lldpRemChassisId=5` / `lldpRemPortIdSubtype=6` / **`lldpRemPortId=7`** / `lldpRemPortDesc=8` / **`lldpRemSysName=9`**。**两处保留意见必须一起记**：① **根 `1.0.8802.1.1.2` 来自 `resolve_oids.py` 的 `ROOTS` 常量表，不是从这份原文解出来的**——本仓库解析器认不出 `名字(数字)` 写法（文件里是 `::= { iso std(0) iso8802(8802) … }`），两边由单测钉在一起；② **「PySNMP 能加载 `vendor/mibs`」是错的，而且不修也不影响实现**：`pysnmp==7.1.30` 的 `SOURCE_SUFFIXES` 只有 `.py`/`.pyw`，**只认 Python 写的 MIB 模块**，本目录是无后缀的纯文本原文，`MibBuilder.load_modules()` 只加载它自带的 34 个模块、`load_module('LLDP-MIB')` 报 `MibNotFoundError`；**§1.6 规定 MIB 只用于「解索引布局」，实际解析由 `test/2026-10-13-measure-plan/resolve_oids.py` 做，采集代码走数字 OID、从不加载 MIB**。依赖侧 `RMON2-MIB` 早就在 `vendor/mibs` 里（`IANA-ADDRESS-FAMILY-NUMBERS-MIB` 已于 2026-10-15 补上），所以 **IMPORTS 层面是齐的**——齐不齐与能不能加载是两件事。原文取得通路与核对方式见 `vendor/mibs/README.md`，比对表与交叉来源见 `test/2026-10-15-oid-closure/lldp_columns_crosscheck.md`，由 `backend/tests/test_lldp_columns.py`（10 项）钉住。
+
+- ★ **`lldpRemPortId`（列 7）的值必须做形态校验**（2026-10-15 查 `a6_lldp_verify.json` 的真机取样发现）。16 行取样里 **13 行是正常接口名，3 行不是**：`.27` 的 `\x00+g\xcf$R`、`111` 的 `` `\xcf\x84\x83\x08j ``、`362` 的 `4syj)g`——同一台设备上另一行却是正常接口名，所以不是「这台整体用了某种编码」。
+  **这不是编码问题**：对 `utf-8` / `gbk` / `gb18030` / `big5` / `shift_jis` / `cp1252` 六种逐条试，**0/3 能解出中文**（`probe_lldp_encoding.py`），**靠重解码救不回来**。
+  **所以**：只接受形如 `GE0/0/8` 的值，其余标「未识别」并计入「读得到但认不出」那一类。**否则台账里会出现 `邻居端口 = "\x00+g\xcf$R"` 这种记录，而它既不报错也没法排查。**
+  **判据只能是「形态不像」，不能是「含非 ASCII」**——`4syj)g` 是纯可打印 ASCII，一样是坏值。
+  **与本节另一条不要混**：未纳管设备 sysName 的乱码（`å\xad\x9dæ\x84\x9f…`）是**另一码事**，那批确实像编码往返问题。
 
   > ⚠ **正确口径（2026-10-14 全网实测，`a6_lldp_topo.py`）。** `vendor/mibs` 确实没有 LLDP-MIB，
   > 所以这次不靠记忆、靠**可证伪的判据**定列号：先读每台设备的 `sysName` 标量
@@ -2878,12 +2899,17 @@ LLDP 用 PySNMP 读 `LLDP-MIB` 的 `lldpRemTable`（`lldpRemChassisId`、`lldpRe
 | **SNMP ↔ CLI 对账** | **通过** | 就是上面那一行。这是 §15.1 要的那个对账，已达成 |
 | `T_snmp`（一轮采集的 SNMP 部分） | **口径已定，值已取得** | 全网 21 台实测 **1.01–17.42 秒、中位 2.79 秒**（§2.5）。默认 GETBULK。**`n = 3`，不是 P95**；§2.5 要的是每台 20 个成功样本 |
 | CLI 样本（V200） | **已取得** | `fdb_raw_display.txt`，33,630 字符 / 422 行，416 条 dynamic，跨 9 个 VLAN |
-| CLI 模板（ntc-templates）解析 | **通过** | 锁定版 `huawei_vrp_display_mac-address` 解析出 416 条，四列齐全，缺端口 0 / 缺 VLAN 0 |
+| CLI 模板（ntc-templates）解析 | **V200 通过 / V600 不通过** | **V200**：锁定版 `huawei_vrp_display_mac-address` 解析出 416 条，四列齐全，缺端口 0 / 缺 VLAN 0。**V600：锁定版模板吃不下**——表头多 4 行（`Flags:` / 转发规则 / `BD` 声明）、列名与数据行多 `Age`（模板正则尾部是 `\s*$`）、结尾是 `Total items: 206` 而模板只认 `Total items displayed = 416`。**按 §4.3「样本未通过前该型号不得进入 CLI 回退」，407 现阶段不得走 CLI**（它走 `snmp_l2mam`，不受影响） |
 | 抓夹具的连接方式 | **必须 netmiko** | 裸 paramiko 会分页打 `---- More ----`，模板抛 `TextFSMError` |
 | `dot1qVlanStaticName` / `dot1qVlanStaticEgressPorts` | 叶存在，但**整表 walk 不可用** | 分别 78.71 秒 / 65–67 秒，4094 行且名称全空。已改为定点 GET（§5.5） |
-| CLI 样本（V600） | **未取得** | 按决定后遇到再处理，不阻塞当前阶段 |
+| CLI 样本（V600） | **已取得（2026-10-13）** | `test/2026-10-13-measure-plan/fdb_raw_display_v600_407.txt`，15,560 字符 / 215 行 / **206 条** dynamic，跨 VLAN 179（183）/ 180（13）/ 241（10），出接口 16 个（含 1 个 10GE 上联）。**同刻对账 205/205 全部吻合**（`v600_reconcile_fixed.json`，两侧最大时间差 2.4 秒、占老化窗口 0.8%）——**这条才是 §15.1 要的门槛**。**为什么对账是 205 而文件是 206**：对账那次的 CLI 侧是**另一次实时抓取**，不是读这份文件，差的一条是两次抓取之间 MAC 进出（该机 Age 上限 942733 秒，条目本身在缓慢变动）。**不要把它读成覆盖缺口** |
 | SNMPv3 凭证连通 | **通过** | `SHA` + `AES-128` 与 `SHA` + `DES` 两种组合在真机上均连通 |
 | `AES-192` / `AES-256` | **未测** | 见 §7.6.9.5，这两档无标准 OID；不得写成确定值 |
+
+**V600 这条要连着读两格**：样本**已取得且对账通过**（SNMP↔CLI 一致率 100%），
+但**模板解析不通过**，所以 407 不进 CLI 回退。**这两格不能合成一句「V600 已验证」**——
+只读「样本已取得」会以为可以放行，只读「解析不通过」会以为没抓到过样本。
+分两行写就是为了防这个合并解读。
 
 **`T_snmp` 的口径已定，但样本量还不够（2026-10-03）。** 口径见 §2.5：一轮 7 列求和、
 默认 GETBULK；21 台实测中位 2.79 秒、范围 1.01–17.42 秒。**剩下的缺口是样本量**：
@@ -3097,7 +3123,15 @@ PySNMP 返回的是字节串，按 UTF-8 解才对；若沿用默认编码，中
 
 ### 15.6 达梦建库 【一期前提，非立项门槛】
 
-空库只用达梦方言执行 §7.4，跑通 CRUD、外键级联和分页。§7.5 只在旧库仍有 `ON DELETE CASCADE` 时执行，并确认先从 `user_constraints` 查出约束名再删除。`TIMESTAMP` 读写的是 UTC。本开发实例 `LENGTH_IN_CHAR` 改不成 1，中文往返按 §17.2 的加宽列验证：100 个汉字写入 `VARCHAR(300)` 必须成功，101 个必须失败而不是被截短。确认 UNIQUE 列上多个 NULL 可以共存（`block_policies.scope_key` 依赖这一点）。确认四张分区表的主键都包含时间列，并且 `INTERVAL` 按月自动建分区。确认 `IDENTITY` 在分区表上全表唯一。若达梦按分区各发一套 `IDENTITY`，或根本不允许 `IDENTITY` 出现在复合主键里，改为序列生成 `id`，主键仍是 `(id, 时间列)`。确认 `api_idempotency` 的 `GLOBAL` 唯一索引 `(client_id, idem_key)` 能拒绝同一票据在另一个月再插一行。达梦若拒绝这个不含分区列的唯一索引，则这张表不分区，改为按 `expires_at` 删除；不要把 `created_at` 加进该唯一索引。方言执行不了这些语句时，先改方言或只改 DDL，不把 §7.3 改成达梦专用类型。**凭证档案另需确认四条**：`credential_profiles` 的 `ck_credential_profile_kind CHECK (kind IN ('snmp','ssh'))` 能拒绝第三种取值；`uq_credential_profile_name` 能拒绝同名档案（停用后同名仍算重名，因为不物理删除）；`switches` 的两个档案外键 `RESTRICT` 能挡住对仍在被引用档案的 `DELETE`；resolve 前后 `switches` 上的密文确实变了，而 `snmp_profile_revision` 与档案 `revision` 相等。旧库还要确认 `003_credentials.sql` 的 5 个 `ADD COLUMN` 在已有 25 张表的库上能一次跑完，且加列后存量 `switches` 行的凭证列未被清空。2026-10-11 在 `dm8-NetPulse` 上已通过：25 张表建齐；`switches.name` 写入 100 个「测」后 `LENGTH` 为 100、`LENGTHB` 为 300，101 个报 `-6169` 而不是截短；两条 `scope_key` 为 NULL 的策略可以共存；`audit_logs` 跨月两行的 `id` 是 1 和 2，并自动出现新分区；同一 `(client_id, idem_key)` 跨月第二行报 `-6602`。这台库因此不改用序列，也不取消 `api_idempotency` 的分区。删除交换机后，`ON DELETE CASCADE` 的端口行一并消失。`ORDER BY id LIMIT 1 OFFSET 1` 返回了第二行。**2026-10-12 凭证档案的四条在同一实例上通过**：`credential_profiles` 与 `switches` 用 `DROP ... CASCADE` 清空后重跑 `001_schema.sql` 的 44 条语句，建齐 26 张且顺序正确（档案必须排在 `switches` 前）；`kind='snmpv4'` 被 `ck_credential_profile_kind` 拒绝；档案停用后同名仍被 `uq_credential_profile_name` 拒绝；`snmp_priv_protocol` 非空而 `snmp_auth_protocol` 为空被 `ck_credential_profile_snmp` 拒绝，`SHA` + `AES-128` 可写入；对被 `switches` 引用的档案执行 `DELETE` 被两个 `RESTRICT` 外键挡住，把 `switches.snmp_profile_id` 置空后可删；改档案时 `switches.snmp_profile_revision` 不自动联动。**`003_credentials.sql` 仍未执行**——本次走的是重建空库，`ALTER TABLE ... ADD COLUMN ... REFERENCES` 在达梦上的语法尚未验证。验证脚本在 `test/2026-10-12-credential-rebuild/`，它绕开 disql，直接用 dmPython 逐句执行脚本，因此不受本节记的 GBK 预扫描问题影响。
+空库只用达梦方言执行 §7.4，跑通 CRUD、外键级联和分页。§7.5 只在旧库仍有 `ON DELETE CASCADE` 时执行，并确认先从 `user_constraints` 查出约束名再删除。`TIMESTAMP` 读写的是 UTC。本开发实例 `LENGTH_IN_CHAR` 改不成 1，中文往返按 §17.2 的加宽列验证：100 个汉字写入 `VARCHAR(300)` 必须成功，101 个必须失败而不是被截短。确认 UNIQUE 列上多个 NULL 可以共存（`block_policies.scope_key` 依赖这一点）。确认四张分区表的主键都包含时间列，并且 `INTERVAL` 按月自动建分区。确认 `IDENTITY` 在分区表上全表唯一。若达梦按分区各发一套 `IDENTITY`，或根本不允许 `IDENTITY` 出现在复合主键里，改为序列生成 `id`，主键仍是 `(id, 时间列)`。确认 `api_idempotency` 的 `GLOBAL` 唯一索引 `(client_id, idem_key)` 能拒绝同一票据在另一个月再插一行。达梦若拒绝这个不含分区列的唯一索引，则这张表不分区，改为按 `expires_at` 删除；不要把 `created_at` 加进该唯一索引。方言执行不了这些语句时，先改方言或只改 DDL，不把 §7.3 改成达梦专用类型。**凭证档案另需确认四条**：`credential_profiles` 的 `ck_credential_profile_kind CHECK (kind IN ('snmp','ssh'))` 能拒绝第三种取值；`uq_credential_profile_name` 能拒绝同名档案（停用后同名仍算重名，因为不物理删除）；`switches` 的两个档案外键 `RESTRICT` 能挡住对仍在被引用档案的 `DELETE`；resolve 前后 `switches` 上的密文确实变了，而 `snmp_profile_revision` 与档案 `revision` 相等。旧库还要确认 `003_credentials.sql` 的 5 个 `ADD COLUMN` 在已有 25 张表的库上能一次跑完，且加列后存量 `switches` 行的凭证列未被清空。2026-10-11 在 `dm8-NetPulse` 上已通过：25 张表建齐；`switches.name` 写入 100 个「测」后 `LENGTH` 为 100、`LENGTHB` 为 300，101 个报 `-6169` 而不是截短；两条 `scope_key` 为 NULL 的策略可以共存；`audit_logs` 跨月两行的 `id` 是 1 和 2，并自动出现新分区；同一 `(client_id, idem_key)` 跨月第二行报 `-6602`。这台库因此不改用序列，也不取消 `api_idempotency` 的分区。删除交换机后，`ON DELETE CASCADE` 的端口行一并消失。`ORDER BY id LIMIT 1 OFFSET 1` 返回了第二行。**2026-10-12 凭证档案的四条在同一实例上通过**：`credential_profiles` 与 `switches` 用 `DROP ... CASCADE` 清空后重跑 `001_schema.sql` 的 44 条语句，建齐 26 张且顺序正确（档案必须排在 `switches` 前）；`kind='snmpv4'` 被 `ck_credential_profile_kind` 拒绝；档案停用后同名仍被 `uq_credential_profile_name` 拒绝；`snmp_priv_protocol` 非空而 `snmp_auth_protocol` 为空被 `ck_credential_profile_snmp` 拒绝，`SHA` + `AES-128` 可写入；对被 `switches` 引用的档案执行 `DELETE` 被两个 `RESTRICT` 外键挡住，把 `switches.snmp_profile_id` 置空后可删；改档案时 `switches.snmp_profile_revision` 不自动联动。**`003_credentials.sql` 已在旧库形态上执行通过，并查出一处硬语法错误（原写法根本跑不起来）**：在「25 张表的旧库」上原样执行，`ALTER TABLE switches ADD COLUMN snmp_profile_id BIGINT REFERENCES credential_profiles(id) ON DELETE RESTRICT` 被达梦直接拒绝，报 `[CODE:-2751] 增加列时不允许同时建立引用约束`。**拆成两句即可**：先 `ADD COLUMN <列>`，再 `ADD CONSTRAINT <名> FOREIGN KEY (…) ON DELETE RESTRICT`；两个外键仍是 `RESTRICT`，语义不变。脚本已按此改写，并加了 `backend/tests/test_dm.py::MigrationScriptTests` 四条静态断言（`ADD COLUMN` 里不许带 `REFERENCES`、两个外键各自一句、顺序是先列后约束、「空库不要执行」的注释不许被删）。**断言全过**：25 表 → 003 跑完 10 句 → 26 张表、`switches` 23 + 5 列、**存量行的原值未动且新列为 NULL**、被 `switches` 引用时 `DELETE credential_profiles` 被 `RESTRICT` 挡住；临时用户已删除。**与空库脚本的写法差异不是笔误**：`001_schema.sql` 把这两个外键写在 `CREATE TABLE` 内部是合法的，受限的只是 `ALTER TABLE … ADD COLUMN`。此前那句「本次走的是重建空库，所以语法尚未验证」正是它一直没被验的原因——**没有受害者**。
+
+**002 与 007 也在 2026-10-15 验过（同一套旧库复刻，`test/2026-10-15-offline-fixtures/run_legacy_002_007.py`）**，结论三条：
+
+1. **002 原样执行就生效，脚本注释里的「先手工 DROP」并不必要。** 实测：`config_backups` 的外键从 `CASCADE`（删父记录成功、子记录跟着没）变成脚本指定的 `NO ACTION`（删父记录被 `[CODE:-6607] 违反参考约束` 挡住），**条数 1 → 1** —— 达梦的 `ADD CONSTRAINT` 是**替换**同列旧外键，不是并存。注释已按实测补写（保留那条手工 DROP 是为兼容「库里有多条外键」的情况）。
+2. **002 描述的那个库状态在 git 里根本不存在** —— `001_schema.sql` 的第一个提交（`117f003`）里 `config_backups` / `task_runs` 就已经是 `RESTRICT`。所以它一直没有可复现的目标库，也就一直没有执行记录。验证用的 CASCADE 形态是合成的（`legacy_001_fk_cascade.sql`，只改这三处 RESTRICT）。**判据必须是行为**：本次先取错快照（用了 `117f003` 那版），按 `DELETE_RULE` 一度得出「达梦不认 CASCADE」的假结论——**差一步就把一个假的达梦缺陷写进文档**。
+3. **007 通过，且它的纪律被静态断言钉住**：列 `VARCHAR(128)` 建出、存量行 NULL、脚本自带的核查 `SELECT` 可跑；**不许加回填 `UPDATE`**（那会让「执行这条脚本」静默变成对全网发一轮 SNMP）。004 → 005 → 006 → 007 四条串跑也通过：26 张表、`mac_source` 等五个列都在、`snmp_l2mam` 能写进 005 放宽后的 `CHECK`。静态断言见 `backend/tests/test_dm.py::MigrationScriptTests`。
+
+**旧库升级路径至此四条脚本全部验过**（002 / 003 / 004 / 005 / 006 / 007）。验证脚本在 `test/2026-10-15-offline-fixtures/run_d1_legacy_alter.py`（003）与 `run_legacy_002_007.py`（002 / 007 / 串跑），两者都用 `--cleanup` 清遗留临时用户。在「25 张表的旧库」上原样执行，`ALTER TABLE switches ADD COLUMN snmp_profile_id BIGINT REFERENCES credential_profiles(id) ON DELETE RESTRICT` 被达梦直接拒绝，报 `[CODE:-2751] 增加列时不允许同时建立引用约束`。**拆成两句即可**：先 `ADD COLUMN <列>`，再 `ADD CONSTRAINT <名> FOREIGN KEY (…) ON DELETE RESTRICT`；两个外键仍是 `RESTRICT`，语义不变。脚本已按此改写，并加了 `backend/tests/test_dm.py::MigrationScriptTests` 四条静态断言（`ADD COLUMN` 里不许带 `REFERENCES`、两个外键各自一句、顺序是先列后约束、「空库不要执行」的注释不许被删）。**断言全过**：25 表 → 003 跑完 10 句 → 26 张表、`switches` 23 + 5 列、**存量行的原值未动且新列为 NULL**、被 `switches` 引用时 `DELETE credential_profiles` 被 `RESTRICT` 挡住；临时用户已删除。**与空库脚本的写法差异不是笔误**：`001_schema.sql` 把这两个外键写在 `CREATE TABLE` 内部是合法的，受限的只是 `ALTER TABLE … ADD COLUMN`。验证脚本 `test/2026-10-15-offline-fixtures/run_d1_legacy_alter.py`（用 `git 117f003` 的 25 表版快照复刻旧库，`--cleanup` 可清遗留临时用户）。此前那句「本次走的是重建空库，所以语法尚未验证」正是它一直没被验的原因——**没有受害者**。验证脚本在 `test/2026-10-12-credential-rebuild/`，它绕开 disql，直接用 dmPython 逐句执行脚本，因此不受本节记的 GBK 预扫描问题影响。
 
 ### 15.7 ARP 的 VLAN context 与 IP 归属 【非门槛】
 
@@ -3194,16 +3228,32 @@ System will reboot! Continue?[Y/N]:
 
 > **2026-10-14 已在 `.27`（V200R022C00SPC500）做过一轮 `display` + `?` 检查**，结论如下。**这一轮出过事故，见 `test/2026-10-14-trap-readonly/NOTES.md`。**
 
-1. **`snmp-agent target-host` 的完整参数**【**部分已验**】。**已确认存在**：`target-host` 下有 `inform` 与 `trap` 两个子关键字，两者下都有 `address`，`address` 下有 `udp-domain`。**未验**：`inform address udp-domain <ip>` 之后还需哪些关键字（`params`/`securityname`/版本/级别）、要不要 `agent-engine`。**验这些必须打 `?`，而打 `?` 已知会误下发（本节硬事实 5），所以要用安全的探法：只对「还有必填参数」的层级打 `?`，绝不打到 `<cr>` 可用的那一层。**
-2. **"不写版本默认 v1" 的实测复现**【未验】。华为官方文档明写此行为，但**必须在本固件上故意漏写版本，看它是否真的降级**。**复现本身是写操作，且与第 1 条耦合**（要先有一条 target-host 才谈得上版本），要等第 1 条的完整语法锁定后再做。
-3. **`snmp-agent sys-info version` 与 target-host 版本的一致性**【**已验，且原理解被更正**】。`.27` 实测输出**分 Polling 与 Trap 两行**：
-   ```
-   Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable
-   Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable
-   ```
-   而 running config 里**只有一行** `snmp-agent sys-info version v3`。**所以问题不是"两者要对齐"，而是"Trap 侧要单独打开"**——现在 Trap 侧全 disable，**配好 target-host 也不会发 trap**。§21.6.3 第 3 条已据此更正。**仍未验**：打开 Trap 侧 v3 的确切关键字（`snmp-agent sys-info version trap v3` 是按语义猜的）。
-4. **目的端口 162 是否可改**，以及本批固件是否真的不接受改【未验，§3.2 挂的同一条仍未销账】。
-5. **配置模式下设备是否发 Trap、发什么**【未验】。这决定 §3.3 第 5 条防自激环的设备侧那一半要不要做、怎么做。
+1. **`snmp-agent target-host` 的完整参数**【**2026-10-14 已验完毕**】。逐层 `?` 只探到 `udp-domain`，
+   再往下 `?` 只能给出值格式 `X.X.X.X  IP address of target host`，
+   **答不了「IP 之后还有什么」——只能真配一次看报错**。实测结论：
+   - **不带 `params` → `Incomplete command found`（`^` 正好落在 IP 之后），所以 `params` 必填。**
+   - **带 `params securityname <user> v3 privacy` → 下发成功**，读回完整字段（IP / securityname /
+     Port 162 / Type inform / Version v3 / Level Privacy / NMS type / With ext-vb）。
+   - **`agent-engine` 之类的参数不存在**——设备接受了不带它们的完整命令。
+   - **撤销的参数形态不同**，见 §21.6.5 的三写法对照表。
+
+2. ~~**"不写版本默认 v1" 的实测复现**~~ 【**2026-10-14 已实测：在这台固件上不成立**】。
+   故意只写 `params securityname u1`、漏掉 `v3 privacy`，设备回
+   `Error:Incomplete command found at '^' position.`，`^` 落在用户名之后——
+   **版本是必填项，不写直接被拒，不会静默降级成 v1**。配置未建成功，
+   随后的撤销回 `Error: The specified target host does not exist.`
+   **这与官方文档 EDOC1100208827 的 *"If no SNMP version is specified… SNMPv1 is used by default"*
+   不一致**——**实测赢文档，但只在 V200R022C00SPC500 这一台这一版上**，
+   其他固件（尤其 V600）**仍按「可能静默降级」对待**，因为文档明写过、不能排除。
+   §21.6.3 硬约束第 1 条已据此改写。
+3. **`snmp-agent sys-info version` 与 target-host 版本的一致性**【**已验，原结论两次更正**】。
+   实测：**Trap 行随 target-host 联动，不需要也不存在单独的开关命令**——配 inform v3 时
+   Trap 行自动变 `SNMPv3:enable`，undo 掉 target-host 后自动恢复 `disable`；而 running config 里
+   `sys-info version` 始终只有一行。**所以"必须先单独开 Trap 侧 v3"这条是错的**，已从 §21.6.3 删除。
+   读这一行仍有价值：**Trap 行全 disable 就说明这台还没有 target-host，直接判 `refused`。**
+4. **目的端口 162**【**默认值已由 `display` 确认**】。`Port : 162`。**能否改未验。**
+5. **配置模式下设备是否发 Trap、发什么**【未验】。这决定 §3.3 第 5 条防自激环的设备侧那一半
+   要不要做、怎么做。**需要打开 trap feature 且对端可达**，本轮刻意没做。
 
 ##### 15.10.1.1 本轮新增的两条设备侧硬事实【已确认，直接影响实现与脚本】
 
@@ -3242,20 +3292,25 @@ System will reboot! Continue?[Y/N]:
    >
    > **本条仍未覆盖的部分（不许当成通过）**：以上只证明 **PySNMP 这一侧的链路成立**。**真机华为交换机发过来的 trap 能否被这条链路收下，尚未测**——取决于 §15.10.1 的 1–5 条（设备侧命令语法、`sys-info version` 一致性），以及第 7 条（真机 engineID 是否与取到的一致）。**所以 §21.6 的 apply 仍被 §15.10.1 阻塞。**
 7. **engineID 是否稳定**。同一台设备重启、升级、回退出厂后 engineID 是否变，决定 `switches.snmp_engine_id` 的刷新策略要不要做成硬门禁。
-8. **INFORM 路线（备选）**。**2026-10-14 已在 `.27` 用 `?` 确认可行，且优于 TRAP，已升级为主方案**（见 §21.6.2）：
-
-   ```
-   [test] snmp-agent target-host ?
-     inform  Specify the target to be inform host
-     trap    Set the parameters of SNMP trap/notification
-   [test] snmp-agent target-host inform ?
-     address  Specify the transport addresses to be used in the generation of SNMP messages
-   ```
-
-   INFORM 的权威引擎在接收方，`createUser` 不需要 `-e`，**逐台 engineID 这个最大负担直接消失**。
-   PySNMP 侧也无需额外写应答代码——`ntfrcv.py` 的 `process_pdu` 对 `rfc3411.CONFIRMED_CLASS_PDUS`
-   已内置 `return_response_pdu`。
-   **本条从"待实测"转为"已确认可行"**；剩下的是 §15.10.1 第 1 条里 inform 完整关键字的验证。
+8. **INFORM 路线**【**2026-10-14 两条证据都已到手，正式定为主方案，见 §21.6.2**】。
+   - **① 真机确认华为 VRP 支持**（`.27` / V200R022C00SPC500，`?` 实测）：
+     ```
+     [test] snmp-agent target-host ?
+       inform  Specify the target to be inform host
+       trap    Set the parameters of SNMP trap/notification
+     [test] snmp-agent target-host inform ?
+       address  Specify the transport addresses to be used in the generation of SNMP messages
+     ```
+   - **② 本地回环确认机制成立**（`test/2026-10-14-trap-inform/`）：INFORM 场景下接收端
+     **不传** `securityEngineId` 就能收到，**传错则收不到**——
+     即「一条 usmUser 收全网、固定用接收端自己那个 engineID」，**不是「engineID 可随便填」**。
+     发送端同时拿到了应答，证明 PySNMP 已自动应答，NetPulse 侧不必写应答代码。
+   - **原计划的「查华为官方文档找 INFORM 完整语法」已作废**：该 subagent 因网络不可达失败
+     （`getaddrinfo ENOTFOUND`），但**不影响结论**——真机 `?` 的证据比文档更权威，
+     剩下的语法细节归 §15.10.1 第 1 条。**查不到却已有更硬的证据，是可以接受的结论形态；
+     查不到又没别的证据，才是缺口。**
+   - **仍阻塞 apply**：inform 的完整关键字与 `agent-engine` 需求（§15.10.1 第 1 条）、
+     Trap 侧 v3 的打开方式（第 3 条）、读回形态（第 10 条）。
 9. ~~**`authKeyType` / `privKeyType`**~~ **【2026-10-14 本地回环已测，见下】**
 
    > **实测脚本**：`test/2026-10-14-trap-keytype/loopback_keytype.py`（纯回环，不碰真机）。五个用例：A 两端口令串+PASSPHRASE → 收到；B 两端十六进制串+PASSPHRASE → 收到；C 接收端传 **LOCALIZED**（预先本地化的 key）→ 收到；D 接收端**不传** keyType → 收到；E 接收端填 hex、发送端填口令 → **收不到**。
@@ -3330,6 +3385,20 @@ DM8 的 `VARCHAR(n)` 按字节还是按字符，由实例参数 `LENGTH_IN_CHAR`
 
 ## 十八、 已知限制与遗留问题
 
+- **★ Trap destination 下发（§21.6）：十项实测已验、三项待验，方案本身不再有未知项。** 2026-10-14 在 `.27`（S5735S-S48T4X-A / **V200R022C00SPC500**）真机下发验证，**完整语法、`undo` 形态、Trap 侧联动、版本必填、读回字段全部锁定**，逐条见 §15.10.1、§21.6.2、§21.6.3、§21.6.5。
+  - **已验（10 项）**：① `inform` 形态存在且 `params securityname <user> v3 privacy` 为完整必填形态；② `agent-engine` 类参数不存在；③ 端口默认 **162**；④ `undo` 必须**截断到用户名**（照抄正向完整形式报 `Too many parameters`）；⑤ 配 target-host **自动把 Trap 侧对应版本置 `enable`**，撤销后自动恢复——**不存在「单独开 Trap 侧 v3」这条命令**；⑥ 读回字段表完整；⑦ 漏写版本**被拒而非静默降级**；⑧ PySNMP 的 INFORM 侧「一条 usmUser 收全网」本地闭环通过；⑨ 密钥类型三种 mode 等价；⑩ 全网 77 台扫描**零台**配过 target-host。
+  - **待验（3 项，均不阻塞方案）**：
+    - **第 5 条 配置模式下设备是否发 trap、发什么** —— 需打开 trap feature 且对端可达。本轮刻意没做，**所以 §3.3 第 5 条防自激环的设备侧那一半仍未确定**。
+    - **第 7 条 engineID 稳定性** —— **价值已大幅降级**：走 INFORM 后接收端只用自己那一个 engineID（§21.6.2），设备重建不再是问题；本条现在只影响「诊断时要不要刷新 `snmp_engine_id`」。
+    - **第 11 条 保存命令** —— §15.8 已记 S5735S / V200R022C00SPC500 的保存交互，**但 `.27` 正是那台，本条对 INFORM 路线属于「勾选保存」时才需要的可选项**，不勾即不发送。
+  - **⚠ `.27` 目前带着一条不可再撤的残留行**：
+    ```
+    undo snmp-agent trap enable feature-name IFNET
+    ```
+    成因是 `?` 探针在参数完整时执行了命令（§21.6.3 硬事实 6），随后 `undo` 变成一条 `undo …` 记录、**`undo` 无法撤销 `undo`**、VRP 全局视图也没有「删除配置行」这个操作。**已定性：运行时等价**（该行语义即「不启用 IFNET trap」，与原始状态一致）、**启动配置干净**（全程从未 `save`）、**设备重启即消失**。
+    **因此 `.27` 已不适合继续做写入实验**——每做一次就多留一行不可撤销的记录。后续写入类实验应另找干净设备，或先把该行清掉。
+  - **本轮（step3 / step4）零残留**：running config sha256 两次都回到基线 `3963c5541a304e6a…`，`saved-configuration` 无任何 target-host / trap enable 行。
+  - **有一条设计约束因此被推翻并已更正**：§21.6.3 原写「必须先单独下发打开 Trap 侧 v3 的命令」——**那条命令不存在**，是「Trap 侧显示 disable」这一表象被当成了独立开关。同理，§21.6.3 原写「漏写版本会**静默降级**成 v1」——**本固件实测是直接拒绝**，要求不变但理由已改为「不同固件行为可能不同」。
 - **已连过真机，但范围有限。** 凭证档案的建库约束、服务层与界面在 `dm8-NetPulse` 上用无头浏览器与真实接口验证过（§15.6、`test/2026-10-12-credential-rebuild/`）。2026-10-12 又对一台真实华为交换机（S5720-52P-LI-AC / V200R010C00SPC600）做了只读验证，报告在 `test/2026-10-12-device-verify/NOTES.md`：SNMPv3 `SHA`+`AES-128` 连通、SSH 打通（paramiko 3.5.1）、MAC / ARP / 接口 / VLAN / LLDP 各表取数成功。**仍未验证的是写入类动作**——`shutdown`、`isolate_vlan`、trunk 追加、配置备份。§15.1 的 SNMP↔CLI 对账**已达成**（`hwdbDynFdbTable` 416 条 vs CLI 418 条，交集 416，VLAN 与端口 ifIndex 各 400/400 吻合），但走的是华为私有表而非 Q-BRIDGE 标准表——**标准表在这批设备上没有可用样本**。`T_snmp` 只有链式 GETNEXT 的 7.4 秒，不是可承诺值（见 §15.1）。结论逐条见 §十五与 §4.3.1。
 - ~~§10.2 的 `T = 4s` 只属于 CLI 回退包络，仍是估算。**SNMP 主路径的建议副本数要等 §2.5 的样本量补到每台 20 个成功样本**——口径已定但只测了 3 轮，**现阶段的 2.79 秒是中位数不是 P95**。~~ **这一条已于 2026-10-14 兑现**：A4 把样本量补到全网 77 台 × 20 轮，2.79 秒那个中位数已由逐台 P95 取代（中位 3.75 秒 / 范围 1.84–51.05 秒）。
 - **但换来一个更麻烦的问题，替代了原来那个待补项**：不是「样本量不够」，而是**样本量达标这件事本身带着方向明确的偏差**——`walk_column` 的 PySNMP 超时是硬编码 4 秒 / 1 次重试（现已暴露为参数），**慢轮更容易整轮作废，于是有效轮只剩快轮**；慢台又更难凑满 20 轮，于是「满轮样本」筛出来的只有快设备（53 台口径 `ΣT_p95` 只有全量 76 台的 **23.7%**）。所以 §2.5 **暂不产出建议副本数**，详见该节更正框与 §4.3.3 第九条。
@@ -3340,7 +3409,7 @@ DM8 的 `VARCHAR(n)` 按字节还是按字符，由实例参数 `LENGTH_IN_CHAR`
 - **`switches.snmp_profile_id` 只能绑一档档案，而现场的 v3 账号是互斥的（2026-10-13 实测）。** 现场有两档 SNMP v3 档案（u1/SHA+AES-128、u2/SHA+DES），逐台实测：**每台只认其中一档**——`.26` 只通 u1、`.21` 只通 u2、`.12` 只通 u1，另一档稳定超时 4.5 秒。**所以「一台设备只能绑一档档案」在当前现场是硬约束**，批量登记前要先确认所选档案对这批设备都有效。**这不是 bug，是 v3 账号按设备建立的必然结果**；若要支持「一档不通就换下一档」，需要引入档案回退列表并明确其审计与容量影响，属未做项。
 - **`sysDescr` 读不到不等于设备不通。** 排查时曾因**探测脚本统一用了档案 152**而误判三台 S2700「失联」；换用它们真正绑定的档案 349 后 0.2 秒就通，SSH 档案 151 也能登进去读到 MAC。**先用设备自己绑定的档案复测，再谈设备的问题**——这与「先查探针」是同一条纪律。
 - **SNMPv3 的两组算法已在生产走通，v2c 与 AES-192/256 仍未验证（2026-10-14）。** 77 台在册设备**全部使用 v3**，绑定上一条那两档档案：u1 / SHA / **AES-128**（74 台）与 u2 / SHA / **DES**（3 台）。**两组都已实际 walk 成功**——即 §7.6.9 的交集里这两格**有实测支撑**，不再是「完全未测」。**仍未验证的两格**：① **v2c 对照**——两个档案的 `snmp_community_encrypted` 与 `snmp_write_community_encrypted` **全为空**（v3 档案本就不允许带 community，§7.6.9），要在真机做对照须新建 community 并改绑，属写操作；且 §15.1 原判据要求对照 `dot1qTpFdbPort`，而**该表全网 75 台皆空**，**判据必须先改**（改对照 `dot1dTpFdbPort`），否则测了也是零信息量。② **AES-192 / AES-256**——需改设备侧 `usm-user` 的 privacy mode，改坏即断采集，而 .27 是唯一可写设备，**放弃实测**，按 §7.6.9.5 保持双候选、不写死 OID 族。
-- **四项 PoC 验收永久接受为「未验证分支」（2026-10-14 分类，见 §十五 开头）。** **A1** Q-BRIDGE「有行」样本：**75/75 全网表空**，本批固件上不存在，代之以硬约束「阶梯按行数 > 0 推进」（§4.3.1）；**A2** 其他固件的写入行为：唯一可写设备是 .27，而它的 `isolate-port vlan` 三条命令全报 `Error: Wrong parameter`，固件白名单保持空（§5.2 方向② 的既定代价，见 D3）；**A5** >5000 条 FDB：实测最大 434 行，且已证耗时不由行数决定；**A7** §15.7 ARP VLAN context：需两台 L3 同持一个 MAC，造样本要写配置，非门槛。**四项都不阻塞一期，但代码里对应分支要显式标注未测**，不要写得像验过。
+- **四项 PoC 验收永久接受为「未验证分支」（2026-10-14 分类，见 §十五 开头）。** **A1** Q-BRIDGE「有行」样本：**75/75 全网表空**，本批固件上不存在，代之以硬约束「阶梯按行数 > 0 推进」（§4.3.1）；**A2** 其他固件的写入行为：唯一可写设备是 .27，而它的 `isolate-port vlan` 三条命令全报 `Error: Wrong parameter`，固件白名单保持空（§5.2 方向② 的既定代价，见 D3）；**⚠ 且 .27 在 2026-10-14 做 Trap 实验时已留下一条不可再撤的 `undo …` 残留行（见本节第一条），继续用它做写入实验会累积残留——后续写入类实验应另找干净设备**；**A5** >5000 条 FDB：实测最大 434 行，且已证耗时不由行数决定；**A7** §15.7 ARP VLAN context：需两台 L3 同持一个 MAC，造样本要写配置，非门槛。**四项都不阻塞一期，但代码里对应分支要显式标注未测**，不要写得像验过。
 - **不得按 FDB 行数外推采集耗时**（2026-10-13 实测）。821（393 行）一轮 17.42 秒，852（410 行）2.79 秒——行数更少反而慢 6.2 倍；406 与 819 同为 S6730，470 行与 39 行只差 1.5 倍。耗时由 agent 的每包响应决定，不由表的大小决定。§15.1 明写要测的「>5000 条 FDB 的设备」，其耗时**不能从现有样本按比例推出来**。
 - 阻断没有固定的 5–15 秒承诺。设备正在采集时要等锁，最坏是一次 `COLLECT_TIMEOUT_SEC`（默认 30 秒，待 §15.2 回填）。
 - 端口 `role` 需人工标注。首次纳管全部为 `unknown`，即**全部不可阻断**。这是有意的安全默认，意味着"上线即具备自动阻断"不成立，二期已含人工梳理成本。
@@ -3369,7 +3438,7 @@ DM8 的 `VARCHAR(n)` 按字节还是按字符，由实例参数 `LENGTH_IN_CHAR`
 - **真实设备的端口描述带员工姓名**（§十六）。`ifAlias` 实测 10 条非空、7 条在 up 口上，内容按原样落盘不脱敏（用途就是运维查归属）。另：`ifIndex 52` 对应 `GigabitEthernet0/0/48`——**ifIndex 与端口号不是一回事**，不要用 ifIndex 去推端口号。
 - **别拿一次截断的读取给设备定性。** 曾据一次被截断的 `display mac-address` 读取，把这台设备判成「纯二层过路、所有 MAC 都在 GE0/0/52」。实际是 **416 条**，跨 9 个 VLAN、4 个端口（`GE0/0/52` 409、`GE0/0/48` 5、`GE0/0/6` 与 `GE0/0/12` 各 1），其中 VLAN 241 就有 16 条——它是个正常的带 SVI 网关的接入交换机。**截断的读取会造出「设备很简单」的错误印象，进而推出「这台不受影响」的错误结论。** 取数脚本必须报告读到的行数，夹具必须与人工核对过。
 - **PySNMP 支持的算法多于华为支持的**（§7.6.9.3）。PySNMP 有 RFC 7630/7860 的 SHA-2 系列，华为 VRP 的 `authentication-mode` 只有 `md5` 与 `sha`，因此界面上不提供 SHA-2。将来接其他厂商时要重新评估这个交集，不能直接把华为的枚举复制过去。
-- **`003_credentials.sql` 仍未在任何库上执行过**，旧库增量的 `ALTER TABLE ... ADD COLUMN ... REFERENCES` 语法未在达梦上验证过。开发库 `dm8-NetPulse` 走的是**重建空库**（`DROP ... CASCADE` 后重跑 `001_schema.sql`），因此不需要这个脚本。`004_mac_source.sql` 已在开发库上执行并核查通过（加 2 列 + CHECK 约束），`005_mac_source_l2mam.sql` 同样已执行（放宽 CHECK 到四个取值，含 `snmp_l2mam`），但这两者都只在**已含 `credential_profiles` 的库**上有效——先跑 003 还是先重建 001，取决于旧库处于哪一版，两条路不要混着走。旧库用户要自己确认这一步（§15.6）。
+- **`003_credentials.sql` 已在旧库形态上验证通过（2026-10-15），但前提是先改掉一处硬语法错误。** 达梦拒绝在 `ADD COLUMN` 里同时建立引用约束（`[CODE:-2751] 增加列时不允许同时建立引用约束`），必须拆成 `ADD COLUMN` + `ADD CONSTRAINT … FOREIGN KEY … ON DELETE RESTRICT` 两句；脚本与 `backend/tests/test_dm.py::MigrationScriptTests` 已按此固定。**这一项之所以拖到现在，是因为开发库走重建空库、不需要这个脚本——没有受害者就不会有人踩到**；真要升级的第一个旧库用户才是受害者。开发库 `dm8-NetPulse` 走的是**重建空库**（`DROP ... CASCADE` 后重跑 `001_schema.sql`），因此不需要这个脚本。`004_mac_source.sql` 已在开发库上执行并核查通过（加 2 列 + CHECK 约束），`005_mac_source_l2mam.sql` 同样已执行（放宽 CHECK 到四个取值，含 `snmp_l2mam`），但这两者都只在**已含 `credential_profiles` 的库**上有效——先跑 003 还是先重建 001，取决于旧库处于哪一版，两条路不要混着走。旧库用户要自己确认这一步（§15.6）。
 - **改完后端要确认监听进程是新起的那个。** 本次界面实测曾打在一个上一轮会话遗留的旧进程上，`POST /credential-profiles` 返回 405，排查方向一度指向前端。改完后端后若发现行为没变，先看 8080 端口的持有进程和启动时间。
 
 ---
@@ -3536,14 +3605,29 @@ sequenceDiagram
 
 | 包袱 | TRAP 路线 | INFORM 路线 |
 |---|---|---|
-| 接收端凭据 | **77 台各注册一条**（`securityEngineId` 逐台不同） | **一条就够**，凭据由接收端自己的 engineID 决定 |
+| 接收端凭据 | **77 台各注册一条**（`securityEngineId` 逐台不同） | **一条收全网**，只配一次 |
 | `switches.snmp_engine_id` | 必需 | **不需要** |
 | 设备重建后 | engineID 变 → 接收端要跟着重配，**静默收不到** | **无此问题** |
 
 所以 `switches.snmp_engine_id` 与 `sql/dm8/007_snmp_engine_id.sql` **只服务 TRAP 路线**；
 §21.6 的 INFORM 路线走通后即可撤掉。**现在先保留**——INFORM 全链路尚未在真机上跑通（设备侧没配过、应答机制没验过），中途撤列、后面又要加回来。
 
-**INFORM 的代价是接收端要能应答，这一点不用额外写代码。** INFORM 属 `rfc3411.CONFIRMED_CLASS_PDUS`，而 `pysnmp/entity/rfc3413/ntfrcv.py` 的 `process_pdu` 对该类 PDU **已经内置了应答**（读源码可见：构造 response PDU、`set_error_status`/`set_varbinds`、再 `message_dispatcher.return_response_pdu(...)`）。所以 trap-listener 不必改造成"收发"，`NotificationReceiver` 照旧装即可。
+> **⚠ 上面「一条收全网」的确切含义，2026-10-14 本地回环实测校正过一次，不许简化成「engineID 随便填」。**
+> INFORM 的权威引擎是**接收端自己**，所以接收端做密钥本地化时用的是**它自己那一个** engineID。
+> 实测三个用例（`test/2026-10-14-trap-inform/`）：
+>
+> | 场景 | 结果 |
+> |---|---|
+> | 接收端**不传** `securityEngineId`（用本地默认） | **收得到**——默认即接收端自己的，正解 |
+> | 接收端**传错** `securityEngineId` | **收不到**——本地化密钥是按那个错值算的 |
+> | （对照）TRAP + 传错 | 收不到 |
+>
+> **所以「一条 usmUser 收全网」= `securityEngineId` 只配一次（或干脆不传），而不是可以逐台乱填。**
+> **传错的后果与 §15.10 第 6 条同理：`add_v3_user` 当场把本地化结果算好存表，错值算出的密钥必然验不过，
+> 且失败是静默的——一台都收不到、不报错。** 若照「不需要 engineID」实现成「每台填一个」，
+> 结果就是全网收不到且无任何报错。这条与 §7.6.9 的「同一条纪律」是同一件事。
+
+**INFORM 的代价是接收端要能应答，这一点不用额外写代码（已实测，不只是读源码）。** INFORM 属 `rfc3411.CONFIRMED_CLASS_PDUS`，要求接收端应答；实测发送端在 INFORM 场景下**确实拿到了应答**，说明 `pysnmp/entity/rfc3413/ntfrcv.py` 的 `process_pdu` 对该类 PDU 已内置应答（构造 response PDU、`set_error_status`/`set_varbinds`、再 `message_dispatcher.return_response_pdu(...)`）。所以 trap-listener 不必改造成"收发"，`NotificationReceiver` 照旧装即可。
 
 **设备侧复用采集用的 u1/u2，不新建用户、不改 auth/priv。**理由：改 u1/u2 的 auth/priv 会直接断采集（§十五："改坏即断采集"，且 `.27` 是唯一可写设备）。
 
@@ -3561,63 +3645,94 @@ sequenceDiagram
 
 #### 21.6.3 设备侧命令序列
 
-华为 VRP 的发送侧命令是 `snmp-agent target-host` 一族（**不是** `snmp-agent trap destination`，那是 H3C Comware；也**不是** `snmp-server host`，那是 Cisco IOS）。按 §7.6.9 交集取值，v3 + privacy，**INFORM 形态**的序列骨架：
+华为 VRP 的发送侧命令是 `snmp-agent target-host` 一族（**不是** `snmp-agent trap destination`，那是 H3C Comware；也**不是** `snmp-server host`，那是 Cisco IOS）。**INFORM 形态的完整语法已于 2026-10-14 在 `.27`（V200R022C00SPC500）上真机下发并读回验证**：
 
 ```
-snmp-agent mib-view included <view> iso                                      # 已有则跳过
-snmp-agent group v3 <group> privacy read-view <view> write-view <view> notify-view <view>   # 已有则跳过
-snmp-agent usm-user v3 <user> <group>                                        # 已有则跳过
-snmp-agent usm-user v3 <user> authentication-mode sha cipher <authKey>      # 已有则跳过
-snmp-agent usm-user v3 <user> privacy-mode aes128 cipher <privKey>          # 已有则跳过
-snmp-agent sys-info version trap v3                                          # ★ 见下面第 3 条
 snmp-agent target-host inform address udp-domain <NAC_IP> params securityname <user> v3 privacy
-snmp-agent trap enable feature-name ifnet [ trap-name { linkdown | linkup } ]
 ```
 
-**`udp-domain`、`ifnet`、`inform` 三个关键字已在本机 `.27` 用 `?` 实证存在**（§15.10.1）。
-**但 `inform address udp-domain <ip>` 之后还需哪些关键字、要不要 `agent-engine`，都还没验**——
-所以上面这行是**骨架，不是可执行命令**。验它们必须打 `?`，而打 `?` 已经出过事（硬事实 5）。
-**验完之前 apply 一律 `refused`。**
+读回的完整字段（`display snmp-agent target-host`）：
 
-**前三条只在这台设备还没有对应 view/group/user 时才需要**（`.27` 实测三条都已存在：`HWview` / `nms01` / `u1`），
-且**只在 §15.10 实测通过后才允许下发**，不得照抄就发。
+```
+Target-host NO. 1
+  IP-address    : <NAC_IP>
+  Security name : <user>
+  Port          : 162          ← 印证硬约束第 4 条「默认 162」
+  Type          : inform
+  Version       : v3
+  Level         : Privacy
+  NMS type      : NMS
+  With ext-vb   : No
+```
+
+前置链（**仅当这台设备还没有对应 view / group / user 时才需要**；`.27` 实测三条都已存在：`HWview` / `nms01` / `u1`），且**只在 §15.10 实测通过后才允许下发**，不得照抄就发：
+
+```
+snmp-agent mib-view included <view> iso
+snmp-agent group v3 <group> privacy read-view <view> write-view <view> notify-view <view>
+snmp-agent usm-user v3 <user> <group>
+snmp-agent usm-user v3 <user> authentication-mode sha cipher <authKey>
+snmp-agent usm-user v3 <user> privacy-mode aes128 cipher <privKey>
+```
 
 ##### 必须写进实现的硬约束
 
-1. **不写版本默认 `v1`**。原文 *"If no SNMP version is specified… SNMPv1 is used by default"*。所以 `v3` 与 `privacy` 都必须显式写全，少一个就静默降级。
+1. **版本是必填项，漏写会被设备拒绝——本固件不静默降级（2026-10-14 实测，与官方文档不一致）。**
+   华为官方文档 EDOC1100208827 明写 *"If no SNMP version is specified… SNMPv1 is used by default"*。
+   **在 `.27`（V200R022C00SPC500）上实测不成立**：只写 `params securityname <user>`、
+   不带 `v3 privacy`，设备回
+
+   ```
+   snmp-agent target-host inform address udp-domain <IP> params securityname u1
+                                                                                 ^
+   Error:Incomplete command found at '^' position.
+   ```
+
+   `^` 落在用户名之后 → **版本是必填的，不是可选后取默认值**。配置未建成功，
+   随后的撤销回 `Error: The specified target host does not exist.`
+   （**这条报错是有价值的**——说明撤销的正确性可验证：找不到对象 = 本来就没有）。
+
+   **但「显式写全 `v3 privacy`」这条要求不变，理由要改**：
+   - 原写法是「不写会**静默降级**成 v1」，**这在本固件上不成立**，照它写等于把一个不存在的行为当成设计依据。
+   - 真实理由是：**不同固件行为可能不同**。官方文档既然明写「默认 v1」，就**不能排除别的固件仍会静默降级**——
+     而静默降级是本方案最不能接受的后果（配了 v3 凭据、设备发 v1 通知、NetPulse 永远收不到且无报错）。
+   - 所以：**显式写全在所有固件上都对，且必须做**；但**不要把「本固件会静默降级」写进代码注释或错误处理**——
+     本固件的事实是**拒绝**，按拒绝处理即可，**按静默降级防御属于对不存在的行为做防御**。
 2. **target-host 的安全级别必须 ≥ 它所属 group 的级别**。原文 *"the security level of an SNMP user or trap host must be higher than or equal to that of the user group to which the user or host belongs"*。本节 `privacy` 配 `privacy` 级 group 是安全的；反过来不成立。
-3. **★ 本条已于 2026-10-14 实测更正，理解的不是"版本要对齐"而是"Trap 侧要单独打开"。** 原文只说 *"the switch cannot send traps"*，没说是哪个开关在管。`.27` 上的真实形态是 **`sys-info version` 分 Polling 与 Trap 两套，且配置里只有一行**：
+3. **★ 本条已于 2026-10-14 实测更正两次，原结论作废。**
+   - *第一次（原写）*："target-host 的版本必须与 `snmp-agent sys-info version` 一致，否则发不出 trap"，据此推断**必须先单独下发打开 Trap 侧 v3 的命令**。
+   - *第二次（实测）*：**这条命令根本不存在，也不要找。** `sys-info version` 的配置里**始终只有一行**（Polling 侧），
+     而 `display` 输出的 Trap 行**随 target-host 联动**：
 
-   ```
-   [test] display snmp-agent sys-info version
-      SNMP version running in the system:
-              Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable
-              Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable
-   ```
-   ```
-   # running config 里只有这一行
-   snmp-agent sys-info version v3
-   ```
+     | 时刻 | `display snmp-agent sys-info version` 的 Trap 行 |
+     |---|---|
+     | 配 target-host 之前 | `SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable` |
+     | 配 inform v3 之后 | `SNMPv1:disable, SNMPv2c:disable, **`SNMPv3:enable`**` |
+     | undo 掉 target-host 之后 | 回到 `SNMPv3:disable` |
 
-   **`.27` 现在 Trap 侧三项全 disable —— 即使配好 target-host，它也不会发一条 trap。**
-   所以 dry-run 必须读回 `display snmp-agent sys-info version` 的 **Trap 行**，
-   **Trap 侧不含 `v3` 就先下发打开 Trap 侧 v3 的命令，不带它直接配 target-host 是白配。**
-   **打开 Trap 侧 v3 的确切关键字还没验**（`snmp-agent sys-info version trap v3` 是按语义猜的，未实测），
-   **所以它和上一段一样属于"验完才准发"，不许照着骨架就发。**
-4. **目的端口默认 162**，要改在 `address udp-domain <ip>` 后面加 `udp-port <port>`。别与 `snmp-agent source-port`（agent 侧）混淆。
-5. **★ 两条设备侧硬事实，2026-10-14 实测踩出来的，实现与运维脚本都要遵守：**
+     **配 target-host 会自动把 Trap 侧的对应版本置 enable，撤销后自动恢复。**
+     那个 `disable` 只是「还没配 target-host」的外在表征，**不是独立开关**。
+     **版本与级别写在 target-host 的 `params` 里就够了，不要另下 `sys-info version`。**
+   - *仍然成立的部分*：**读 `display snmp-agent sys-info version` 是有意义的诊断**——
+     Trap 行全 disable 就说明这台**还没有 target-host**，直接判 `refused`，别去改别的地方。
+4. **目的端口默认 162**（本轮 `display` 实测确认），要改在 `address udp-domain <ip>` 后面加 `udp-port <port>`。别与 `snmp-agent source-port`（agent 侧）混淆。
+5. **`params` 是必填的，且 `?` 答不了「IP 之后还有什么」。** 实测逐层 `?` 只到
+   `X.X.X.X  IP address of target host` 就给出**值格式**而非关键字列表，说明 `udp-domain`
+   是该层最后一个关键字。**要确认后面还需什么，只能真配一次看报错**——
+   华为的 `Error: Incomplete command found at '^' position.` 里 `^` 指向的正是第一个不被接受的位置。
+   **这比继续打 `?` 安全**，因为 `?` 一旦参数够全就会执行命令（见第 6 条）。
+6. **★ 两条设备侧硬事实，2026-10-14 实测踩出来的，实现与运维脚本都要遵守：**
    - **裸 `snmp-agent trap enable` 等于「全局打开所有 trap」**，且带确认提示：
      ```
      Warning: All switches of SNMP trap/notification will be open. Continue? [Y/N]:
      ```
      **绝不能发裸形态。** 而这条提示本身是个陷阱：它一旦弹出来，后续命令的首字母会被当成 Y/N 的答案，
-     **整个命令序列错乱**——本次就是这样把后面的 `?` 探针毁掉的。
+     **整个命令序列错乱**——本轮首跑就是这样把后面的 `?` 探针毁掉的。
    - **`?` 在参数已完整时不触发帮助，而是直接把命令执行掉。**
-     本次 `snmp-agent trap enable feature-name ifnet ?` 就是这么把一条**真实配置**下发到设备上的，
-     `trap-name` 可选、帮助里给了 `<cr>`，`?` 就不被当作帮助请求。
+     `snmp-agent trap enable feature-name ifnet ?` 就是这么把一条**真实配置**下发到设备上的。
      **所以任何用 `?` 做探针的脚本，都不能包含一条本身就能 `<cr>` 执行的命令。**
-     这条同时说明 §21.6.3 写的命令本身没错（方括号里的 `trap-name` 确实可选），
-     **错的是拿 `?` 去探它**。
+     安全的判据只有一条：**只对「还有必填参数没给」的那一层打 `?`**——
+     此时命令不完整，帮助必然打印，不可能执行。本轮三次安全探针全部符合该判据，配置哈希前后一致。
 
 #### 21.6.4 谁来调用
 
@@ -3654,7 +3769,30 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
    - 勾选时才下发保存命令，且**只用 §15.8 记下来的交互**，不调 Netmiko `save_config()`。保存失败记 `failed`，但**不撤回已写入的运行配置**。
 8. 每一台的结果**立即写入 `response_body`**，再处理下一台。恢复时按 §21.4 的规则判"是否已写入"，已写入不回退。
 
-**撤销走 `no` 前缀**，不为反向操作另写模板：`undo snmp-agent target-host trap address udp-domain <ip> params securityname <user> v3 privacy`。撤销同样不保存。
+**撤销走 `no` 前缀**，不为反向操作另写模板：
+
+```
+undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityname <user>
+```
+
+**★ 但 `undo` 的参数形态与正向命令不一样（2026-10-14 实测，三种写法实测过）：**
+
+| 写法 | 结果 |
+|---|---|
+| `undo …udp-domain <IP>`（不带 `params`） | `Incomplete command found` |
+| `undo …udp-domain <IP> params securityname <user> v3 privacy`（完整照抄正向） | **`Too many parameters found`** |
+| `undo …udp-domain <IP> params securityname <user>` | **成功** |
+
+**规则：`undo` 要写到 `params securityname <user>` 为止，版本与级别不能出现在 `undo` 里。**
+**照抄正向命令去撤销会直接失败**，这是 §21.6.5「不为反向操作另写模板」这条纪律的一个具体反例——
+形态相同不代表参数集合相同。
+
+**这条 undo 实测是干净移除、没有变成一条 `undo …` 残留记录。**但这**不能外推**到所有命令：
+`snmp-agent trap enable` 那次撤销就变成了残留行（见 §21.6.3 硬事实 6 与
+`test/2026-10-14-trap-readonly/NOTES.md`）。**target-host 带完整参数身份（IP + securityname 联合标识），
+所以可正常撤销；别的命令形态未必。**撤销后一律要读回确认，不要假定清干净了。
+
+撤销同样不保存。
 
 #### 21.6.6 防自激环
 

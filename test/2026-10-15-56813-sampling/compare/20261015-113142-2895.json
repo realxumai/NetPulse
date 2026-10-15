@@ -1,0 +1,173 @@
+{
+  "switch_id": 2895,
+  "ip": "192.128.241.254",
+  "firmware": "V200R022C00SPC500",
+  "stale": false,
+  "column_reports": {
+    "fdb_port_private": {
+      "rows": 256,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "crossed_mid_walk": 0
+    },
+    "map_ifindex_private": {
+      "rows": 29,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "crossed_mid_walk": 0
+    },
+    "fdb_port_std": {
+      "rows": 247,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "crossed_mid_walk": 0
+    },
+    "bridge_port_std": {
+      "rows": 27,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "crossed_mid_walk": 0
+    },
+    "bridge_ifindex_std": {
+      "rows": 27,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "crossed_mid_walk": 0
+    }
+  },
+  "J5_complete": true,
+  "J6_no_cross": true,
+  "usable": true,
+  "J1_index_shapes": {
+    "histogram": {
+      "9": 256
+    },
+    "known": [
+      8,
+      9
+    ],
+    "new": [],
+    "pass": true,
+    "unknown_rows": []
+  },
+  "J2_row_compare": {
+    "key": "mac（两侧键空间不同：私有含 VLAN，标准表不含）",
+    "alignment": "私有值=ifIndex；标准值=桥端口号 → dot1dBasePortIfIndex → ifIndex。**两条独立路径对撞，不是私有表自证**",
+    "private_rows": 256,
+    "private_macs": 247,
+    "standard_rows": 247,
+    "standard_odd_rows": 0,
+    "common": 247,
+    "private_values_inside_standard_ifindex_set": "247/247",
+    "multi_vlan_macs": 9,
+    "multi_vlan_examples": [
+      {
+        "mac": "3c:c7:86:38:03:a7",
+        "vlans": [
+          1,
+          241
+        ],
+        "ifindex": 42
+      },
+      {
+        "mac": "3c:c7:86:38:05:8f",
+        "vlans": [
+          1,
+          241
+        ],
+        "ifindex": 42
+      },
+      {
+        "mac": "3c:c7:86:38:10:53",
+        "vlans": [
+          1,
+          241
+        ],
+        "ifindex": 42
+      },
+      {
+        "mac": "3c:c7:86:a1:7b:c4",
+        "vlans": [
+          1,
+          241
+        ],
+        "ifindex": 42
+      },
+      {
+        "mac": "3c:c7:86:a7:87:37",
+        "vlans": [
+          1,
+          241
+        ],
+        "ifindex": 42
+      }
+    ],
+    "ifindex_conflicts": [],
+    "only_private": [],
+    "only_private_count": 0,
+    "only_standard": [],
+    "only_standard_count": 0,
+    "aligned_count": 247,
+    "aligned_examples": [
+      {
+        "mac": "00:20:a1:06:27:18",
+        "private_ifindex": 42,
+        "standard_bridge_port": 1,
+        "standard_ifindex": 42,
+        "private_l2if": 1
+      },
+      {
+        "mac": "00:b0:d0:01:2d:5e",
+        "private_ifindex": 42,
+        "standard_bridge_port": 1,
+        "standard_ifindex": 42,
+        "private_l2if": 1
+      },
+      {
+        "mac": "00:b0:d0:07:15:66",
+        "private_ifindex": 42,
+        "standard_bridge_port": 1,
+        "standard_ifindex": 42,
+        "private_l2if": 1
+      }
+    ],
+    "value_mismatch": [],
+    "value_mismatch_count": 0,
+    "unaligned": [],
+    "unaligned_count": 0,
+    "pass": true
+  },
+  "reference_quality": {
+    "dot1dBasePort_equals_its_index": true,
+    "dot1dBasePortIfIndex_sample": {
+      "1": 42,
+      "2": 7,
+      "3": 8,
+      "4": 9,
+      "5": 10,
+      "6": 11
+    },
+    "note": "**这一项以前写的是「恒等即不可信」，是错的**——我当时把 `…17.4.4.1.1`（真身 dot1dTpPort，值本来就是 ifIndex）当成了映射表。真映射表在 `dot1Base` 子树 `…17.1.4` 下，与 `dot1dTpPort` 无关。"
+  },
+  "J3_map_values": {
+    "rows": 29,
+    "shapes": {
+      "1": 29
+    },
+    "unverified_rows": 0,
+    "pass": true,
+    "note": "私有映射列只判「索引形态是否已知」——**上一版拿标准桥端口表当「合法 ifIndex 集合」是判据本身的错**（桥端口表覆盖不到 GE0/0/24 这类口，于是报出 5 个「孤儿」，而它们是好的）。**参照物的覆盖范围不能当值域合法性的判据。**"
+  },
+  "J4_map_shape": {
+    "shapes": {
+      "1": 29
+    },
+    "known": [
+      1
+    ],
+    "pass": true,
+    "unverified": [],
+    "note": "同机 2011 树与 56813 树互斥，J4 的「与 2011 同构」只能跨设备比；本项只判「索引形态是否已知」"
+  },
+  "pass_all": true
+}

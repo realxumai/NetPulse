@@ -24,12 +24,21 @@ builder.load_all_modules(v)      # 依赖闭包完整时不会抛 ImportError
 
 ## 来源
 
-MIB 正文取自两个开源项目，都在本仓库的离线安装范围之外，按 §1.6 只借语义/取原文：
+MIB 正文取自四个来源，按 §1.6 只借语义/取原文、保留原文版权头：
 
-| 目录内文件 | 来源 |
-|---|---|
-| `HUAWEI-*.MIB` | LibreNMS `mibs/huawei/`（Apache-2.0 项目内分发的华为原文） |
-| `Q-BRIDGE-MIB`、`P-BRIDGE-MIB`、`BRIDGE-MIB`、`RMON-MIB` 等 | netdisco-mibs `rfc/` |
+| 目录内文件 | 来源 | 取得方式 |
+|---|---|---|
+| `HUAWEI-*.MIB` | LibreNMS `mibs/huawei/`（Apache-2.0 项目内分发的华为原文） | 随项目下载 |
+| `Q-BRIDGE-MIB`、`P-BRIDGE-MIB`、`BRIDGE-MIB`、`RMON-MIB` 等 | netdisco-mibs `rfc/` | 随项目下载 |
+| `LLDP-MIB` | IEEE 802.1 MIB 模块页发布的 `LLDP-MIB-200505060000Z.mib`（= IEEE Std 802.1AB-2005 §12.1，2005-05-06 版） | **直连下载**，该页明写 *"Users may freely reproduce the MIB modules"* |
+| `IF-MIB` | **RFC 2863**（rfc-editor.org）的 MIB 正文 | 从 RFC 正文抽取，**只剔除分页页眉页脚** |
+| `IANAifType-MIB`、`IANA-ADDRESS-FAMILY-NUMBERS-MIB` | **IANA 注册表**（`www.iana.org/assignments/…`） | 直连下载 |
+
+> **为什么这四份不从 netdisco-mibs 取**：这台机器上整条 GitHub 通路不可用
+> （`raw.githubusercontent.com` DNS 解析失败、`codeload.github.com` 超时），
+> 而 **IEEE / IETF / IANA 是一手来源**，权威性高于任何转存。
+> 拉取脚本 `test/2026-10-15-oid-closure/fetch_ietf_mibs.py` 里印着
+> **每个文件的 URL 与 sha256**，谁都可以重跑核对。
 
 华为原文的头部保留，例如：
 
@@ -39,6 +48,68 @@ MIB 正文取自两个开源项目，都在本仓库的离线安装范围之外�
 -- Version: V2.52
 ```
 
+### 「原文，一个字都不改」是怎么保证的
+
+- **直连下载的三份**（`LLDP-MIB` / `IANAifType-MIB` / `IANA-ADDRESS-FAMILY-NUMBERS-MIB`）：
+  按响应**字节原样写入**，不剥空白、不改行尾。IANA 的文件**带行尾空格与制表符**，
+  `IANA-ADDRESS-FAMILY-NUMBERS-MIB` 上游就是 **CRLF** —— 那也是原文的一部分，照存
+  （`.gitattributes` 里 `vendor/mibs/** -text`，不参与行尾规范化）。
+  `LLDP-MIB` 曾先经一次「取回通路」落盘、当时只能声明「不声称字节级相同」；
+  后来直连重下**比 sha256 完全一致**（`f6f6d1f00632bfcc…`），那条保留意见已撤销。
+- **`IF-MIB`（从 RFC 2863 抽的）**：**只剔除 RFC 的分页页眉页脚两类行**
+  （共 77 行，形态逐条打印在脚本输出里），其余逐行原样保留，**不做任何空白折叠**。
+- **一律不往 MIB 文件里加头部注释**：出处记在本表，文件本身保持原样。
+
+## 怎么用：**PySNMP 加载不了这些文件，用本仓库的解析器**
+
+**这一段是被实测推翻后重写的**（2026-10-15）。原来这里写着一段
+`view.MibViewController()` + `builder.add_mibdir(...)` + `load_all_modules()` 的示例，
+**它在锁定的 `pysnmp==7.1.30` 上跑不通**，两处都不对：
+
+1. `MibViewController()` 在这个版本**必须传 `mibBuilder`**，无参写法直接 `TypeError`；
+2. `builder.add_mibdir` **在这个版本根本不存在**（那是 pysnmp 4/5 的 API）。
+
+改用这个版本正确的写法也不行：
+
+```python
+from pysnmp.smi import view, builder
+mb = builder.MibBuilder()
+v  = view.MibViewController(mb)
+mb.add_mib_sources(builder.DirMibSource(r"D:\test\NetPulse\vendor\mibs\huawei"))
+mb.load_modules()          # 不抛错——但这是**假成功**
+```
+
+**`load_modules()` 不抛错并不代表加载了本目录的文件**：实测它只加载了
+PySNMP 自带的 **34 个模块**（`ASN1` / `SNMPv2-SMI` / `RFC1213-MIB` …），
+`mibSymbols` 里**没有 `LLDP-MIB`、没有 `IF-MIB`、也没有 `HUAWEI-L2MAM-MIB`**。
+逐个加载会撞上后缀要求：
+
+```
+mb.load_module('LLDP-MIB')
+→ MibNotFoundError: MIB file "LLDP-MIB.py[co]" not found in search path
+```
+
+原因是这个版本的 `builder.SOURCE_SUFFIXES == ['.py', '.pyw']` ——
+**PySNMP 7 只认 Python 写的 MIB 模块**，不认 `.mib` / `.txt`，
+而本目录的文件是**无后缀的原文**（无后缀是本目录的既有约定，不改）。
+
+**所以正确用法是本仓库自己的解析器**——它按纯文本处理，认得无后缀文件：
+
+```python
+import importlib.util
+spec = importlib.util.spec_from_file_location(
+    "resolve_oids", r"test\2026-10-13-measure-plan\resolve_oids.py")
+m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+defs = m.load()
+m.resolve("lldpRemPortId", defs)     # → 1.0.8802.1.1.2.1.4.1.1.7
+m.resolve("ifName", defs)            # → 1.3.6.1.2.1.31.1.1.1.1
+```
+
+这与 V7 §1.6 一致：**MIB 在本项目里的用途只有「解索引布局」**，
+采集代码走数字 OID，**从不加载 MIB**。
+`backend/tests/test_oid_sources.py::test_pysnmp_cannot_load_these_text_mibs_and_the_readme_says_so`
+盯着这段结论，后缀要求哪天变了（或 README 忘了改）测试会红。
+
 ## 依赖闭包
 
 `check_closure.py` 递归展开 `HUAWEI-L2MAM-MIB` 的 IMPORTS 并逐个核对：
@@ -47,16 +118,24 @@ MIB 正文取自两个开源项目，都在本仓库的离线安装范围之外�
 python backend/.venv/Scripts/python.exe vendor/mibs/check_closure.py
 ```
 
-当前状态（2026-10-12）：
+当前状态（2026-10-15 更新；目录内文件 **23** 个，2026-10-12 时是 19 个，
+新增 `LLDP-MIB` / `IF-MIB` / `IANAifType-MIB` / `IANA-ADDRESS-FAMILY-NUMBERS-MIB`）：
 
 - 闭包 **31 个模块**，其中 18 个已落盘，13 个由 PySNMP 自带
   （`SNMPv2-SMI` / `SNMPv2-TC` / `SNMPv2-CONF` / `IF-MIB` / `ENTITY-MIB` 等）
 - **所有非 external 的导入符号都能在来源模块里找到定义**
 - 仍有 3 个缺失：`RFC-1212`、`RMON-MIB`、`TOKEN-RING-RMON-MIB`
-  （下载时 GitHub API 触发限流）。这三个是 **`RMON2-MIB` 自己的** 传递依赖，
-  **不影响 `HUAWEI-L2MAM-MIB` 的任何对象**，只是让 `load_all_modules()` 会报一次
-  缺模块。真要用 `HUAWEI-L2MAM-MIB` 里的表，删掉 `RMON2-MIB` 即可，
-  或者补上这三个文件（netdisco-mibs `rfc/` 里都有）。
+  （2026-10-12 下载时 GitHub API 触发限流）。这三个是 **`RMON2-MIB` 自己的** 传递依赖，
+  **不影响 `HUAWEI-L2MAM-MIB` 的任何对象**，也不会让 `resolve_oids.py` 解析失败
+  （**本仓库的解析器不关心 IMPORTS**，只按 `::= { 父 子编号 }` 递归）。
+  顺带更正一句旧话：这里原来写「让 `load_all_modules()` 会报一次缺模块」——
+  **在 `pysnmp==7.1.30` 上 `load_all_modules` 这个函数根本不存在**，
+  而且纯文本 MIB 压根加载不了（见上面「怎么用」一节），所以那句话已经不成立。
+
+**`LLDP-MIB` 与 `IF-MIB` 的 IMPORTS 现在都齐了**：`SNMPv2-SMI` / `SNMPv2-TC` /
+`SNMP-FRAMEWORK-MIB` / `SNMPv2-CONF` 由 PySNMP 自带，`RMON2-MIB` 早就在本目录里
+（**这一点我一度记错成「没有」**，见 `test/2026-10-15-oid-closure/fetch_ietf_mibs.py`
+的 docstring），`IANA-ADDRESS-FAMILY-NUMBERS-MIB` / `IANAifType-MIB` 是本次补的。
 
 ## GETBULK 表尾越界：取数实现必须按列过滤（2026-10-13 实测，两次修正）
 
