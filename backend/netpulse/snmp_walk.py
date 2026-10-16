@@ -66,7 +66,10 @@ DEFAULT_ROW_CAP = 20000
 # **PySNMP 的实际等待参数，与 `walk_column(timeout=…)` 不是一回事（见模块 docstring）。**
 # 这两个才是「一个包等多久」的决定者；`timeout` 只是外层兜底上限。
 # 2026-10-14 前它们硬编码在 `UdpTransportTarget.create` 里、无法调整，现已暴露。
-DEFAULT_SNMP_TIMEOUT = 4.0
+# **2026-10-16 拍板：默认值 4/1 → 8/1**（用户确认，依据 A4′ 全网重测——4/1 口径下
+# 1540 轮作废 108 轮（7.0%），放宽后作废降到 25 轮（1.6%），且零有效的设备复活；
+# 不改则「慢台整台拿不到样本」在生产复现）。`snmp_retries` 仍为 1，只放宽单包等待。
+DEFAULT_SNMP_TIMEOUT = 8.0
 DEFAULT_SNMP_RETRIES = 1
 
 
@@ -115,18 +118,22 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
 
     ``timeout`` 只作用在 ``asyncio.wait_for(...)`` 上，**它是外层兜底上限，
     通常轮不到它**。真正决定「一个包等多久」的是 PySNMP 的传输参数
-    ``snmp_timeout`` / ``snmp_retries``，默认 **4 秒 / 1 次重试**（约 8 秒）。
+    ``snmp_timeout`` / ``snmp_retries``，**默认 8 秒 / 1 次重试（约 16 秒，
+    2026-10-16 拍板；原默认 4/1）**。
 
-    **后果是 ``stop_reason`` 会骗人**：PySNMP 在 8 秒内没等到响应时返回的是
+    **后果是 ``stop_reason`` 会骗人**：PySNMP 等不到响应（4/1 口径下即 8 秒
+    无响应）时返回的是
     ``errorIndication``（``No SNMP response received before timeout``），
     **不是**抛 ``asyncio.TimeoutError``，所以走的是 ``if ei:`` 分支、
-    记成 ``error`` 而**不是** ``timeout``。现场证据：全网 1540 轮里
+    记成 ``error`` 而**不是** ``timeout``。现场证据（A4，4/1 口径）：全网 1540 轮里
     ``timeout`` 发生 **0 次**，而 error 108 次；专项复测 360 次 walk 的
     error 原文全部是 ``No SNMP response received before timeout``。
 
     **所以「设备响应慢导致失败」要调 ``snmp_timeout`` / ``snmp_retries``，
     调 ``timeout`` 没用。** 这两个参数在 2026-10-14 之前是硬编码的、调不了，
-    现已暴露为关键字参数，**默认值不变**，所以既有调用方行为完全一致。
+    现已暴露为关键字参数；**2026-10-16 已拍板把默认值改为 8/1**（A4′ 依据见
+    §4.3.3 第九条：4/1 作废 7.0%、慢台整台拿不到样本，8/1 作废降到 1.6%），
+    未显式传参的调用方（周期采集与主动探测）随之按新口径；显式传参的不受影响。
 
     ## 慢轮更容易被作废 →「样本数达标」本身就是选择偏差
 
