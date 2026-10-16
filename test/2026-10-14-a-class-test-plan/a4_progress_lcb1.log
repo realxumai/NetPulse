@@ -1,0 +1,158 @@
+15:14:23 A4′ 开始：77 台 × 3 轮 × 阶梯口径，并发 3，TAG=_lcb1
+15:14:23 单包 snmp_timeout=8.0s snmp_retries=1（A4′ 放宽，原 A4 事实值 4.0/1）
+15:14:23 单轮预算 90.0s，连续 2 轮超时放弃该台
+15:14:23 START [111]  26 S5720-52P-LI-AC        db_mac_source=snmp_l2mam
+15:14:23 START [319]  21 S2700-18TP-EI-AC       db_mac_source=snmp_l2mam
+15:14:23 START [320]  12 S5735S-S24T4X-XA       db_mac_source=snmp_l2mam
+15:14:34 DONE   [320] valid=3/3 p95=4.145s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:14:34 START [340]  42 S5735-L24P4S-A1        db_mac_source=snmp_l2mam
+15:14:44 DONE   [340] valid=3/3 p95=3.428s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:14:44 START [362]  10 S5735-L48T4S-A1        db_mac_source=snmp_l2mam
+15:14:46 DONE   [111] valid=3/3 p95=7.687s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:14:46 START [405]  38 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:14:55 DONE   [405] valid=3/3 p95=3.093s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:14:55 START [406] 254 S6730-H48X6C           db_mac_source=snmp_l2mam
+15:14:56 DONE   [362] valid=3/3 p95=3.987s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:14:56 START [407] 187 Huawei YunShan OS      db_mac_source=snmp_l2mam
+15:15:00 DONE   [406] valid=3/3 p95=1.978s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:00 START [818]   2 S12700E-4 assembly cha db_mac_source=snmp_l2mam
+15:15:02 DONE   [319] valid=3/3 p95=14.448s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:02 START [819]  26 S6730-H48X6C           db_mac_source=snmp_l2mam
+15:15:05 DONE   [818] valid=3/3 p95=1.983s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:05 START [820]  22 S2700-18TP-EI-AC       db_mac_source=snmp_l2mam
+15:15:07 DONE   [819] valid=3/3 p95=1.863s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:07 START [821]  23 S5700S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:15:11 DONE   [407] valid=3/3 p95=5.434s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:11 START [822]  25 S2700-9TP-SI-AC        db_mac_source=snmp_l2mam
+15:15:34 DONE   [822] valid=3/3 p95=8.44s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:34 START [848]  32 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:15:38 DONE   [820] valid=3/3 p95=11.174s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:38 START [849]  33 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:15:40 DONE   [848] valid=3/3 p95=2.09s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:40 START [850]  34 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:15:47 DONE   [849] valid=3/3 p95=3.22s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:47 START [851]  35 S5735S-L24P4S-A        db_mac_source=snmp_l2mam
+15:15:50 DONE   [850] valid=3/3 p95=3.643s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:50 START [852]  36 S5720S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:15:56 DONE   [851] valid=3/3 p95=3.033s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:15:56 START [853]  37 S5735S-L24P4S-A        db_mac_source=snmp_l2mam
+15:16:00 DONE   [821] valid=3/3 p95=18.072s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:16:00 START [881]  39 S5735S-L24P4S-A        db_mac_source=snmp_l2mam
+15:16:00 DONE   [852] valid=3/3 p95=3.248s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:16:00 START [882]  40 S5735-L24P4S-A1        db_mac_source=snmp_l2mam
+15:16:06 DONE   [853] valid=3/3 p95=3.217s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:16:06 START [2612]  50 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:09 DONE   [881] valid=3/3 p95=3.294s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:16:09 START [2797]  51 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:11 DONE   [882] valid=3/3 p95=3.771s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:16:11 START [2798]  52 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:17 DONE   [2612] valid=3/3 p95=4.444s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:17 START [2799]  53 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:21 DONE   [2797] valid=3/3 p95=4.927s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:21 START [2800]  54 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:23 DONE   [2798] valid=3/3 p95=3.926s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:23 START [2801]  55 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:29 DONE   [2799] valid=3/3 p95=4.051s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:29 START [2802]  56 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:33 DONE   [2800] valid=3/3 p95=4.08s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:33 START [2803]  58 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:34 DONE   [2801] valid=3/3 p95=3.885s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:34 START [2804]  59 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:41 DONE   [2802] valid=3/3 p95=4.245s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:41 START [2805]  60 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:45 DONE   [2803] valid=3/3 p95=4.045s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:45 START [2806]  41 S5735-L24P4S-A1        db_mac_source=snmp_l2mam
+15:16:45 DONE   [2804] valid=3/3 p95=3.856s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:45 START [2807]  43 S5735-L24P4S-A1        db_mac_source=snmp_l2mam
+15:16:52 DONE   [2805] valid=3/3 p95=3.911s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:16:52 START [2808]  44 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:57 DONE   [2807] valid=3/3 p95=4.009s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:16:57 START [2809]  45 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:16:57 DONE   [2806] valid=3/3 p95=4.292s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:16:57 START [2810]  46 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:04 DONE   [2808] valid=3/3 p95=4.279s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:04 START [2811]  47 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:09 DONE   [2810] valid=3/3 p95=3.883s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:09 START [2812]  49 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:09 DONE   [2809] valid=3/3 p95=4.111s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:09 START [2813]  61 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:16 DONE   [2811] valid=3/3 p95=4.293s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:16 START [2814]  62 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:20 DONE   [2813] valid=3/3 p95=3.691s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:20 START [2815]  63 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:21 DONE   [2812] valid=3/3 p95=4.601s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:21 START [2816]  64 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:29 DONE   [2814] valid=3/3 p95=4.928s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:29 START [2817]  65 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:32 DONE   [2815] valid=3/3 p95=4.13s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:32 START [2818]  66 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:33 DONE   [2816] valid=3/3 p95=4.462s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:33 START [2819]  67 S5735S-L48P4S-A1       db_mac_source=snmp_l2mam
+15:17:40 DONE   [2817] valid=3/3 p95=4.211s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:40 START [2820]  68 S5735S-L48P4S-A1       db_mac_source=snmp_l2mam
+15:17:43 DONE   [2818] valid=3/3 p95=3.783s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:43 START [2821]  69 S5735S-L48P4S-A1       db_mac_source=snmp_l2mam
+15:17:51 DONE   [2819] valid=3/3 p95=6.083s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:51 START [2822]  70 S5735S-L48P4S-A1       db_mac_source=snmp_l2mam
+15:17:58 DONE   [2820] valid=3/3 p95=6.319s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:58 START [2823]  71 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:17:59 DONE   [2821] valid=3/3 p95=5.771s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:17:59 START [2824]  73 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:09 DONE   [2822] valid=3/3 p95=6.234s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:09 START [2825]  74 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:10 DONE   [2823] valid=3/3 p95=4.647s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:10 START [2826]  75 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:10 DONE   [2824] valid=3/3 p95=3.894s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:10 START [2873] 173 S5735-L48T4S-A1        db_mac_source=snmp_l2mam
+15:18:17 DONE   [2825] valid=3/3 p95=2.958s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:17 START [2874] 174 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:22 DONE   [2826] valid=3/3 p95=4.312s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:22 START [2875] 175 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:25 DONE   [2873] valid=3/3 p95=5.176s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:25 START [2876] 176 S5700S-28P-LI-AC       db_mac_source=snmp_l2mam
+15:18:27 DONE   [2874] valid=3/3 p95=3.7s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:27 START [2877] 177 S5735S-L24P4S-A2       db_mac_source=snmp
+15:18:32 DONE   [2875] valid=3/3 p95=3.355s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:32 START [2878] 179 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:37 DONE   [2877] valid=3/3 p95=3.879s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:37 START [2879] 180 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:42 DONE   [2878] valid=3/3 p95=3.288s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:42 START [2880] 181 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:47 DONE   [2879] valid=3/3 p95=3.749s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:47 START [2881] 182 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:48 DONE   [2876] valid=3/3 p95=7.562s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:18:48 START [2882] 183 S5735S-L24P4S-A2       db_mac_source=snmp
+15:18:52 DONE   [2880] valid=3/3 p95=4.352s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:52 START [2883] 184 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:58 DONE   [2881] valid=3/3 p95=3.469s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:58 START [2884] 185 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:18:59 DONE   [2882] valid=3/3 p95=3.527s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:18:59 START [2885] 186 S5735S-L24P4S-A2       db_mac_source=snmp
+15:19:03 DONE   [2883] valid=3/3 p95=3.623s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:03 START [2886] 188 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:19:08 DONE   [2884] valid=3/3 p95=3.649s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:08 START [2887] 189 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:19:09 DONE   [2885] valid=3/3 p95=3.588s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:09 START [2888] 190 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:19:13 DONE   [2886] valid=3/3 p95=3.535s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:13 START [2889] 191 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:19:20 DONE   [2888] valid=3/3 p95=3.712s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:20 START [2890] 192 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:19:21 DONE   [2887] valid=3/3 p95=4.332s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:21 START [2891] 193 S5735S-L24P4S-A2       db_mac_source=snmp
+15:19:24 DONE   [2889] valid=3/3 p95=3.604s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:24 START [2892] 194 S5735S-L24P4S-A2       db_mac_source=snmp_l2mam
+15:19:32 DONE   [2891] valid=3/3 p95=3.792s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:32 START [2893] 219 S5735S-L24T4S-A1       db_mac_source=snmp_l2mam
+15:19:32 DONE   [2890] valid=3/3 p95=4.346s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:32 START [2894] 253 S500-32ST4X            db_mac_source=snmp_l2mam
+15:19:35 DONE   [2892] valid=3/3 p95=4.187s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:35 START [2895] 254 S5731S-H24T4X-A        db_mac_source=snmp_l2mam
+15:19:41 DONE   [2895] valid=3/3 p95=1.975s tier=② 私有 2011 measured=snmp_l2mam abandoned=False
+15:19:41 START [3172]  27 S5735S-S48T4X-A        db_mac_source=snmp_l2mam
+15:19:44 DONE   [2893] valid=3/3 p95=3.983s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:44 START [3173]  62 S5735-L48T4S-A1        db_mac_source=snmp_l2mam
+15:19:45 DONE   [2894] valid=3/3 p95=4.568s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:47 DONE   [3172] valid=3/3 p95=2.577s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:53 DONE   [3173] valid=3/3 p95=3.723s tier=② 私有 56813 measured=snmp_l2mam abandoned=False
+15:19:53 明细已落 2026-10-14-a-class-test-plan/a4_fleet_p95_lcb1.json

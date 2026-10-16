@@ -1,0 +1,11 @@
+{
+ "at": "2026-10-16T13:57:57",
+ "action": "apply",
+ "cmd_add": "snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1 v3 privacy",
+ "cmd_del": "undo snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1",
+ "sysname": "sysname test",
+ "sha_before": "3963c5541a304e6a409e5f8ff3955b89e8de8e399bcb5fb51fbe2883b53a9d45",
+ "echo": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1 v3 privacy\n[test]return\n<test>",
+ "readback": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.20\n  Domain        : -\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : inform\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------",
+ "sha_after": "540a66071ef2b0e45df01f2a48acaaf8a330c647fc5d77c2dd044590004ae7bb"
+}

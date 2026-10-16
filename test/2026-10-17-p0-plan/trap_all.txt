@@ -1,0 +1,1401 @@
+------------------------------------------------------------------------------
+Feature name: INFO                          
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMICLogFileAging                on                      on                  
+FMICLogBufferLose               on                      on                  
+------------------------------------------------------------------------------
+Feature name: TRUNK                         
+Trap number : 4         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMExtLinkDown                   off                     off                 
+FMExtLinkUp                     off                     off                 
+FMExtAllMemberDownNotify        off                     off                 
+FMExtAllMemberDownResume        off                     off                 
+------------------------------------------------------------------------------
+Feature name: ARP                           
+Trap number : 4         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMEthernetARPSpeedLimitAlarm    on                      on                  
+FMEthernetARPThresholdExceedAlarm
+                                on                      on                  
+FMEthernetARPThresholdResumeAlarm
+                                on                      on                  
+FMEthernetARPIPConflictEvent    on                      on                  
+------------------------------------------------------------------------------
+Feature name: ipv6                          
+Trap number : 1         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+ipv6IfStateChange               on                      on                  
+------------------------------------------------------------------------------
+Feature name: rm                            
+Trap number : 11        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMPublicIpv4PrefixExceedClear   off                     off                 
+FMPublicIpv4PrefixExceed        off                     off                 
+FMPublicIpv4PrefixThresholdExceedClear
+                                off                     off                 
+FMPublicIpv4PrefixThresholdExceed
+                                off                     off                 
+FMPublicIpv6PrefixExceedClear   off                     off                 
+FMPublicIpv6PrefixExceed        off                     off                 
+FMPublicIpv6PrefixThresholdExceedClear
+                                off                     off                 
+FMPublicIpv6PrefixThresholdExceed
+                                off                     off                 
+FML3vpnIpv6PrefixExceedClear    off                     off                 
+FML3vpnIpv6PrefixExceed         off                     off                 
+FML3vpnIpv6PrefixThresholdExceed
+                                off                     off                 
+------------------------------------------------------------------------------
+Feature name: rip                           
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMRip2DBOverFlow                off                     off                 
+FMRip2DBOverFlowResume          off                     off                 
+------------------------------------------------------------------------------
+Feature name: OSPF                          
+Trap number : 24        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+ospfIfStateChange               off                     off                 
+ospfVirtIfStateChange           off                     off                 
+ospfNbrStateChange              off                     off                 
+ospfVirtNbrStateChange          off                     off                 
+ospfIfAuthFailure               off                     off                 
+ospfVirtIfAuthFailure           off                     off                 
+ospfIfRxBadPacket               off                     off                 
+ospfVirtIfRxBadPacket           off                     off                 
+ospfLsdbOverflow                off                     off                 
+ospfLsdbApproachingOverflow     off                     off                 
+ospfRestartStatusChange         off                     off                 
+ospfNbrRestartHelperStatusChange
+                                off                     off                 
+ospfVirtNbrRestartHelperStatusChange
+                                off                     off                 
+ospfNssaTranslatorStatusChange  off                     off                 
+ospfIfConfigError               off                     off                 
+ospfVirtIfConfigError           off                     off                 
+ospfTxRetransmit                off                     off                 
+ospfVirtIfTxRetransmit          off                     off                 
+ospfOriginateLsa                off                     off                 
+ospfMaxAgeLsa                   off                     off                 
+FMOspfv2IntraAreaRouteridConflict
+                                on                      on                  
+FMOspfv2IntraAreaDRIpAddressConflict
+                                on                      on                  
+FMOspfv2IntraAreaRouterIdConflictRecovered
+                                on                      on                  
+FMOspfv2PeerFlappingSuppressStatusChange
+                                off                     off                 
+------------------------------------------------------------------------------
+Feature name: ospfv3                        
+Trap number : 15        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+virtifstatechange               off                     off                 
+nbrstatechange                  off                     off                 
+virtnbrstatechange              off                     off                 
+ifconfigerror                   off                     off                 
+virtifconfigerror               off                     off                 
+ifrxbadpacket                   off                     off                 
+virtifrxbadpacket               off                     off                 
+ifstatechange                   off                     off                 
+restartstatuschange             off                     off                 
+nbrrestarthelperstatuschange    off                     off                 
+virtnbrrestarthelperstatuschange
+                                off                     off                 
+nssatranslatorstatuschange      off                     off                 
+authenticationsequencenumberwrap
+                                off                     off                 
+intraarearouteridconflictrecovered
+                                off                     off                 
+peerflappingsuppressstatuschange
+                                off                     off                 
+------------------------------------------------------------------------------
+Feature name: bgp                           
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+ESTABLISHED                     off                     off                 
+BACKWARD                        off                     off                 
+------------------------------------------------------------------------------
+Feature name: l3vpn                         
+Trap number : 5         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+L3VPN_MIB_TRAP_VRF_UP           off                     off                 
+L3VPN_MIB_TRAP_VRF_DOWN         off                     off                 
+L3VPN_MIB_TRAP_THRESH_CLEARED   off                     off                 
+L3VPN_MIB_TRAP_THRESH_EXCEED    off                     off                 
+L3VPN_MIB_TRAP_MID_THRESH_EXCEED
+                                off                     off                 
+------------------------------------------------------------------------------
+Feature name: MRM                           
+Trap number : 4         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMIpMcastSGThresholdExceed      off                     off                 
+FMIpMcastSGThresholdExceedClear 
+                                off                     off                 
+FMIpMcastSGExceed               off                     off                 
+FMIpMcastSGExceedClear          off                     off                 
+------------------------------------------------------------------------------
+Feature name: PIM                           
+Trap number : 16        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+neighbor-loss                   off                     off                 
+invalid-register                off                     off                 
+invalid-join-prune              off                     off                 
+rp-mapping-change               off                     off                 
+interface-election              off                     off                 
+new-neighbor                    off                     off                 
+mrt-limit                       off                     off                 
+FMPIMMRTLIMITCLEAR              off                     off                 
+FMPimStarGThresholdExceed       off                     off                 
+FMPimSGThresholdExceed          off                     off                 
+FMPimStarGExceed                off                     off                 
+FMPimSGExceed                   off                     off                 
+FMPimStarGThresholdExceedClear  off                     off                 
+FMPimSGThresholdExceedClear     off                     off                 
+FMPimStarGExceedClear           off                     off                 
+FMPimSGExceedClear              off                     off                 
+------------------------------------------------------------------------------
+Feature name: pim-std                       
+Trap number : 5         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+pimneighborloss                 off                     off                 
+piminvalidregister              off                     off                 
+piminvalidjoinprune             off                     off                 
+pimrpmappingchange              off                     off                 
+piminterfaceelection            off                     off                 
+------------------------------------------------------------------------------
+Feature name: IGMP                          
+Trap number : 10        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+IFLIMIT                         off                     off                 
+IFLIMITCLR                      off                     off                 
+INSLIMIT                        off                     off                 
+GLBLIMIT                        off                     off                 
+FMMGMDGMPGLOBALLIMITCLEAR       off                     off                 
+FMMGMDGMPTOTALLIMITCLEAR        off                     off                 
+JOINGRP                         off                     off                 
+LEAVEGRP                        off                     off                 
+FMMgmdTotalLimitThresholdExceed 
+                                off                     off                 
+FMMgmdTotalLimitThresholdExceedClear
+                                off                     off                 
+------------------------------------------------------------------------------
+Feature name: MLD                           
+Trap number : 8         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+IFLIMIT                         off                     off                 
+IFLIMITCLR                      off                     off                 
+INSLIMIT                        off                     off                 
+GLBLIMIT                        off                     off                 
+FMMGMDGMPGLOBALLIMITCLEAR       off                     off                 
+FMMGMDGMPTOTALLIMITCLEAR        off                     off                 
+JOINGRP                         off                     off                 
+LEAVEGRP                        off                     off                 
+------------------------------------------------------------------------------
+Feature name: MSDP                          
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+establish                       off                     off                 
+backward                        off                     off                 
+------------------------------------------------------------------------------
+Feature name: BULKSTAT                      
+Trap number : 5         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMBulkStatCollectIncomplete     off                     off                 
+FMBulkStatCollectResume         off                     off                 
+FMBulkStatURLConnectionFail     off                     off                 
+FMBulkStatURLConnectionResume   off                     off                 
+FMBulkStatTransferFileDiscard   off                     off                 
+------------------------------------------------------------------------------
+Feature name: DATASYNC                      
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMCfgChgNotify                  on                      on                  
+FMCfgChangeDetailNotify         off                     off                 
+------------------------------------------------------------------------------
+Feature name: PM                            
+Trap number : 3         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMPMStatisticsTaskThresholdTriggerAlarm
+                                on                      on                  
+FMPMStatisticsTaskThresholdClearAlarm
+                                on                      on                  
+FMPMMeasureExceed               on                      on                  
+------------------------------------------------------------------------------
+Feature name: FM                            
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMAlarmTargetHostDel            on                      on                  
+FMAlarmStorm                    on                      on                  
+------------------------------------------------------------------------------
+Feature name: L2BPTNL                       
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FML2ProtocolTunnelDropThresholdRaising
+                                on                      on                  
+FML2ProtocolTunnelDropThresholdFalling
+                                on                      on                  
+------------------------------------------------------------------------------
+Feature name: ISIS                          
+Trap number : 17        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+isisDatabaseOverload            off                     off                 
+isisManualAddressDrops          off                     off                 
+isisCorruptedLSPDetected        off                     off                 
+isisAttemptToExceedMaxSequence  on                      on                  
+isisIDLenMismatch               off                     off                 
+isisMaxAreaAddressesMismatch    off                     off                 
+isisOwnLSPPurge                 off                     off                 
+isisSequenceNumberSkip          off                     off                 
+isisAuthenticationTypeFailure   off                     off                 
+isisAuthenticationFailure       off                     off                 
+isisVersionSkew                 off                     off                 
+isisAreaMismatch                off                     off                 
+isisRejectedAdjacency           off                     off                 
+isisLSPTooLargeToPropagate      off                     off                 
+isisOrigLSPBuffSizeMismatch     off                     off                 
+isisProtocolsSupportedMismatch  off                     off                 
+isisAdjacencyChange             off                     off                 
+------------------------------------------------------------------------------
+Feature name: EOAM-1AG                      
+Trap number : 16        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMDot1agCfmUnexpectedMEGLevel   off                     off                 
+FMDot1agCfmUnexpectedMEGLevelCleared
+                                off                     off                 
+FMDot1agCfmMismerge             off                     off                 
+FMDot1agCfmMismergeCleared      off                     off                 
+FMDot1agCfmUnexpectedMEP        off                     off                 
+FMDot1agCfmUnexpectedMEPCleared 
+                                off                     off                 
+FMDot1agCfmUnexpectedPeriod     off                     off                 
+FMDot1agCfmUnexpectedPeriodCleared
+                                off                     off                 
+FMDot1agCfmUnexpectedMAC        off                     off                 
+FMDot1agCfmUnexpectedMACCleared 
+                                off                     off                 
+FMDot1agCfmLOC                  off                     off                 
+FMDot1agCfmLOCCleared           off                     off                 
+FMDot1agCfmExceptionalMACStatus 
+                                off                     off                 
+FMDot1agCfmExceptionalMACStatusCleared
+                                off                     off                 
+FMDot1agCfmRDI                  off                     off                 
+FMDot1agCfmRDICleared           off                     off                 
+------------------------------------------------------------------------------
+Feature name: MSTP                          
+Trap number : 24        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMMstpiPortStateForwarding      off                     off                 
+FMMstpiPortStateDiscarding      off                     off                 
+FMMstpiBridgeLostRootPrimary    off                     off                 
+FMMstpiPortBpduGuarded          off                     off                 
+FMMstpiPortRootGuarded          off                     off                 
+FMMstpiPortLoopGuarded          off                     off                 
+newRoot                         off                     off                 
+topologyChange                  off                     off                 
+FMMstpiEdgePortChanged          off                     off                 
+FMMstpiTcGuarded                off                     off                 
+FMMstpProNewPortStateForwarding 
+                                off                     off                 
+FMMstpProNewPortStateDiscarding 
+                                off                     off                 
+FMMstpProNewBridgeLostRootPrimary
+                                off                     off                 
+FMMstpProNewPortBpduGuarded     off                     off                 
+FMMstpProNewPortRootGuarded     off                     off                 
+FMMstpProNewPortLoopGuarded     off                     off                 
+FMMstpProNewEdgePortChanged     off                     off                 
+FMMstpProTcGuarded              off                     off                 
+FMMstpProRootChanged            off                     off                 
+FMMstpProLoopbackDetected       off                     off                 
+FMMstpPortCountThreshold        off                     off                 
+FMMstpPortCountThresholdResume  off                     off                 
+FMMstpProRootLost               on                      on                  
+FMMstpProRootResume             on                      on                  
+------------------------------------------------------------------------------
+Feature name: VBST                          
+Trap number : 6         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMVbstPVNumExceeded             off                     off                 
+FMVbstPVNumResumed              off                     off                 
+FMVbstInvalidPV                 off                     off                 
+FMVbstTrunkPVNumExceeded        off                     off                 
+FMVbstTrunkPVNumResumed         off                     off                 
+FMVbstRspanCfgConflict          on                      on                  
+------------------------------------------------------------------------------
+Feature name: ERPS                          
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMErpsFwStateForwarding         on                      on                  
+FMErpsFwStateDiscarding         on                      on                  
+------------------------------------------------------------------------------
+Feature name: RRPP                          
+Trap number : 3         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMRrppRingRecover               on                      on                  
+FMRrppRingFail                  on                      on                  
+FMRrppMultiMaster               on                      on                  
+------------------------------------------------------------------------------
+Feature name: NTP                           
+Trap number : 1         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMNtpStateChangeTrap            on                      on                  
+------------------------------------------------------------------------------
+Feature name: ERROR-DOWN                    
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMErrordown                     on                      on                  
+FMErrordownRecovery             on                      on                  
+------------------------------------------------------------------------------
+Feature name: VCMP                          
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMVcmpServerMacConflict         on                      on                  
+FMVcmpRevisionConflict          on                      on                  
+------------------------------------------------------------------------------
+Feature name: L2IF                          
+Trap number : 6         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMSlotMacLimitNumRaisingThreshold
+                                off                     off                 
+FMSlotMacLimitNumFallingThreshold
+                                off                     off                 
+FMMuxVlanGroupCountExceedThreshold
+                                off                     off                 
+FMMuxVlanGroupCountExceedThresholdResume
+                                off                     off                 
+FMVlantransCountExceedThreshold 
+                                off                     off                 
+FMVlantransCountExceedThresholdResume
+                                off                     off                 
+------------------------------------------------------------------------------
+Feature name: HGMP                          
+Trap number : 1         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+hgmpNtdpTopoChange              on                      on                  
+------------------------------------------------------------------------------
+Feature name: EFM                           
+Trap number : 5         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+threshold                       off                     off                 
+nonthreshold                    off                     off                 
+dyinggasp                       off                     off                 
+nonthredholdrecovery            off                     off                 
+loopbackfailed                  off                     off                 
+------------------------------------------------------------------------------
+Feature name: EOAM-Y1731                    
+Trap number : 8         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMCfmVlanOnewayDelay            off                     off                 
+FMCfmVlanOnewayDelayRecovery    off                     off                 
+FMCfmVlanTwowayDelay            off                     off                 
+FMCfmVlanTwowayDelayRecovery    off                     off                 
+FMY1731AisDefectAlarm           off                     off                 
+FMY1731AisDefectAlarmRecovery   off                     off                 
+FMY1731AisExceedMaxPktNum       off                     off                 
+FMY1731AisExceedMaxPktNumCleared
+                                off                     off                 
+------------------------------------------------------------------------------
+Feature name: LACP                          
+Trap number : 9         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMLacpNegotiateFailed           off                     off                 
+FMLacpTotalLinkLoss             off                     off                 
+FMLacpPartialLinkLoss           off                     off                 
+FMLacpNegotiateResume           off                     off                 
+FMLacpTotalLinkLossResume       off                     off                 
+FMLacpPartialLinkLossResume     off                     off                 
+FMLacpPartnerExpiredLoss        off                     off                 
+FMLacpPDUChange                 off                     off                 
+FMLacpPDUChangeResume           off                     off                 
+------------------------------------------------------------------------------
+Feature name: EASYOPERATRAP                 
+Trap number : 4         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMEasyOperationClientAdded      on                      on                  
+FMEasyOperationClientLost       on                      on                  
+FMEasyOperationClientJoinNotPermit
+                                on                      on                  
+FMEasyOperationClientOperateFailed
+                                on                      on                  
+------------------------------------------------------------------------------
+Feature name: USBLOADTRAP                   
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMUSBPlugIn                     on                      on                  
+FMUSBPlugOut                    on                      on                  
+------------------------------------------------------------------------------
+Feature name: SRMTRAP                       
+Trap number : 82        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMOpticalModuleException        on                      on                  
+FMPortPhysicalAutoNegotiateFail 
+                                on                      on                  
+FMPortPhysicalEthHalfDuplexAlarm
+                                on                      on                  
+FMPortPhysicalAutoNegotiateClear
+                                on                      on                  
+FMPortPhysicalEthFullDuplexClear
+                                on                      on                  
+FMfanOffline                    on                      on                  
+FMfanOnline                     on                      on                  
+FMTempRisingAlarm               on                      on                  
+FMTempRisingResume              on                      on                  
+FMTempFallingAlarm              on                      on                  
+FMTempFallingResume             on                      on                  
+FMBaseDevFailingAlarm           on                      on                  
+FMBaseDevFailingResume          on                      on                  
+FMtempchipexcption              on                      on                  
+FMtempchipexcptionresume        on                      on                  
+FMfanfault                      on                      on                  
+FMfanfaultresume                on                      on                  
+FMphychipabnormal               on                      on                  
+FMPHYfaultresume                on                      on                  
+FMtxpowerexceedminor            on                      on                  
+FMtxpowerresume                 on                      on                  
+FMrxpowerexceedminor            on                      on                  
+FMrxpowerresume                 on                      on                  
+FMPortPhysicalPortTypeChange    on                      on                  
+FMPowerabsent                   on                      on                  
+FMPowerabsentresume             on                      on                  
+FMPowerfault                    on                      on                  
+FMPowerfaultresume              on                      on                  
+FMTXPowerExceedMajor            on                      on                  
+FMRXPowerExceedMajor            on                      on                  
+FMBIASExceedMajor               on                      on                  
+FMBIASExceedMinor               on                      on                  
+FMBIASResume                    on                      on                  
+FMPHYfault                      on                      on                  
+FMPCIfault                      on                      on                  
+FMPCIfaultResume                on                      on                  
+FMXAUIREFClockFault             on                      on                  
+FMXAUIREFClockFaultResume       on                      on                  
+FMCPICoreClockFault             on                      on                  
+FMCPICoreClockFaultResume       on                      on                  
+FMLanSwitchFault                on                      on                  
+FMLanSwitchFaultResume          on                      on                  
+FMCLPDCheckFault                on                      on                  
+FMCLPDCheckFaultResume          on                      on                  
+FMFPGACheckFault                on                      on                  
+FMFPGACheckFaultResume          on                      on                  
+FMEEPROMCheckFault              on                      on                  
+FMEEPROMCheckFaultResume        on                      on                  
+FMLightFault                    on                      on                  
+FMLightFaultResume              on                      on                  
+FMPOEFault                      on                      on                  
+FMPOEFaultResume                on                      on                  
+FMUSBFault                      on                      on                  
+FMUSBFaultResume                on                      on                  
+FMUSBPlugIn                     on                      on                  
+FMUSBPlugOut                    on                      on                  
+FMUSBPowerFault                 on                      on                  
+FMUSBPowerFaultResume           on                      on                  
+FMI2CFault                      on                      on                  
+FMI2CFaultResume                on                      on                  
+FMSubcardPullOut                on                      on                  
+FMSubcardPlugIn                 on                      on                  
+FMRTCfault                      on                      on                  
+FMRTCfaultresume                on                      on                  
+FMWriteFlashError               on                      on                  
+FMWriteFlashErrorResume         on                      on                  
+FMOpticalPowerAbnormal          on                      on                  
+FMOpticalPowerResume            on                      on                  
+FMEntityHeartbeatTrap           on                      on                  
+FMPoeChipFault                  on                      on                  
+FMPoeChipResume                 on                      on                  
+FMReadFlashError                on                      on                  
+FMReadFlashErrorResume          on                      on                  
+FMReadNORFlashError             on                      on                  
+FMReadNORFlashErrorResume       on                      on                  
+FMWriteNORFlashError            on                      on                  
+FMWriteNORFlashErrorResume      on                      on                  
+FMReadNANDFlashError            on                      on                  
+FMReadNANDFlashErrorResume      on                      on                  
+FMWriteNANDFlashError           on                      on                  
+FMWriteNANDFlashErrorResume     on                      on                  
+FMEntityDeviceFail              on                      on                  
+------------------------------------------------------------------------------
+Feature name: ENTITYEXTTRAP                 
+Trap number : 14        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMEntityInputRateThresholdAlarm 
+                                on                      on                  
+FMEntityInputRateThresholdAlarmResume
+                                on                      on                  
+FMEntityOutputRateThresholdAlarm
+                                on                      on                  
+FMEntityOutputRateThresholdAlarmResume
+                                on                      on                  
+FMEntityHigErrorPacketThresholdAlarm
+                                on                      on                  
+FMEntityHigStateChangeNotify    on                      on                  
+FMEntityHigStateDownNotify      on                      on                  
+FMEntityRuntPacketCheckNotify   on                      on                  
+FMBoardDropRuntPacketNotify     on                      on                  
+FMEntityHigDiscardPacketNotify  on                      on                  
+FMEntityHigCrcErrorAlarm        on                      on                  
+FMEntityHigCrcErrorAlarmResume  on                      on                  
+FMEntityHigDownResume           on                      on                  
+FMEntityHigDown                 on                      on                  
+------------------------------------------------------------------------------
+Feature name: stack                         
+Trap number : 24        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMStackLinkUp                   on                      on                  
+FMStackLinkDown                 on                      on                  
+FMStackStandbyChange            on                      on                  
+FMStackSwitchOver               on                      on                  
+FMStackSystemRestart            on                      on                  
+FMStackStackMemberAdd           on                      on                  
+FMStackStackMemberLeave         on                      on                  
+FMStackStackMacChange           on                      on                  
+FMStackLogicStackPortLinkErr    on                      on                  
+FMStackPhyStackPortLinkErr      on                      on                  
+FMPhyStackPortIsDown            on                      on                  
+FMPhyStackPortIsUp              on                      on                  
+FMStackPortConfigureFailed      on                      on                  
+FMStackMemberExceedSpec         on                      on                  
+FMPhyStackPortErrorDown         on                      on                  
+FMPhyStackPortErrorDownRecover  on                      on                  
+FMPhyStackVlanConflict          on                      on                  
+FMStackPortErrorDown            on                      on                  
+FMStackPortErrorDownRecovery    on                      on                  
+FMStackSetUpFailure             on                      on                  
+FMStackAutoConfigFailed         on                      on                  
+FMStackPortLinkErr              on                      on                  
+FMPhyStackPortDownResume        on                      on                  
+FMStackSubCardMismatch          on                      on                  
+------------------------------------------------------------------------------
+Feature name: SWITHSRVRES                   
+Trap number : 3         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMSrvServiceExceedThreshould    on                      on                  
+FMSrvServiceExceedThreshouldResume
+                                on                      on                  
+FMSrvServiceConfigFailed        on                      on                  
+------------------------------------------------------------------------------
+Feature name: ENTITYTRAP                    
+Trap number : 115       
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMChassisRemove                 on                      on                  
+FMChassisInsert                 on                      on                  
+FMChassisFail                   on                      on                  
+FMChassisFailResume             on                      on                  
+FMChassisInvalid                on                      on                  
+FMChassisInvalidResume          on                      on                  
+FMChassisLeaveMaster            on                      on                  
+FMChassisBecomeMaster           on                      on                  
+FMBoardRemove                   on                      on                  
+FMBoardInsert                   on                      on                  
+FMBoardFail                     on                      on                  
+FMBoardFailResume               on                      on                  
+FMBoardInvalid                  on                      on                  
+FMBoardInvalidResume            on                      on                  
+FMBoardLeaveMaster              on                      on                  
+FMBoardBecomeMaster             on                      on                  
+FMCardRemove                    on                      on                  
+FMCardInsert                    on                      on                  
+FMCardFail                      on                      on                  
+FMCardFailResume                on                      on                  
+FMCardInvalid                   on                      on                  
+FMCardInvalidResume             on                      on                  
+FMOpticalRemove                 on                      on                  
+FMOpticalInsert                 on                      on                  
+FMOpticalFail                   on                      on                  
+FMOpticalFailResume             on                      on                  
+FMOpticalInvalid                on                      on                  
+FMOpticalInvalidResume          on                      on                  
+FMOpticalTunableNotMatch        off                     off                 
+FMOpticalTunableNotMatchResume  off                     off                 
+FMPowerRemove                   on                      on                  
+FMPowerInsert                   on                      on                  
+FMPowerFail                     on                      on                  
+FMPowerFailResume               on                      on                  
+FMPowerInvalid                  on                      on                  
+FMPowerInvalidResume            on                      on                  
+FMPowerUnusable                 on                      on                  
+FMPowerUnusableResume           on                      on                  
+FMFanRemove                     on                      on                  
+FMFanInsert                     on                      on                  
+FMFanFail                       on                      on                  
+FMFanFailResume                 on                      on                  
+FMFanInvalid                    on                      on                  
+FMFanInvalidResume              on                      on                  
+FMFanUnusable                   on                      on                  
+FMFanUnusableResume             on                      on                  
+FMLCDRemove                     on                      on                  
+FMLCDInsert                     on                      on                  
+FMLCDInvalid                    on                      on                  
+FMLCDInvalidResume              on                      on                  
+FMLCDUnusable                   on                      on                  
+FMLCDUnusableResume             on                      on                  
+FMCMURemove                     on                      on                  
+FMCMUInsert                     on                      on                  
+FMCMUInvalid                    on                      on                  
+FMCMUInvalidResume              on                      on                  
+FMCMUUnusable                   on                      on                  
+FMCMUUnusableResume             on                      on                  
+FMCommunicateError              on                      on                  
+FMCommunicateResume             on                      on                  
+FMHumidityAlarm                 on                      on                  
+FMHumidityResume                on                      on                  
+FMVoltAlarm                     on                      on                  
+FMVoltResume                    on                      on                  
+FMGateAlarm                     on                      on                  
+FMGateResume                    on                      on                  
+FMFogAlarm                      on                      on                  
+FMFogResume                     on                      on                  
+FMUnstableAlarm                 on                      on                  
+FMUnstableResume                on                      on                  
+FMBrdTempAlarm                  on                      on                  
+FMBrdTempResume                 on                      on                  
+FMCPUUtilizationRising          on                      on                  
+FMCPUUtilizationResume          on                      on                  
+FMMemUtilizationRising          on                      on                  
+FMMemUtilizationResume          on                      on                  
+FMBatteryFull                   on                      on                  
+FMOpticalMayInvalid             on                      on                  
+FMOpticalMayInvalidResume       on                      on                  
+FMOpticalPowerAlarm             on                      on                  
+FMOpticalPowerAlarmResume       on                      on                  
+FMOpticalUnAuthorized           on                      on                  
+FMBoardPortsConflict            on                      on                  
+FMCardInconsistent              on                      on                  
+FMEntityFileSystemAbnormal      on                      on                  
+FMVirtualLicenseNearDeadline    on                      on                  
+FMVirtualLicenseExpire          on                      on                  
+FMFlhStorageFullTrap            on                      on                  
+FMProcessExitTrap               on                      on                  
+FMCardPortInvalid               on                      on                  
+FMOpticalBiasCurrentAlarm       on                      on                  
+FMOpticalBiasCurrentAlarmResume 
+                                on                      on                  
+FMBoardOffline                  on                      on                  
+FMPortInvalid                   on                      on                  
+FMSystemConfigNotMatchTrap      on                      on                  
+FMBoardSoftwareNotSupport       on                      on                  
+FMVirtualLicenseExpResume       on                      on                  
+FMIntegratedPowerFault          on                      on                  
+FMIntegratedPowerFaultResume    on                      on                  
+FMBatteryGroupFault             on                      on                  
+FMBatteryGroupFaultResume       on                      on                  
+FMBatteryFault                  on                      on                  
+FMBatteryFaultResume            on                      on                  
+FMBatteryMinorFault             on                      on                  
+FMBatteryMinorFaultResume       on                      on                  
+FMRpsPowerInsert                on                      on                  
+FMRpsPowerRemove                on                      on                  
+FMRpsPowerOn                    on                      on                  
+FMRpsPowerOff                   on                      on                  
+FMNetconfDatabaseAbnormal       on                      on                  
+FMNetconfDatabaseRestore        on                      on                  
+FMVirtualLicenseNearDeadlineResume
+                                on                      on                  
+FMPeerDevPnPTrunkAggregationFailure
+                                on                      on                  
+FMCommunicateConnect            on                      on                  
+FMCommunicateDisconnect         on                      on                  
+------------------------------------------------------------------------------
+Feature name: BFD                           
+Trap number : 4         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMBfdSessUp                     off                     off                 
+FMBfdSessDown                   off                     off                 
+FMBfdSessReachLimit             off                     off                 
+FMBfdSessReachLimitBindIf       off                     off                 
+------------------------------------------------------------------------------
+Feature name: ACLE                          
+Trap number : 12        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMAclResTotalCountExceedTrap    on                      on                  
+FMAclResTotalCountExceedClearTrap
+                                on                      on                  
+FMAclResThresholdExceedTrap     on                      on                  
+FMAclResThresholdExceedClearTrap
+                                on                      on                  
+FMCounterResTotalCountExceed    on                      on                  
+FMCounterResTotalCountExceedClear
+                                on                      on                  
+FMCounterResThresholdExceed     on                      on                  
+FMCounterResThresholdExceedClear
+                                on                      on                  
+FMMeterResTotalCountExceed      on                      on                  
+FMMeterResTotalCountExceedClear 
+                                on                      on                  
+FMMeterResThresholdExceed       on                      on                  
+FMMeterResThresholdExceedClear  on                      on                  
+------------------------------------------------------------------------------
+Feature name: etrunk                        
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMETrunkStatusChange            off                     off                 
+FMETrunkMemberStatusChange      off                     off                 
+------------------------------------------------------------------------------
+Feature name: MCAST                         
+Trap number : 7         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMBoardL2mcResLack              on                      on                  
+FMBoardL2mcResLackResume        on                      on                  
+FMBoardIpmcResLack              on                      on                  
+FMBoardIpmcResLackResume        on                      on                  
+FMBoardMcResFull                on                      on                  
+FMBoardMcResLack                on                      on                  
+FMBoardMcResLackResume          on                      on                  
+------------------------------------------------------------------------------
+Feature name: L3MB                          
+Trap number : 15        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMBoardL3FwdResLack             on                      on                  
+FMBoardL3FwdResLackResume       on                      on                  
+FMBoardL3ACLResLack             on                      on                  
+FMBoardServiceFailed            on                      on                  
+FMBoardIPv6ACLResLack           on                      on                  
+FMBoardL3NDResLack              on                      on                  
+FMBoardL3FIBResLack             on                      on                  
+FMBoardL3ResFull                on                      on                  
+FMPingfFail                     on                      on                  
+FMParityCheckAbnormal           on                      on                  
+FMDownloadEntryFailed           on                      on                  
+FMPacketDropped                 on                      on                  
+FMProtocolAbnormal              on                      on                  
+FMBfdConfigIntervalShort        on                      on                  
+FMSaidPingPktModifiedAlarm      on                      on                  
+------------------------------------------------------------------------------
+Feature name: IPCA                          
+Trap number : 11        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMIplpmGlobalLossRatioExceed    on                      on                  
+FMIplpmGlobalLossRatioRecovery  on                      on                  
+FMIplpmLinkForwardLossRatioExceed
+                                on                      on                  
+FMIplpmLinkForwardLossRatioRecovery
+                                on                      on                  
+FMIpfpmStreamResourceExceed     on                      on                  
+FMIpfpmStreamResourceRecovery   on                      on                  
+FMIpfpmBoardStreamResourceExceed
+                                on                      on                  
+FMIpfpmBoardStreamResourceRecovery
+                                on                      on                  
+FMIpfpmBoardPktDscpConflict     on                      on                  
+FMIpfpmBoardStreamCreateFail    on                      on                  
+FMIpfpmBoardAclResourceExceed   on                      on                  
+------------------------------------------------------------------------------
+Feature name: EMDI                          
+Trap number : 6         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMEMDIIndicatorOverThreshold    on                      on                  
+FMEMDIIndicatorOverThresholdResume
+                                on                      on                  
+FMEMDIReceiveDuplicatePackets   on                      on                  
+FMEMDIReceiveDuplicatePacketsResume
+                                on                      on                  
+FMEMDIResLack                   on                      on                  
+FMEMDIResLackResume             on                      on                  
+------------------------------------------------------------------------------
+Feature name: LBDT                          
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMLdtPortLoopDetect             on                      on                  
+FMLdtPortLoopDetectRecovery     on                      on                  
+------------------------------------------------------------------------------
+Feature name: L2IFPPI                       
+Trap number : 18        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMPortSecRcvInsecurePktAlarm    on                      on                  
+FMMflpVlanAlarm                 on                      on                  
+FMMflpVsiAlarm                  on                      on                  
+FMMflpBdAlarm                   on                      on                  
+FMMacLimitOverThresholdAlarm    on                      on                  
+FMMacLimitOverThresholdAlarmResume
+                                on                      on                  
+FMRecIllegalMacPktAlarm         on                      on                  
+FMPortStickyReachMaxAlarm       on                      on                  
+FMMflpQuitVlanAlarm             on                      on                  
+FMMflpQuitVlanResume            on                      on                  
+FMPortVlanSecureMacAlarm        on                      on                  
+FMMacTrapAlarm                  on                      on                  
+FMSlotMacUsageRaisingThreshold  on                      on                  
+FMSlotMacUsageFallingThreshold  on                      on                  
+FMMacTrapHashConflictAlarm      on                      on                  
+FMPortsecStaticFlpAlarm         on                      on                  
+FMSlotMuxMacUsageAlarm          on                      on                  
+FMSlotMuxMacUsageResume         on                      on                  
+------------------------------------------------------------------------------
+Feature name: IFPDT                         
+Trap number : 20        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMPortNoSupportOETrap           on                      on                  
+FMTrunkMemSpeedDifferentAlarm   off                     off                 
+FMTrunkMemSpeedDifferentResume  off                     off                 
+FMPhysicalPortInBroadcastRapidChange
+                                on                      on                  
+FMInputRateChangeOverThresholdNotice
+                                on                      on                  
+FMOutputRateChangeOverThresholdNotice
+                                on                      on                  
+FMPortProtectGroupUnavailable   on                      on                  
+FMPortProtectGroupAvailable     on                      on                  
+FMPortProtectGroupDelete        on                      on                  
+FMCableSnrAbnormal              on                      on                  
+FMCableSnrNormal                on                      on                  
+FMCableSnrDetectNotSupport      on                      on                  
+FMPortLRMStateAbnormal          on                      on                  
+FMTrunkUUHashRisk               on                      on                  
+FMPhysicalPortCrcRatioExceed    on                      on                  
+FMPhysicalPortCrcRatioResume    on                      on                  
+FMInputDiscardNotice            on                      on                  
+FMOutputDiscardNotice           on                      on                  
+FMTunnelIfNumExceededSpecAlarm  on                      on                  
+FMPortSfpNotSupportSingleFiber  on                      on                  
+------------------------------------------------------------------------------
+Feature name: IFNET                         
+Trap number : 15        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMIfMonitorCrcErrorRising       off                     off                 
+FMIfMonitorCrcErrorResume       off                     off                 
+FMIfFlowDown                    off                     off                 
+FMIfFlowUp                      off                     off                 
+FMIfNameChange                  off                     off                 
+FMIfNameChangeResume            off                     off                 
+FMIfMonitorInputRateRising      off                     off                 
+FMIfMonitorInputRateResume      off                     off                 
+FMIfMonitorOutputRateRising     off                     off                 
+FMIfMonitorOutputRateResume     off                     off                 
+FMEntityExtCfmOverSlot          off                     off                 
+FMEntityExtCfmOverCard          off                     off                 
+linkDown                        off                     off                 
+linkUp                          off                     off                 
+FMExtInterfaceDelete            off                     off                 
+------------------------------------------------------------------------------
+Feature name: LINE                          
+Trap number : 4         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMVtyNumExceed                  off                     off                 
+FMUserLogin                     off                     off                 
+FMUserLoginFail                 off                     off                 
+FMUserLogout                    off                     off                 
+------------------------------------------------------------------------------
+Feature name: FTP_SERVER                    
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMFtpNumThreshold               off                     off                 
+FMFtpNumThresholdResume         off                     off                 
+------------------------------------------------------------------------------
+Feature name: RMON                          
+Trap number : 4         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+risingalarm                     on                      on                  
+fallingalarm                    on                      on                  
+rmon_pri_risingalarm            on                      on                  
+rmon_pri_fallingalarm           on                      on                  
+------------------------------------------------------------------------------
+Feature name: TCP                           
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMTCPMD5AuthenFail              off                     off                 
+FMTCPBindPort                   off                     off                 
+------------------------------------------------------------------------------
+Feature name: IP                            
+Trap number : 1         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMIfIpAddressChange             off                     off                 
+------------------------------------------------------------------------------
+Feature name: VRRP                          
+Trap number : 6         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+vrrpTrapNewMaster               on                      on                  
+vrrpTrapAuthFailure             on                      on                  
+vrrpTrapMasterDown              on                      on                  
+FMVrrpExtTrapNonMaster          on                      on                  
+vrrpv3NewMaster                 on                      on                  
+vrrpv3ProtoError                on                      on                  
+------------------------------------------------------------------------------
+Feature name: CONFIGURATION                 
+Trap number : 5         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMCfgManEventlog                off                     off                 
+FMCfgOperateCompletion          off                     off                 
+FMCfgB2STransferFail            off                     off                 
+FMCfgB2SOperate                 off                     off                 
+FMCfgRestoreFail                on                      on                  
+------------------------------------------------------------------------------
+Feature name: SYSTEM                        
+Trap number : 8         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMSysReloadNotification         off                     off                 
+FMSysClockChangedNotification   off                     off                 
+FMPatchErrorTrap                off                     off                 
+FMPatchActiveOverTimeTrap       off                     off                 
+FMPatchMalfunctionComebackTrap  off                     off                 
+FMSysSlaveSwitchFailNotification
+                                off                     off                 
+FMSysSlaveSwitchSuccessNotification
+                                off                     off                 
+FMSysIssuNotification           off                     off                 
+------------------------------------------------------------------------------
+Feature name: SNMP                          
+Trap number : 5         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+coldStart                       on                      on                  
+warmStart                       on                      on                  
+authenticationFailure           off                     off                 
+FMSNMPLockThreshold             on                      on                  
+FMSNMPLockThresholdResume       on                      on                  
+------------------------------------------------------------------------------
+Feature name: SYSRES                        
+Trap number : 6         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMSysResourceExceed             on                      on                  
+FMSysResourceExceedResume       on                      on                  
+FMSysResourceThresholdExceed    on                      on                  
+FMSysResourceThresholdExceedResume
+                                on                      on                  
+FMSysSecureRiskWarning          on                      on                  
+FMSysSecureRiskWarningClear     on                      on                  
+------------------------------------------------------------------------------
+Feature name: dhcp                          
+Trap number : 26        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMNomatchSnpBindTblDhcpPktAlarm 
+                                off                     off                 
+FMDhcpSnpChaddrAlarm            off                     off                 
+FMUntrustedReplyPktAlarm        off                     off                 
+FMDhcpPktRateAlarm              off                     off                 
+FMSnpUserNumberAlarmIf          on                      on                  
+FMSnpUserNumberAlarmIfResume    on                      on                  
+FMSnpUserNumberAlarmVlan        on                      on                  
+FMSnpUserNumberAlarmVlanResume  on                      on                  
+FMSnpUserNumberAlarmGlobal      on                      on                  
+FMSnpUserNumberAlarmGlobalResume
+                                on                      on                  
+FMNdSnpUserNumberAlarmIf        on                      on                  
+FMNdSnpUserNumberAlarmIfResume  on                      on                  
+FMNdSnpUserNumberAlarmGlobal    on                      on                  
+FMNdSnpUserNumberAlarmGlobalResume
+                                on                      on                  
+FMNomatchSnpBindTblDhcpv6PktAlarm
+                                off                     off                 
+FMNomatchSnpBindTblNDPktAlarm   off                     off                 
+FMSnpRemoteBackupAlarm          on                      on                  
+FMSnpRemoteBackupAlarmResume    on                      on                  
+FMRequestNoTrustPktAlarm        on                      on                  
+FMPDRouteExceed                 on                      on                  
+FMPDRouteExceedResume           on                      on                  
+FMNomatchSnpBindTblNDPktAlarmBd 
+                                off                     off                 
+FMDhcpSnpChaddrAlarmBd          off                     off                 
+FMNomatchSnpBindTblDhcpPktAlarmBd
+                                off                     off                 
+FMUntrustedReplyPktAlarmBd      off                     off                 
+FMDHCPv6SnpDetectAlarm          on                      on                  
+------------------------------------------------------------------------------
+Feature name: dhcp                          
+Trap number : 1         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMRequestNoTrustPktNumBd        on                      on                  
+------------------------------------------------------------------------------
+Feature name: SECURITYTRAP                  
+Trap number : 44        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMStrackUserInfo                on                      on                  
+FMStrackIfVlanInfo              on                      on                  
+FMStrackSrcIpInfo               on                      on                  
+FMXQoSStormControlTrap          on                      on                  
+FMXQoSStormControlTrapExt       on                      on                  
+FMARPSGatewayConflict           on                      on                  
+FMARPSEntryCheck                on                      on                  
+FMARPSPacketCheck               on                      on                  
+FMARPSDaiDropALarm              on                      on                  
+FMARPSDaiBDDropALarm            on                      on                  
+FMARPSDaiVlanDropALarm          on                      on                  
+FMARPGlobalSpeedLimitALarm      on                      on                  
+FMARPIfSpeedLimitALarm          on                      on                  
+FMARPVlanSpeedLimitALarm        on                      on                  
+FMARPMissGlobalSpeedLimitALarm  on                      on                  
+FMARPMissIfSpeedLimitALarm      on                      on                  
+FMARPMissVlanSpeedLimitALarm    on                      on                  
+FMARPSIPSpeedLimitALarm         on                      on                  
+FMARPSMACSpeedLimitALarm        on                      on                  
+FMARPMissSIPSpeedLimitALarm     on                      on                  
+FMArpIfRateLimitBlockALarm      on                      on                  
+FMIPSGDropALarm                 on                      on                  
+FMIPSGVlanDropALarm             on                      on                  
+FMIpsgv4ResourceALarm           on                      on                  
+FMIpsgv4ResourceResume          on                      on                  
+FMIpsgv6ResourceALarm           on                      on                  
+FMIpsgv6ResourceResume          on                      on                  
+FMICMPGlobalDropALarm           on                      on                  
+FMICMPIfDropALarm               on                      on                  
+FMStrackDenyPacket              on                      on                  
+FMStrackErrorDown               on                      on                  
+FMDefendCpcarDropPkt            on                      on                  
+FMMACsecFailNotify              on                      on                  
+FMStrackPortAtk                 on                      on                  
+FMStrackUserAbnormal            on                      on                  
+FMOlcStartAlarm                 on                      on                  
+FMOlcStopAlarm                  on                      on                  
+FMXQoSTrafficSuppressionTrap    on                      on                  
+FMWeakEAConfigAlarm             on                      on                  
+FMEngineFlowAlarm               on                      on                  
+FMEngineFlowAlarmResume         on                      on                  
+FMEngineAppFeatureAlarm         on                      on                  
+FMEngineAppFeatureAlarmResume   on                      on                  
+FMSSHAttackAlarm                on                      on                  
+------------------------------------------------------------------------------
+Feature name: MAD                           
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMMadConflictDetect             on                      on                  
+FMMadConflictResume             on                      on                  
+------------------------------------------------------------------------------
+Feature name: MID_HACA                      
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMHacaChannelUp                 on                      on                  
+FMHacaChannelDown               on                      on                  
+------------------------------------------------------------------------------
+Feature name: MID_AAA                       
+Trap number : 18        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMMacMovedQuietMaxUserAlarm     on                      on                  
+FMMacMovedQuietUserClearAlarm   on                      on                  
+FMIpStaticUserMixedInsertAlarm  on                      on                  
+FMNacMaxUserAlarm               on                      on                  
+FMNacUserClearAlarm             on                      on                  
+FMChangePasswordAlarm           on                      on                  
+FMPPPMaxUserAlarm               on                      on                  
+FMPPPMaxUserClearAlarm          on                      on                  
+FMMacQuietMaxUserAlarm          on                      on                  
+FMMacQuietUserClearAlarm        on                      on                  
+FMQuietUserMaxAlarm             on                      on                  
+FMQuietUserClearAlarm           on                      on                  
+FMQuietPortMaxAlarm             on                      on                  
+FMQuietPortClearAlarm           on                      on                  
+FMMaxUclGroupIpNumAlarm         on                      on                  
+FMMaxUclGroupIpNumClearAlarm    on                      on                  
+AAA_Trap_hwIPGroupChannelUpAlarm
+                                on                      on                  
+AAA_Trap_hwIPGroupChannelDownAlarm
+                                on                      on                  
+------------------------------------------------------------------------------
+Feature name: radius                        
+Trap number : 6         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMRadiusAuthServerUp            off                     off                 
+FMRadiusAuthServerDown          off                     off                 
+FMRadiusAcctServerUp            off                     off                 
+FMRadiusAcctServerDown          off                     off                 
+FMRadiusAuthServerForceUp       off                     off                 
+FMRadiusAcctServerForceUp       off                     off                 
+------------------------------------------------------------------------------
+Feature name: cfgmgr                        
+Trap number : 1         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMAuthenAssociateAccessLimitTrap
+                                on                      on                  
+------------------------------------------------------------------------------
+Feature name: MID_AM                        
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMUsedIPReachThreshold          on                      on                  
+FMUsedIPReachThresholdResume    on                      on                  
+------------------------------------------------------------------------------
+Feature name: HSB-Trap                      
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMEsapHsbStatusNotification     on                      on                  
+FMEsapHsbVersionTrap            on                      on                  
+------------------------------------------------------------------------------
+Feature name: MID_EAPOL                     
+Trap number : 2         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMSrvcfgEapMaxUserAlarm         on                      on                  
+FMMacAuthenMaxUserAlarm         on                      on                  
+------------------------------------------------------------------------------
+Feature name: MID_WEB                       
+Trap number : 5         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMPortalServerUp                on                      on                  
+FMPortalServerDown              on                      on                  
+FMPortalMaxUserAlarm            on                      on                  
+FMPortalUserClearAlarm          on                      on                  
+FMPortalPassDNS                 on                      on                  
+------------------------------------------------------------------------------
+Feature name: PKI                           
+Trap number : 28        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMPKIGetCrlSucHttp              on                      on                  
+FMPKIGetCrlFailHttp             on                      on                  
+FMPKIGetCrlSucLdap              on                      on                  
+FMPKIGetCrlFailLdap             on                      on                  
+FMPKIGetCertSucHttp             on                      on                  
+FMPKIGetCertFailHttp            on                      on                  
+FMPKIGetCertSucLdap             on                      on                  
+FMPKIGetCertFailLdap            on                      on                  
+FMPKICACertInvalid              on                      on                  
+FMPKICACertValid                on                      on                  
+FMPKICACertNearlyExpired        on                      on                  
+FMPKILocalCertInvalid           on                      on                  
+FMPKILocalCertValid             on                      on                  
+FMPKILocalCertNearlyExpired     on                      on                  
+FMPKICrlInvalid                 on                      on                  
+FMPKICrlValid                   on                      on                  
+FMPKICrlNearlyExpired           on                      on                  
+FMPKIRequestCertSucCmp          on                      on                  
+FMPKIRequestCertFailCmp         on                      on                  
+FMPKIRequestCertSucScep         on                      on                  
+FMPKIRequestCertFailScep        on                      on                  
+FMPKIRsaHrpBackFail             on                      on                  
+FMPKIUpdateLocalCertSucCmp      on                      on                  
+FMPKIUpdateLocalCertFailCmp     on                      on                  
+FMPKIUpdateLocalCertSucScep     on                      on                  
+FMPKIUpdateLocalCertFailScep    on                      on                  
+FMPKIGetCrlSucScep              on                      on                  
+FMPKIGetCrlFailScep             on                      on                  
+------------------------------------------------------------------------------
+Feature name: IPSEC                         
+Trap number : 17        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMIPSecTunnelStart              off                     off                 
+FMIPSecTunnelStop               off                     off                 
+FMIPSecPolicyAdd                off                     off                 
+FMIPSecPolicyDel                off                     off                 
+FMIPSecPolicyAttach             off                     off                 
+FMIPSecPolicyDetach             off                     off                 
+FMIPSecIKEReset                 off                     off                 
+FMIPSecIPSecReset               off                     off                 
+FMIPSecTunnelReachMax           off                     off                 
+FMIPSecTunnelReachMaxAtOnce     off                     off                 
+FMIKEPeerReachMax               off                     off                 
+FMIKEPeerReachMaxAtOnce         off                     off                 
+FMIKESaPhase1Establish          off                     off                 
+FMIPSecNegoFail                 off                     off                 
+FMIPSecTunnelHaveReachMax       off                     off                 
+FMIPSecLowSecurityLevel         on                      on                  
+FMIPSecWeakEncr                 off                     off                 
+------------------------------------------------------------------------------
+Feature name: POETRAP                       
+Trap number : 16        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMPoePdConnected                on                      on                  
+FMPoePdDisconnected             on                      on                  
+FMPoePdClassInvalid             on                      on                  
+FMPoePdClassOvercurrent         on                      on                  
+FMPoePowerOff                   on                      on                  
+FMPoePowerOn                    on                      on                  
+FMPoePdPriorityDifferent        on                      on                  
+FMPoePowerOverUtilizationThreshold
+                                on                      on                  
+FMPoePowerOverUtilizationThresholdResume
+                                on                      on                  
+FMPoePowerAbsent                on                      on                  
+FMPoePowerAbsentResume          on                      on                  
+FMPoeRpsPowerOutputAlarm        on                      on                  
+FMPoeRpsPowerOutputAlarmResume  on                      on                  
+FMPoeCardAbsent                 on                      on                  
+FMPoePortFail                   on                      on                  
+FMPoePortFailResume             on                      on                  
+------------------------------------------------------------------------------
+Feature name: RUMNG                         
+Trap number : 34        
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMRuMngRuLinkAbnormal           on                      on                  
+FMRuMngRuLinkNormal             on                      on                  
+FMRuMngRuPortLinkDown           on                      on                  
+FMRuMngRuPortLinkUp             on                      on                  
+FMRuPortInputDiscardNotice      on                      on                  
+FMRuPortOutputDiscardNotice     on                      on                  
+FMRuPortCrcErrorRising          on                      on                  
+FMRuPortCrcErrorResume          on                      on                  
+FMRuPortInputRateRising         on                      on                  
+FMRuPortInputRateResume         on                      on                  
+FMRuPortOutputRateRising        on                      on                  
+FMRuPortOutputRateResume        on                      on                  
+FMRuPortOpticalPowerAbnormal    on                      on                  
+FMRuPortOpticalPowerResume      on                      on                  
+FMRuMngDevFull                  on                      on                  
+FMRuMngFirmwareUpdateFail       on                      on                  
+FMRuMngPortRuFull               on                      on                  
+FMRuMngOnline                   on                      on                  
+FMRuMngOffline                  on                      on                  
+FMRuPseV33Abnormal              on                      on                  
+FMRuPseV33Resume                on                      on                  
+FMRuPsePowerStatAbnormal        on                      on                  
+FMRuPsePowerStatResume          on                      on                  
+FMRuTemperatureAbnormal         on                      on                  
+FMRuTemperatureResume           on                      on                  
+FMRuPhyStatAbnormal             on                      on                  
+FMRuPhyStatResume               on                      on                  
+FMRuIICFault                    on                      on                  
+FMRuAuthFail                    on                      on                  
+FMRuAuthSuccess                 on                      on                  
+FMRuPortCongestAlarm            on                      on                  
+FMRuPortCongestResume           on                      on                  
+FMRuUartStatAbnormal            on                      on                  
+FMRuUartStatResume              on                      on                  
+------------------------------------------------------------------------------
+Feature name: DLDP                          
+Trap number : 6         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMDldpUnidirectionalLink        on                      on                  
+FMDldpLinkResume                on                      on                  
+FMDldpLoopDetect                on                      on                  
+FMDldpLoopResume                on                      on                  
+FMDldpNeighborNum               on                      on                  
+FMDldpNeighborNumResume         on                      on                  
+------------------------------------------------------------------------------
+Feature name: LLDPTRAP                      
+Trap number : 5         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+lldpRemTablesChange             on                      on                  
+FMLldpEnabled                   on                      on                  
+FMLldpDisabled                  on                      on                  
+FMLldpLocManIPAddrChange        on                      on                  
+FMLldpRateExcessive             on                      on                  
+------------------------------------------------------------------------------
+Feature name: SPMTRAP                       
+Trap number : 1         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMEnergyDevChangeToSleep        on                      on                  
+------------------------------------------------------------------------------
+Feature name: CAPWAP                        
+Trap number : 4         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMCapwapExistEarlyVersionDtlsLinkTrap
+                                on                      on                  
+FMCapwapExistEarlyVersionDtlsLinkTrapRestore
+                                on                      on                  
+FMCapwapSecurityParaNotSetTrap  on                      on                  
+FMCapwapSecurityParaNotSetTrapRestore
+                                on                      on                  
+------------------------------------------------------------------------------
+Feature name: VFS                           
+Trap number : 5         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMFlhOperNotification           off                     off                 
+FMSysMasterHDError              off                     off                 
+FMSysSlaveHDError               off                     off                 
+FMFlhSyncSuccessNotification    off                     off                 
+FMFlhSyncFailNotification       off                     off                 
+------------------------------------------------------------------------------
+Feature name: HTTP                          
+Trap number : 3         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMHttpUserLogin                 off                     off                 
+FMHttpUserLoginFail             off                     off                 
+FMHttpUserLogout                off                     off                 
+------------------------------------------------------------------------------
+Feature name: SSL                           
+Trap number : 4         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMSSLCertificateExpired         on                      on                  
+FMSSLCertificateExpiredEarlyWarning
+                                on                      on                  
+FMSSLCertificateExpiredClear    on                      on                  
+FMSSLCertificateExpiredEarlyWarningClear
+                                on                      on                  
+------------------------------------------------------------------------------
+Feature name: GTL                           
+Trap number : 0         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+------------------------------------------------------------------------------
+Feature name: ENTITYMIB                     
+Trap number : 1         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+entConfigChange                 on                      on                  
+------------------------------------------------------------------------------
+Feature name: SSPADP                        
+Trap number : 1         
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status 
+FMPatchDelNeedReStartTrap       on                      on

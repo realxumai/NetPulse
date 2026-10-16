@@ -126,7 +126,10 @@ A6 §十一.5 记的未纳管设备 sysName 乱码是**另一码事**（那批�
 - 列 7 多数行是接口名形态，**且确实存在解不通的行**
 - 那三行**六种候选编码全部解不通**（将来定了策略就把这条改成「能被 X 解开」并同步改 §十二）
 - 九个 OID 正好是标准列序拼出来的
-- `lldpLocPortTable` 读不到 → `localPortNum` 只能从列 9 的 OID 索引解析，**别当 ifIndex 用**
+- `lldpLocPortTable` 在**本批多数设备**上读不到 → `localPortNum` 只能从列 9 的 OID 索引解析，**别当 ifIndex 用**
+  > **2026-10-17 订正**：原写「读不到」，实际是 **822（V100R006C05）有 9 行**
+  > （`completed=true` / `end_of_column`）。所以这是**多数设备的形态，不是这张表的性质**。
+  > 证据与错因见 `test/2026-10-16-p0-raw-varbinds/NOTES.md` §十。
 
 `backend/tests/test_oid_sources.py` 另外守着两件事：
 

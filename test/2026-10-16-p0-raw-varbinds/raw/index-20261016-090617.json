@@ -1,0 +1,566 @@
+{
+  "stamp": "20261016-090617",
+  "method": "bulk",
+  "columns": {
+    "if_name": [
+      "ifName",
+      "1.3.6.1.2.1.31.1.1.1.1"
+    ],
+    "if_descr": [
+      "ifDescr",
+      "1.3.6.1.2.1.2.2.1.2"
+    ],
+    "if_type": [
+      "ifType",
+      "1.3.6.1.2.1.2.2.1.3"
+    ],
+    "if_admin": [
+      "ifAdminStatus",
+      "1.3.6.1.2.1.2.2.1.7"
+    ],
+    "if_oper": [
+      "ifOperStatus",
+      "1.3.6.1.2.1.2.2.1.8"
+    ],
+    "if_alias": [
+      "ifAlias",
+      "1.3.6.1.2.1.31.1.1.1.18"
+    ],
+    "arp_phys": [
+      "ipNetToMediaPhysAddress",
+      "1.3.6.1.2.1.4.22.1.2"
+    ],
+    "arp_ifindex": [
+      "ipNetToMediaIfIndex",
+      "1.3.6.1.2.1.4.22.1.1"
+    ],
+    "arp_net": [
+      "ipNetToMediaNetAddress",
+      "1.3.6.1.2.1.4.22.1.3"
+    ],
+    "arp_type": [
+      "ipNetToMediaType",
+      "1.3.6.1.2.1.4.22.1.4"
+    ],
+    "lldp_rem_1": [
+      "lldpRemTimeMark",
+      "1.0.8802.1.1.2.1.4.1.1.1"
+    ],
+    "lldp_rem_4": [
+      "lldpRemChassisIdSubtype",
+      "1.0.8802.1.1.2.1.4.1.1.4"
+    ],
+    "lldp_rem_5": [
+      "lldpRemChassisId",
+      "1.0.8802.1.1.2.1.4.1.1.5"
+    ],
+    "lldp_rem_6": [
+      "lldpRemPortIdSubtype",
+      "1.0.8802.1.1.2.1.4.1.1.6"
+    ],
+    "lldp_rem_7": [
+      "lldpRemPortId",
+      "1.0.8802.1.1.2.1.4.1.1.7"
+    ],
+    "lldp_rem_8": [
+      "lldpRemPortDesc",
+      "1.0.8802.1.1.2.1.4.1.1.8"
+    ],
+    "lldp_rem_9": [
+      "lldpRemSysName",
+      "1.0.8802.1.1.2.1.4.1.1.9"
+    ],
+    "lldp_loc_3": [
+      "lldpLocPortId",
+      "1.0.8802.1.1.2.1.3.7.1.3"
+    ],
+    "lldp_loc_4": [
+      "lldpLocPortDesc",
+      "1.0.8802.1.1.2.1.3.7.1.4"
+    ],
+    "vlan_name": [
+      "dot1qVlanStaticName",
+      "1.3.6.1.2.1.17.7.1.4.3.1.1"
+    ],
+    "vlan_egress": [
+      "dot1qVlanCurrentEgressPorts",
+      "1.3.6.1.2.1.17.7.1.4.2.1.4"
+    ],
+    "pvid_qbridge": [
+      "dot1qPvid",
+      "1.3.6.1.2.1.17.7.1.4.5.1.1"
+    ],
+    "fdb_qbridge": [
+      "dot1qTpFdbPort",
+      "1.3.6.1.2.1.17.7.1.2.2.1.2"
+    ]
+  },
+  "collected": [
+    {
+      "switch_id": 111,
+      "ip": "192.127.241.26",
+      "firmware": "V200R010C00SPC600",
+      "group": "2011",
+      "file": "20261016-090617-111.json",
+      "rows": {
+        "if_name": 57,
+        "if_descr": 57,
+        "if_type": 57,
+        "if_admin": 57,
+        "if_oper": 57,
+        "if_alias": 57,
+        "arp_phys": 47,
+        "arp_ifindex": 47,
+        "arp_net": 47,
+        "arp_type": 47,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 4,
+        "lldp_rem_5": 4,
+        "lldp_rem_6": 4,
+        "lldp_rem_7": 4,
+        "lldp_rem_8": 4,
+        "lldp_rem_9": 4,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 4094,
+        "pvid_qbridge": 52,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 320,
+      "ip": "192.127.241.12",
+      "firmware": "V200R021C01SPC200",
+      "group": "56813",
+      "file": "20261016-090617-320.json",
+      "rows": {
+        "if_name": 33,
+        "if_descr": 33,
+        "if_type": 33,
+        "if_admin": 33,
+        "if_oper": 33,
+        "if_alias": 33,
+        "arp_phys": 16,
+        "arp_ifindex": 16,
+        "arp_net": 16,
+        "arp_type": 16,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 5,
+        "lldp_rem_5": 5,
+        "lldp_rem_6": 5,
+        "lldp_rem_7": 5,
+        "lldp_rem_8": 5,
+        "lldp_rem_9": 5,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 10,
+        "pvid_qbridge": 28,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 406,
+      "ip": "192.127.241.254",
+      "firmware": "V200R022C00SPC500",
+      "group": "2011",
+      "file": "20261016-090617-406.json",
+      "rows": {
+        "if_name": 83,
+        "if_descr": 83,
+        "if_type": 83,
+        "if_admin": 83,
+        "if_oper": 83,
+        "if_alias": 83,
+        "arp_phys": 513,
+        "arp_ifindex": 513,
+        "arp_net": 513,
+        "arp_type": 513,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 8,
+        "lldp_rem_5": 8,
+        "lldp_rem_6": 8,
+        "lldp_rem_7": 8,
+        "lldp_rem_8": 8,
+        "lldp_rem_9": 8,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 26,
+        "pvid_qbridge": 58,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 407,
+      "ip": "192.128.241.187",
+      "firmware": "V600R023C00SPC500",
+      "group": "2011",
+      "file": "20261016-090617-407.json",
+      "rows": {
+        "if_name": 32,
+        "if_descr": 32,
+        "if_type": 32,
+        "if_admin": 32,
+        "if_oper": 32,
+        "if_alias": 32,
+        "arp_phys": 5,
+        "arp_ifindex": 5,
+        "arp_net": 5,
+        "arp_type": 5,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 8,
+        "lldp_rem_5": 8,
+        "lldp_rem_6": 8,
+        "lldp_rem_7": 8,
+        "lldp_rem_8": 8,
+        "lldp_rem_9": 8,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 9,
+        "pvid_qbridge": 28,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 819,
+      "ip": "192.127.8.26",
+      "firmware": "V200R022C00SPC500",
+      "group": "2011",
+      "file": "20261016-090617-819.json",
+      "rows": {
+        "if_name": 64,
+        "if_descr": 64,
+        "if_type": 64,
+        "if_admin": 64,
+        "if_oper": 64,
+        "if_alias": 64,
+        "arp_phys": 15,
+        "arp_ifindex": 15,
+        "arp_net": 15,
+        "arp_type": 15,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 13,
+        "lldp_rem_5": 13,
+        "lldp_rem_6": 13,
+        "lldp_rem_7": 13,
+        "lldp_rem_8": 13,
+        "lldp_rem_9": 13,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 8,
+        "pvid_qbridge": 57,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 821,
+      "ip": "192.127.241.23",
+      "firmware": "V200R008C00SPC500",
+      "group": "2011",
+      "file": "20261016-090617-821.json",
+      "rows": {
+        "if_name": 35,
+        "if_descr": 35,
+        "if_type": 35,
+        "if_admin": 35,
+        "if_oper": 35,
+        "if_alias": 35,
+        "arp_phys": 14,
+        "arp_ifindex": 14,
+        "arp_net": 14,
+        "arp_type": 14,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 3,
+        "lldp_rem_5": 3,
+        "lldp_rem_6": 3,
+        "lldp_rem_7": 3,
+        "lldp_rem_8": 3,
+        "lldp_rem_9": 3,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 4094,
+        "pvid_qbridge": 28,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 822,
+      "ip": "192.127.241.25",
+      "firmware": "V100R006C05",
+      "group": "2011",
+      "file": "20261016-090617-822.json",
+      "rows": {
+        "if_name": 13,
+        "if_descr": 13,
+        "if_type": 13,
+        "if_admin": 13,
+        "if_oper": 13,
+        "if_alias": 0,
+        "arp_phys": 2,
+        "arp_ifindex": 2,
+        "arp_net": 2,
+        "arp_type": 2,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 3,
+        "lldp_rem_5": 3,
+        "lldp_rem_6": 3,
+        "lldp_rem_7": 3,
+        "lldp_rem_8": 3,
+        "lldp_rem_9": 3,
+        "lldp_loc_3": 9,
+        "lldp_loc_4": 9,
+        "vlan_name": 7,
+        "pvid_qbridge": 9,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 850,
+      "ip": "192.127.241.34",
+      "firmware": "V200R019C10SPC500",
+      "group": "2011",
+      "file": "20261016-090617-850.json",
+      "rows": {
+        "if_name": 32,
+        "if_descr": 32,
+        "if_type": 32,
+        "if_admin": 32,
+        "if_oper": 32,
+        "if_alias": 32,
+        "arp_phys": 13,
+        "arp_ifindex": 13,
+        "arp_net": 13,
+        "arp_type": 13,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 3,
+        "lldp_rem_5": 3,
+        "lldp_rem_6": 3,
+        "lldp_rem_7": 3,
+        "lldp_rem_8": 3,
+        "lldp_rem_9": 3,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 10,
+        "pvid_qbridge": 28,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 881,
+      "ip": "192.127.241.39",
+      "firmware": "V200R019C00SPC500",
+      "group": "2011",
+      "file": "20261016-090617-881.json",
+      "rows": {
+        "if_name": 33,
+        "if_descr": 33,
+        "if_type": 33,
+        "if_admin": 33,
+        "if_oper": 33,
+        "if_alias": 33,
+        "arp_phys": 14,
+        "arp_ifindex": 14,
+        "arp_net": 14,
+        "arp_type": 14,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 3,
+        "lldp_rem_5": 3,
+        "lldp_rem_6": 3,
+        "lldp_rem_7": 3,
+        "lldp_rem_8": 3,
+        "lldp_rem_9": 3,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 7,
+        "pvid_qbridge": 28,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 2812,
+      "ip": "192.127.241.49",
+      "firmware": "V200R021C10SPC600",
+      "group": "56813",
+      "file": "20261016-090617-2812.json",
+      "rows": {
+        "if_name": 32,
+        "if_descr": 32,
+        "if_type": 32,
+        "if_admin": 32,
+        "if_oper": 32,
+        "if_alias": 32,
+        "arp_phys": 17,
+        "arp_ifindex": 17,
+        "arp_net": 17,
+        "arp_type": 17,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 5,
+        "lldp_rem_5": 5,
+        "lldp_rem_6": 5,
+        "lldp_rem_7": 5,
+        "lldp_rem_8": 5,
+        "lldp_rem_9": 5,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 8,
+        "pvid_qbridge": 28,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 2825,
+      "ip": "192.127.241.74",
+      "firmware": "V200R022C00SPC500",
+      "group": "56813",
+      "file": "20261016-090617-2825.json",
+      "rows": {
+        "if_name": 33,
+        "if_descr": 33,
+        "if_type": 33,
+        "if_admin": 33,
+        "if_oper": 33,
+        "if_alias": 33,
+        "arp_phys": 21,
+        "arp_ifindex": 21,
+        "arp_net": 21,
+        "arp_type": 21,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 4,
+        "lldp_rem_5": 4,
+        "lldp_rem_6": 4,
+        "lldp_rem_7": 4,
+        "lldp_rem_8": 4,
+        "lldp_rem_9": 4,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 4,
+        "pvid_qbridge": 28,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 2873,
+      "ip": "192.128.241.173",
+      "firmware": "V200R021C00SPC100",
+      "group": "56813",
+      "file": "20261016-090617-2873.json",
+      "rows": {
+        "if_name": 57,
+        "if_descr": 57,
+        "if_type": 57,
+        "if_admin": 57,
+        "if_oper": 57,
+        "if_alias": 57,
+        "arp_phys": 11,
+        "arp_ifindex": 11,
+        "arp_net": 11,
+        "arp_type": 11,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 5,
+        "lldp_rem_5": 5,
+        "lldp_rem_6": 5,
+        "lldp_rem_7": 5,
+        "lldp_rem_8": 5,
+        "lldp_rem_9": 5,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 74,
+        "pvid_qbridge": 52,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 2894,
+      "ip": "192.128.241.253",
+      "firmware": "V200R021C00SPC100",
+      "group": "56813",
+      "file": "20261016-090617-2894.json",
+      "rows": {
+        "if_name": 42,
+        "if_descr": 42,
+        "if_type": 42,
+        "if_admin": 42,
+        "if_oper": 42,
+        "if_alias": 42,
+        "arp_phys": 13,
+        "arp_ifindex": 13,
+        "arp_net": 13,
+        "arp_type": 13,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 13,
+        "lldp_rem_5": 13,
+        "lldp_rem_6": 13,
+        "lldp_rem_7": 13,
+        "lldp_rem_8": 13,
+        "lldp_rem_9": 13,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 10,
+        "pvid_qbridge": 37,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 3172,
+      "ip": "192.127.241.27",
+      "firmware": "V200R022C00SPC500",
+      "group": "56813",
+      "file": "20261016-090617-3172.json",
+      "rows": {
+        "if_name": 57,
+        "if_descr": 57,
+        "if_type": 57,
+        "if_admin": 57,
+        "if_oper": 57,
+        "if_alias": 57,
+        "arp_phys": 12,
+        "arp_ifindex": 12,
+        "arp_net": 12,
+        "arp_type": 12,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 2,
+        "lldp_rem_5": 2,
+        "lldp_rem_6": 2,
+        "lldp_rem_7": 2,
+        "lldp_rem_8": 2,
+        "lldp_rem_9": 2,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 4,
+        "pvid_qbridge": 52,
+        "fdb_qbridge": 0
+      }
+    },
+    {
+      "switch_id": 3173,
+      "ip": "10.51.6.62",
+      "firmware": "V200R021C10SPC600",
+      "group": "56813",
+      "file": "20261016-090617-3173.json",
+      "rows": {
+        "if_name": 67,
+        "if_descr": 67,
+        "if_type": 67,
+        "if_admin": 67,
+        "if_oper": 67,
+        "if_alias": 67,
+        "arp_phys": 54,
+        "arp_ifindex": 54,
+        "arp_net": 54,
+        "arp_type": 54,
+        "lldp_rem_1": 0,
+        "lldp_rem_4": 6,
+        "lldp_rem_5": 6,
+        "lldp_rem_6": 6,
+        "lldp_rem_7": 6,
+        "lldp_rem_8": 6,
+        "lldp_rem_9": 6,
+        "lldp_loc_3": 0,
+        "lldp_loc_4": 0,
+        "vlan_name": 12,
+        "pvid_qbridge": 55,
+        "fdb_qbridge": 0
+      }
+    }
+  ],
+  "skipped": []
+}

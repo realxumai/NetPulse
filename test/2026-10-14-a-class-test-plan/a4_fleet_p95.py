@@ -69,7 +69,7 @@ from netpulse.mac_probe import _userdata  # noqa: E402
 from netpulse.snmp_walk import walk_column  # noqa: E402
 from netpulse.snmp_walk import DEFAULT_SNMP_TIMEOUT, DEFAULT_SNMP_RETRIES  # noqa: E402
 from netpulse.checks import (  # noqa: E402
-    BRIDGE_FDB_PORT, L2MAM_FDB_PORTS, QBRIDGE_FDB_PORT,
+    BRIDGE_FDB_PORT, IF_LAST_CHANGE, IF_NAME as _IF_NAME, IF_OPER_STATUS as _IF_OPER, L2MAM_FDB_PORTS, QBRIDGE_FDB_PORT,
 )
 
 # ---- A4′（= 缺口台账必采 N2）：放宽单包超时的三个环境变量 --------------------
@@ -94,16 +94,32 @@ if SNMP_TIMEOUT:
 if SNMP_RETRIES:
     WALK_EXTRA["snmp_retries"] = int(SNMP_RETRIES)
 
-REPEATS = 20
-CONCURRENCY = 3
+# 轮数可配：**默认仍是 20**，不设就与 10-14 / 10-15 那两轮完全同口径。
+# 探针阶段设成 3，先看量级再决定要不要跑满 20（fail-fast）。
+REPEATS = int(os.environ.get("NETPULSE_A4_REPEATS", "") or 20)
+# ★ 并发可配。**默认仍是 3** —— A4′（10-15）就是 3，而 `Load=19.020`
+#   是 §2.5 的拍板依据；改了并发就不再与它可比。
+#
+#   这里的并发是**跨设备**的：同一时刻在跑的是不同设备，
+#   而**每台设备同一时刻只有 1 个请求**（一轮内部的各列是串行发的）。
+#   所以提高并发理论上不改变单台 T_snmp —— 但那要实测，不能推。
+CONCURRENCY = int(os.environ.get("NETPULSE_A4_CONCURRENCY", "") or 3)
 METHOD = "bulk"
 ROUND_BUDGET = 90.0          # 单轮秒数上限
 ABANDON_AFTER = 2            # 连续超时几轮后放弃该台
 WALK_TIMEOUT = 30.0          # 与 B1 一致
 
 ARP = "1.3.6.1.2.1.4.22.1.2"
-IF_NAME = "1.3.6.1.2.1.31.1.1.1.1"
-IF_OPER = "1.3.6.1.2.1.2.2.1.8"
+# 这两列改取产品常量（`checks.py`），值与原先硬写的**核对一致**。
+# **换完必须加 assert**：产品常量将来被改动时，这个脚本要立刻跑不起来，
+# 而不是拿新 OID 安静地测出另一口径的数 —— 「口径变了但没人发现」比跑不了更糟。
+IF_NAME = _IF_NAME
+IF_OPER = _IF_OPER
+assert IF_NAME == "1.3.6.1.2.1.31.1.1.1.1", f"IF_NAME 与历史口径不一致：{IF_NAME}"
+assert IF_OPER == "1.3.6.1.2.1.2.2.1.8", f"IF_OPER 与历史口径不一致：{IF_OPER}"
+
+# ARP / PVID / LLDP **目前没有产品常量**，保持原样。
+# 抄一份数字在两处正是「各写一份」的源头，等它们进 `checks.py` 后一并换掉。
 PVID = "1.3.6.1.2.1.17.7.1.4.5.1.1"
 LLDP = "1.0.8802.1.1.2.1.4.1.1.4"
 
@@ -123,6 +139,14 @@ AFTER_TIER = [
     ("端口 PVID", PVID, True),
     ("LLDP 邻居", LLDP, False),   # 尽力而为，失败不作废
 ]
+
+# ★ 接口变化时刻（V7 §4.3 新增列）。**默认不加**，加不加由环境变量决定，
+#   这样「加列前后」是同批次可比的两个口径，而不是两次不同日期的测量。
+#   放在「接口状态」之后 —— 二者在同一张表同一索引空间（ifEntry 第 8、9 列）；
+#   required 与 ifOperStatus 同级：它走不完说明接口表没走完，这一轮整体不可信。
+WITH_LAST_CHANGE = (os.environ.get("NETPULSE_A4_IFLASTCHANGE", "") or "").strip() == "1"
+if WITH_LAST_CHANGE:
+    AFTER_TIER.insert(3, ("接口变化 ifLastChange", IF_LAST_CHANGE, True))
 
 LOG = HERE / f"a4_progress{TAG}.log"
 PROGRESS = HERE / f"a4_running{TAG}.json"
@@ -374,6 +398,11 @@ async def main() -> int:
         "walk_extra": WALK_EXTRA,
         "tier_columns": [(l, b, s) for l, b, s in TIER_COLUMNS],
         "after_tier": [(l, b, rq) for l, b, rq in AFTER_TIER],
+        # ★ 口径自证：这一份有没有 ifLastChange、轮数多少。
+        # **写进产物而不是靠文件名或口头说明** —— 10-16 吃过一次
+        # 「文件在但内容过期」的亏（perf_per_device 只存了被取代的旧口径）。
+        "with_if_last_change": WITH_LAST_CHANGE,
+        "repeats": REPEATS,
         "switches": [r for r in results],
         "fleet": {
             "total": len(results),

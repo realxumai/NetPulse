@@ -1,0 +1,74 @@
+{
+ "meta": {
+  "id": 3172,
+  "ip": "192.127.241.27",
+  "model": "S5735S-S48T4X-A",
+  "firmware": "V200R022C00SPC500",
+  "name": "test"
+ },
+ "listen_ip": "192.127.32.20",
+ "fire_port": "GigabitEthernet0/0/7",
+ "at": "2026-10-16T09:39:01",
+ "steps": [
+  {
+   "name": "基线 sha256",
+   "output": "3963c5541a304e6a409e5f8ff3955b89e8de8e399bcb5fb51fbe2883b53a9d45"
+  },
+  {
+   "name": "基线 sys-info version",
+   "output": "   SNMP version running in the system:\n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable"
+  },
+  {
+   "name": "基线 target-host",
+   "output": ""
+  },
+  {
+   "name": "触发口 GigabitEthernet0/0/7 基线",
+   "output": "GigabitEthernet0/0/7 current state : Administratively DOWN\nLine protocol current state : DOWN"
+  },
+  {
+   "name": "① 下发 target-host（正向，system-view 下）",
+   "output": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1 v3 privacy\n[test]return\n<test>"
+  },
+  {
+   "name": "① 读回 target-host",
+   "output": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.20\n  Domain        : -\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : inform\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------"
+  },
+  {
+   "name": "① sys-info version（Trap 行应联动）",
+   "output": "   SNMP version running in the system:\n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable"
+  },
+  {
+   "name": "② 触发 undo shutdown（应发 linkUp）",
+   "output": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]interface GigabitEthernet0/0/7\n[test-GigabitEthernet0/0/7]undo shutdown\n[test-GigabitEthernet0/0/7]return\n<test>"
+  },
+  {
+   "name": "② 触发 shutdown（应发 linkDown）",
+   "output": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]interface GigabitEthernet0/0/7\n[test-GigabitEthernet0/0/7]shutdown\n[test-GigabitEthernet0/0/7]return\n<test>"
+  },
+  {
+   "name": "② 触发口恢复后状态",
+   "output": "GigabitEthernet0/0/7 current state : Administratively DOWN\nLine protocol current state : DOWN"
+  },
+  {
+   "name": "③ 撤销 target-host（10-14 实测的截断形态）",
+   "output": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]undo snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1\n[test]return\n<test>"
+  },
+  {
+   "name": "③ 读回 target-host",
+   "output": ""
+  },
+  {
+   "name": "③ sys-info version（Trap 行应回到 disable）",
+   "output": "   SNMP version running in the system:\n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable"
+  },
+  {
+   "name": "收尾 sha256",
+   "output": "3963c5541a304e6a409e5f8ff3955b89e8de8e399bcb5fb51fbe2883b53a9d45"
+  },
+  {
+   "name": "哈希与基线一致？",
+   "output": "一致"
+  }
+ ]
+}

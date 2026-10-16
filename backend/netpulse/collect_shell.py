@@ -7,13 +7,17 @@ from sqlalchemy.orm import Session
 
 from netpulse.models import Switch
 from netpulse.settlement import touch_last_collect
-from netpulse.snmp_source import CollectionNotReady, MacSource
+from netpulse.snmp_source import MacSource
 
 
 def snmp_enabled() -> bool:
-    """周期采集开关。默认关，且**打开也不能让 MacSource.walk 真的去 walk**。
+    """周期采集开关。**默认关**（`SNMP_COLLECT_ENABLED=1` 才开）。
 
-    一期不连接设备：没有交换机也要如实说成没有，不能写成采集失败。见 AGENTS.md。
+    一期不启用周期采集，但**理由不是「代码还没写」**：`MacSource.walk` 已实现
+    （见 `snmp_source`），真正没写的是**把逐台结果汇进 barrier 的 worker**。
+    默认关是为了不空转、不误采集；**打开开关不会立刻采集**，会返回
+    `worker_not_wired`。没有交换机也要如实说成没有，**不能写成采集失败**
+    （AGENTS.md）。
     """
     return os.environ.get("SNMP_COLLECT_ENABLED") == "1"
 
@@ -32,17 +36,37 @@ def probe_enabled() -> bool:
 
 
 def tick(source: MacSource | None = None, *, enabled: bool | None = None) -> dict:
-    """不投递下一轮，也不连接 dot1qTpFdbPort。"""
+    """采集调度的入口。**只报状态，不自己 walk**（2026-10-16 改）。
+
+    ## 为什么不再在这里调 `walk`
+
+    原实现在这里调 `walker.walk(0)`（`0` 是占位），靠捕 `CollectionNotReady`
+    来表达「一期不采集」。那是把**两件事混成一件**：
+
+    - `MacSource.walk` 的实现是否可用（**已可用**，见 `snmp_source`）；
+    - 周期采集这个**开关**是否打开（`SNMP_COLLECT_ENABLED`，默认关）。
+
+    混在一起的代价：`walk` 一旦实现，这里就必须跟着改，
+    而「一期不采集」这个事实会从代码里消失——后来人读 `tick` 只会看到
+    「打开开关就采集」，而那不是事实。
+
+    **现在分三态**，每一态都对应一件具体的事：
+
+    | reason | 含义 |
+    |---|---|
+    | `snmp_collect_disabled` | `SNMP_COLLECT_ENABLED` 关着（**默认**）。**这一态不是失败**：没有交换机也不该写成采集失败（AGENTS.md）。 |
+    | `worker_not_wired` | 开关开了，但采集 worker 还没接上。`worker` 是下一步；它要把逐台结果汇进 `barrier.CollectRound`，**不是在这个函数里现调 walk 能替代的**。 |
+    | （将来）`dispatched` | worker 已接上并投递。**投递之后要等 barrier 收齐才能结算**，且「上一轮 barrier 未结束时不投下一轮」。 |
+
+    `source` 参数保留是为了将来 worker 接线时在这里注入——**现在不用它**，
+    但删掉会让接线那天先改签名再改逻辑，两步。
+    """
+    del source                                   # 接线前不用，但签名先留着
     if enabled is None:
         enabled = snmp_enabled()
     if not enabled:
         return {"dispatched": False, "reason": "snmp_collect_disabled"}
-    walker = source or MacSource()
-    try:
-        walker.walk(0)
-    except CollectionNotReady:
-        return {"dispatched": False, "reason": "collection_not_ready"}
-    return {"dispatched": False, "reason": "walk_unexpected"}
+    return {"dispatched": False, "reason": "worker_not_wired"}
 
 
 def apply_collect_clock(session: Session, outcomes: dict[int, str], now) -> set[int]:

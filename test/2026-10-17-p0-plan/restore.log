@@ -1,0 +1,46 @@
+﻿sysname 核对通过：sysname test
+
+收尾前 sha256 a6477584af635efd…
+==============================================================================
+① GE0/0/2 的 port default vlan
+==============================================================================
+#
+interface GigabitEthernet0/0/2
+ port link-type access
+ port default vlan 321
+#
+return
+    下发恢复：port default vlan 13
+system-view
+Enter system view, return user view with Ctrl+Z.
+[test]interface GigabitEthernet0/0/2
+[test-GigabitEthernet0/0/2]port default vlan 13
+[test-GigabitEthernet0/0/2]return
+<test>
+    读回：
+#
+interface GigabitEthernet0/0/2
+ port link-type access
+ port default vlan 13
+#
+return
+
+==============================================================================
+② snmp-agent target-host
+==============================================================================
+    撤销（截断形态）：
+      undo snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1
+system-view
+Enter system view, return user view with Ctrl+Z.
+[test]undo snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1
+[test]return
+<test>
+    读回：<空 ✅>
+
+==============================================================================
+③ 判据：sha256 是否回到基线
+==============================================================================
+    基线 3963c5541a304e6a…
+    现在 3963c5541a304e6a…  ✅ 一致 —— 配置层面无残留
+
+-> restore-baseline-20261016-141216.json

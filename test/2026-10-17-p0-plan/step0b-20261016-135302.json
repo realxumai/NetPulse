@@ -1,0 +1,4022 @@
+{
+ "collected_at": "2026-10-16T13:52:50",
+ "host_ips": [
+  "10.153.17.186",
+  "172.18.80.1",
+  "172.28.176.1",
+  "192.127.32.20",
+  "192.168.140.1",
+  "192.168.168.1",
+  "240e:45c:7240:c112:4134:2d97:4354:d841",
+  "240e:45c:7240:c112:7c5b:659d:8ea4:73ca",
+  "fe80::3bf3:6d02:d715:2ee0",
+  "fe80::53e6:6f7:f050:9777",
+  "fe80::5ed4:f737:b062:6d04",
+  "fe80::7771:f36e:4d64:b879",
+  "fe80::b08f:b1ad:43aa:229",
+  "fe80::f311:db0:66a9:63a9"
+ ],
+ "primary_source_ip": "192.127.32.20",
+ "snmp_gets": [
+  {
+   "oid": "1.3.6.1.2.1.1.1.0",
+   "version": "v3",
+   "error": null,
+   "errorStatus": null,
+   "varbinds": [
+    [
+     "1.3.6.1.2.1.1.1.0",
+     "S5735S-S48T4X-A\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-S48T4X-A V200R022C00SPC500) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd."
+    ]
+   ]
+  },
+  {
+   "oid": "1.3.6.1.2.1.1.5.0",
+   "version": "v3",
+   "error": null,
+   "errorStatus": null,
+   "varbinds": [
+    [
+     "1.3.6.1.2.1.1.5.0",
+     "test"
+    ]
+   ]
+  },
+  {
+   "oid": "1.3.6.1.2.1.1.2.0",
+   "version": "v3",
+   "error": null,
+   "errorStatus": null,
+   "varbinds": [
+    [
+     "1.3.6.1.2.1.1.2.0",
+     "1.3.6.1.4.1.56813.2.23.796"
+    ]
+   ]
+  }
+ ],
+ "trap_help": {
+  "cmd": "display snmp-agent trap ?",
+  "ok": true,
+  "text": "all           Display all traps\n  feature-name  Set the feature name"
+ },
+ "features": {
+  "INFO": [
+   {
+    "trap": "FMICLogFileAging",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMICLogBufferLose",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "TRUNK": [
+   {
+    "trap": "FMExtLinkDown",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMExtLinkUp",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMExtAllMemberDownNotify",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMExtAllMemberDownResume",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "ARP": [
+   {
+    "trap": "FMEthernetARPSpeedLimitAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEthernetARPIPConflictEvent",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "ipv6": [
+   {
+    "trap": "ipv6IfStateChange",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "rm": [
+   {
+    "trap": "FMPublicIpv4PrefixExceedClear",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPublicIpv4PrefixExceed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPublicIpv6PrefixExceedClear",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPublicIpv6PrefixExceed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FML3vpnIpv6PrefixExceedClear",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FML3vpnIpv6PrefixExceed",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "rip": [
+   {
+    "trap": "FMRip2DBOverFlow",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMRip2DBOverFlowResume",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "OSPF": [
+   {
+    "trap": "ospfIfStateChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfVirtIfStateChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfNbrStateChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfVirtNbrStateChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfIfAuthFailure",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfVirtIfAuthFailure",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfIfRxBadPacket",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfVirtIfRxBadPacket",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfLsdbOverflow",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfLsdbApproachingOverflow",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfRestartStatusChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfNssaTranslatorStatusChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfIfConfigError",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfVirtIfConfigError",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfTxRetransmit",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfVirtIfTxRetransmit",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfOriginateLsa",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ospfMaxAgeLsa",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "ospfv3": [
+   {
+    "trap": "virtifstatechange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "nbrstatechange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "virtnbrstatechange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ifconfigerror",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "virtifconfigerror",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ifrxbadpacket",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "virtifrxbadpacket",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "ifstatechange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "restartstatuschange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "nbrrestarthelperstatuschange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "nssatranslatorstatuschange",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "bgp": [
+   {
+    "trap": "ESTABLISHED",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "BACKWARD",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "l3vpn": [
+   {
+    "trap": "L3VPN_MIB_TRAP_VRF_UP",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "L3VPN_MIB_TRAP_VRF_DOWN",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "L3VPN_MIB_TRAP_THRESH_CLEARED",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "L3VPN_MIB_TRAP_THRESH_EXCEED",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "MRM": [
+   {
+    "trap": "FMIpMcastSGThresholdExceed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIpMcastSGExceed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIpMcastSGExceedClear",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "PIM": [
+   {
+    "trap": "neighbor-loss",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "invalid-register",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "invalid-join-prune",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "rp-mapping-change",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "interface-election",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "new-neighbor",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "mrt-limit",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPIMMRTLIMITCLEAR",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPimStarGThresholdExceed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPimSGThresholdExceed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPimStarGExceed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPimSGExceed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPimStarGThresholdExceedClear",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPimSGThresholdExceedClear",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPimStarGExceedClear",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPimSGExceedClear",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "pim-std": [
+   {
+    "trap": "pimneighborloss",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "piminvalidregister",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "piminvalidjoinprune",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "pimrpmappingchange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "piminterfaceelection",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "IGMP": [
+   {
+    "trap": "IFLIMIT",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "IFLIMITCLR",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "INSLIMIT",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "GLBLIMIT",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMGMDGMPGLOBALLIMITCLEAR",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMGMDGMPTOTALLIMITCLEAR",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "JOINGRP",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "LEAVEGRP",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "MLD": [
+   {
+    "trap": "IFLIMIT",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "IFLIMITCLR",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "INSLIMIT",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "GLBLIMIT",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMGMDGMPGLOBALLIMITCLEAR",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMGMDGMPTOTALLIMITCLEAR",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "JOINGRP",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "LEAVEGRP",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "MSDP": [
+   {
+    "trap": "establish",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "backward",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "BULKSTAT": [
+   {
+    "trap": "FMBulkStatCollectIncomplete",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMBulkStatCollectResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMBulkStatURLConnectionFail",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMBulkStatURLConnectionResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMBulkStatTransferFileDiscard",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "DATASYNC": [
+   {
+    "trap": "FMCfgChgNotify",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCfgChangeDetailNotify",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "PM": [
+   {
+    "trap": "FMPMMeasureExceed",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "FM": [
+   {
+    "trap": "FMAlarmTargetHostDel",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMAlarmStorm",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "L2BPTNL": [],
+  "ISIS": [
+   {
+    "trap": "isisDatabaseOverload",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisManualAddressDrops",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisCorruptedLSPDetected",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisAttemptToExceedMaxSequence",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "isisIDLenMismatch",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisMaxAreaAddressesMismatch",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisOwnLSPPurge",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisSequenceNumberSkip",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisAuthenticationTypeFailure",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisAuthenticationFailure",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisVersionSkew",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisAreaMismatch",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisRejectedAdjacency",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisLSPTooLargeToPropagate",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisOrigLSPBuffSizeMismatch",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisProtocolsSupportedMismatch",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "isisAdjacencyChange",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "EOAM-1AG": [
+   {
+    "trap": "FMDot1agCfmUnexpectedMEGLevel",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMDot1agCfmMismerge",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMDot1agCfmMismergeCleared",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMDot1agCfmUnexpectedMEP",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMDot1agCfmUnexpectedPeriod",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMDot1agCfmUnexpectedMAC",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMDot1agCfmLOC",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMDot1agCfmLOCCleared",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMDot1agCfmRDI",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMDot1agCfmRDICleared",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "MSTP": [
+   {
+    "trap": "FMMstpiPortStateForwarding",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpiPortStateDiscarding",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpiBridgeLostRootPrimary",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpiPortBpduGuarded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpiPortRootGuarded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpiPortLoopGuarded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "newRoot",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "topologyChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpiEdgePortChanged",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpiTcGuarded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpProNewPortBpduGuarded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpProNewPortRootGuarded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpProNewPortLoopGuarded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpProNewEdgePortChanged",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpProTcGuarded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpProRootChanged",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpProLoopbackDetected",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpPortCountThreshold",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpPortCountThresholdResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMMstpProRootLost",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMstpProRootResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "VBST": [
+   {
+    "trap": "FMVbstPVNumExceeded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMVbstPVNumResumed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMVbstInvalidPV",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMVbstTrunkPVNumExceeded",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMVbstTrunkPVNumResumed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMVbstRspanCfgConflict",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "ERPS": [
+   {
+    "trap": "FMErpsFwStateForwarding",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMErpsFwStateDiscarding",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "RRPP": [
+   {
+    "trap": "FMRrppRingRecover",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRrppRingFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRrppMultiMaster",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "NTP": [
+   {
+    "trap": "FMNtpStateChangeTrap",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "ERROR-DOWN": [
+   {
+    "trap": "FMErrordown",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMErrordownRecovery",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "VCMP": [
+   {
+    "trap": "FMVcmpServerMacConflict",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMVcmpRevisionConflict",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "L2IF": [],
+  "HGMP": [
+   {
+    "trap": "hgmpNtdpTopoChange",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "EFM": [
+   {
+    "trap": "threshold",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "nonthreshold",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "dyinggasp",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "nonthredholdrecovery",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "loopbackfailed",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "EOAM-Y1731": [
+   {
+    "trap": "FMCfmVlanOnewayDelay",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMCfmVlanOnewayDelayRecovery",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMCfmVlanTwowayDelay",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMCfmVlanTwowayDelayRecovery",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMY1731AisDefectAlarm",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMY1731AisDefectAlarmRecovery",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMY1731AisExceedMaxPktNum",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "LACP": [
+   {
+    "trap": "FMLacpNegotiateFailed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMLacpTotalLinkLoss",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMLacpPartialLinkLoss",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMLacpNegotiateResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMLacpTotalLinkLossResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMLacpPartialLinkLossResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMLacpPartnerExpiredLoss",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMLacpPDUChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMLacpPDUChangeResume",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "EASYOPERATRAP": [
+   {
+    "trap": "FMEasyOperationClientAdded",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEasyOperationClientLost",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "USBLOADTRAP": [
+   {
+    "trap": "FMUSBPlugIn",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUSBPlugOut",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "SRMTRAP": [
+   {
+    "trap": "FMOpticalModuleException",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMfanOffline",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMfanOnline",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMTempRisingAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMTempRisingResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMTempFallingAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMTempFallingResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBaseDevFailingAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBaseDevFailingResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMtempchipexcption",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMtempchipexcptionresume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMfanfault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMfanfaultresume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMphychipabnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPHYfaultresume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMtxpowerexceedminor",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMtxpowerresume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMrxpowerexceedminor",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMrxpowerresume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortPhysicalPortTypeChange",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerabsent",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerabsentresume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerfault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerfaultresume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMTXPowerExceedMajor",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRXPowerExceedMajor",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBIASExceedMajor",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBIASExceedMinor",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBIASResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPHYfault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPCIfault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPCIfaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMXAUIREFClockFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMXAUIREFClockFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCPICoreClockFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCPICoreClockFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLanSwitchFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLanSwitchFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCLPDCheckFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCLPDCheckFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFPGACheckFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFPGACheckFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEEPROMCheckFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEEPROMCheckFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLightFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLightFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPOEFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPOEFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUSBFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUSBFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUSBPlugIn",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUSBPlugOut",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUSBPowerFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUSBPowerFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMI2CFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMI2CFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSubcardPullOut",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSubcardPlugIn",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRTCfault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRTCfaultresume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMWriteFlashError",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMWriteFlashErrorResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalPowerAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalPowerResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityHeartbeatTrap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoeChipFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoeChipResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMReadFlashError",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMReadFlashErrorResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMReadNORFlashError",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMReadNORFlashErrorResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMWriteNORFlashError",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMWriteNORFlashErrorResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMReadNANDFlashError",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMReadNANDFlashErrorResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMWriteNANDFlashError",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMWriteNANDFlashErrorResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityDeviceFail",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "ENTITYEXTTRAP": [
+   {
+    "trap": "FMEntityHigStateChangeNotify",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityHigStateDownNotify",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityRuntPacketCheckNotify",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardDropRuntPacketNotify",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityHigDiscardPacketNotify",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityHigCrcErrorAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityHigCrcErrorAlarmResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityHigDownResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityHigDown",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "stack": [
+   {
+    "trap": "FMStackLinkUp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackLinkDown",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackStandbyChange",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackSwitchOver",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackSystemRestart",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackStackMemberAdd",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackStackMemberLeave",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackStackMacChange",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackLogicStackPortLinkErr",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackPhyStackPortLinkErr",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPhyStackPortIsDown",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPhyStackPortIsUp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackPortConfigureFailed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackMemberExceedSpec",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPhyStackPortErrorDown",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPhyStackPortErrorDownRecover",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPhyStackVlanConflict",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackPortErrorDown",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackPortErrorDownRecovery",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackSetUpFailure",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackAutoConfigFailed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackPortLinkErr",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPhyStackPortDownResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStackSubCardMismatch",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "SWITHSRVRES": [
+   {
+    "trap": "FMSrvServiceExceedThreshould",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSrvServiceConfigFailed",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "ENTITYTRAP": [
+   {
+    "trap": "FMChassisRemove",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMChassisInsert",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMChassisFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMChassisFailResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMChassisInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMChassisInvalidResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMChassisLeaveMaster",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMChassisBecomeMaster",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardRemove",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardInsert",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardFailResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardInvalidResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardLeaveMaster",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardBecomeMaster",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCardRemove",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCardInsert",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCardFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCardFailResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCardInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCardInvalidResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalRemove",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalInsert",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalFailResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalInvalidResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalTunableNotMatch",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMOpticalTunableNotMatchResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPowerRemove",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerInsert",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerFailResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerInvalidResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerUnusable",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPowerUnusableResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFanRemove",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFanInsert",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFanFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFanFailResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFanInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFanInvalidResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFanUnusable",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFanUnusableResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLCDRemove",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLCDInsert",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLCDInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLCDInvalidResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLCDUnusable",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLCDUnusableResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCMURemove",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCMUInsert",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCMUInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCMUInvalidResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCMUUnusable",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCMUUnusableResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCommunicateError",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCommunicateResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMHumidityAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMHumidityResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMVoltAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMVoltResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMGateAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMGateResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFogAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFogResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUnstableAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUnstableResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBrdTempAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBrdTempResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCPUUtilizationRising",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCPUUtilizationResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMemUtilizationRising",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMemUtilizationResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBatteryFull",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalMayInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalMayInvalidResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalPowerAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalPowerAlarmResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalUnAuthorized",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardPortsConflict",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCardInconsistent",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEntityFileSystemAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMVirtualLicenseNearDeadline",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMVirtualLicenseExpire",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMFlhStorageFullTrap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMProcessExitTrap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCardPortInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOpticalBiasCurrentAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardOffline",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSystemConfigNotMatchTrap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardSoftwareNotSupport",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMVirtualLicenseExpResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIntegratedPowerFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIntegratedPowerFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBatteryGroupFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBatteryGroupFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBatteryFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBatteryFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBatteryMinorFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBatteryMinorFaultResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRpsPowerInsert",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRpsPowerRemove",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRpsPowerOn",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRpsPowerOff",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMNetconfDatabaseAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMNetconfDatabaseRestore",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCommunicateConnect",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCommunicateDisconnect",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "BFD": [
+   {
+    "trap": "FMBfdSessUp",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMBfdSessDown",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMBfdSessReachLimit",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMBfdSessReachLimitBindIf",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "ACLE": [
+   {
+    "trap": "FMAclResTotalCountExceedTrap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMAclResThresholdExceedTrap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCounterResTotalCountExceed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCounterResThresholdExceed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMeterResTotalCountExceed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMeterResThresholdExceed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMeterResThresholdExceedClear",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "etrunk": [
+   {
+    "trap": "FMETrunkStatusChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMETrunkMemberStatusChange",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "MCAST": [
+   {
+    "trap": "FMBoardL2mcResLack",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardL2mcResLackResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardIpmcResLack",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardIpmcResLackResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardMcResFull",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardMcResLack",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardMcResLackResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "L3MB": [
+   {
+    "trap": "FMBoardL3FwdResLack",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardL3FwdResLackResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardL3ACLResLack",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardServiceFailed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardIPv6ACLResLack",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardL3NDResLack",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardL3FIBResLack",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBoardL3ResFull",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPingfFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMParityCheckAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMDownloadEntryFailed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPacketDropped",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMProtocolAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMBfdConfigIntervalShort",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSaidPingPktModifiedAlarm",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "IPCA": [
+   {
+    "trap": "FMIplpmGlobalLossRatioExceed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIplpmGlobalLossRatioRecovery",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpfpmStreamResourceExceed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpfpmStreamResourceRecovery",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpfpmBoardPktDscpConflict",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpfpmBoardStreamCreateFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpfpmBoardAclResourceExceed",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "EMDI": [
+   {
+    "trap": "FMEMDIIndicatorOverThreshold",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEMDIReceiveDuplicatePackets",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEMDIResLack",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEMDIResLackResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "LBDT": [
+   {
+    "trap": "FMLdtPortLoopDetect",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLdtPortLoopDetectRecovery",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "L2IFPPI": [
+   {
+    "trap": "FMPortSecRcvInsecurePktAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMflpVlanAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMflpVsiAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMflpBdAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMacLimitOverThresholdAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRecIllegalMacPktAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortStickyReachMaxAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMflpQuitVlanAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMflpQuitVlanResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortVlanSecureMacAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMacTrapAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSlotMacUsageRaisingThreshold",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSlotMacUsageFallingThreshold",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMacTrapHashConflictAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortsecStaticFlpAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSlotMuxMacUsageAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSlotMuxMacUsageResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "IFPDT": [
+   {
+    "trap": "FMPortNoSupportOETrap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMTrunkMemSpeedDifferentAlarm",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMTrunkMemSpeedDifferentResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPortProtectGroupUnavailable",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortProtectGroupAvailable",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortProtectGroupDelete",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCableSnrAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCableSnrNormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMCableSnrDetectNotSupport",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortLRMStateAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMTrunkUUHashRisk",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPhysicalPortCrcRatioExceed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPhysicalPortCrcRatioResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMInputDiscardNotice",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOutputDiscardNotice",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMTunnelIfNumExceededSpecAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortSfpNotSupportSingleFiber",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "IFNET": [
+   {
+    "trap": "FMIfMonitorCrcErrorRising",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIfMonitorCrcErrorResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIfFlowDown",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIfFlowUp",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIfNameChange",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIfNameChangeResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIfMonitorInputRateRising",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIfMonitorInputRateResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIfMonitorOutputRateRising",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIfMonitorOutputRateResume",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMEntityExtCfmOverSlot",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMEntityExtCfmOverCard",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "linkDown",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "linkUp",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMExtInterfaceDelete",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "LINE": [
+   {
+    "trap": "FMVtyNumExceed",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMUserLogin",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMUserLoginFail",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMUserLogout",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "FTP_SERVER": [
+   {
+    "trap": "FMFtpNumThreshold",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMFtpNumThresholdResume",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "RMON": [
+   {
+    "trap": "risingalarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "fallingalarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "rmon_pri_risingalarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "rmon_pri_fallingalarm",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "TCP": [
+   {
+    "trap": "FMTCPMD5AuthenFail",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMTCPBindPort",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "IP": [
+   {
+    "trap": "FMIfIpAddressChange",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "VRRP": [
+   {
+    "trap": "vrrpTrapNewMaster",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "vrrpTrapAuthFailure",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "vrrpTrapMasterDown",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMVrrpExtTrapNonMaster",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "vrrpv3NewMaster",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "vrrpv3ProtoError",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "CONFIGURATION": [
+   {
+    "trap": "FMCfgManEventlog",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMCfgOperateCompletion",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMCfgB2STransferFail",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMCfgB2SOperate",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMCfgRestoreFail",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "SYSTEM": [
+   {
+    "trap": "FMSysReloadNotification",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMSysClockChangedNotification",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPatchErrorTrap",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPatchActiveOverTimeTrap",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMPatchMalfunctionComebackTrap",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMSysIssuNotification",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "SNMP": [
+   {
+    "trap": "coldStart",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "warmStart",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "authenticationFailure",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMSNMPLockThreshold",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSNMPLockThresholdResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "SYSRES": [
+   {
+    "trap": "FMSysResourceExceed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSysResourceExceedResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSysResourceThresholdExceed",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSysSecureRiskWarning",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSysSecureRiskWarningClear",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "dhcp": [
+   {
+    "trap": "FMRequestNoTrustPktNumBd",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "SECURITYTRAP": [
+   {
+    "trap": "FMStrackUserInfo",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStrackIfVlanInfo",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStrackSrcIpInfo",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMXQoSStormControlTrap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMXQoSStormControlTrapExt",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPSGatewayConflict",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPSEntryCheck",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPSPacketCheck",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPSDaiDropALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPSDaiBDDropALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPSDaiVlanDropALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPGlobalSpeedLimitALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPIfSpeedLimitALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPVlanSpeedLimitALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPMissGlobalSpeedLimitALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPMissIfSpeedLimitALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPMissVlanSpeedLimitALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPSIPSpeedLimitALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPSMACSpeedLimitALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMARPMissSIPSpeedLimitALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMArpIfRateLimitBlockALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIPSGDropALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIPSGVlanDropALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpsgv4ResourceALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpsgv4ResourceResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpsgv6ResourceALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpsgv6ResourceResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMICMPGlobalDropALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMICMPIfDropALarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStrackDenyPacket",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStrackErrorDown",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMDefendCpcarDropPkt",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMACsecFailNotify",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStrackPortAtk",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMStrackUserAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOlcStartAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMOlcStopAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMXQoSTrafficSuppressionTrap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMWeakEAConfigAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEngineFlowAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEngineFlowAlarmResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEngineAppFeatureAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEngineAppFeatureAlarmResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSSHAttackAlarm",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "MAD": [
+   {
+    "trap": "FMMadConflictDetect",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMadConflictResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "MID_HACA": [
+   {
+    "trap": "FMHacaChannelUp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMHacaChannelDown",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "MID_AAA": [
+   {
+    "trap": "FMMacMovedQuietMaxUserAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMacMovedQuietUserClearAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIpStaticUserMixedInsertAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMNacMaxUserAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMNacUserClearAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMChangePasswordAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPPPMaxUserAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPPPMaxUserClearAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMacQuietMaxUserAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMacQuietUserClearAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMQuietUserMaxAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMQuietUserClearAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMQuietPortMaxAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMQuietPortClearAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMaxUclGroupIpNumAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMaxUclGroupIpNumClearAlarm",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "radius": [
+   {
+    "trap": "FMRadiusAuthServerUp",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMRadiusAuthServerDown",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMRadiusAcctServerUp",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMRadiusAcctServerDown",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMRadiusAuthServerForceUp",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMRadiusAcctServerForceUp",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "cfgmgr": [],
+  "MID_AM": [
+   {
+    "trap": "FMUsedIPReachThreshold",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMUsedIPReachThresholdResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "HSB-Trap": [
+   {
+    "trap": "FMEsapHsbStatusNotification",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMEsapHsbVersionTrap",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "MID_EAPOL": [
+   {
+    "trap": "FMSrvcfgEapMaxUserAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMMacAuthenMaxUserAlarm",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "MID_WEB": [
+   {
+    "trap": "FMPortalServerUp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortalServerDown",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortalMaxUserAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortalUserClearAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPortalPassDNS",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "PKI": [
+   {
+    "trap": "FMPKIGetCrlSucHttp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIGetCrlFailHttp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIGetCrlSucLdap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIGetCrlFailLdap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIGetCertSucHttp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIGetCertFailHttp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIGetCertSucLdap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIGetCertFailLdap",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKICACertInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKICACertValid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKICACertNearlyExpired",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKILocalCertInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKILocalCertValid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKILocalCertNearlyExpired",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKICrlInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKICrlValid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKICrlNearlyExpired",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIRequestCertSucCmp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIRequestCertFailCmp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIRequestCertSucScep",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIRequestCertFailScep",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIRsaHrpBackFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIUpdateLocalCertSucCmp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIUpdateLocalCertFailCmp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIUpdateLocalCertSucScep",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIUpdateLocalCertFailScep",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIGetCrlSucScep",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPKIGetCrlFailScep",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "IPSEC": [
+   {
+    "trap": "FMIPSecTunnelStart",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecTunnelStop",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecPolicyAdd",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecPolicyDel",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecPolicyAttach",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecPolicyDetach",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecIKEReset",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecIPSecReset",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecTunnelReachMax",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecTunnelReachMaxAtOnce",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIKEPeerReachMax",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIKEPeerReachMaxAtOnce",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIKESaPhase1Establish",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecNegoFail",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecTunnelHaveReachMax",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMIPSecLowSecurityLevel",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMIPSecWeakEncr",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "POETRAP": [
+   {
+    "trap": "FMPoePdConnected",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePdDisconnected",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePdClassInvalid",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePdClassOvercurrent",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePowerOff",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePowerOn",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePdPriorityDifferent",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePowerAbsent",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePowerAbsentResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoeRpsPowerOutputAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoeRpsPowerOutputAlarmResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoeCardAbsent",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePortFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMPoePortFailResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "RUMNG": [
+   {
+    "trap": "FMRuMngRuLinkAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuMngRuLinkNormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuMngRuPortLinkDown",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuMngRuPortLinkUp",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortInputDiscardNotice",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortOutputDiscardNotice",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortCrcErrorRising",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortCrcErrorResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortInputRateRising",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortInputRateResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortOutputRateRising",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortOutputRateResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortOpticalPowerAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortOpticalPowerResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuMngDevFull",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuMngFirmwareUpdateFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuMngPortRuFull",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuMngOnline",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuMngOffline",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPseV33Abnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPseV33Resume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPsePowerStatAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPsePowerStatResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuTemperatureAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuTemperatureResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPhyStatAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPhyStatResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuIICFault",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuAuthFail",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuAuthSuccess",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortCongestAlarm",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuPortCongestResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuUartStatAbnormal",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMRuUartStatResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "DLDP": [
+   {
+    "trap": "FMDldpUnidirectionalLink",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMDldpLinkResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMDldpLoopDetect",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMDldpLoopResume",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMDldpNeighborNum",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMDldpNeighborNumResume",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "LLDPTRAP": [
+   {
+    "trap": "lldpRemTablesChange",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLldpEnabled",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLldpDisabled",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLldpLocManIPAddrChange",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMLldpRateExcessive",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "SPMTRAP": [
+   {
+    "trap": "FMEnergyDevChangeToSleep",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "CAPWAP": [
+   {
+    "trap": "FMCapwapSecurityParaNotSetTrap",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "VFS": [
+   {
+    "trap": "FMFlhOperNotification",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMSysMasterHDError",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMSysSlaveHDError",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMFlhSyncSuccessNotification",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMFlhSyncFailNotification",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "HTTP": [
+   {
+    "trap": "FMHttpUserLogin",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMHttpUserLoginFail",
+    "default": "off",
+    "current": "off"
+   },
+   {
+    "trap": "FMHttpUserLogout",
+    "default": "off",
+    "current": "off"
+   }
+  ],
+  "SSL": [
+   {
+    "trap": "FMSSLCertificateExpired",
+    "default": "on",
+    "current": "on"
+   },
+   {
+    "trap": "FMSSLCertificateExpiredClear",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "GTL": [],
+  "ENTITYMIB": [
+   {
+    "trap": "entConfigChange",
+    "default": "on",
+    "current": "on"
+   }
+  ],
+  "SSPADP": [
+   {
+    "trap": "FMPatchDelNeedReStartTrap",
+    "default": "on",
+    "current": "on"
+   }
+  ]
+ },
+ "test_mac": {
+  "cmd": "display mac-address | include 2b67cf2452",
+  "ok": true,
+  "text": "-------------------------------------------------------------------------------\nMAC Address    VLAN/VSI/BD                       Learned-From        Type      \n-------------------------------------------------------------------------------\n\n-------------------------------------------------------------------------------\nTotal items displayed = 8"
+ }
+}

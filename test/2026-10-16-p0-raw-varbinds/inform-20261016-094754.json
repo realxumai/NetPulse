@@ -1,0 +1,23 @@
+{
+ "source": {
+  "kind": "real_device",
+  "collected_at": "2026-10-16T09:45:54"
+ },
+ "device": {
+  "id": 3172,
+  "ip": "192.127.241.27",
+  "model": "S5735S-S48T4X-A",
+  "firmware": "V200R022C00SPC500",
+  "name": "test",
+  "snmp_profile_id": 152
+ },
+ "listener": {
+  "bind": "192.127.32.20",
+  "port": 162,
+  "securityEngineId": "8000DDED033CC786D87450",
+  "user": "u1",
+  "auth": "SHA",
+  "priv": "AES-128"
+ },
+ "received": []
+}

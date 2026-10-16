@@ -22,6 +22,36 @@ AUTH_PROTOCOLS = frozenset({"MD5", "SHA"})
 PRIV_PROTOCOLS = frozenset({"DES", "3DES", "AES-128", "AES-192", "AES-256"})
 PROFILE_KINDS = frozenset({"snmp", "ssh"})
 
+# `isolate_vlan` 的固件实测白名单。见 V7 §5.6 第 2 条，2026-10-14 定案走**方向②**。
+#
+# **键是 `switches.firmware_version`，不是型号。** §4.3.1 已经证明同型号不同固件行为不同
+# （S5735S-L 两台，一台走私有表一台走 CLI），按型号套结论会把一台的结果安到另一台上。
+#
+# **清单初始为空，这是有意的保守默认，不是待补的缺陷**：空清单的语义就是
+# 「全网一律降级为 shutdown」。降级**必须显式留痕**（`block_records.action_taken`
+# 写实际执行的 `shutdown`，`detection_events.detail` 写
+# `requested=isolate_vlan executed=shutdown reason=firmware_not_confirmed`）——
+# `isolate_vlan` 保留二层可达性而 `shutdown` 是断链路，静默换掉等于运维以为做了隔离、
+# 实际把人踢下线了。
+#
+# **入册条件是实测**：要像 §十五 那样留下命令原文、回显与恢复路径，再把固件串写进来，
+# 并记 CHANGELOG。**官方文档说支持不算数**（V200R010 的 `ssh server key-exchange`
+# 就是查不到实测才不敢写成结论的先例）。
+# **不做自动探测**：判定能力要发写命令，发错会让端口留在半个状态。
+#
+# 2026-10-14 实测那台（S5735S-S48T4X-A / V200R022C00SPC500）**不在清单里**：
+# `isolate-port vlan <id>` / `port isolate vlan <id>` / `isolate-port enable` 三条全部
+# `Error: Wrong parameter`，唯一被接受的是 `port-isolate enable` → 落成
+# `port-isolate enable group 1`，那是**二层隔离组**、不涉及 VLAN，与 `isolate_vlan`
+# 语义不同（§5.6 第 2 条记了为什么不改用它：隔离效果一条都没验过）。
+ISOLATE_VLAN_CONFIRMED_FIRMWARES: frozenset[str] = frozenset()
+
+# 阻断动作枚举。**`alert` 必须是默认**，且 `isolate_vlan` 排第二不是第一
+# ——三级降级（alert → isolate_vlan → shutdown）只有在误报率被证明可控后才逐步放开。
+BLOCK_ACTIONS = ("alert", "isolate_vlan", "shutdown")
+# 固件能力判定排在 §5.5 预检之前：连隔离 VLAN 这台设备都不认时，先降级动作再谈预检。
+FIRMWARE_NOT_CONFIRMED = "firmware_not_confirmed"
+
 # MAC 采集路径。默认 'unknown' 不是 'snmp'：未探测就按 SNMP 采，在不提供 FDB 表的固件上
 # 会拿到一次「成功但 0 行」的结果，被 §4.3 的空表语义当成「这台交换机没有 MAC」，
 # 于是按 §4.5 把指向它的台账行推进 miss_rounds，静默把在线终端打成离线。见 V7 §4.3.1。
@@ -125,6 +155,35 @@ SSH_DISABLED_ALGORITHMS = ("ssh-dss", "diffie-hellman-group1-sha1")
 
 # USM 要求口令型密钥不短于 8 字符（Net-SNMP 的 -a 建用户报同一下限）。
 USM_KEY_MIN = 8
+
+# ---------------------------------------------------------------- IF-MIB 接口表
+#
+# ★ 接口变化时刻（2026-10-16 新增，V7 §4.3 已回写并实测）。
+#
+# **`ifLastChange` 是 `ifEntry` 的第 9 个子列 → `.9`，不是 `.32`。**
+# `.32` 是 `ifHCOutUcastPkts`（一个 64 位流量计数器）。
+#
+# **本仓库已经因为「凭印象写 OID」栽过 5 次，这是第 6 次**：
+# 第一次写成 `.32`，实测 `rows=0`——**不报错、不提示，只给一个空的返回值**，
+# 现象与「设备没这张表」完全一样。下面每个数字都对着 `vendor/mibs/huawei/IF-MIB`
+# 的 `IfEntry` 定义逐列数出来的：
+#   ifIndex=1 / ifDescr=2 / ifType=3 / ifMtu=4 / ifSpeed=5 /
+#   ifPhysAddress=6 / ifAdminStatus=7 / ifOperStatus=8 / **ifLastChange=9**
+# `tests/test_oid_sources.py` 有一组测试对着原文数一遍再比对，
+# 免得常量改了没人发现。
+IF_LAST_CHANGE = "1.3.6.1.2.1.2.2.1.9"
+# 换算要一并读它：`ifLastChange` 的值是「设备启动后过了多少 tick」，
+# 只有拿到**同一时刻**的 `sysUpTime` 才反得出绝对时刻。
+SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
+#
+# ⚠ **`ifName` 在 `ifXTable`，不在 `ifTable`**：整棵 ifX 子树挂在
+# `ifMIB = 1.3.6.1.2.1.31` 之下，而 `interfaces = 1.3.6.1.2.1.2` 是另一棵树。
+# 历史教训见 `test/2026-10-13-measure-plan/resolve_oids.py` 顶部注释：
+# 把 `ifMIB` 写成 `1.3.6.1.2.1.2` 会让整棵 ifX 子树被挪到 ifTable 底下，
+# `ifName` 解成 `…2.1.1.1.1`（错的）。
+IF_NAME = "1.3.6.1.2.1.31.1.1.1.1"
+IF_OPER_STATUS = "1.3.6.1.2.1.2.2.1.8"
+IF_ADMIN_STATUS = "1.3.6.1.2.1.2.2.1.7"
 
 
 def derive_security_level(auth_protocol: str | None, priv_protocol: str | None) -> str:

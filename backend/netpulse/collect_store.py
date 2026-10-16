@@ -1,0 +1,306 @@
+"""一轮成功结算的落库。**只落「结算已经决定的事」，不做任何判断。**
+
+## 分工：编排、判定、落库是三层，不是一层
+
+    collect_round   时间顺序（谁在什么时候成功 / 失败 / 熔断）
+    settlement      判定（miss_rounds / 状态 / mac_flap / suspect_cascade）
+    **本模块**      落库（把判定结果写进达梦）
+
+**本模块不重算任何一条规则。** 每出现一次「这里再判一次」，两处就会走散；
+走散之后现象是「界面上的 MAC 数与是否标记级联对不上」这类**不报错**的矛盾。
+所以计数走 `settlement.port_mac_counts`、级联走 `outcome.settled.cascade`，
+这里只负责 `UPDATE`。
+
+## 落库时**必须遵守**的五条（AGENTS.md 的不可回退约束）
+
+1. **`miss_rounds` 只在成功轮更新。** 本模块拿到的 `outcome.settled.rows` 已经是
+   按 `success_ids` 判过的；这里**只是把它写回去**。设备失败那一轮它原样不动。
+2. **`last_collect_time` 只按 `success` 刷新**（`settlement.touch_last_collect`）。
+   刷新了它，`2 × P` 的采集健康度就判错，界面会误报设备失联。
+3. **`suspect_cascade` 每轮重算，小于或等于阈值必须清除**——标记不是粘住的。
+   「上一轮标过就永远标着」会让那个端口**永久禁止自动阻断**（§5.4 第 2 条）。
+4. **端口下发的变更不回写 `switch_ports` 配置列。** 本模块只写 `mac_count` 与
+   `suspect_cascade` 这两个**判定结果**列；`admin_status` / `access_vlan` /
+   `allowed_vlans` 等是设备侧真相，由**接口表轮询**回写（那条链路还没写）。
+5. **白名单判定以联查为准，不以 `device_ledger.is_authorized` 缓存为准**（V7 §5.2 末）。
+   所以 `is_authorized` 这一列本模块**照写**，但它只是缓存——
+   读的时候不许拿它当判据。
+
+## 明确**不做**的事，写在这里免得后来人以为漏了
+
+- **不创建 `switch_ports` 行。** 端口登记是接口表轮询的职责。
+  于是接口表轮询落地之前，每条 sighting 的 role 都是 `unknown` → **永不阻断**。
+  这正是 §5.2 的护栏要的效果（`unknown` 含新纳管端口，降级 `alert`），
+  **不是缺陷**，不要为了「让阻断能跑」在这里偷偷建端口行。
+- **不写 `device_ledger` 的 ip / hostname / vendor_oui / device_type /
+  department / owner。** 那些由 IP 采集通道与人工维护，采集轮询覆盖它们会互相覆盖。
+- **不投递 `enforce`。** 自动阻断晚于结算（AGENTS.md），投递是 worker 的下一步。
+- **不写 `audit_logs`。** 审计是人工动作的追溯；采集的结果留三处：
+  `detection_events`、`device_ledger`（含 `miss_rounds`）、`switches.last_collect_time`。
+- **不做端口/交换机级白名单绑定（`bind_type != 'global'`）。** 一期只有全局白名单，
+  §5.3 的 `binding_violation` 与其告警尚未落地；`effective_authorized_macs` 只认
+  `bind_type='global'`，**并把非 global 的条数原样返回**（`bound_skipped`），
+  好让调用方知道「有 N 条绑定白名单没被认」，而不是静默当它们不存在。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from netpulse.models import DeviceLedger, DetectionEvent, Switch, SwitchPort, Whitelist
+from netpulse.settlement import (
+    LedgerRow,
+    PortState,
+    Sighting,
+    port_mac_counts,
+    touch_last_collect,
+)
+
+# role 兜底值。**与 §5.2 护栏一致**：unknown 永不阻断、降级 alert。
+ROLE_UNKNOWN = "unknown"
+
+
+@dataclass
+class RoundInputs:
+    """结算要用的库内输入。**一次性取出，本轮不再查第二次。**"""
+
+    ledger: list[LedgerRow] = field(default_factory=list)
+    ports: list[PortState] = field(default_factory=list)
+    authorized: set[str] = field(default_factory=set)
+    bound_skipped: int = 0
+
+
+@dataclass
+class PortView:
+    """`switch_ports` 的只读投影。role 与 port_name **不在 SNMP 那侧**。
+
+    `mac_count_threshold` 必须一起带出来：**§5.4 第 1 条说端口阈值优先于全局默认**，
+    建 `PortState` 时漏掉它就会一律用 5——「办公区设为 3」这种配置会静默失效。
+    """
+
+    switch_id: int
+    port_ifindex: int
+    port_name: str | None
+    role: str
+    mac_count_threshold: int = 5
+    enforce_suppressed: bool = False
+
+
+@dataclass
+class PersistSummary:
+    ledger_inserted: int = 0
+    ledger_updated: int = 0
+    events: int = 0
+    ports_touched: int = 0
+    cascade_cleared: int = 0
+    cascade_marked: int = 0
+    last_collect_refreshed: int = 0
+    unknown_ports: int = 0
+
+
+# --------------------------------------------------------------------------- 读取
+def collect_targets(session: Session) -> list[Switch]:
+    """本轮该采的设备：**`vendor=huawei` 且 `is_active`**。
+
+    这是 barrier 的分母口径（AGENTS.md）。**不要在这里按 `mac_source` 过滤**：
+    `unknown` 与 `cli` 的设备属于「还不采」，它们在 `run_round` 里记 `drop`，
+    由 worker 决定要不要排除——**过滤掉会让分母与实际投递的不一致**。
+    """
+    return list(session.scalars(
+        select(Switch)
+        .where(Switch.vendor == "huawei", Switch.is_active == True)  # noqa: E712
+        .order_by(Switch.id)))
+
+
+def load_ports(session: Session, switch_ids: list[int]) -> list[PortView]:
+    if not switch_ids:
+        return []
+    return [PortView(switch_id=row.switch_id, port_ifindex=row.port_ifindex,
+                     port_name=row.port_name, role=row.role or ROLE_UNKNOWN,
+                     mac_count_threshold=row.mac_count_threshold
+                     if row.mac_count_threshold is not None else 5,
+                     enforce_suppressed=bool(row.enforce_suppressed))
+            for row in session.scalars(
+                select(SwitchPort).where(SwitchPort.switch_id.in_(switch_ids))
+                .order_by(SwitchPort.switch_id, SwitchPort.port_ifindex))]
+
+
+def effective_authorized_macs(session: Session, *, now: datetime) -> set[str]:
+    """本轮**有效**的白名单 MAC 集合（只含 `bind_type='global'`）。
+
+    `status='active'` **且**（`valid_to` 为空或尚未到期）——见 V7 §5.2 末那句：
+    「白名单 `valid_to` 已过或 `status != active` 时，该 MAC 视为未授权」。
+
+    **判定在库里做，不在 Python 里比字符串**——`valid_to` 的比较交给达梦。
+    `valid_to` 用 `is_(None)` 而不是 `== None`：前者生成 `IS NULL`，后者靠 SQLAlchemy
+    的等价改写，**生成的 SQL 不同就意味着这条判据的写法本身也要单独验**。
+    ⚠ 但 `is_()` 不能用来比布尔：达梦那边 `DMBoolean` 只重写了 `bind_processor`、
+    没重写 `literal_processor`，`is_(True)` 会生成 `= true` 而报 `[CODE:-2007]`，
+    布尔一律写 `== True`（AGENTS.md 记着这条坑）。
+    """
+    rows = session.execute(
+        select(Whitelist.mac_address).where(
+            Whitelist.status == "active",
+            Whitelist.bind_type == "global",
+            Whitelist.valid_to.is_(None) | (Whitelist.valid_to > now),
+        )).all()
+    return {row[0] for row in rows}
+
+
+def count_non_global_bindings(session: Session, *, now: datetime) -> int:
+    """有效但**非 global** 的绑定白名单条数。
+
+    一期不实现绑定判定（§5.3 的 `binding_violation` 未落地），但**要能报出数量**——
+    静默把它们当不存在，就没人知道「加了 5 条绑定白名单却一条都没生效」。
+    """
+    return int(session.scalar(
+        select(func.count()).select_from(Whitelist).where(
+            Whitelist.status == "active",
+            Whitelist.bind_type != "global",
+            Whitelist.valid_to.is_(None) | (Whitelist.valid_to > now),
+        )) or 0)
+
+
+def load_inputs(session: Session, switch_ids: list[int], *, now: datetime) -> RoundInputs:
+    """把一轮结算需要的库内输入一次取齐。"""
+    ledger = [LedgerRow(mac=row.mac_address, miss_rounds=row.miss_rounds or 0,
+                        status=row.status or "online",
+                        current_switch_id=row.current_switch_id,
+                        current_port_ifindex=row.current_port_ifindex,
+                        current_port_name=row.current_port_name)
+              for row in session.scalars(select(DeviceLedger))]
+    ports = [PortState(switch_id=view.switch_id, port_ifindex=view.port_ifindex,
+                       role=view.role, mac_count_threshold=view.mac_count_threshold,
+                       enforce_suppressed=view.enforce_suppressed)
+             for view in load_ports(session, switch_ids)]
+    return RoundInputs(ledger=ledger, ports=ports,
+                       authorized=effective_authorized_macs(session, now=now),
+                       bound_skipped=count_non_global_bindings(session, now=now))
+
+
+def bind_sightings(rows: list[dict], port_views: list[PortView]):
+    """`walk` 的原始行 + `switch_ports` 投影 -> `(list[Sighting], unknown_port_count)`。
+
+    **端口没登记过的不丢弃，记 `role='unknown'` 并计数。**
+    丢弃的后果是那条 MAC 从表里消失，§4.5 会把它当成终端离线；
+    而 `unknown` 端口本来就永不阻断（护栏），保留它没有阻断风险。
+    """
+    index = {(view.switch_id, view.port_ifindex): view for view in port_views}
+    out: list[Sighting] = []
+    unknown = 0
+    for row in rows:
+        key = (row.get("switch_id"), row.get("port_ifindex"))
+        view = index.get(key)
+        if view is None:
+            unknown += 1
+            role, name = ROLE_UNKNOWN, None
+        else:
+            role, name = view.role, view.port_name
+        out.append(Sighting(switch_id=key[0], port_ifindex=key[1],
+                            port_name=name, role=role, mac=row["mac"]))
+    return out, unknown
+
+
+# --------------------------------------------------------------------------- 落库
+def persist_round(session: Session, outcome, *, now: datetime,
+                  authorized: set[str] | None = None,
+                  port_views: list[PortView] | None = None) -> PersistSummary:
+    """把一轮结算结果写进库。**必须在 `run_round` 返回且 `settled` 非 None 之后调用。**
+
+    `outcome.settled is None` 表示 barrier 没收齐（`RoundBusy` 或有任务没回音），
+    这时**一个字都不写**——半轮落库会让台账出现「一半更新一半没更新」，
+    下一轮再结算时基线就是错的。
+    """
+    settled = outcome.settled
+    if settled is None:
+        return PersistSummary()
+    success_ids = outcome.success_ids
+    summary = PersistSummary()
+
+    seen_macs = {item.mac for item in outcome.sightings if item.switch_id in success_ids}
+    authorized = authorized if authorized is not None else set()
+
+    # ---- device_ledger
+    existing = {row.mac_address: row for row in session.scalars(select(DeviceLedger))}
+    for mac, row in settled.rows.items():
+        target = existing.get(mac)
+        if target is None:
+            target = DeviceLedger(mac_address=mac)
+            session.add(target)
+            existing[mac] = target
+            summary.ledger_inserted += 1
+        else:
+            summary.ledger_updated += 1
+        target.miss_rounds = row.miss_rounds
+        target.status = row.status
+        # **归属只在本轮真的看到了它、且 settle 判出了归属时才写。**
+        # mac_flap 的行 current_switch_id 是 None——那是刻意的「无归属」，
+        # 拿 sightings 里的某一处去补回归属，等于把抖动写成了「确定在 X 端口」。
+        if row.current_switch_id is not None:
+            target.current_switch_id = row.current_switch_id
+            target.current_port_ifindex = row.current_port_ifindex
+            target.current_port_name = row.current_port_name
+        target.is_authorized = mac in authorized
+        if target.first_seen is None:
+            target.first_seen = now
+        if mac in seen_macs:
+            target.last_seen = now
+
+    # ---- detection_events
+    for event in settled.events:
+        if event.get("event_type") not in ("unauthorized", "mac_flap"):
+            continue                      # 其余事件（skipped_* 等）由阻断投递侧产生
+        session.add(DetectionEvent(
+            event_type=event["event_type"],
+            mac_address=event.get("mac"),
+            switch_id=event.get("switch_id"),
+            port_ifindex=event.get("port_ifindex"),
+            port_name=event.get("port_name"),
+            port_role=event.get("port_role"),
+            source_channel="collect",
+            severity="warning",
+            created_at=now))
+        summary.events += 1
+    for entry in settled.history:
+        if entry.get("change_type") != "disappear":
+            continue
+        session.add(DetectionEvent(
+            event_type="offline", mac_address=entry.get("mac"),
+            source_channel="collect", severity="info", created_at=now))
+        summary.events += 1
+
+    # ---- switch_ports：只写 mac_count 与 suspect_cascade
+    counts = port_mac_counts(outcome.sightings, success_ids)
+    cascade = settled.cascade
+    for view in (port_views or []):
+        if view.switch_id not in success_ids:
+            continue                       # **失败的设备端口一律不碰**
+        port = session.scalars(
+            select(SwitchPort)
+            .where(SwitchPort.switch_id == view.switch_id,
+                   SwitchPort.port_ifindex == view.port_ifindex)).one_or_none()
+        if port is None:
+            continue
+        key = (view.switch_id, view.port_ifindex)
+        port.mac_count = counts.get(key, 0)
+        want = cascade.get(key, False)
+        if want and not port.suspect_cascade:
+            summary.cascade_marked += 1
+        elif port.suspect_cascade and not want:
+            summary.cascade_cleared += 1
+        port.suspect_cascade = want
+        summary.ports_touched += 1
+
+    # ---- switches.last_collect_time：只按 success
+    for switch_id in sorted(touch_last_collect(outcome.terminals)):
+        switch = session.get(Switch, switch_id)
+        if switch is not None:
+            switch.last_collect_time = now
+            summary.last_collect_refreshed += 1
+
+    session.flush()
+    return summary

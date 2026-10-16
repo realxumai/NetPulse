@@ -1,0 +1,309 @@
+{
+ "schema": "netpulse.fixture/1",
+ "what": "写入类 CLI 的真机原始回显、端口配置读回与 7 字段快照实测",
+ "source": {
+  "kind": "device_observed",
+  "files": [
+   "baseline_running_config.txt",
+   "port_GigabitEthernet0_0_1.txt",
+   "port_GigabitEthernet0_0_2.txt",
+   "port_GigabitEthernet0_0_48.txt",
+   "port_MEth0_0_1.txt",
+   "port_NULL0.txt",
+   "port_Vlanif241.txt",
+   "step7e_reboot_transcript.txt",
+   "t1_send_config_set_raw.txt",
+   "t2_running_with_shutdown.txt",
+   "t2_saved.txt",
+   "t3_isolate_raw.txt",
+   "t4_trunk_append.txt",
+   "t5_bad_port_GigabitEthernet0_0_99.txt",
+   "t5_bad_port_GigabitEthernet9_9_99.txt",
+   "t5_idempotent_raw.txt",
+   "t5_viewlevel_raw.txt",
+   "t6_access_snapshot.json",
+   "t6_trunk_snapshot.json",
+   "t7_running_after_reboot.txt",
+   "t7_running_before_reboot.txt",
+   "t7_saved_before_reboot.txt"
+  ],
+  "built": "2026-10-16",
+  "device": {
+   "model": "S5735S-S48T4X-A",
+   "sysname": "test",
+   "firmware": "V200R022C00SPC500",
+   "switch_id": 3172
+  },
+  "caveat": "全部限 V200R022C00SPC500 一台。换固件必须重测：命令名、错误文本、隔离命令三者都可能变（V7 §15.9 末）。另：基线的 `port default vlan 13` 指向一个**本机不存在的 VLAN**（`display vlan 13` 报 The VLAN does not exist），那是设备的既有状态，不是实验造成的。"
+ },
+ "cases": [
+  {
+   "id": "t1_shutdown_ok",
+   "case": "正常下发 shutdown",
+   "guards": "回显四段结构：进系统视图 / 进接口视图 / 执行 / 退回用户视图",
+   "source_file": "t1_send_config_set_raw.txt",
+   "raw": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]interface GigabitEthernet0/0/2\n[test-GigabitEthernet0/0/2]shutdown\n[test-GigabitEthernet0/0/2]return\n<test>",
+   "expect_ok": true,
+   "expect_errors": [],
+   "expect_duplicate": false,
+   "expect_entered_system_view": true,
+   "expect_returned_to_user_view": true
+  },
+  {
+   "id": "t3_isolate_group",
+   "case": "port-isolate enable（**隔离组**，不是隔离 VLAN）",
+   "guards": "无报错，但**不等于** `isolate_vlan` 可用——这条没有 VLAN 参数，正是 V7 §5.6 不选方向① 的原因",
+   "source_file": "t3_isolate_raw.txt",
+   "raw": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]interface GigabitEthernet0/0/4\n[test-GigabitEthernet0/0/4]port-isolate enable\n[test-GigabitEthernet0/0/4]return\n<test>",
+   "expect_ok": true,
+   "expect_errors": [],
+   "expect_duplicate": false,
+   "expect_entered_system_view": true,
+   "expect_returned_to_user_view": true
+  },
+  {
+   "id": "t5_bad_port_range",
+   "case": "槽位对但端口号越界（GE0/0/99）",
+   "guards": "★ 判成败必须解析回显——只看异常会把这条判成成功",
+   "source_file": "t5_bad_port_GigabitEthernet0_0_99.txt",
+   "raw": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]interface GigabitEthernet0/0/99\n                ^\nError: Wrong parameter found at '^' position.\n[test]shutdown\n      ^\nError: Unrecognized command found at '^' position.\n[test]return\n<test>",
+   "expect_ok": false,
+   "expect_errors": [
+    "wrong_parameter",
+    "unrecognized"
+   ],
+   "expect_duplicate": false,
+   "expect_entered_system_view": true,
+   "expect_returned_to_user_view": true
+  },
+  {
+   "id": "t5_bad_port_form",
+   "case": "槽位形态都不对（GE9/9/99）",
+   "guards": "★ 与上一条同型；证明 `Wrong parameter` 与 `Unrecognized` 会同屏出现",
+   "source_file": "t5_bad_port_GigabitEthernet9_9_99.txt",
+   "raw": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]interface GigabitEthernet9/9/99\n                ^\nError: Wrong parameter found at '^' position.\n[test]shutdown\n      ^\nError: Unrecognized command found at '^' position.\n[test]return\n<test>",
+   "expect_ok": false,
+   "expect_errors": [
+    "wrong_parameter",
+    "unrecognized"
+   ],
+   "expect_duplicate": false,
+   "expect_entered_system_view": true,
+   "expect_returned_to_user_view": true
+  },
+  {
+   "id": "t5_idempotent",
+   "case": "重复下发 shutdown",
+   "guards": "★ `Info: … already been shutdown` 是**重复投递**信号，既不是成功也不是失败，且**不能用来判定首次成功**",
+   "source_file": "t5_idempotent_raw.txt",
+   "raw": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]interface GigabitEthernet0/0/2\n[test-GigabitEthernet0/0/2]shutdown\nInfo: Interface GigabitEthernet0/0/2 has already been shutdown.\n[test-GigabitEthernet0/0/2]return\n<test>",
+   "expect_ok": true,
+   "expect_errors": [],
+   "expect_duplicate": true,
+   "expect_entered_system_view": true,
+   "expect_returned_to_user_view": true
+  },
+  {
+   "id": "t5_viewlevel",
+   "case": "视图层级错误（system-view 下直接发 `undo shutdown`）",
+   "guards": "★ `Unrecognized` = 关键字在**当前视图**不被识别，不是「命令写错」——两者处置完全不同",
+   "source_file": "t5_viewlevel_raw.txt",
+   "raw": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]undo shutdown\n           ^\nError: Unrecognized command found at '^' position.\n[test]return\n<test>",
+   "expect_ok": false,
+   "expect_errors": [
+    "unrecognized"
+   ],
+   "expect_duplicate": false,
+   "expect_entered_system_view": true,
+   "expect_returned_to_user_view": true
+  }
+ ],
+ "ports": [
+  {
+   "id": "access_ge0_0_1",
+   "case": "access 口（用户接入的测试口）",
+   "guards": "★ 没有 `port trunk allow-pass`、没有 `shutdown` ⇒ 两字段必须 None，**不许填默认值**（填了就分不清「没配」与「配成默认」）",
+   "source_file": "port_GigabitEthernet0_0_1.txt",
+   "raw": "#\ninterface GigabitEthernet0/0/1\n port link-type access\n port default vlan 321\n#\nreturn",
+   "expect": {
+    "port": "GigabitEthernet0/0/1",
+    "link_type": "access",
+    "access_vlan": 321,
+    "allowed_vlans": null,
+    "description": null,
+    "admin_shutdown": false
+   }
+  },
+  {
+   "id": "trunk_ge0_0_48",
+   "case": "trunk 口（真实上联，实验全程禁碰，只读）",
+   "guards": "★ `undo port trunk allow-pass vlan 1` **不算 allowed_vlans**；存原始文本 `'177 241 321'`",
+   "source_file": "port_GigabitEthernet0_0_48.txt",
+   "raw": "#\ninterface GigabitEthernet0/0/48\n description uplink-trunk-to-26\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 177 241 321\n#\nreturn",
+   "expect": {
+    "port": "GigabitEthernet0/0/48",
+    "link_type": "trunk",
+    "access_vlan": null,
+    "allowed_vlans": "177 241 321",
+    "description": "uplink-trunk-to-26",
+    "admin_shutdown": false
+   }
+  },
+  {
+   "id": "access_ge0_0_2",
+   "case": "access 口（shutdown 实验端口，已回基线）",
+   "guards": "基线是 `port default vlan 13`——而该 VLAN 在这台设备上**不存在**",
+   "source_file": "port_GigabitEthernet0_0_2.txt",
+   "raw": "#\ninterface GigabitEthernet0/0/2\n port link-type access\n port default vlan 13\n#\nreturn",
+   "expect": {
+    "port": "GigabitEthernet0/0/2",
+    "link_type": "access",
+    "access_vlan": 13,
+    "allowed_vlans": null,
+    "description": null,
+    "admin_shutdown": false
+   }
+  },
+  {
+   "id": "null0",
+   "case": "NULL0 伪接口",
+   "guards": "★★ **一条配置行都没有** ⇒ 所有字段都是 None。这是「未配置即不出现」的最强样本",
+   "source_file": "port_NULL0.txt",
+   "raw": "#\ninterface NULL0\n#\nreturn",
+   "expect": {
+    "port": "NULL0",
+    "link_type": null,
+    "access_vlan": null,
+    "allowed_vlans": null,
+    "description": null,
+    "admin_shutdown": false
+   }
+  },
+  {
+   "id": "vlanif241",
+   "case": "Vlanif241（三层口，非以太网）",
+   "guards": "`ip address` 行不是端口字段，不能被当成 access_vlan 之类",
+   "source_file": "port_Vlanif241.txt",
+   "raw": "#\ninterface Vlanif241\n ip address 192.127.241.27 255.255.255.0\n#\nreturn",
+   "expect": {
+    "port": "Vlanif241",
+    "link_type": null,
+    "access_vlan": null,
+    "allowed_vlans": null,
+    "description": null,
+    "admin_shutdown": false
+   }
+  },
+  {
+   "id": "meth0_0_1",
+   "case": "MEth0/0/1（带外口，非以太网）",
+   "guards": "同时含 `shutdown` 与 `ip address`——两者要与以太网口分别判",
+   "source_file": "port_MEth0_0_1.txt",
+   "raw": "#\ninterface MEth0/0/1\n shutdown\n ip address 192.168.1.253 255.255.255.0\n#\nreturn",
+   "expect": {
+    "port": "MEth0/0/1",
+    "link_type": null,
+    "access_vlan": null,
+    "allowed_vlans": null,
+    "description": null,
+    "admin_shutdown": true
+   }
+  }
+ ],
+ "snapshots": {
+  "access_ge0_0_3": {
+   "source_file": "t6_access_snapshot.json",
+   "raw_cfg": [
+    "interface GigabitEthernet0/0/3",
+    " port link-type access",
+    " port default vlan 13"
+   ],
+   "device_fields": {
+    "link_type": "access",
+    "access_vlan": 13,
+    "native_vlan": null,
+    "allowed_vlans": null,
+    "voice_vlan": null,
+    "admin_status": "down",
+    "port_role": "N/A（switch_ports.role，非设备字段）"
+   },
+   "parsed": {
+    "port": "GigabitEthernet0/0/3",
+    "link_type": "access",
+    "access_vlan": 13,
+    "allowed_vlans": null,
+    "description": null,
+    "admin_shutdown": false
+   },
+   "admin_status_source": "display current-configuration interface <port> 里是否有独立的 ` shutdown` 行",
+   "known_mismatch": {
+    "admin_status": {
+     "device_side": "down",
+     "parsed_from_config": false,
+     "why": "t6 脚本的 admin_status 取自 `display interface brief` 的 **PHY 列**，记的是**物理状态**；而我们解析的是配置里有没有独立 ` shutdown` 行，那是**管理状态**。GE0/0/3 的 PHY 是 `down`（物理 down、管理 up），配置里没有 `shutdown` 行 —— 两者本就不同源。注意 PHY 的 `*down` 才表示管理性关闭（带 `*`）。"
+    }
+   }
+  },
+  "trunk_ge0_0_11": {
+   "source_file": "t6_trunk_snapshot.json",
+   "raw_cfg": [
+    "interface GigabitEthernet0/0/11",
+    " shutdown",
+    " port link-type trunk",
+    " port trunk allow-pass vlan 177 241 321"
+   ],
+   "device_fields": {
+    "link_type": "trunk",
+    "access_vlan": null,
+    "native_vlan": null,
+    "allowed_vlans": "177 241 321",
+    "voice_vlan": null,
+    "admin_status": "down",
+    "port_role": "N/A（switch_ports.role，非设备字段）"
+   },
+   "parsed": {
+    "port": "GigabitEthernet0/0/11",
+    "link_type": "trunk",
+    "access_vlan": null,
+    "allowed_vlans": "177 241 321",
+    "description": null,
+    "admin_shutdown": true
+   },
+   "admin_status_source": "display current-configuration interface <port> 里是否有独立的 ` shutdown` 行"
+  }
+ },
+ "whole_config": {
+  "running_before_reboot": {
+   "source_file": "t7_running_before_reboot.txt",
+   "raw": "!Software Version V200R022C00SPC500\n#\nsysname test\n#\nvlan batch 177 241 321\n#\nundo authentication unified-mode\n#\ntelnet server enable\ntelnet server-source all-interface\n#\nclock timezone BJ add 08:00:00\n#\nradius-server template default\nradius-server template rd1\n radius-server shared-key cipher %^%#Vms\\$\"Ha_9'ndv4-v5^A%i0o!^|g&O+:d-F+JseH%^%#\n radius-server authentication 10.119.0.42 1812 weight 80\n radius-server accounting 10.119.0.42 1813 weight 80\n#\npki realm default\n certificate-check none\n#\naaa\n authentication-scheme abc\n  authentication-mode radius\n authentication-scheme default\n  authentication-mode local\n authentication-scheme radius\n  authentication-mode radius\n authorization-scheme default\n  authorization-mode local\n accounting-scheme default\n  accounting-mode none\n local-aaa-user password policy administrator\n  password history record number 0\n  password expire 0\n domain changqu\n  authentication-scheme abc\n  accounting-scheme default\n  radius-server rd1\n domain default\n  authentication-scheme radius\n  accounting-scheme default\n  radius-server default\n domain default_admin\n  authentication-scheme default\n  accounting-scheme default\n local-user admin password irreversible-cipher $1c$~kCyBv%[V,$UKmt,2mdz7N,HENA$WOMf<\\bNi!t_!r07(Nrg!A'$\n local-user admin privilege level 3\n local-user admin service-type telnet terminal ssh http\n#\ninterface Vlanif241\n ip address 192.127.241.27 255.255.255.0\n#\ninterface MEth0/0/1\n shutdown\n ip address 192.168.1.253 255.255.255.0\n#\ninterface GigabitEthernet0/0/1\n port link-type access\n port default vlan 321\n#\ninterface GigabitEthernet0/0/2\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/3\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/4\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/5\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/6\n shutdown\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/7\n shutdown\n#\ninterface GigabitEthernet0/0/8\n shutdown\n#\ninterface GigabitEthernet0/0/9\n shutdown\n#\ninterface GigabitEthernet0/0/10\n shutdown\n#\ninterface GigabitEthernet0/0/11\n shutdown\n#\ninterface GigabitEthernet0/0/12\n shutdown\n#\ninterface GigabitEthernet0/0/13\n shutdown\n#\ninterface GigabitEthernet0/0/14\n shutdown\n#\ninterface GigabitEthernet0/0/15\n shutdown\n#\ninterface GigabitEthernet0/0/16\n shutdown\n#\ninterface GigabitEthernet0/0/17\n shutdown\n#\ninterface GigabitEthernet0/0/18\n shutdown\n#\ninterface GigabitEthernet0/0/19\n shutdown\n#\ninterface GigabitEthernet0/0/20\n shutdown\n#\ninterface GigabitEthernet0/0/21\n shutdown\n#\ninterface GigabitEthernet0/0/22\n shutdown\n#\ninterface GigabitEthernet0/0/23\n shutdown\n#\ninterface GigabitEthernet0/0/24\n shutdown\n#\ninterface GigabitEthernet0/0/25\n shutdown\n#\ninterface GigabitEthernet0/0/26\n shutdown\n#\ninterface GigabitEthernet0/0/27\n shutdown\n#\ninterface GigabitEthernet0/0/28\n shutdown\n#\ninterface GigabitEthernet0/0/29\n shutdown\n#\ninterface GigabitEthernet0/0/30\n shutdown\n#\ninterface GigabitEthernet0/0/31\n shutdown\n#\ninterface GigabitEthernet0/0/32\n shutdown\n#\ninterface GigabitEthernet0/0/33\n shutdown\n#\ninterface GigabitEthernet0/0/34\n shutdown\n#\ninterface GigabitEthernet0/0/35\n shutdown\n#\ninterface GigabitEthernet0/0/36\n shutdown\n#\ninterface GigabitEthernet0/0/37\n shutdown\n#\ninterface GigabitEthernet0/0/38\n shutdown\n#\ninterface GigabitEthernet0/0/39\n shutdown\n#\ninterface GigabitEthernet0/0/40\n shutdown\n#\ninterface GigabitEthernet0/0/41\n shutdown\n#\ninterface GigabitEthernet0/0/42\n shutdown\n#\ninterface GigabitEthernet0/0/43\n shutdown\n#\ninterface GigabitEthernet0/0/44\n shutdown\n#\ninterface GigabitEthernet0/0/45\n shutdown\n#\ninterface GigabitEthernet0/0/46\n shutdown\n#\ninterface GigabitEthernet0/0/47\n description to_91.60_Port22\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 13 81 91\n#\ninterface GigabitEthernet0/0/48\n description uplink-trunk-to-26\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 177 241 321\n#\ninterface XGigabitEthernet0/0/1\n shutdown\n#\ninterface XGigabitEthernet0/0/2\n shutdown\n#\ninterface XGigabitEthernet0/0/3\n shutdown\n#\ninterface XGigabitEthernet0/0/4\n shutdown\n#\ninterface NULL0\n#\nundo icmp name timestamp-request receive\n#\nip route-static 0.0.0.0 0.0.0.0 10.119.91.126\nip route-static 0.0.0.0 0.0.0.0 192.127.241.254\n#\nsnmp-agent\nsnmp-agent local-engineid 8000DDED033CC786D87450\nsnmp-agent sys-info version v3\nsnmp-agent group v3 nms01 privacy read-view HWview\nsnmp-agent mib-view included HWview internet\nsnmp-agent mib-view included HWview lldpRemEntry\nsnmp-agent usm-user v3 u1\nsnmp-agent usm-user v3 u1 group nms01\nsnmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#\nsnmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#\nsnmp-agent protocol source-status all-interface\nundo snmp-agent protocol source-status ipv6 all-interface\n#\nstelnet server enable\nssh user admin\nssh user admin authentication-type password\nssh user admin service-type all\nssh server-source all-interface\nssh server cipher aes256_ctr aes128_ctr\nssh server hmac sha2_256\nssh server key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh client cipher aes256_ctr aes128_ctr\nssh client hmac sha2_256\nssh client key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh server dh-exchange min-len 2048\nssh server publickey rsa_sha2_512 rsa_sha2_256\n#\nuser-interface con 0\n authentication-mode aaa\nuser-interface vty 0 4\n acl 2000 inbound\n authentication-mode aaa\n user privilege level 3\n idle-timeout 3 0\n protocol inbound all\nuser-interface vty 16 20\n#\nops\n#\nremote-unit\n#\nreturn"
+  },
+  "running_after_reboot": {
+   "source_file": "t7_running_after_reboot.txt",
+   "raw": "!Software Version V200R022C00SPC500\n#\nsysname test\n#\nvlan batch 177 241 321\n#\nundo authentication unified-mode\n#\ntelnet server enable\ntelnet server-source all-interface\n#\nclock timezone BJ add 08:00:00\n#\nradius-server template default\nradius-server template rd1\n radius-server shared-key cipher %^%#Vms\\$\"Ha_9'ndv4-v5^A%i0o!^|g&O+:d-F+JseH%^%#\n radius-server authentication 10.119.0.42 1812 weight 80\n radius-server accounting 10.119.0.42 1813 weight 80\n#\npki realm default\n certificate-check none\n#\naaa\n authentication-scheme abc\n  authentication-mode radius\n authentication-scheme default\n  authentication-mode local\n authentication-scheme radius\n  authentication-mode radius\n authorization-scheme default\n  authorization-mode local\n accounting-scheme default\n  accounting-mode none\n local-aaa-user password policy administrator\n  password history record number 0\n  password expire 0\n domain changqu\n  authentication-scheme abc\n  accounting-scheme default\n  radius-server rd1\n domain default\n  authentication-scheme radius\n  accounting-scheme default\n  radius-server default\n domain default_admin\n  authentication-scheme default\n  accounting-scheme default\n local-user admin password irreversible-cipher $1c$~kCyBv%[V,$UKmt,2mdz7N,HENA$WOMf<\\bNi!t_!r07(Nrg!A'$\n local-user admin privilege level 3\n local-user admin service-type telnet terminal ssh http\n#\ninterface Vlanif241\n ip address 192.127.241.27 255.255.255.0\n#\ninterface MEth0/0/1\n shutdown\n ip address 192.168.1.253 255.255.255.0\n#\ninterface GigabitEthernet0/0/1\n port link-type access\n port default vlan 321\n#\ninterface GigabitEthernet0/0/2\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/3\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/4\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/5\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/6\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/7\n shutdown\n#\ninterface GigabitEthernet0/0/8\n shutdown\n#\ninterface GigabitEthernet0/0/9\n shutdown\n#\ninterface GigabitEthernet0/0/10\n shutdown\n#\ninterface GigabitEthernet0/0/11\n shutdown\n#\ninterface GigabitEthernet0/0/12\n shutdown\n#\ninterface GigabitEthernet0/0/13\n shutdown\n#\ninterface GigabitEthernet0/0/14\n shutdown\n#\ninterface GigabitEthernet0/0/15\n shutdown\n#\ninterface GigabitEthernet0/0/16\n shutdown\n#\ninterface GigabitEthernet0/0/17\n shutdown\n#\ninterface GigabitEthernet0/0/18\n shutdown\n#\ninterface GigabitEthernet0/0/19\n shutdown\n#\ninterface GigabitEthernet0/0/20\n shutdown\n#\ninterface GigabitEthernet0/0/21\n shutdown\n#\ninterface GigabitEthernet0/0/22\n shutdown\n#\ninterface GigabitEthernet0/0/23\n shutdown\n#\ninterface GigabitEthernet0/0/24\n shutdown\n#\ninterface GigabitEthernet0/0/25\n shutdown\n#\ninterface GigabitEthernet0/0/26\n shutdown\n#\ninterface GigabitEthernet0/0/27\n shutdown\n#\ninterface GigabitEthernet0/0/28\n shutdown\n#\ninterface GigabitEthernet0/0/29\n shutdown\n#\ninterface GigabitEthernet0/0/30\n shutdown\n#\ninterface GigabitEthernet0/0/31\n shutdown\n#\ninterface GigabitEthernet0/0/32\n shutdown\n#\ninterface GigabitEthernet0/0/33\n shutdown\n#\ninterface GigabitEthernet0/0/34\n shutdown\n#\ninterface GigabitEthernet0/0/35\n shutdown\n#\ninterface GigabitEthernet0/0/36\n shutdown\n#\ninterface GigabitEthernet0/0/37\n shutdown\n#\ninterface GigabitEthernet0/0/38\n shutdown\n#\ninterface GigabitEthernet0/0/39\n shutdown\n#\ninterface GigabitEthernet0/0/40\n shutdown\n#\ninterface GigabitEthernet0/0/41\n shutdown\n#\ninterface GigabitEthernet0/0/42\n shutdown\n#\ninterface GigabitEthernet0/0/43\n shutdown\n#\ninterface GigabitEthernet0/0/44\n shutdown\n#\ninterface GigabitEthernet0/0/45\n shutdown\n#\ninterface GigabitEthernet0/0/46\n shutdown\n#\ninterface GigabitEthernet0/0/47\n description to_91.60_Port22\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 13 81 91\n#\ninterface GigabitEthernet0/0/48\n description uplink-trunk-to-26\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 177 241 321\n#\ninterface XGigabitEthernet0/0/1\n shutdown\n#\ninterface XGigabitEthernet0/0/2\n shutdown\n#\ninterface XGigabitEthernet0/0/3\n shutdown\n#\ninterface XGigabitEthernet0/0/4\n shutdown\n#\ninterface NULL0\n#\nundo icmp name timestamp-request receive\n#\nip route-static 0.0.0.0 0.0.0.0 10.119.91.126\nip route-static 0.0.0.0 0.0.0.0 192.127.241.254\n#\nsnmp-agent\nsnmp-agent local-engineid 8000DDED033CC786D87450\nsnmp-agent sys-info version v3\nsnmp-agent group v3 nms01 privacy read-view HWview\nsnmp-agent mib-view included HWview internet\nsnmp-agent mib-view included HWview lldpRemEntry\nsnmp-agent usm-user v3 u1\nsnmp-agent usm-user v3 u1 group nms01\nsnmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#\nsnmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#\nsnmp-agent protocol source-status all-interface\nundo snmp-agent protocol source-status ipv6 all-interface\n#\nstelnet server enable\nssh user admin\nssh user admin authentication-type password\nssh user admin service-type all\nssh server-source all-interface\nssh server cipher aes256_ctr aes128_ctr\nssh server hmac sha2_256\nssh server key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh client cipher aes256_ctr aes128_ctr\nssh client hmac sha2_256\nssh client key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh server dh-exchange min-len 2048\nssh server publickey rsa_sha2_512 rsa_sha2_256\n#\nuser-interface con 0\n authentication-mode aaa\nuser-interface vty 0 4\n acl 2000 inbound\n authentication-mode aaa\n user privilege level 3\n idle-timeout 3 0\n protocol inbound all\nuser-interface vty 16 20\n#\nops\n#\nremote-unit\n#\nreturn"
+  },
+  "saved_before_reboot": {
+   "source_file": "t7_saved_before_reboot.txt",
+   "raw": "!Software Version V200R022C00SPC500\n#\nsysname test\n#\nvlan batch 177 241 321\n#\nundo authentication unified-mode\n#\ntelnet server enable\ntelnet server-source all-interface\n#\nclock timezone BJ add 08:00:00\n#\nradius-server template default\nradius-server template rd1\n radius-server shared-key cipher %^%#Vms\\$\"Ha_9'ndv4-v5^A%i0o!^|g&O+:d-F+JseH%^%#\n radius-server authentication 10.119.0.42 1812 weight 80\n radius-server accounting 10.119.0.42 1813 weight 80\n#\npki realm default\n certificate-check none\n#\naaa\n authentication-scheme abc\n  authentication-mode radius\n authentication-scheme default\n  authentication-mode local\n authentication-scheme radius\n  authentication-mode radius\n authorization-scheme default\n  authorization-mode local\n accounting-scheme default\n  accounting-mode none\n local-aaa-user password policy administrator\n  password history record number 0\n  password expire 0\n domain changqu\n  authentication-scheme abc\n  accounting-scheme default\n  radius-server rd1\n domain default\n  authentication-scheme radius\n  accounting-scheme default\n  radius-server default\n domain default_admin\n  authentication-scheme default\n  accounting-scheme default\n local-user admin password irreversible-cipher $1c$~kCyBv%[V,$UKmt,2mdz7N,HENA$WOMf<\\bNi!t_!r07(Nrg!A'$\n local-user admin privilege level 3\n local-user admin service-type telnet terminal ssh http\n#\ninterface Vlanif241\n ip address 192.127.241.27 255.255.255.0\n#\ninterface MEth0/0/1\n shutdown\n ip address 192.168.1.253 255.255.255.0\n#\ninterface GigabitEthernet0/0/1\n port link-type access\n port default vlan 321\n#\ninterface GigabitEthernet0/0/2\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/3\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/4\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/5\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/6\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/7\n shutdown\n#\ninterface GigabitEthernet0/0/8\n shutdown\n#\ninterface GigabitEthernet0/0/9\n shutdown\n#\ninterface GigabitEthernet0/0/10\n shutdown\n#\ninterface GigabitEthernet0/0/11\n shutdown\n#\ninterface GigabitEthernet0/0/12\n shutdown\n#\ninterface GigabitEthernet0/0/13\n shutdown\n#\ninterface GigabitEthernet0/0/14\n shutdown\n#\ninterface GigabitEthernet0/0/15\n shutdown\n#\ninterface GigabitEthernet0/0/16\n shutdown\n#\ninterface GigabitEthernet0/0/17\n shutdown\n#\ninterface GigabitEthernet0/0/18\n shutdown\n#\ninterface GigabitEthernet0/0/19\n shutdown\n#\ninterface GigabitEthernet0/0/20\n shutdown\n#\ninterface GigabitEthernet0/0/21\n shutdown\n#\ninterface GigabitEthernet0/0/22\n shutdown\n#\ninterface GigabitEthernet0/0/23\n shutdown\n#\ninterface GigabitEthernet0/0/24\n shutdown\n#\ninterface GigabitEthernet0/0/25\n shutdown\n#\ninterface GigabitEthernet0/0/26\n shutdown\n#\ninterface GigabitEthernet0/0/27\n shutdown\n#\ninterface GigabitEthernet0/0/28\n shutdown\n#\ninterface GigabitEthernet0/0/29\n shutdown\n#\ninterface GigabitEthernet0/0/30\n shutdown\n#\ninterface GigabitEthernet0/0/31\n shutdown\n#\ninterface GigabitEthernet0/0/32\n shutdown\n#\ninterface GigabitEthernet0/0/33\n shutdown\n#\ninterface GigabitEthernet0/0/34\n shutdown\n#\ninterface GigabitEthernet0/0/35\n shutdown\n#\ninterface GigabitEthernet0/0/36\n shutdown\n#\ninterface GigabitEthernet0/0/37\n shutdown\n#\ninterface GigabitEthernet0/0/38\n shutdown\n#\ninterface GigabitEthernet0/0/39\n shutdown\n#\ninterface GigabitEthernet0/0/40\n shutdown\n#\ninterface GigabitEthernet0/0/41\n shutdown\n#\ninterface GigabitEthernet0/0/42\n shutdown\n#\ninterface GigabitEthernet0/0/43\n shutdown\n#\ninterface GigabitEthernet0/0/44\n shutdown\n#\ninterface GigabitEthernet0/0/45\n shutdown\n#\ninterface GigabitEthernet0/0/46\n shutdown\n#\ninterface GigabitEthernet0/0/47\n description to_91.60_Port22\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 13 81 91\n#\ninterface GigabitEthernet0/0/48\n description uplink-trunk-to-26\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 177 241 321\n#\ninterface GigabitEthernet1/0/1\n#\ninterface GigabitEthernet1/0/2\n#\ninterface GigabitEthernet1/0/3\n#\ninterface GigabitEthernet1/0/4\n#\ninterface GigabitEthernet1/0/5\n#\ninterface GigabitEthernet1/0/6\n#\ninterface GigabitEthernet1/0/7\n#\ninterface GigabitEthernet1/0/8\n#\ninterface GigabitEthernet1/0/9\n#\ninterface GigabitEthernet1/0/10\n#\ninterface GigabitEthernet1/0/11\n#\ninterface GigabitEthernet1/0/12\n#\ninterface GigabitEthernet1/0/13\n#\ninterface GigabitEthernet1/0/14\n#\ninterface GigabitEthernet1/0/15\n#\ninterface GigabitEthernet1/0/16\n#\ninterface GigabitEthernet1/0/17\n#\ninterface GigabitEthernet1/0/18\n#\ninterface GigabitEthernet1/0/19\n#\ninterface GigabitEthernet1/0/20\n#\ninterface GigabitEthernet1/0/21\n#\ninterface GigabitEthernet1/0/22\n#\ninterface GigabitEthernet1/0/23\n#\ninterface GigabitEthernet1/0/24\n#\ninterface GigabitEthernet1/0/25\n#\ninterface GigabitEthernet1/0/26\n#\ninterface GigabitEthernet1/0/27\n#\ninterface GigabitEthernet1/0/28\n#\ninterface GigabitEthernet1/0/29\n#\ninterface GigabitEthernet1/0/30\n#\ninterface GigabitEthernet1/0/31\n#\ninterface GigabitEthernet1/0/32\n#\ninterface GigabitEthernet1/0/33\n#\ninterface GigabitEthernet1/0/34\n#\ninterface GigabitEthernet1/0/35\n#\ninterface GigabitEthernet1/0/36\n#\ninterface GigabitEthernet1/0/37\n#\ninterface GigabitEthernet1/0/38\n#\ninterface GigabitEthernet1/0/39\n#\ninterface GigabitEthernet1/0/40\n#\ninterface GigabitEthernet1/0/41\n#\ninterface GigabitEthernet1/0/42\n#\ninterface GigabitEthernet1/0/43\n#\ninterface GigabitEthernet1/0/44\n#\ninterface GigabitEthernet1/0/45\n#\ninterface GigabitEthernet1/0/46\n#\ninterface GigabitEthernet1/0/47\n#\ninterface GigabitEthernet1/0/48\n#\ninterface XGigabitEthernet0/0/1\n shutdown\n#\ninterface XGigabitEthernet0/0/2\n shutdown\n#\ninterface XGigabitEthernet0/0/3\n shutdown\n#\ninterface XGigabitEthernet0/0/4\n shutdown\n#\ninterface XGigabitEthernet1/0/1\n#\ninterface XGigabitEthernet1/0/2\n#\ninterface XGigabitEthernet1/0/3\n#\ninterface XGigabitEthernet1/0/4\n#\ninterface NULL0\n#\nundo icmp name timestamp-request receive\n#\nip route-static 0.0.0.0 0.0.0.0 10.119.91.126\nip route-static 0.0.0.0 0.0.0.0 192.127.241.254\n#\nsnmp-agent\nsnmp-agent local-engineid 8000DDED033CC786D87450\nsnmp-agent sys-info version v3\nsnmp-agent group v3 nms01 privacy read-view HWview\nsnmp-agent mib-view included HWview internet\nsnmp-agent mib-view included HWview lldpRemEntry\nsnmp-agent usm-user v3 u1\nsnmp-agent usm-user v3 u1 group nms01\nsnmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#\nsnmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#\nsnmp-agent protocol source-status all-interface\nundo snmp-agent protocol source-status ipv6 all-interface\n#\nstelnet server enable\nssh user admin\nssh user admin authentication-type password\nssh user admin service-type all\nssh server-source all-interface\nssh server cipher aes256_ctr aes128_ctr\nssh server hmac sha2_256\nssh server key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh client cipher aes256_ctr aes128_ctr\nssh client hmac sha2_256\nssh client key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh server dh-exchange min-len 2048\nssh server publickey rsa_sha2_512 rsa_sha2_256\n#\nuser-interface con 0\n authentication-mode aaa\nuser-interface vty 0 4\n acl 2000 inbound\n authentication-mode aaa\n user privilege level 3\n idle-timeout 3 0\n protocol inbound all\nuser-interface vty 16 20\n#\nops\n#\nremote-unit\n#\nreturn "
+  },
+  "running_with_shutdown": {
+   "source_file": "t2_running_with_shutdown.txt",
+   "raw": "!Software Version V200R022C00SPC500\n#\nsysname test\n#\nvlan batch 177 241 321\n#\nundo authentication unified-mode\n#\ntelnet server enable\ntelnet server-source all-interface\n#\nclock timezone BJ add 08:00:00\n#\nradius-server template default\nradius-server template rd1\n radius-server shared-key cipher %^%#Vms\\$\"Ha_9'ndv4-v5^A%i0o!^|g&O+:d-F+JseH%^%#\n radius-server authentication 10.119.0.42 1812 weight 80\n radius-server accounting 10.119.0.42 1813 weight 80\n#\npki realm default\n certificate-check none\n#\naaa\n authentication-scheme abc\n  authentication-mode radius\n authentication-scheme default\n  authentication-mode local\n authentication-scheme radius\n  authentication-mode radius\n authorization-scheme default\n  authorization-mode local\n accounting-scheme default\n  accounting-mode none\n local-aaa-user password policy administrator\n  password history record number 0\n  password expire 0\n domain changqu\n  authentication-scheme abc\n  accounting-scheme default\n  radius-server rd1\n domain default\n  authentication-scheme radius\n  accounting-scheme default\n  radius-server default\n domain default_admin\n  authentication-scheme default\n  accounting-scheme default\n local-user admin password irreversible-cipher $1c$~kCyBv%[V,$UKmt,2mdz7N,HENA$WOMf<\\bNi!t_!r07(Nrg!A'$\n local-user admin privilege level 3\n local-user admin service-type telnet terminal ssh http\n#\ninterface Vlanif241\n ip address 192.127.241.27 255.255.255.0\n#\ninterface MEth0/0/1\n shutdown\n ip address 192.168.1.253 255.255.255.0\n#\ninterface GigabitEthernet0/0/1\n port link-type access\n port default vlan 321\n#\ninterface GigabitEthernet0/0/2\n shutdown\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/3\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/4\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/5\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/6\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/7\n shutdown\n#\ninterface GigabitEthernet0/0/8\n shutdown\n#\ninterface GigabitEthernet0/0/9\n shutdown\n#\ninterface GigabitEthernet0/0/10\n shutdown\n#\ninterface GigabitEthernet0/0/11\n shutdown\n#\ninterface GigabitEthernet0/0/12\n shutdown\n#\ninterface GigabitEthernet0/0/13\n shutdown\n#\ninterface GigabitEthernet0/0/14\n shutdown\n#\ninterface GigabitEthernet0/0/15\n shutdown\n#\ninterface GigabitEthernet0/0/16\n shutdown\n#\ninterface GigabitEthernet0/0/17\n shutdown\n#\ninterface GigabitEthernet0/0/18\n shutdown\n#\ninterface GigabitEthernet0/0/19\n shutdown\n#\ninterface GigabitEthernet0/0/20\n shutdown\n#\ninterface GigabitEthernet0/0/21\n shutdown\n#\ninterface GigabitEthernet0/0/22\n shutdown\n#\ninterface GigabitEthernet0/0/23\n shutdown\n#\ninterface GigabitEthernet0/0/24\n shutdown\n#\ninterface GigabitEthernet0/0/25\n shutdown\n#\ninterface GigabitEthernet0/0/26\n shutdown\n#\ninterface GigabitEthernet0/0/27\n shutdown\n#\ninterface GigabitEthernet0/0/28\n shutdown\n#\ninterface GigabitEthernet0/0/29\n shutdown\n#\ninterface GigabitEthernet0/0/30\n shutdown\n#\ninterface GigabitEthernet0/0/31\n shutdown\n#\ninterface GigabitEthernet0/0/32\n shutdown\n#\ninterface GigabitEthernet0/0/33\n shutdown\n#\ninterface GigabitEthernet0/0/34\n shutdown\n#\ninterface GigabitEthernet0/0/35\n shutdown\n#\ninterface GigabitEthernet0/0/36\n shutdown\n#\ninterface GigabitEthernet0/0/37\n shutdown\n#\ninterface GigabitEthernet0/0/38\n shutdown\n#\ninterface GigabitEthernet0/0/39\n shutdown\n#\ninterface GigabitEthernet0/0/40\n shutdown\n#\ninterface GigabitEthernet0/0/41\n shutdown\n#\ninterface GigabitEthernet0/0/42\n shutdown\n#\ninterface GigabitEthernet0/0/43\n shutdown\n#\ninterface GigabitEthernet0/0/44\n shutdown\n#\ninterface GigabitEthernet0/0/45\n shutdown\n#\ninterface GigabitEthernet0/0/46\n shutdown\n#\ninterface GigabitEthernet0/0/47\n description to_91.60_Port22\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 13 81 91\n#\ninterface GigabitEthernet0/0/48\n description uplink-trunk-to-26\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 177 241 321\n#\ninterface XGigabitEthernet0/0/1\n shutdown\n#\ninterface XGigabitEthernet0/0/2\n shutdown\n#\ninterface XGigabitEthernet0/0/3\n shutdown\n#\ninterface XGigabitEthernet0/0/4\n shutdown\n#\ninterface NULL0\n#\nundo icmp name timestamp-request receive\n#\nip route-static 0.0.0.0 0.0.0.0 10.119.91.126\nip route-static 0.0.0.0 0.0.0.0 192.127.241.254\n#\nsnmp-agent\nsnmp-agent local-engineid 8000DDED033CC786D87450\nsnmp-agent sys-info version v3\nsnmp-agent group v3 nms01 privacy read-view HWview\nsnmp-agent mib-view included HWview internet\nsnmp-agent mib-view included HWview lldpRemEntry\nsnmp-agent usm-user v3 u1\nsnmp-agent usm-user v3 u1 group nms01\nsnmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#\nsnmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#\nsnmp-agent protocol source-status all-interface\nundo snmp-agent protocol source-status ipv6 all-interface\n#\nstelnet server enable\nssh user admin\nssh user admin authentication-type password\nssh user admin service-type all\nssh server-source all-interface\nssh server cipher aes256_ctr aes128_ctr\nssh server hmac sha2_256\nssh server key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh client cipher aes256_ctr aes128_ctr\nssh client hmac sha2_256\nssh client key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh server dh-exchange min-len 2048\nssh server publickey rsa_sha2_512 rsa_sha2_256\n#\nuser-interface con 0\n authentication-mode aaa\nuser-interface vty 0 4\n acl 2000 inbound\n authentication-mode aaa\n user privilege level 3\n idle-timeout 3 0\n protocol inbound all\nuser-interface vty 16 20\n#\nops\n#\nremote-unit\n#\nreturn"
+  },
+  "saved_with_shutdown": {
+   "source_file": "t2_saved.txt",
+   "raw": "!Software Version V200R022C00SPC500\n#\nsysname test\n#\nvlan batch 177 241 321\n#\nundo authentication unified-mode\n#\ntelnet server enable\ntelnet server-source all-interface\n#\nclock timezone BJ add 08:00:00\n#\nradius-server template default\nradius-server template rd1\n radius-server shared-key cipher %^%#Vms\\$\"Ha_9'ndv4-v5^A%i0o!^|g&O+:d-F+JseH%^%#\n radius-server authentication 10.119.0.42 1812 weight 80\n radius-server accounting 10.119.0.42 1813 weight 80\n#\npki realm default\n certificate-check none\n#\naaa\n authentication-scheme abc\n  authentication-mode radius\n authentication-scheme default\n  authentication-mode local\n authentication-scheme radius\n  authentication-mode radius\n authorization-scheme default\n  authorization-mode local\n accounting-scheme default\n  accounting-mode none\n local-aaa-user password policy administrator\n  password history record number 0\n  password expire 0\n domain changqu\n  authentication-scheme abc\n  accounting-scheme default\n  radius-server rd1\n domain default\n  authentication-scheme radius\n  accounting-scheme default\n  radius-server default\n domain default_admin\n  authentication-scheme default\n  accounting-scheme default\n local-user admin password irreversible-cipher $1c$~kCyBv%[V,$UKmt,2mdz7N,HENA$WOMf<\\bNi!t_!r07(Nrg!A'$\n local-user admin privilege level 3\n local-user admin service-type telnet terminal ssh http\n#\ninterface Vlanif241\n ip address 192.127.241.27 255.255.255.0\n#\ninterface MEth0/0/1\n shutdown\n ip address 192.168.1.253 255.255.255.0\n#\ninterface GigabitEthernet0/0/1\n port link-type access\n port default vlan 321\n#\ninterface GigabitEthernet0/0/2\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/3\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/4\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/5\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/6\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/7\n shutdown\n#\ninterface GigabitEthernet0/0/8\n shutdown\n#\ninterface GigabitEthernet0/0/9\n shutdown\n#\ninterface GigabitEthernet0/0/10\n shutdown\n#\ninterface GigabitEthernet0/0/11\n shutdown\n#\ninterface GigabitEthernet0/0/12\n shutdown\n#\ninterface GigabitEthernet0/0/13\n shutdown\n#\ninterface GigabitEthernet0/0/14\n shutdown\n#\ninterface GigabitEthernet0/0/15\n shutdown\n#\ninterface GigabitEthernet0/0/16\n shutdown\n#\ninterface GigabitEthernet0/0/17\n shutdown\n#\ninterface GigabitEthernet0/0/18\n shutdown\n#\ninterface GigabitEthernet0/0/19\n shutdown\n#\ninterface GigabitEthernet0/0/20\n shutdown\n#\ninterface GigabitEthernet0/0/21\n shutdown\n#\ninterface GigabitEthernet0/0/22\n shutdown\n#\ninterface GigabitEthernet0/0/23\n shutdown\n#\ninterface GigabitEthernet0/0/24\n shutdown\n#\ninterface GigabitEthernet0/0/25\n shutdown\n#\ninterface GigabitEthernet0/0/26\n shutdown\n#\ninterface GigabitEthernet0/0/27\n shutdown\n#\ninterface GigabitEthernet0/0/28\n shutdown\n#\ninterface GigabitEthernet0/0/29\n shutdown\n#\ninterface GigabitEthernet0/0/30\n shutdown\n#\ninterface GigabitEthernet0/0/31\n shutdown\n#\ninterface GigabitEthernet0/0/32\n shutdown\n#\ninterface GigabitEthernet0/0/33\n shutdown\n#\ninterface GigabitEthernet0/0/34\n shutdown\n#\ninterface GigabitEthernet0/0/35\n shutdown\n#\ninterface GigabitEthernet0/0/36\n shutdown\n#\ninterface GigabitEthernet0/0/37\n shutdown\n#\ninterface GigabitEthernet0/0/38\n shutdown\n#\ninterface GigabitEthernet0/0/39\n shutdown\n#\ninterface GigabitEthernet0/0/40\n shutdown\n#\ninterface GigabitEthernet0/0/41\n shutdown\n#\ninterface GigabitEthernet0/0/42\n shutdown\n#\ninterface GigabitEthernet0/0/43\n shutdown\n#\ninterface GigabitEthernet0/0/44\n shutdown\n#\ninterface GigabitEthernet0/0/45\n shutdown\n#\ninterface GigabitEthernet0/0/46\n shutdown\n#\ninterface GigabitEthernet0/0/47\n description to_91.60_Port22\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 13 81 91\n#\ninterface GigabitEthernet0/0/48\n description uplink-trunk-to-26\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 177 241 321\n#\ninterface GigabitEthernet1/0/1\n#\ninterface GigabitEthernet1/0/2\n#\ninterface GigabitEthernet1/0/3\n#\ninterface GigabitEthernet1/0/4\n#\ninterface GigabitEthernet1/0/5\n#\ninterface GigabitEthernet1/0/6\n#\ninterface GigabitEthernet1/0/7\n#\ninterface GigabitEthernet1/0/8\n#\ninterface GigabitEthernet1/0/9\n#\ninterface GigabitEthernet1/0/10\n#\ninterface GigabitEthernet1/0/11\n#\ninterface GigabitEthernet1/0/12\n#\ninterface GigabitEthernet1/0/13\n#\ninterface GigabitEthernet1/0/14\n#\ninterface GigabitEthernet1/0/15\n#\ninterface GigabitEthernet1/0/16\n#\ninterface GigabitEthernet1/0/17\n#\ninterface GigabitEthernet1/0/18\n#\ninterface GigabitEthernet1/0/19\n#\ninterface GigabitEthernet1/0/20\n#\ninterface GigabitEthernet1/0/21\n#\ninterface GigabitEthernet1/0/22\n#\ninterface GigabitEthernet1/0/23\n#\ninterface GigabitEthernet1/0/24\n#\ninterface GigabitEthernet1/0/25\n#\ninterface GigabitEthernet1/0/26\n#\ninterface GigabitEthernet1/0/27\n#\ninterface GigabitEthernet1/0/28\n#\ninterface GigabitEthernet1/0/29\n#\ninterface GigabitEthernet1/0/30\n#\ninterface GigabitEthernet1/0/31\n#\ninterface GigabitEthernet1/0/32\n#\ninterface GigabitEthernet1/0/33\n#\ninterface GigabitEthernet1/0/34\n#\ninterface GigabitEthernet1/0/35\n#\ninterface GigabitEthernet1/0/36\n#\ninterface GigabitEthernet1/0/37\n#\ninterface GigabitEthernet1/0/38\n#\ninterface GigabitEthernet1/0/39\n#\ninterface GigabitEthernet1/0/40\n#\ninterface GigabitEthernet1/0/41\n#\ninterface GigabitEthernet1/0/42\n#\ninterface GigabitEthernet1/0/43\n#\ninterface GigabitEthernet1/0/44\n#\ninterface GigabitEthernet1/0/45\n#\ninterface GigabitEthernet1/0/46\n#\ninterface GigabitEthernet1/0/47\n#\ninterface GigabitEthernet1/0/48\n#\ninterface XGigabitEthernet0/0/1\n shutdown\n#\ninterface XGigabitEthernet0/0/2\n shutdown\n#\ninterface XGigabitEthernet0/0/3\n shutdown\n#\ninterface XGigabitEthernet0/0/4\n shutdown\n#\ninterface XGigabitEthernet1/0/1\n#\ninterface XGigabitEthernet1/0/2\n#\ninterface XGigabitEthernet1/0/3\n#\ninterface XGigabitEthernet1/0/4\n#\ninterface NULL0\n#\nundo icmp name timestamp-request receive\n#\nip route-static 0.0.0.0 0.0.0.0 10.119.91.126\nip route-static 0.0.0.0 0.0.0.0 192.127.241.254\n#\nsnmp-agent\nsnmp-agent local-engineid 8000DDED033CC786D87450\nsnmp-agent sys-info version v3\nsnmp-agent group v3 nms01 privacy read-view HWview\nsnmp-agent mib-view included HWview internet\nsnmp-agent mib-view included HWview lldpRemEntry\nsnmp-agent usm-user v3 u1\nsnmp-agent usm-user v3 u1 group nms01\nsnmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#\nsnmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#\nsnmp-agent protocol source-status all-interface\nundo snmp-agent protocol source-status ipv6 all-interface\n#\nstelnet server enable\nssh user admin\nssh user admin authentication-type password\nssh user admin service-type all\nssh server-source all-interface\nssh server cipher aes256_ctr aes128_ctr\nssh server hmac sha2_256\nssh server key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh client cipher aes256_ctr aes128_ctr\nssh client hmac sha2_256\nssh client key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh server dh-exchange min-len 2048\nssh server publickey rsa_sha2_512 rsa_sha2_256\n#\nuser-interface con 0\n authentication-mode aaa\nuser-interface vty 0 4\n acl 2000 inbound\n authentication-mode aaa\n user privilege level 3\n idle-timeout 3 0\n protocol inbound all\nuser-interface vty 16 20\n#\nops\n#\nremote-unit\n#\nreturn "
+  },
+  "trunk_append_echo": {
+   "source_file": "t4_trunk_append.txt",
+   "raw": "interface GigabitEthernet0/0/10\n shutdown\n port link-type trunk\n port trunk allow-pass vlan 177 241 321"
+  },
+  "reboot_transcript": {
+   "source_file": "step7e_reboot_transcript.txt",
+   "raw": "reboot\nInfo: The system is now comparing the configuration, please wait..\nWarning: The configuration has been modified, and it will be saved to the next startup saved-configuration file flash:/vrpcfg.zip. Continue? [Y/N]:\n---\nN\nInfo: If want to reboot with saving diagnostic information, input 'N' and then execute 'reboot save diagnostic-information'.\nSystem will reboot! Continue?[Y/N]:\n---\nY\nComparing the firmware versions\nThe latest firmware version is in use.\nInfo: System is rebooting, please wait..."
+  },
+  "baseline_running": {
+   "source_file": "baseline_running_config.txt",
+   "raw": "!Software Version V200R022C00SPC500\n#\nsysname test\n#\nvlan batch 177 241 321\n#\nundo authentication unified-mode\n#\ntelnet server enable\ntelnet server-source all-interface\n#\nclock timezone BJ add 08:00:00\n#\nradius-server template default\nradius-server template rd1\n radius-server shared-key cipher %^%#Vms\\$\"Ha_9'ndv4-v5^A%i0o!^|g&O+:d-F+JseH%^%#\n radius-server authentication 10.119.0.42 1812 weight 80\n radius-server accounting 10.119.0.42 1813 weight 80\n#\npki realm default\n certificate-check none\n#\naaa\n authentication-scheme abc\n  authentication-mode radius\n authentication-scheme default\n  authentication-mode local\n authentication-scheme radius\n  authentication-mode radius\n authorization-scheme default\n  authorization-mode local\n accounting-scheme default\n  accounting-mode none\n local-aaa-user password policy administrator\n  password history record number 0\n  password expire 0\n domain changqu\n  authentication-scheme abc\n  accounting-scheme default\n  radius-server rd1\n domain default\n  authentication-scheme radius\n  accounting-scheme default\n  radius-server default\n domain default_admin\n  authentication-scheme default\n  accounting-scheme default\n local-user admin password irreversible-cipher $1c$~kCyBv%[V,$UKmt,2mdz7N,HENA$WOMf<\\bNi!t_!r07(Nrg!A'$\n local-user admin privilege level 3\n local-user admin service-type telnet terminal ssh http\n#\ninterface Vlanif241\n ip address 192.127.241.27 255.255.255.0\n#\ninterface MEth0/0/1\n shutdown\n ip address 192.168.1.253 255.255.255.0\n#\ninterface GigabitEthernet0/0/1\n port link-type access\n port default vlan 321\n#\ninterface GigabitEthernet0/0/2\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/3\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/4\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/5\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/6\n port link-type access\n port default vlan 13\n#\ninterface GigabitEthernet0/0/7\n shutdown\n#\ninterface GigabitEthernet0/0/8\n shutdown\n#\ninterface GigabitEthernet0/0/9\n shutdown\n#\ninterface GigabitEthernet0/0/10\n shutdown\n#\ninterface GigabitEthernet0/0/11\n shutdown\n#\ninterface GigabitEthernet0/0/12\n shutdown\n#\ninterface GigabitEthernet0/0/13\n shutdown\n#\ninterface GigabitEthernet0/0/14\n shutdown\n#\ninterface GigabitEthernet0/0/15\n shutdown\n#\ninterface GigabitEthernet0/0/16\n shutdown\n#\ninterface GigabitEthernet0/0/17\n shutdown\n#\ninterface GigabitEthernet0/0/18\n shutdown\n#\ninterface GigabitEthernet0/0/19\n shutdown\n#\ninterface GigabitEthernet0/0/20\n shutdown\n#\ninterface GigabitEthernet0/0/21\n shutdown\n#\ninterface GigabitEthernet0/0/22\n shutdown\n#\ninterface GigabitEthernet0/0/23\n shutdown\n#\ninterface GigabitEthernet0/0/24\n shutdown\n#\ninterface GigabitEthernet0/0/25\n shutdown\n#\ninterface GigabitEthernet0/0/26\n shutdown\n#\ninterface GigabitEthernet0/0/27\n shutdown\n#\ninterface GigabitEthernet0/0/28\n shutdown\n#\ninterface GigabitEthernet0/0/29\n shutdown\n#\ninterface GigabitEthernet0/0/30\n shutdown\n#\ninterface GigabitEthernet0/0/31\n shutdown\n#\ninterface GigabitEthernet0/0/32\n shutdown\n#\ninterface GigabitEthernet0/0/33\n shutdown\n#\ninterface GigabitEthernet0/0/34\n shutdown\n#\ninterface GigabitEthernet0/0/35\n shutdown\n#\ninterface GigabitEthernet0/0/36\n shutdown\n#\ninterface GigabitEthernet0/0/37\n shutdown\n#\ninterface GigabitEthernet0/0/38\n shutdown\n#\ninterface GigabitEthernet0/0/39\n shutdown\n#\ninterface GigabitEthernet0/0/40\n shutdown\n#\ninterface GigabitEthernet0/0/41\n shutdown\n#\ninterface GigabitEthernet0/0/42\n shutdown\n#\ninterface GigabitEthernet0/0/43\n shutdown\n#\ninterface GigabitEthernet0/0/44\n shutdown\n#\ninterface GigabitEthernet0/0/45\n shutdown\n#\ninterface GigabitEthernet0/0/46\n shutdown\n#\ninterface GigabitEthernet0/0/47\n description to_91.60_Port22\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 13 81 91\n#\ninterface GigabitEthernet0/0/48\n description uplink-trunk-to-26\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 177 241 321\n#\ninterface XGigabitEthernet0/0/1\n shutdown\n#\ninterface XGigabitEthernet0/0/2\n shutdown\n#\ninterface XGigabitEthernet0/0/3\n shutdown\n#\ninterface XGigabitEthernet0/0/4\n shutdown\n#\ninterface NULL0\n#\nundo icmp name timestamp-request receive\n#\nip route-static 0.0.0.0 0.0.0.0 10.119.91.126\nip route-static 0.0.0.0 0.0.0.0 192.127.241.254\n#\nsnmp-agent\nsnmp-agent local-engineid 8000DDED033CC786D87450\nsnmp-agent sys-info version v3\nsnmp-agent group v3 nms01 privacy read-view HWview\nsnmp-agent mib-view included HWview internet\nsnmp-agent mib-view included HWview lldpRemEntry\nsnmp-agent usm-user v3 u1\nsnmp-agent usm-user v3 u1 group nms01\nsnmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1>#gGIy\\x0Wz|r)dK@LF8v@n9)LY{Qax3n%NSkY)%^%#\nsnmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#Yql(>mKN769I0#Z>{TrRwM1k'$FwC%W0'/0pd_.7%^%#\nsnmp-agent protocol source-status all-interface\nundo snmp-agent protocol source-status ipv6 all-interface\n#\nstelnet server enable\nssh user admin\nssh user admin authentication-type password\nssh user admin service-type all\nssh server-source all-interface\nssh server cipher aes256_ctr aes128_ctr\nssh server hmac sha2_256\nssh server key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh client cipher aes256_ctr aes128_ctr\nssh client hmac sha2_256\nssh client key-exchange dh_group16_sha512 dh_group15_sha512 dh_group14_sha256 dh_group_exchange_sha256\nssh server dh-exchange min-len 2048\nssh server publickey rsa_sha2_512 rsa_sha2_256\n#\nuser-interface con 0\n authentication-mode aaa\nuser-interface vty 0 4\n acl 2000 inbound\n authentication-mode aaa\n user privilege level 3\n idle-timeout 3 0\n protocol inbound all\nuser-interface vty 16 20\n#\nops\n#\nremote-unit\n#\nreturn"
+  }
+ }
+}

@@ -1,0 +1,36 @@
+﻿sysname 核对通过：sysname test
+操作前 sha256 3963c5541a304e6a…
+
+sys-info version 联动前：
+snmp-agent sys-info version v3
+
+下发：
+  snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1 v3 privacy
+system-view
+Enter system view, return user view with Ctrl+Z.
+[test]snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1 v3 privacy
+[test]return
+<test>
+
+读回 display snmp-agent target-host：
+Target-host NO. 1
+-----------------------------------------------------------
+  IP-address    : 192.127.32.20
+  Domain        : -
+  Source interface : -
+  VPN instance  : -
+  Security name : u1
+  Port          : 162
+  Type          : inform
+  Version       : v3
+  Level         : Privacy
+  NMS type      : NMS
+  With ext-vb   : No
+-----------------------------------------------------------
+
+sys-info version 联动后：
+snmp-agent sys-info version v3
+
+操作后 sha256 540a66071ef2b0e4…  （变了是预期的：多了一行 target-host）
+
+-> target-host-apply-20261016-135815.json

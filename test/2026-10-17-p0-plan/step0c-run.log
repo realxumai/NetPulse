@@ -1,0 +1,125 @@
+﻿==============================================================================
+① trap 特征全集（本地读 0a 落下的 trap_all.txt，不再连设备）
+==============================================================================
+    88 个特征 / 756 条 trap
+
+    ACLE                      ARP                       BFD                       bgp                   
+    BULKSTAT                  CAPWAP                    cfgmgr                    CONFIGURATION         
+    DATASYNC                  dhcp                      DLDP                      EASYOPERATRAP         
+    EFM                       EMDI                      ENTITYEXTTRAP             ENTITYMIB             
+    ENTITYTRAP                EOAM-1AG                  EOAM-Y1731                ERPS                  
+    ERROR-DOWN                etrunk                    FM                        FTP_SERVER            
+    GTL                       HGMP                      HSB-Trap                  HTTP                  
+    IFNET                     IFPDT                     IGMP                      INFO                  
+    IP                        IPCA                      IPSEC                     ipv6                  
+    ISIS                      L2BPTNL                   L2IF                      L2IFPPI               
+    L3MB                      l3vpn                     LACP                      LBDT                  
+    LINE                      LLDPTRAP                  MAD                       MCAST                 
+    MID_AAA                   MID_AM                    MID_EAPOL                 MID_HACA              
+    MID_WEB                   MLD                       MRM                       MSDP                  
+    MSTP                      NTP                       OSPF                      ospfv3                
+    PIM                       pim-std                   PKI                       PM                    
+    POETRAP                   radius                    rip                       rm                    
+    RMON                      RRPP                      RUMNG                     SECURITYTRAP          
+    SNMP                      SPMTRAP                   SRMTRAP                   SSL                   
+    SSPADP                    stack                     SWITHSRVRES               SYSRES                
+    SYSTEM                    TCP                       TRUNK                     USBLOADTRAP           
+    VBST                      VCMP                      VFS                       VRRP                  
+
+==============================================================================
+② 按主题筛：链路 / MAC 表 / LLDP / 接入认证 / 配置变更
+==============================================================================
+    链路 up/down   当前开  27 条
+        [ENTITYEXTTRAP] FMEntityHigStateDownNotify
+        [ENTITYEXTTRAP] FMEntityHigDownResume
+        [ENTITYEXTTRAP] FMEntityHigDown
+        [stack] FMStackLinkUp
+        [stack] FMStackLinkDown
+        [stack] FMPhyStackPortIsDown
+        [stack] FMPhyStackPortIsUp
+        [stack] FMPhyStackPortErrorDown
+        [stack] FMPhyStackPortErrorDownRecover
+        [stack] FMStackPortErrorDown
+        [stack] FMStackPortErrorDownRecovery
+        [stack] FMStackSetUpFailure
+        …… 另有 15 条
+    MAC 表变化      当前开  35 条
+        [ARP] FMEthernetARPSpeedLimitAlarm
+        [ARP] FMEthernetARPIPConflictEvent
+        [VCMP] FMVcmpServerMacConflict
+        [stack] FMStackStackMacChange
+        [L2IFPPI] FMMacLimitOverThresholdAlarm
+        [L2IFPPI] FMRecIllegalMacPktAlarm
+        [L2IFPPI] FMPortVlanSecureMacAlarm
+        [L2IFPPI] FMMacTrapAlarm
+        [L2IFPPI] FMSlotMacUsageRaisingThreshold
+        [L2IFPPI] FMSlotMacUsageFallingThreshold
+        [L2IFPPI] FMMacTrapHashConflictAlarm
+        [L2IFPPI] FMSlotMuxMacUsageAlarm
+        …… 另有 23 条
+    LLDP         当前开   4 条
+        [LLDPTRAP] FMLldpEnabled
+        [LLDPTRAP] FMLldpDisabled
+        [LLDPTRAP] FMLldpLocManIPAddrChange
+        [LLDPTRAP] FMLldpRateExcessive
+    接入/认证        当前开  21 条
+        [ENTITYTRAP] FMOpticalUnAuthorized
+        [VRRP] vrrpTrapAuthFailure
+        [SECURITYTRAP] FMStrackUserInfo
+        [SECURITYTRAP] FMStrackUserAbnormal
+        [MID_AAA] FMMacMovedQuietMaxUserAlarm
+        [MID_AAA] FMMacMovedQuietUserClearAlarm
+        [MID_AAA] FMIpStaticUserMixedInsertAlarm
+        [MID_AAA] FMNacMaxUserAlarm
+        [MID_AAA] FMNacUserClearAlarm
+        [MID_AAA] FMPPPMaxUserAlarm
+        [MID_AAA] FMPPPMaxUserClearAlarm
+        [MID_AAA] FMMacQuietMaxUserAlarm
+        …… 另有 9 条
+    配置变更         当前开  10 条
+        [DATASYNC] FMCfgChgNotify
+        [VBST] FMVbstRspanCfgConflict
+        [stack] FMStackPortConfigureFailed
+        [stack] FMStackAutoConfigFailed
+        [SWITHSRVRES] FMSrvServiceConfigFailed
+        [ENTITYTRAP] FMSystemConfigNotMatchTrap
+        [L3MB] FMBfdConfigIntervalShort
+        [CONFIGURATION] FMCfgRestoreFail
+        [SECURITYTRAP] FMWeakEAConfigAlarm
+        [ENTITYMIB] entConfigChange
+    接口/端口        当前开  63 条
+        [ipv6] ipv6IfStateChange
+        [SRMTRAP] FMPortPhysicalPortTypeChange
+        [SRMTRAP] FMPCIfault
+        [SRMTRAP] FMPCIfaultResume
+        [stack] FMStackLogicStackPortLinkErr
+        [stack] FMStackPhyStackPortLinkErr
+        [stack] FMPhyStackPortIsDown
+        [stack] FMPhyStackPortIsUp
+        [stack] FMStackPortConfigureFailed
+        [stack] FMPhyStackPortErrorDown
+        [stack] FMPhyStackPortErrorDownRecover
+        [stack] FMStackPortErrorDown
+        …… 另有 51 条
+
+==============================================================================
+③ 测试终端 MAC 的四种格式各查一次
+==============================================================================
+    [空] 裸 12 位           `2b67cf2452`  返回 348 字符
+    [空] 冒号带前导零           `00:2b:67:cf:24:52`  返回 348 字符
+    [空] 冒号省略前导零          `2b67:cf24:52`  返回 348 字符
+    [命中] 横杠分段             `002b-67cf-2452`  返回 428 字符
+             002b-67cf-2452 321/-/-                           GE0/0/1             dynamic
+
+    ---- 反向：FDB 里 VLAN 321 上有哪些 MAC ----
+    筛到 4 行
+       002b-67cf-2452 321/-/-                           GE0/0/1             dynamic
+       00e4-4f68-0b49 321/-/-                           GE0/0/48            dynamic
+       60cf-8483-086a 321/-/-                           GE0/0/48            dynamic
+       9c74-6f26-8d27 321/-/-                           GE0/0/48            dynamic
+
+    ---- 逐端口 MAC 计数（阶段 B 的期望值基线）----
+    GigabitEthernet0/0/1     0 个 MAC
+    GigabitEthernet0/0/2     0 个 MAC
+
+-> step0c-20261016-135339.json

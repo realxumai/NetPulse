@@ -84,7 +84,8 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
                       repetitions: int = DEFAULT_REPETITIONS,
                       row_cap: int = DEFAULT_ROW_CAP,
                       snmp_timeout: float = DEFAULT_SNMP_TIMEOUT,
-                      snmp_retries: int = DEFAULT_SNMP_RETRIES):
+                      snmp_retries: int = DEFAULT_SNMP_RETRIES,
+                      row_sink=None, transport=None, cmd_fns=None):
     """按列走完一张表。``userdata`` 是 ``mac_probe._userdata(credentials)`` 的结果。
 
     返回 ``(rows, report)``，``report`` 是一个 dict：
@@ -110,9 +111,36 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
       **应当在采集结果里带着这个信号上报，而不是静默吞掉**——
       天真的 walk 会在这里静默少读数据，表现成「设备少报了 N 条 MAC」。
     - ``report["requests"]`` —— 发出的请求数，便于把耗时换算成每请求成本。
+- ``report["cursors"]`` —— **每次发包用的游标**（2026-10-16 加）。
+  它是「读少了行」的唯一现场证据：天真的实现拿**整包最后一个 varbind** 当游标，
+  症状只有行数变少，而行数变少与「设备真的少报了 N 条」在返回值上长得一样。
+  正常情况下**每个游标都应落在目标列内**，出现越列即说明游标取错了。
 
     ``method`` 取 ``"bulk"`` 或 ``"next"``。**按表选，不要全局一个开关**——
     现场实测逐表逐设备都不同（见 NOTES 2026-10-13）。
+
+    ## ``row_sink``：要无损的原始值时用它（2026-10-16 加，默认 ``None``）
+
+    ``rows`` 里的值是 ``str(value)``，**对 OctetString 是有损的**：6 字节 MAC、
+    非 ASCII 的端口描述 / 设备名会被打成乱码——现场 raw 样本里那些 ``<Çª``
+    与 ``Ä¸´Tgp`` **不是设备乱码，是客户端 ``str()`` 过的结果**。
+    要把证据原样落盘（离线夹具、事后重新解码），传 ``row_sink=fn``：
+    每命中一行目标列调 ``fn(oid_str, pyasn1_value)``，拿到未 ``str()`` 的原对象。
+
+    **默认 ``None`` 时行为与从前完全一致**，产品路径（周期采集 / 主动探测）不传它。
+    回调里抛异常会打断 walk——落盘脚本自己兜住，别让夹具的 IO 错误
+    把一次采集打成「采集失败」。
+
+    ## ``transport``：离线夹具的注入点（默认 ``None`，自己建 UDP）
+
+    **盘上没有任何包级原始响应**——真机 raw 存的是 walk 之后的聚合结果，
+    包边界已经丢了，所以「一个包里混进下一列」这件事**离线原本无从验**
+    （而它正是 2026-10-13「205 行读成 192 行」那个坑的根因）。
+    传一个假 transport 就能用 `fixtures/getbulk_boundary_synthetic.json`
+    的包序列驱动本函数。
+
+    **加了它不代表这个分支被真机验过**——夹具那四格是合成的，
+    只证明代码走对分支，不证明设备真会那样回包。
 
     ## 两个超时层级，别只盯着 ``timeout``（2026-10-14 实测教训）
 
@@ -148,6 +176,14 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
         UdpTransportTarget, bulk_cmd, next_cmd,
     )
 
+    # **注入点**：`cmd_fns=(bulk_fn, next_fn)` 供离线夹具替换发包函数。
+    # 不能靠「改模块属性」——`bulk_cmd` 是在上面这行**函数体内** import 的，
+    # 局部名已经绑好了，替换 `pysnmp...` 的属性对这里无效（我先试过，没生效）。
+    if cmd_fns is not None:
+        bulk_fn, next_fn = cmd_fns
+    else:
+        bulk_fn, next_fn = bulk_cmd, next_cmd
+
     if method not in ("bulk", "next"):
         raise ValueError(f"method 只能是 bulk / next，收到 {method!r}")
 
@@ -158,8 +194,12 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
     stop_reason = "end_of_column"
     error = None
     pending_cross = False
+    # **每次发包用的游标**。加它的理由不是给测试看：游标是「少读几行」的唯一
+    # 现场证据——天真的实现拿整包最后一个 varbind 当游标，症状只有行数变少，
+    # 而行数变少与「设备真的少报了」在返回值上长得一样。有了它就能事后分辨。
+    cursors: list[str] = []
     try:
-        transport = await UdpTransportTarget.create(
+        transport = transport or await UdpTransportTarget.create(
             (credentials["ip_address"], port),
             timeout=snmp_timeout, retries=snmp_retries)
         ctx = ContextData()
@@ -169,14 +209,14 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
             try:
                 if method == "bulk":
                     ei, es, _i, vbs = await asyncio.wait_for(
-                        bulk_cmd(engine, creds, transport, ctx, 0, repetitions,
-                                 ObjectType(ObjectIdentity(cursor)),
-                                 lexicographicMode=False),
+                        bulk_fn(engine, creds, transport, ctx, 0, repetitions,
+                                ObjectType(ObjectIdentity(cursor)),
+                                lexicographicMode=False),
                         timeout=timeout)
                 else:
                     ei, es, _i, vbs = await asyncio.wait_for(
-                        next_cmd(engine, creds, transport, ctx,
-                                 ObjectType(ObjectIdentity(cursor))),
+                        next_fn(engine, creds, transport, ctx,
+                                ObjectType(ObjectIdentity(cursor))),
                         timeout=timeout)
             except asyncio.TimeoutError:
                 stop_reason = "timeout"
@@ -187,6 +227,7 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
                 error = f"{type(exc).__name__}: {exc}"
                 break
             requests += 1
+            cursors.append(cursor)
             if ei:
                 stop_reason = "error"
                 error = str(ei)
@@ -198,10 +239,11 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
             if not vbs:
                 stop_reason = "end_of_column"
                 break
-            inside = split_by_column(vbs, base)
-            if not inside:
+            inside_raw = [(str(o), v) for o, v in vbs if str(o).startswith(base + ".")]
+            if not inside_raw:
                 stop_reason = "end_of_column"
                 break                      # 整包都没有目标列 -> 真的到头了
+            inside = [(o, str(v)) for o, v in inside_raw]
             # **只有「越了列、而后面还有本列的行」才算中途跨列。**
             # GETBULK 的最后一个包必然越过表尾——那是正常的表尾探测，
             # 不是缺陷。把表尾也算进去的话这个指标恒 ≥1，携带不了任何信息。
@@ -210,6 +252,12 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
             elif pending_cross:
                 mid_cross += 1                # 上一包越了列，这一包又回到本列
             rows.extend(inside)
+            if row_sink is not None:
+                # **原始 pyasn1 值在这里交出去**，`rows` 里的 `str(v)` 是有损的
+                # （OctetString 的 6 字节 MAC / 非 ASCII 端口名会被 str() 打成乱码，
+                # 现场 raw 文件里那些 `<Çª` 就是这么来的）。落离线夹具要用这个。
+                for oid, value in inside_raw:
+                    row_sink(oid, value)
             cursor = inside[-1][0]
         else:
             stop_reason = "row_cap"
@@ -219,6 +267,7 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
             "error": error,
             "crossed_mid_walk": mid_cross,
             "requests": requests,
+            "cursors": cursors,
         }
     finally:
         engine.close_dispatcher()

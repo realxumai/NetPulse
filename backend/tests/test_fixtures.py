@@ -289,57 +289,148 @@ class CliNegativeTests(unittest.TestCase):
 
 
 class PerfDistributionTests(unittest.TestCase):
-    """A3 负载仿真的输入。这里的断言都在守「下界」这个性质。"""
+    """A3 负载仿真的输入。**两套口径**（2026-10-16 起）。
 
-    def test_the_load_lower_bound_recomputes(self):
-        data = load("perf_per_device.json")
-        summary = data["summary"]
-        self.assertEqual(summary["devices_total"], 77)
-        self.assertEqual(summary["devices_with_samples"], 76)
-        total = sum(d["p95"] for d in data["devices"] if d["valid_samples"] > 0)
-        self.assertAlmostEqual(summary["sum_p95_all_with_samples"], total, places=2)
-        # Load = ΣT_p95 / P，P = 60 秒
-        self.assertAlmostEqual(summary["load_p60_lower_bound"], total / 60.0, places=3)
-        self.assertEqual(summary["load_p60_lower_bound"], 17.962)
+    夹具把 A4′（`snmp_timeout=8/retries=1`，**定案**）与 A4（`4/1`，已被取代）
+    并排放。断言要守的不只是数字，还有**「默认口径是 A4′」这件事本身**——
+    只留旧口径那份，A3 会读到一份自带「下界」警告的过期数据，
+    而「夹具在、内容过期」比「没有夹具」更难发现。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.data = load("perf_per_device.json")
+
+    def test_primary_round_is_a4_prime_not_a4(self):
+        self.assertEqual(self.data["collect"]["primary"], "A4_prime")
+        prime = self.data["a4_prime"]
+        self.assertEqual(prime["snmp_timeout"], 8.0)
+        self.assertEqual(prime["snmp_retries"], 1)
+
+    def test_the_load_recomputes_for_both_rounds(self):
+        for key, expect_load, expect_with_samples in (
+                ("a4_prime", 19.020, 77),
+                ("a4_original", 17.962, 76)):
+            block = self.data[key]
+            summary = block["summary"]
+            self.assertEqual(summary["devices_total"], 77)
+            self.assertEqual(summary["devices_with_samples"], expect_with_samples)
+            total = sum(d["p95"] for d in block["devices"] if d["valid_samples"] > 0)
+            self.assertAlmostEqual(summary["sum_p95_all_with_samples"], total, places=2)
+            # Load = ΣT_p95 / P，P = 60 秒
+            self.assertAlmostEqual(summary["load_p60"], total / 60.0, places=3)
+            self.assertAlmostEqual(summary["load_p60"], expect_load, places=3)
+
+    def test_a4_prime_reduced_both_biases(self):
+        """A4′ 存在的理由：把 A4 的两条向下偏差**消除或量化**。
+
+        - 零有效设备 1 → 0（慢台整台拿不到样本的毛病没了）；
+        - 作废轮次 108 → 25；
+        - 满轮台数 53 → 64（选择偏差变小）。
+        """
+        old, new = self.data["a4_original"]["summary"], self.data["a4_prime"]["summary"]
+        self.assertEqual(len(old["devices_without_samples"]), 1)
+        self.assertEqual(new["devices_without_samples"], [])
+        self.assertEqual(old["rejected_rounds_total"], 108)
+        self.assertEqual(new["rejected_rounds_total"], 25)
+        self.assertEqual(old["devices_full_20"], 53)
+        self.assertEqual(new["devices_full_20"], 64)
 
     def test_the_full_twenty_rounds_subset_is_much_faster(self):
-        """53 台满轮 vs 全量 76 台：`ΣT_p95` 差约 4.2 倍。
+        """53 台满轮 vs 全量 76 台（A4 口径）：`ΣT_p95` 只占 23.7%。
 
         **这就是选择偏差的量**。只拿满轮样本当全体，会把 `Load` 估成 255/60 ≈ 4.3，
         与真实的下界 17.96 差 4 倍——而每一项单看都「成立」。
         """
-        summary = load("perf_per_device.json")["summary"]
+        summary = self.data["a4_original"]["summary"]
         self.assertEqual(summary["devices_full_20"], 53)
         ratio = summary["sum_p95_full_20_only"] / summary["sum_p95_all_with_samples"]
         self.assertAlmostEqual(ratio, 0.237, places=3)
 
     def test_the_bias_is_written_into_the_fixture_not_only_the_notes(self):
         """偏差警告必须跟着数据走。只写在 NOTES 里的话，换个人拿这份 JSON 去算就忘了。"""
-        data = load("perf_per_device.json")
-        self.assertIn("下界", data["bias_warning"])
-        self.assertIn("选择偏差", data["bias_warning"])
+        warning = self.data["bias_warning"]
+        self.assertIn("A4′", warning)
+        self.assertIn("不是可承诺值", warning)
+        # **旧口径那一支自己也要标「不要拿它当容量值」**
+        self.assertIn("下界", self.data["a4_original"]["summary_note"])
 
     def test_the_device_without_samples_is_kept_not_dropped(self):
         """零有效轮的那台（`mac_source=unknown`）**留在文件里、统计量为 null**。
 
         按 §2.5 既有规定它不产出样本、不进 `Load`。把它删掉就看不出「77 台里少了 1 台」。
+        **注意它只在 A4 口径里为零**——A4′ 放宽超时后那台复活了。
         """
-        devices = load("perf_per_device.json")["devices"]
-        empty = [d for d in devices if d["valid_samples"] == 0]
+        empty = [d for d in self.data["a4_original"]["devices"]
+                 if d["valid_samples"] == 0]
         self.assertEqual(len(empty), 1)
         self.assertIsNone(empty[0]["p95"])
         self.assertEqual(empty[0]["samples_seconds"], [])
+        # 同一台在 A4′ 下有样本 —— 断言「它没消失」，避免有人用「取交集」修数据
+        alive = [d for d in self.data["a4_prime"]["devices"]
+                 if d["id"] == empty[0]["id"]]
+        self.assertEqual(len(alive), 1)
+        self.assertGreater(alive[0]["valid_samples"], 0)
 
     def test_column_labels_are_not_mojibake(self):
         """`a4_fleet_p95.json` 的列名曾经是乱码（GBK 往返错误），已由
         `repair_a4_labels.py` 修掉。**这里守的是「别再变回去」**：
         判据是标签必须等于脚本常量里的原文，而不是「看起来不像乱码」。"""
-        labels = set(load("perf_per_device.json")["devices"][0]["rows_per_column"])
+        labels = set(self.data["a4_prime"]["devices"][0]["rows_per_column"])
         expected = {"① Q-BRIDGE", "ARP", "接口名 ifName", "接口状态 ifOperStatus",
                     "端口 PVID", "LLDP 邻居"}
         self.assertTrue(expected.issubset(labels), labels)
-        for tier in load("perf_per_device.json")["collect"]["tier_columns"]:
+        for tier in self.data["collect"]["tier_columns"]:
             self.assertNotIn("�", tier[0])
+
+
+class NewFixtureTests(unittest.TestCase):
+    """2026-10-16 新增的三份夹具。重点不是「有内容」，是「边界写清楚了」。"""
+
+    def test_observed_rounds_have_real_add_and_remove(self):
+        data = load("rounds_sequence_observed.json")
+        self.assertEqual(data["source"]["kind"], "device_observed")
+        changed = [d for d in data["devices"]
+                   if any(df["added"] or df["removed"] for df in d["diffs"])]
+        self.assertTrue(changed, "没有一台出现进出，这份夹具等于没采到东西")
+        # 进出必须是**真的**：至少有一台同时有 added 与 removed
+        both = [d for d in changed if all(
+            df["added"] and df["removed"] for df in d["diffs"] if df["added"] or df["removed"])]
+        self.assertTrue(both, "只有单向变化，说不了「进出」")
+        for device in data["devices"]:
+            for snap in device["snaps"]:
+                self.assertTrue(snap["entries"], f"{device['switch_id']} 有空的快照")
+
+    def test_observed_rounds_say_they_cannot_calibrate_aging(self):
+        """**间隔 3.5–9.5 分钟，老化与真实变动混在一起。**
+
+        这条必须留在数据里：不写的话，下一个人会拿它去标定 `MAC_AGING_SEC`，
+        而那正是 `ceil(MAC_AGING_SEC / P) + 1` 这条离线判据的输入。
+        """
+        data = load("rounds_sequence_observed.json")
+        self.assertIn("不能用来标定", data["caveat"])
+        self.assertIn("rounds_sequence.json", data["caveat"])
+
+    def test_port_map_covers_both_trees_and_keeps_the_mislabelled_column(self):
+        data = load("port_map_columns.json")
+        bases = {s["oid_base"] for s in data["samples"]}
+        self.assertIn("1.3.6.1.4.1.2011.5.25.42.1.1.1.3.1.2", bases)
+        self.assertIn("1.3.6.1.4.1.56813.5.25.42.1.1.1.3.1.2", bases)
+        self.assertIn("1.3.6.1.2.1.17.1.4.1.2", bases)          # dot1dBasePortIfIndex
+        self.assertIn("1.3.6.1.2.1.17.4.4.1.1", bases)          # 错标的 dot1dTpPort
+        bad = [s for s in data["samples"] if s["oid_base"] == "1.3.6.1.2.1.17.4.4.1.1"]
+        self.assertIn("名字是错的", bad[0]["why"])
+
+    def test_port_map_caveat_says_match_by_oid_not_by_name(self):
+        data = load("port_map_columns.json")
+        self.assertIn("oid_base", data["caveat"])
+        self.assertIn("恒等", data["caveat"])
+
+    def test_getbulk_fixture_declares_itself_synthetic(self):
+        data = load("getbulk_boundary_synthetic.json")
+        self.assertEqual(data["source"]["kind"], "synthetic")
+        self.assertIn("不证明设备真会那样回包", data["caveat"])
+        self.assertEqual(len(data["cases"]), 4)
 
 
 class TrapNegativeTests(unittest.TestCase):

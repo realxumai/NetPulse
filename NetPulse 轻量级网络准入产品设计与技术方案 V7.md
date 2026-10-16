@@ -84,6 +84,25 @@
 | PySNMP（lextudio） | 库，锁定版本后依赖 | SNMP GET/WALK、Trap 接收 | — |
 | Netmiko | 库，锁定版本后依赖 | `ConnectHandler`、`device_type`、分页与配置视图 | 不调用 `save_config()` |
 | Celery + Redis | 库，锁定版本后依赖 | `collect` / `enforce` 队列、beat | 不用 `revoke` 去拆正在跑的 SSH |
+
+> **Celery 的自动伸缩（2026-10-16 逐行核锁定版 5.6.3 源码，`worker/autoscale.py` 与 `bin/worker.py`）**：
+> **它的信号是队列长度，不是任务耗时**——`Autoscaler.qty` 就是 `len(state.reserved_requests)`
+> （已取走、未完成的任务数）。**所以 Celery 没有「按耗时分位数推算副本数」的机制**，
+> §2.5 的 `S ≤ P` 约束与相应口径**是本方案自写**。可借两条：
+>
+> ① **缩容被抑制**（→ §2.5.2 第 5 条的下调门槛）：`scale_down()` 要
+> `monotonic() - self._last_scale_up > self.keepalive` 才动手，
+> `AUTOSCALE_KEEPALIVE` 默认 **30 秒**；构造时直接
+> `assert self.keepalive, 'cannot scale down too fast.'`；
+> `_shrink()` 抛 `ValueError: all processes busy` 时也不缩。
+> **「不要刚扩就缩」是 Celery 自己的立场，不是本方案发明的。**
+> ② **缩容时同步压 prefetch**：`update(max=…)` 里调 `_update_consumer_prefetch_count()`，
+> 而 prefetch 上限是 `self.pool.num_processes * self.prefetch_multiplier`。
+>
+> **⚠ 不得照抄 `--autoscale` 的 help 文本**：`Autoscale.name` 写的是
+> `"<min workers>, <max workers>"`，但 `convert()` 实际是
+> `tuple(reversed(sorted(map(int, value))))`——**两个数会被排序归一化，输入顺序无关**，
+> 返回的是 `(max, min)`。**help 里的顺序与实现相反**，照抄会理解错。
 | Netdisco 与 `SNMP::Info` | Netdisco 为 BSD-3-Clause；`SNMP::Info` 为可商用的 BSD 风格许可 | 不把 Perl 进程嵌进运行时 | MAC、ARP、LLDP、ifIndex 的叶名与方法语义。**Trap：确认不存在于公开仓库（2026-10-14 核）**——`netdisco/netdisco` master 全树 1080 条路径无 trap 文件，`commits?path=bin/netdisco-trapd` 返回**空数组**（该路径从未存在），`netdisco-legacy` 的 `bin/` 下也无 trapd。**该组件只存在于已下线的 SourceForge / Google Code 时代，正式记为"不可考"，V7 不得引用它的做法。** Netdisco 1.3.3 的 README 原文可作反证：*"Netdisco gets all its data, including topology information, with SNMP polls and DNS queries. It does not use CLI access"* |
 | netdisco-mibs | 仓库供 Netdisco 以外使用；厂商 MIB 正文仍归厂商 | 只带 PoC 证明需要的 MIB 文件，保留原文版权头 | 不把整库打进镜像。**`huawei/huawei-l2mam-mib.mib` 就是解华为 FDB 索引布局的依据，见 §4.3.1** |
 | PacketFence | GPL-2.0。拷贝 `lib/pf/Switch/*.pm` 会使衍生代码承担 GPL 义务 | 不作为 Python 进程的依赖，不把 `.pm` 放进本仓库 | `_getMacAtIfIndex`、`normalizeTrap`、`_setVlan` 的行为，用 Python 重写。**Trap 相关两条必须记（2026-10-14 逐行核 `lib/pf/Switch.pm` devel，143,589 字符）**：① **它完全没有向交换机下发 Trap 发送侧配置的能力**——全文件只 `use Net::IP` 与 `Net::SNMP`，无 `Net::SSH`、无 Netmiko、无 `sendCommand`，grep `snmp-server host` 零命中；写操作只有 SNMP SET（`ifAdminStatus`、`ifLinkUpDownTrapEnable` = `1.3.6.1.2.1.31.1.1.14`）与 RADIUS。**交换机侧的 trap 目的地是管理员照 `docs/network/networkdevice/*.asciidoc` 手工粘的**。它也没有"per-switch trap 目的地址"这个概念：目的地是**全局单例**（`lib/pf/services/manager/snmptrapd.pm` 的 `getManagementIp()` 拼出 `<管理IP>:162`，端口写死），**只有凭据是 per-switch**——`generateConfig()` 逐台取值后聚合去重，v3 写成 `createUser -e <engineID> <user> <authProto> <authPwd> <privProto> <privPwd>`，v1/v2c 写成 `authCommunity`。② **它与本方案在「Trap 是不是判定依据」上完全相反**：`handleUpTrap` 收到 linkUp 后同步反复调 `_getMacAtIfIndex()` 抓 MAC（最多 `macSearchesMaxNb` 次、合计 120 秒）再判违规——Trap 就是它的采集入口本身。本方案"Trap 只唤醒、判定一律建立在表上"**明确不采用**它的这一条。它的限流做法（`trap.<switchId>.<ifIndex>` 60 秒窗口，配置项 `trap_limit`）可借，见 §3.3 |
@@ -92,8 +111,43 @@
 | Oxidized | Apache-2.0，Ruby 进程 | 不嵌进运行时。§2.5 已引用它的工时算法 | 凭证预设的**分层优先级**：全局 `vars:` → model/group `vars` → 每节点 `vars_map`，后者由 source 的一列映射而来；source 文件可用 GPG 加密（`gpg: true`）。见 §7.6。**注意该优先级是 5 级不是 3 级**（`docs/Configuration.md` 原文的 *least to most important* 列表含 "model specific options in groups"，同一个模型在不同组里可以有不同 vars）。**Trap：上游没有，2026-10-14 四路核验**——`docs/Inputs.md` 只列 SSH/SCP/FTP/telnet/http/tftp/exec 且零处提 snmp；`git commits --path lib/oxidized/input/snmp.rb`（及 `snmp.rb`、`snmptrap.rb`）**均返回 0 条，这三个文件在 ytti/oxidized 历史上从未存在过**；`oxidized.gemspec` 的依赖里**连 SNMP 库都没有**。**所以"V7 借 Oxidized 接 trap"是错的，不得这样写。** 它只读不写（gemspec 自述 *"software to fetch configuration from network devices and store them"*），配置设备是它照顾不到的场景 |
 | NetBox | Apache-2.0，Django 应用 | 不作依赖，本方案不用它的 ORM 或插件体系 | **反面参照**：核心不存设备凭证，`netbox.netbox.netbox_device` 模块没有任何用户名/口令参数，凭证要靠 `netbox-plugin-ansible` 之类的插件或外部 inventory。因此不能照它做成「设备上不带凭证」 |
 | ntopng | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | 每台设备各自保存一份 SNMP 读/写 community 与 v3 九字段，另有 Preferences 里的默认 community 用于预填；CSV/JSON 按固定列序批量导入。批量登记的列序可参照；「逐台各存一份」不采用，见 §7.6。**Trap：无采集能力**——`ntop/ntopng` 的 issue #2903「Add the ability to collect SNMP traps」至今**未实现**，官方文档只有 SNMP 轮询 |
-| LibreNMS | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | `devices.features` 一列存设备已启用的软件特性，由 OS discovery **一次性写入**，不是每轮重算；discovery YAML 用 `sysObjectID` / `sysDescr` 匹配到 OS 模板后写入 `features`、`version`、`hardware`、`serial`。「能力探测结论落库、采集路径按该列分叉」这个做法**采用**，见 §4.3.1 的 `mac_source`（`unknown` / `snmp` / `snmp_l2mam` / `cli` 四级，探测一次写 `devices.features` 式的单列，K_i 只看派生位 `mac_via_snmp`）。不采用它的轮询框架与告警体系。**Trap 四条（2026-10-14 核 `LibreNMS/Snmptrap/` 与 `doc/Extensions/SNMP-Trap-Handler.md`）**：① **poll 与 trap 是两条独立链路，trap 不触发 poll**——`Dispatcher::handle()` 里只有 `Eventlog::log()` 与 `AlertRules`，无任何 poll/discover 调度；`lnms device:discover` 与 `lnms device:poll` 是两个独立 Job。**这条正面印证本方案 §3.3 第 2 条与 §4.5。** ② **它不管 SNMPv3 的 trap 凭据**——官方文档通篇只给 v2c 的 `authCommunity log,execute,net COMMUNITYSTRING`，`doc/Support/SNMP-Configuration-Examples.md` 的 v3 内容全是设备侧；架构上它读的是 snmptrapd 已解密完的**文本输出**（`Trap.php` 从 `"[UDP: [1.2.3.4]:162]"` 文本正则取源 IP），**engineID discovery 与 USM 解密全在 snmptrapd 进程里**。故**没有可借用的 v3 凭据管理实现**，§21.6 的 v3 接收端配置另按 net-snmp 官方写法，见 §15.10。③ **MIB 自检**（见 §3.2）。④ 告警聚合：一分钟内 N 条合并成 1 条并带计数，可借作 §3.3 的抑制 |
-| SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借五条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。**不借两条而本方案更严**：它**没有**"读回比对通过才算成功"的门禁（本方案 §21.4 第 3–4 条有），它的配置审批**默认关闭**（*"any NCM user with the WebUploader role or higher… with no approval necessary"*，本方案 §21.2 规则 1 强制 dry-run 先行）。**⚠ 不得引用的说法**：当前官方文档里**没有任何一页**说过 trap 不可靠、需轮询兜底或两者会不一致，"trap 不可靠"是 RFC 层面的事实，**不是 SolarWinds 的书面结论**。**⚠ 不得照抄**：**NPM 根本没有"trap 触发一次 poll"这条链路**（全站 8078 条 URL 无此描述，唯一的即时轮询是人工 `Poll Now`），本方案 §3.3 第 2 条的加速语义**是自写**，不是抄它 |
+| LibreNMS | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | `devices.features` 一列存设备已启用的软件特性，由 OS discovery **一次性写入**，不是每轮重算；discovery YAML 用 `sysObjectID` / `sysDescr` 匹配到 OS 模板后写入 `features`、`version`、`hardware`、`serial`。「能力探测结论落库、采集路径按该列分叉」这个做法**采用**，见 §4.3.1 的 `mac_source`（`unknown` / `snmp` / `snmp_l2mam` / `cli` 四级，探测一次写 `devices.features` 式的单列，K_i 只看派生位 `mac_via_snmp`）。不采用它的轮询框架与告警体系。**Trap 四条（2026-10-14 核 `LibreNMS/Snmptrap/` 与 `doc/Extensions/SNMP-Trap-Handler.md`）**：① **poll 与 trap 是两条独立链路，trap 不触发 poll**——`Dispatcher::handle()` 里只有 `Eventlog::log()` 与 `AlertRules`，无任何 poll/discover 调度；`lnms device:discover` 与 `lnms device:poll` 是两个独立 Job。**这条正面印证本方案 §3.3 第 2 条与 §4.5。** ② **它不管 SNMPv3 的 trap 凭据**——官方文档通篇只给 v2c 的 `authCommunity log,execute,net COMMUNITYSTRING`，`doc/Support/SNMP-Configuration-Examples.md` 的 v3 内容全是设备侧；架构上它读的是 snmptrapd 已解密完的**文本输出**（`Trap.php` 从 `"[UDP: [1.2.3.4]:162]"` 文本正则取源 IP），**engineID discovery 与 USM 解密全在 snmptrapd 进程里**。故**没有可借用的 v3 凭据管理实现**，§21.6 的 v3 接收端配置另按 net-snmp 官方写法，见 §15.10。③ **MIB 自检**（见 §3.2）。④ 告警聚合：一分钟内 N 条合并成 1 条并带计数，可借作 §3.3 的抑制。
+**⑤ 容量判据可借（2026-10-16 核官方 Dispatcher 文档 `Optimization / Worker Count`）**：
+**"Keep Consumed Worker Seconds below Maximum Worker Seconds. If the two values are close
+and Devices Pending is 0, the poller is well tuned."** ——
+**它是「已消耗工时 / 可用工时」的比值加上积压量，不是耗时的某个分位数**；
+而 workers 数本身是**固定值**（`LibreNMS/service.py` 的 `poller = PollerConfig(24, 300)`，
+`lnms config:set service_poller_workers 24`），官方文档明说
+"This value is not always optimal … Increase and decrease the number until you find the
+optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**——
+业界同类的容量判据也不靠分位数，而靠工时比值与积压 |
+| SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借五条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。
+
+> **2026-10-16 补一条一手实证（用户在生产内网现场观察，值得单列）**：
+> 用户内网部署的 SolarWinds NPM **只配了 SNMP 账号密码、没有做任何 trap 相关配置**，
+> 就能看到交换机的**接口插拔事件**。这与本行既有的结论**方向一致而不是相反**——
+> 因为**那些「插拔事件」本来就是轮询出来的**：官方文档明写
+> *"Interface status is **polled via SNMP**"*、
+> *"Status of sub-elements, such as interfaces and volumes, is detected using SNMP"*，
+> 默认状态轮询间隔 **2 分钟**；Orion SDK 的 `Orion.NPM.Interfaces` 更把机制写死为
+> *"Status is calculated from the **AdminStatus and OperStatus** properties"*，
+> 且其 8 个合法状态值里**没有一个来自 trap**。
+> NPM 另有独立的 **SNMP Trap Receiver**（Log Viewer 里的 trap alerts），
+> **那是另一个功能，需要设备侧另外配 trap 发送目标**，与「只配凭据就能看到插拔」是两回事。
+> **这条实证的直接后果**：**`.27` 不发 Trap 这件事，对本方案的检测主链路没有任何影响**——
+> 本方案的主路径本来就是轮询（§4.3 + §4.5），与 NPM 同源。
+> **§21.6「Trap destination 下发」是三期功能，它的实测阻塞不阻塞一期与二期。**
+>
+> **★ 由此引出一条可以立刻用的采集列（2026-10-16 实测）**：既然接口上下线可由轮询发现，
+> 那「**变化时刻**」就应该取 **`ifLastChange`** 而不是靠 `ifOperStatus` 的前后比较倒推——
+> 详见 §4.3 已补的实测段。
+>
+> **⚠ 反过来也要说清：NPM 能工作不能证明 Trap 通道正常。**
+> **「轮询通道正常 + trap 不发」是完全合法的组合**（很可能这台 NPM 监控的那批交换机也是如此），
+> 所以 `.27` 不发 Trap **不能推广成「这批设备的 trap 通道都有问题」**——
+> 这是本轮实测（§15.10.1.4）能下的、也是只能下的结论。
+
+> **不借两条而本方案更严**：它**没有**"读回比对通过才算成功"的门禁（本方案 §21.4 第 3–4 条有），它的配置审批**默认关闭**（*"any NCM user with the WebUploader role or higher… with no approval necessary"*，本方案 §21.2 规则 1 强制 dry-run 先行）。**⚠ 不得引用的说法**：当前官方文档里**没有任何一页**说过 trap 不可靠、需轮询兜底或两者会不一致，"trap 不可靠"是 RFC 层面的事实，**不是 SolarWinds 的书面结论**。**⚠ 不得照抄**：**NPM 根本没有"trap 触发一次 poll"这条链路**（全站 8078 条 URL 无此描述，唯一的即时轮询是人工 `Poll Now`），本方案 §3.3 第 2 条的加速语义**是自写**，不是抄它 |
 
 自写范围只留这些项目没有、或与本方案冲突的部分：`miss_rounds` 结算、端口角色护栏、`suspect_cascade`、`scope_key`、阻断前快照、误判抑制、对外幂等，**凭证档案的引用与解析语义**（§7.6），**MAC 采集路径的按型号分叉与能力探测**（§4.3），以及 §二十一 的上联 trunk 追加与 **§21.6 的 Trap destination 批量下发**。Netdisco 只发现链路，不改配置；没有可整段搬进来的「沿上联给每个 trunk 追加一个 VLAN」模块。这些不从 PacketFence 的 RADIUS、802.1X 或 captive portal 搬过来。
 
@@ -174,6 +228,132 @@ T_snmp   = 这一轮所有列 walk 的墙钟秒数之和
 下面的容量表用它时必须标注「中位数，非 P95」。**不再引用 7.4 秒**：
 那是 111 上 FDB 单表的链式 GETNEXT 值，既不是最小也不是最大，更不是一轮的合计。
 
+**⚠ 口径边界（2026-10-16 新增）：上面这个 7 列口径与 §4.3 的采集口径已经差了一列。**
+
+- §4.3 把 `ifLastChange` 定为必采列（归在「接口状态」那一项内，**项数仍是 7**），
+  而 **A4 / A4′ 这两次测量（`Load = 19.020`）跑在那之前，口径里没有这一列**。
+  **两个数字不是同一个东西的两种精度，是两个口径。**
+- **★ 2026-10-16 16:37 已跑满 20 轮（8 列、20 轮、`8/1`、并发 3、45 分钟）。**
+  77/77 台有有效样本、满轮 76/77 = 98.7%、作废 2 轮（`2873` `valid=18/20`，丢包成因，§15.1 已记）。
+  `ΣT_p95 = 602.05s` → **`Load(P=60) = 10.034`**，单轮 P95 中位 **4.263**、max 47.98。
+  新增列覆盖 **77/77**、0 台 0 行、逐台行数与 `ifOperStatus` **77/77 相同**、中位 **0.299 秒**
+  （对照组 `ifOperStatus` 0.291，同量级）。
+
+  **★ 但真正的结论不是这个 `10.034`，而是怎么读 `ΣT_p95`。**
+
+  | 分组 | 台数 | A4′（7 列） | 本轮（8 列） | 变化 |
+  |---|---|---|---|---|
+  | **快台**（A4′ ≤ 10s） | 50 | 3.98 s | 4.39 s | **+10.4%** |
+  | **慢台**（按 **A4′ > 10s** 这个**绝对**阈值分组） | 27 | 34.90 s | 14.17 s | **−59.4%** |
+  | **中位数（全部 77 台）** | — | **4.27 s** | **4.26 s** | **+0.24%** |
+
+- **`ΣT_p95` 的分解**：中位数部分 **328.1 秒 vs 328.3 秒（差 0.8 秒）**，
+  尾部（> 2× 中位数的台）贡献 **942 秒 vs 351 秒**。
+  两批 `ΣT_p95` 差 **539 秒，几乎全部来自尾部**。
+- **慢台集合根本不稳定**：A4′ 慢台 **27 台**、本轮 **13 台**；
+  `2880` 从 **55.67 s 变成 4.15 s（−93%）**、`2889` 46.66 → 3.98、`407` 41.42 → 5.59。
+  这些不是口径差异能造成的，**是当天网络状况不同**。
+- 墙钟印证：同参数同设备，A4′ **72.3 分钟** vs 本轮 **46.3 分钟**（差 36%）。
+
+  **两条结论必须分开说：**
+
+  1. **加列的代价 ≈ +7.5%**（0.3 秒 ÷ 快台均值 3.98 秒；逐台中位 +3.24%）。
+     它与 3 轮那把波动尺子（中位 2.5% / 最大 9.4%）**同量级，不能算显著**，但方向一致。
+  2. **`19.020` 与 `10.034` 谁也不比谁准** —— 差 47% 全部来自慢台数量，
+     而慢台数量取决于跑的那天网络好不好。**A4′ 那天网络更差，所以 19.020 很可能偏保守。**
+     ⚠ **也不能反过来取 10.034** —— 那 46 分钟里同样有 13 台慢台（按上面的
+**`> 10 秒`** 绝对阈值；§2.5.2 第 4 条那个**自相对**定义给出的是 **16 台**），只是少一些。
+
+**⚠ 这直接影响本节下面那张容量表的输入**：`W_rec = max(1, ceil(Load / 0.7))`（§2.5 公式行，占用率目标 70%）由 `19.020` 推出 **28**；
+若真实 `Load` 接近 10，则 **28 个副本明显过度**。
+**本节的诚实表述是：`Load` 的不确定度远大于它与建议档位之间的关系，**
+**在拿到多次测量的中位数之前，`W_rec=28` 只能当上界看，不能当定值。**
+
+#### 2.5.1 `Load` 建议口径的定案（2026-10-16）
+
+**★ 为什么不能靠加样本量解决 —— 先答这个，否则下面的规则没有依据。**
+
+把两份产物各切成前 10 轮 / 后 10 轮，比「批内差」（估计量噪声）与「批间差」（环境差异）：
+
+| 统计量 | 批内差（A4′） | 批内差（10-16） | **批间差** |
+|---|---|---|---|
+| **P95（现行）** | 3.9% | 3.0% | **61.9%** |
+| P50（中位） | 1.8% | 6.8% | 40.4% |
+| P90 | 8.5% | 4.3% | 48.4% |
+| 掐尾均值 | 0.7% | 0.2% | 42.4% |
+| 均值 | 0.8% | 1.0% | 40.4% |
+
+**批内差比批间差小一个数量级 → 差异是环境差异，不是估计量噪声。**
+**所以「每台多跑几轮」这条路是走不通的**——批内已经很稳了。
+
+**换统计量也不解决问题**：批间差最多从 61.9% 压到 40.4%，**没有消掉**。
+而 `S ≤ P` 是**硬约束**（不是平均 SLA），P95 在安全侧；
+为了少 20 个百分点的不确定度而丢掉安全侧不划算。**LibreNMS 的容量判据也是
+「已消耗工时 / 可用工时 + 积压量」这个比值形态，不是耗时分位数**（§1.6），方向一致。
+
+⚠ 另有一条独立佐证：**两批的逐轮全网中位几乎相同**
+（A4′ 3.5–3.7 秒、10-16 3.6–3.8 秒）——
+**「典型设备」的性能两批没变，差的全在少数设备贡献的额外时间上。**
+
+#### 2.5.2 定案的五条
+
+1. **统计量保留 P95，不换**（理由见上）。`W_rec = max(1, ceil(Load / 0.7))` 与
+   `/0.7` 占用率目标**一并保持不变**。
+2. **建议值取最近 `K = 3` 个独立测量批次的 `Load` 中位数**，单批次不再直接作为建议输入。
+   **批次不足 3 个就只提示样本不足、不给出建议数**——与运行时
+   `REPLICA_ADVICE_MIN_SAMPLES` 的处理一致。
+   ⚠ **不拿 2 批凑一个中位数当定值**：现有两批的区间是 `10.034 … 19.020`（极差 **1.90×**），
+   对应 `W_rec` 区间 **15 … 28**，取中位会落在 21 —— **离任何一个真实批次都有 6~7 个副本的差**。
+3. **建议必须同时给出 `Load` 的 min / 中位 / max 三值**，不只给中位。
+   **只给单值会把 7 个副本的不确定性藏起来**，而这条不确定性是环境造成的、不会自己消失。
+4. **慢台数量升为一等现场指标**，定义
+   **`慢台 = 该台 P95 > 2 × 该批全网 P95 中位数`**——**自相对**，
+   不用绝对阈值（`> 30 秒` 换个网络规模就失效），随每批记录。
+   实测：A4′ **27 台（35%）**，占 `ΣT_p95` 的 **83%**；10-16 **16 台（21%）**，占 **58%**。
+   **它就是解释 `Load` 波动的那个变量**——慢台占比差 2 倍，而快台逐台只差 +10.4%。
+5. **下调门槛**：`COLLECT_REPLICAS` 往下调，必须**最近连续 3 批**的 `Load` 中位数
+   都低于当前值对应的那一档；**任一批偏高则维持不动**。
+   ★ **这条借 Celery 的缩容抑制**：`worker/autoscale.py` 的 `scale_down()` 要
+   `monotonic() - self._last_scale_up > self.keepalive`（`AUTOSCALE_KEEPALIVE` 默认 **30 秒**）
+   才动手，且构造时直接 `assert self.keepalive, 'cannot scale down too fast.'`；
+   `_shrink()` 遇 `ValueError: all processes busy` 也不缩。见 §1.6。
+
+**⚠ 与本方案既定哲学的张力，要说清而不是绕开**：§一 直取「宁保守不冒进」，
+按那条应该取**上界**（28）。取中位数是**效率侧**的选择。
+选它的理由是三条同时成立：① `/0.7` 已经吃掉 30% 余量；
+② **常态浪费与极端保护不该压进同一个数**——用上界会让绝大多数正常时段都多跑 13 个副本；
+③ 坏时段已有专门处置手段（§2.5「积压当天可见」→ 人工加副本），
+不必在**常态**配置里预先买保险。**第 5 条的下调门槛是这条选择的刹车。**
+
+#### 2.5.3 运行时的建议（`task_runs` 24h 窗口）同样要给区间
+
+运行时那条路径与离线实测**不是同一个不确定度来源**：
+24h 窗口天然跨很多个环境，**本身就起到了「多次测量取中位数」的作用**，
+而单台样本数远多于 20，所以逐台 P95 的估计也稳得多。
+**因此离线实测那条「加样本量没用」的结论不能照搬到这里。**
+
+仍要加两条：① 建议里**同时展示窗口内逐轮的全网中位与慢台数**（可从 `task_runs` 现算，**不新增表**）；
+② 下调门槛（第 5 条）对运行时建议**同样适用**。
+  n=3 的那个复算值（`Load` 5.350 → 5.746）**不可用**：
+  n=3 时「P95」取到的是样本最大值，与 n=20 的第 95 百分位**不是同一个统计量**
+  （§15.1 已批过一次「n=3 不是 P95」）。
+
+**⚠ 采集并发不可加（2026-10-16 实测，回答「能不能加大并发缩短采集」）**：
+
+| | 并发 3 | 并发 12 |
+|---|---|---|
+| 墙钟 | 303.1 s | 191.5 s |
+| 加速比 | — | **1.58×**（而并发是 4×） |
+| 逐台 P95 | 基准 | **中位 +167%**，最差 **+822%** |
+| 未改动列 | 基准 | **全部 +99% … +263%** |
+| 作废轮次 | 0 | 0 |
+
+**加速比远小于并发比 = 吞吐被打平**，这是链路或共享资源饱和的特征，
+**不是设备被打爆**（作废轮次 0、77/77 都有有效样本）。
+**结论：不能加并发。** 加并发省不下多少时间，却会把**每一台**的耗时都拖慢——
+而 `Load = Σ(T_round,i) / P` 用的是**每台**耗时，
+**拿被并发挤慢的数去替换 `19.020` 会悄悄低估真实负载。**
+所以任何缩短采集时间的想法都不能走「加并发」这条路。
 **FDB 行数解释不了 `T_snmp`，不得按表大小外推。** 实测 821（S5700S，MAC 393 行）一轮
 17.42 秒，852（S5720S，MAC 410 行）一轮 2.79 秒——**行数更少反而慢 6.2 倍**；
 406 与 819 同为 S6730，MAC 470 行与 39 行，耗时只差 1.5 倍。
@@ -255,6 +435,12 @@ W_init = max(1, ceil(N × T_onboard / P / 0.7))
 **运行后的建议。** 建议值每次按日志现算，不新增表。耗时用已有的 `task_runs.started_at` 与 `finished_at`。`task_name` 区分 `collect_snmp`、`collect_cli` 和 `config_backup`。
 
 默认观察窗口 `REPLICA_ADVICE_WINDOW = 24h`，每台 `is_active = true` 的交换机至少 `REPLICA_ADVICE_MIN_SAMPLES = 20` 次成功的周期采集。两个数可以改。样本不够就只提示不足，不给出建议数。失败记录不用来把耗时算短。单台耗时取成功样本的 P95。窗口内没有备份样本时，备份项先不加，并在建议里说明。
+**⚠ 这条路径与离线实测的不确定度来源不同**，
+24h 窗口天然跨很多个环境，**本身就起到了「多次测量取中位数」的作用**，
+单台样本数也远多于 20 —— **所以 §2.5.1「加样本量没用」的结论不能照搬到这里**。
+仍要加两条：**建议里同时展示窗口内逐轮的全网中位与慢台数**
+（可从 `task_runs` 现算，**不新增表**），
+且 **§2.5.2 第 5 条的下调门槛对运行时建议同样适用**。
 
 工人负载按工时相加。每台只取一个周期采集 P95：`collect_snmp` 与 `collect_cli` 的成功样本放在一起，实际跑了哪条路径就用那次的秒数，不再乘 `K_cli` 或 `K_ssh`。**`collect_snmp` 含 `snmp` 与 `snmp_l2mam` 两级**——两者都不占 VTY，工时口径相同，只是读哪张 MIB 不同。
 
@@ -269,6 +455,13 @@ A4′（2026-10-15，snmp_timeout=8 / retries=1，72.3 分钟，77/77 台有样�
 P=60    Load=19.020  W_rec=28  S=40.8s   占用率=68%
 P=90    Load=12.680  W_rec=19  S=60.1s   占用率=67%
 P=180   Load= 6.340  W_rec=10  S=114.1s  占用率=63%
+
+10-16（2026-10-16，8 列口径含 ifLastChange，同 8/1、并发 3，45 分钟，77/77 有样本）
+ΣT_p95 = 602.05s
+
+P=60    Load=10.034  W_rec=15  S= 40.1s   占用率=67%
+P=90    Load= 6.689  W_rec=10  S= 60.2s   占用率=67%
+P=180   Load= 3.345  W_rec= 5  S=120.4s   占用率=67%
 
 A4（2026-10-14，4 秒硬编码口径，77.6 分钟，76/77 台有样本——作下界对照保留）
 ΣT_p95 = 1077.7s
@@ -314,6 +507,8 @@ P=180   Load= 5.987  W_rec= 9  S=119.7s  占用率=67%
 > **本节的建议输入成立，两步拍板已于 2026-10-16 完成**：`walk_column` 默认值
 > **已改为 `8/1`**（代码同步改，§4.3.3 第九条处置），生产行为与 A4′ 口径一致，
 > 于是 **`Load(P=60)=19.020`、`W_rec=28` 即为建议副本数的正式实测依据**；
+> **⚠ 2026-10-16 补一条限定**：同参数同设备重跑一轮（8 列口径）得 `Load=10.034`，而**两批差 47% 几乎全部来自慢台数量**（慢台 27 台 vs 13 台，`2880` 由 55.67 s 变 4.15 s）。
+> **所以 28 应按上界读，不是定值** —— 理由与数据见上方「口径边界」一节。
 > `COLLECT_TIMEOUT_SEC` 默认同步定为 **60**（§2.4）。
 > `COLLECT_REPLICAS` 的实际写入仍须人工确认，不在本节自动生效。
 > 与 2026-10-13 那版的关系一并记清：那版只有 21 台、每台 3 轮，两台 CLI 设备用
@@ -432,6 +627,38 @@ linkUp/linkDown 在 STP 收敛、核心上联口震荡时会成片产生，若�
   - 桥端口号优先用 `SNMP::Info::Layer3::Huawei` 写明的 `hwL2IfPortIfIndex`（`1.3.6.1.4.1.2011.5.25.42.1.1.1.3.1.2`）。Q-BRIDGE 有行时也用这一叶。没有该叶时才用 `dot1dBasePortIfIndex`（`1.3.6.1.2.1.17.1.4.1.2`）做端口号映射。**`dot1dTpFdbPort` 是标准兜底表（2026-10-13 修正，原写「不用来采 MAC」）**，取数阶梯与实测见 §4.3.1。**注意：`hwdbDynFdbTable` 的 `hwDynFdbPort` 返回的就是 ifIndex，L2MAM 路径不需要任何映射**，见 §4.3.4。
   - `community@vlan` 在华为上为空，不能单独当作这张表为空。基础 community 的 `dot1qTpFdbPort` 有行，就停在 SNMP。
   - 接口名用 `IF-MIB` 的 `ifName`。
+   - **★ 接口变化时刻用 `ifLastChange` 采集（2026-10-16 新增并已在 `.27` 实测）** ——
+     OID **`1.3.6.1.2.1.2.2.1.9`**（`ifEntry` 的**第 9 个子列**，**不是 `.32`**——
+     `.32` 是 `ifHCOutUcastPkts`），类型 `TimeTicks`。IF-MIB 原文：
+     *"The value of sysUpTime at the time the interface entered its current operational state."*
+     **换算**：`变化时刻 = 采集时刻 − (当前 sysUpTime − ifLastChange)`，
+     采集时要一并读 `sysUpTime`（`1.3.6.1.2.1.1.3.0`）。
+     - **★ 全网实测（2026-10-16 15:14，3 轮探针，`8/1`、并发 3）**：
+       **77 / 77 台全部采到，0 台 0 行**；行数中位 **33**、区间 **13 … 116**，
+       **与 `ifOperStatus` 逐台完全相同（77 / 77）**——两列在 `ifEntry` 第 8、9 列，
+       同表同索引空间，行数本就该一致，**这是一次独立验证**。
+       该列逐轮秒数 `n=231`：**中位 0.296 秒 / P95 0.719 / 最大 2.123**，
+       同轮对照组 `ifOperStatus` 为 **0.284 / 0.762 / 1.587**——**两者同量级**，
+       说明这一列的代价与「读一次接口表」相当，不是额外的大开销。
+       **加列没有增加任何作废**：两口径都是 **77/77 有有效样本、0 轮作废、无新增零有效**。
+       ⚠ **`Load(P=60)` 未更新**，理由见 §2.5 的口径说明。
+     **`.27` 实测**（S5735S-S48T4X-A / V200R022C00SPC500）：整列 **57 行**、
+     `completed=true` / `end_of_column` / `crossed_mid_walk=0`，其中 **55 行为 0、2 行非 0**，
+     而那 2 行正是当天被物理插拔过的 `ifIndex 7`（GE0/0/1）与 `ifIndex 8`（GE0/0/2），
+     **换算出的变化时刻与人工操作时刻吻合**。
+     **它比轮询 `ifOperStatus` 强在哪**：轮询只能说「现在是 down」，
+     变化时刻只能定位到**两次轮询之间**（宽度 = 一个 `P`，60~90 秒）；
+     `ifLastChange` 给的是**精确到 0.01 秒**的时刻。
+     **而且它完全不依赖 Trap。** 参照 §1.6 的 SolarWinds NPM *Downtime History*
+     （官方原文称其 *"useful, for example, for SLA providers who want to prove specific
+     times of interface or port unavailability"*）——**这类需求轮询 `ifOperStatus` 本就满足不了**。
+     ⚠ **值 0 是有效值，不是「没实现」**：IF-MIB 原文说明
+     *"If the current state was entered prior to the last re-initialization of the local
+     network management subsystem, then this object contains a zero value."*
+     **`.27` 上 55/57 行为 0 正是这个原因**（那些口的状态早于 NMS 子系统上次初始化）。
+     **判读规则：`0` ⇒ 该口自 NMS 子系统上次重启以来没变过，不是不存在。**
+     把 0 当成「没采到」，会把一次「55 个口没变化」误报成「55 个口缺数据」——
+     **与「残表当整表」同族**：两者在返回值上都长得一模一样。
   - **取数阶梯（2026-10-14 新增，四级）**：`①` 标准 Q-BRIDGE `dot1qTpFdbPort`（记 `snmp`）→ `②` 华为私有 `hwdbDynFdbPort`，**2011 与 56813 两棵子树都试**（记 `snmp_l2mam`）→ `③` 标准 BRIDGE-MIB `dot1dTpFdbPort`（记 `snmp`）→ `④` CLI `display mac-address`（记 `cli`）。**② 排在③ 前面不是因为②更标准，而是因为它更富**：私有表的 `hwDynFdbPort` 直接给 ifIndex、索引里还带 VLAN；标准表给的是**桥端口号**，要再经 `dot1dBasePortIfIndex` 映射，且**索引里没有 VLAN**。③ 是**企业号不认识时的兜底**——两棵私有子树都不认，只说明我们没有那台的 MIB，不说明它读不到 FDB，此时不该直接退去占一个 SSH 会话（§2.2 的 `K_i`）。**③④ 之间只差一个判断，不要把③ 省掉**：非华为固件的 ntc-templates 本来也解析不了，④对真正的异厂商设备是死路。
   - **★ 两棵私有子树的 FDB 表在 72 台设备上逐行对拍通过（2026-10-15），合计 17,822 行、值不符 0；但两组用的对齐方法不同，第③级的换算目前只在 2011 组实测成立。** 采样与判据见 `test/2026-10-15-56813-sampling/`，**56813 组 50 台 + 2011 组 22 台**：
     - **2011 组 22 台的 5,379 行是真·两条独立路径对撞**：标准 `dot1dTpFdbPort` 给的桥端口号 → **`dot1dBasePortIfIndex`（`1.3.6.1.2.1.17.1.4.1.2`）** → ifIndex，与私有列 `hwDynFdbPort` 的值逐行相等。**「③ 要经 `dot1dBasePortIfIndex` 换 ifIndex」这条原设计在 2011 侧实测成立**；
@@ -1090,6 +1317,46 @@ dot1dBasePortIfIndex   ::= { dot1dBasePortEntry 2 } -> 1.3.6.1.2.1.17.1.4.1.2
   等价性在那里很可能不成立；111、319 行数相同但同样没逐值比。
   **不要把单台的等价性当成通则**，这是 §15.1 剩下的缺口，不是可以先写代码后补的细节。
 
+##### 4.3.4.1 `dot1dTpFdbPort` 的索引布局：**纯 MAC6（6 段），与 RFC 1493 说的 7 段不同**【2026-10-16 实测，实现第③级的前提】
+
+上面三条讲的是**映射列**。这一条讲**FDB 列自己的索引怎么解**——
+**它是 `mac_source = 'snmp'` 的实现前提，原文一直没写**。
+
+**RFC 1493（及其现行替代 RFC 4188）说 `dot1dTpFdbEntry` 的索引是
+`dot1dFdbPort`（1 字节）+ `dot1dFdbAddress`（6 字节 MAC），共 7 段。
+设备不是这么实现的。**
+
+2026-10-16 在 **406 / 820 / 405 三台上逐值对拍**（`test/2026-10-15-56813-sampling/raw/`）：
+
+| 判据 | 406 | 820 | 405 |
+|---|---|---|---|
+| `dot1dTpFdbPort` 的索引段数分布 | **`{6: 342}`** | **`{6: 266}`** | **`{6: 332}`** |
+| 索引按 6 段 MAC 解出，且与**私有表**解出的 MAC 一致 | **342 / 342** | **266 / 266** | **332 / 332** |
+| 假设 7 段（`port+MAC6` 或 `MAC6+port`） | 0 | 0 | 0 |
+
+即：**索引就是 MAC6，端口号在值里。**
+
+- **按 RFC 写的后果**：把 6 段索引当 7 段解，**每一条都解不出来且不报错**——
+  表看着「读到了 N 行」，内容全空。这与 §4.3.1 那四次「先查设备不先查探针」同型，
+  **而且更难发现**：行数对得上、OID 对得上，只有内容是空的。
+- **值侧不变**：值是**桥端口号**，须经 `dot1dBasePortIfIndex` 换 ifIndex；
+  私有表的 `hwDynFdbPort` **值本来就是 ifIndex、不需要映射**——
+  这就是 `mac_source` 要分 `snmp` 与 `snmp_l2mam` 的原因（§4.3.4 开头三条）。
+
+**★ 第①级 Q-BRIDGE 的索引布局**仍然**无法验证**：该批固件上 `dot1qTpFdbPort` 恒 0 行
+（§4.3.1 已定性为「子树实装、表存在但空」）。RFC 2863 说它的索引是
+`dot1qFdbId` + `dot1qFdbAddress`（VLAN + MAC6），**但没有任何一台设备供这一列的行**，
+所以那个布局是**未经实测的**。据此定两条实现约束：
+
+1. 第①级**只判有没有行**（0 行即退到下一级，那与 §4.3.1 的实测一致）；
+2. **真命中而解不出索引时必须显式报错，不得静默跳过**——
+   静默跳过会让人以为「表是空的」，而真机一旦这一列有行，
+   结果就是「明明有 MAC 却一条都读不出来」。
+
+代码：`backend/netpulse/snmp_source.py::decode_bridge_index`（按 6 段写死）、
+`decode_qbridge_index`（7 段，命中解不出即抛 `CollectionFailed`）；
+判据 `backend/tests/test_mac_source.py`（12 条真机样本对**从 raw 现场生成，不是手抄**）。
+
 #### 4.3.6 登记即探测：探不通的不进台账，名称由 sysName 回填（2026-10-13 新增）
 
 **登记之前必须先探测，探测结论就是纳管的前提条件。** `POST /api/v1/switches`（单台）与
@@ -1416,6 +1683,7 @@ now - last_collect_time > 2 × P  →  switches.status = stale，事件类型 st
 1. `shutdown` 或 `isolate_vlan` 下发**前**，把该端口写入 `port_config_snapshots`：`link_type`、`access_vlan`、`native_vlan`、`allowed_vlans`（文本，不用数组）、`voice_vlan`、`admin_status`、`port_role`。
    **各字段的来源（2026-10-14 在 V200R022C00SPC500 上实测，见 §十五）**：
    - `link_type` / `access_vlan` / `native_vlan` / `allowed_vlans` / `voice_vlan` 取自 `display current-configuration interface <port>`。**未配置的字段在输出里根本不出现**，一律落 `NULL`，**不得填默认值**——快照的唯一用途是事后恢复，一个编造的值会把端口配到错误的 VLAN 上。
+     - ★ **`admin_status` 必须取自同一份输出里有没有独立的 ` shutdown` 行**，**不得用 `display interface brief` 的 PHY 列代替**（2026-10-16 实测更正）。两者**不是同一个来源**：PHY 列是**运行态**，且 `down`（物理 down）与 `*down`（**管理性关闭**，带星号）是两回事。现场实例：`GE0/0/3` 的 PHY 是 `down`、配置里**没有** ` shutdown` 行，而 10-14 的快照脚本把 `admin_status` 记成了 `"down"`——**记的是物理状态，管理状态其实是 up**。误判方向恰好是安全的（恢复时多发一条 `undo shutdown`，不会把该关的口开着），但**照那个实现会把「物理 down」当成「管理 down」**。判定代码见 `backend/netpulse/cli_feedback.py::parse_port_config`，该正则要求 ` shutdown` **独立成行**（写成 `shutdown <port>` 是 `Unrecognized`，§15.9 第 5 条）。夹具 `backend/tests/fixtures/write_ops_cli.json` 里 `NULL0` 的接口视图**一条配置行都没有**，是最强样本：所有字段都必须是 `NULL`。
    - **`native_vlan` 在 trunk 未配置 PVID 时读不到**（VRP 默认 PVID 是 1，但不写进配置）。
    - `allowed_vlans` 存**原始文本**（如 `'177 241 321'`），实测就是这样读到的。
    - `admin_status` 取自 `display interface brief` 的 PHY 列，`*down` 表示管理性关闭，映射为 `down`。
@@ -1714,7 +1982,11 @@ class SwitchModel(Base):
     # （POST /switches/{id}/probe-mac-source），_apply_identity 会把它填上。
     # **在这批行填上之前，它们在 §5.2 第 6 条里一律按「不在白名单」处理，降级 shutdown。**
     firmware_version = Column(String(32), nullable=True)
-    # SNMPv3 engineID。**明文，不加密**——`1.3.6.1.2.1.1.5.0` 一次 SNMP GET 就能公开
+# SNMPv3 engineID。**明文，不加密**——它只是 agent 的身份标识，公开可读、公开可猜。
+# ⚠ 2026-10-16 更正：原文写的 `1.3.6.1.2.1.1.5.0` **是 sysName、不是 engineID**；
+#   `snmpEngineID.0` 真身是 `1.3.6.1.6.3.10.2.1.1.1.0`，而**华为 VRP 不实现它**
+#   （真机 GET 回 `No Such Instance`）。取值只能走 SSH `display snmp-agent local-engineid`。
+#   详见 §7.6.9.7 的更正框与 `sql/dm8/007_snmp_engine_id.sql`。
     # 读到，加密只会凭空造出一个新的读取障碍。轮询侧不需要它（PySNMP 现场 discovery），
     # **只有 §21.6 的 trap 接收端需要**：v3 TRAP 的 USM 密钥本地化用 engineID
     # (`localize_key(masterKey, securityEngineId)`)，engineID 传错则口令全对也验签失败。
@@ -2595,8 +2867,25 @@ LibreNMS 存 `authlevel` 列，ntopng 的 CSV 导入模板里也有 `LEVEL` 字�
   **USM 的密钥本地化（RFC 3414 A.2）依赖引擎 ID——同一个口令在不同 engineID 下派生出不同的本地化密钥。**所以 engineID 传错，**即使 authKey/privKey 口令完全正确也验签失败**。这也解释了 net-snmp 的 `createUser -e <engineID>` 真正解决的是什么：**不是让索引对上，是让本地化用对引擎。** 该结论已本地回环实测通过，见 §15.10 第 6 条。
 
   - **trap-listener 是常驻进程，配置必须先于收包存在**，跑起来之后没有"每次现场 discovery"这一说。故新增 `switches.snmp_engine_id VARCHAR(128)`。
-  - **明文存，不加密。** engineID 不是密钥：`snmpEngineID.0`（`1.3.6.1.2.1.1.5.0`）用一次 SNMP GET 就能公开读到，**把它加密反而会凭空造出一个新的读取障碍**。它不进 `credential_profiles`，也不进任何 `*_encrypted` 列。
-  - **采集时自动发现并更新**，取值即 `1.3.6.1.2.1.1.5.0`。沿用 LibreNMS `devices.features` 那种"探测一次、落库复用"的做法（§1.6），不新增探测任务。
+  - **明文存，不加密。** engineID 不是密钥，它只是 agent 的身份标识，**公开可读、公开可猜**，加密反而会凭空造出一个新的读取障碍。它不进 `credential_profiles`，也不进任何 `*_encrypted` 列。
+  > **⚠ 2026-10-16 更正（原文的 OID 与取数方式都错，照做会污染数据）。**
+  > 原文把 engineID 写成 `snmpEngineID.0`（`1.3.6.1.2.1.1.5.0`）。实测：
+  >
+  > | OID | 实测（`.27` / V200R022C00SPC500） |
+  > |---|---|
+  > | `1.3.6.1.2.1.1.5.0` | 返回 **`test`** ——**这是 `sysName`，不是 engineID** |
+  > | `1.3.6.1.6.3.10.2.1.1.1.0`（`snmpEngineID.0` 真身） | **`No Such Instance currently exists at this OID`** ——**华为 VRP 不实现这个对象** |
+  >
+  > 第一条由 `resolve_oids.py` 解析 `vendor/mibs` 原文核出（`sysName` = `1.3.6.1.2.1.1.5`），
+  > 第二条由锁定版 PySNMP 的 `__SNMP-FRAMEWORK-MIB` 核出并真机 GET 复验。
+  >
+  > **所以「采集时顺带 SNMP GET 一次」做不到**：engineID **只能走 SSH 读
+  > `display snmp-agent local-engineid`**（或 `display snmp-agent usm-user` 的 `Engine ID` 行，
+  > 见 §15.10.1.3 的真实输出形态）。照原注释实现会把 **sysName 写进本列**，且不报错。
+  >
+  > ⚠ 另注：`1.3.6.1.2.1.1.5.0` 是 `sysName`，它在本方案里另有正当用途
+  > （登记时回填 `switches.name`）——**别把这两件事混在一起**。
+  - **取值走 SSH 读 `display snmp-agent local-engineid`**（不是 SNMP GET，见上方更正框）。沿用 LibreNMS `devices.features` 那种"探测一次、落库复用"的思路（§1.6），**载体是 SSH 读而不是 SNMP GET**；不并入周期采集。
   - **设备重建后 engineID 会变**，与上一条的理由相同。所以它有一个刷新路径：§21.6 的 trap 接收端配置在 `snmp_engine_id` 为空或与设备实际值不符时**拒绝 apply 并报错**，不静默配错。
 - 密钥可以是口令，也可以是十六进制串，两种都由 PySNMP 处理，档案不区分。界面输入框不校验字符集，避免把合法的十六进制串拒掉。
   - **⚠「不区分」的确切含义，2026-10-14 实测补上（§15.10 第 9 条）**：PySNMP 的处理方式是**一律按 `USM_KEY_TYPE_PASSPHRASE` 把你填的那个字符串做哈希**，它**不会**判断"这是个十六进制 key"。所以准确说法是——**能不能连通取决于两端填的是不是同一个字符串，与那个串长什么样无关**（实测：两端都填口令 → 通；两端都填 hex → 通；一端 hex 一端口令 → 不通）。
@@ -2915,6 +3204,7 @@ LLDP 用 PySNMP 读 `LLDP-MIB` 的 `lldpRemTable`（`lldpRemChassisId`、`lldpRe
 |---|---|---|
 | **A4** | 77 台 × 20 轮 / 77.6 分钟。P95 中位 **3.75s**、范围 1.84–51.05s、`Load(P=60)=17.962`。**结论是下界、不给建议副本数**（4 秒 PySNMP 超时 + 「满 20 轮」的选择偏差，两者叠加低估 4.2 倍）；**15 台已超 `COLLECT_TIMEOUT_SEC=30`** | §2.4、§2.5、§4.3.3 第九条、§15.2、§18 |
 | **A4′**（2026-10-15 16:41–17:53 补跑） | 77 台 × 20 轮 / 72.3 分钟，`snmp_timeout=8` / `retries=1`。P95 中位 **4.27s**、范围 1.40–**55.67s**、`Load(P=60)=19.020`。**两条偏差消除/量化**：77/77 台有样本（2797 复活）、作废 108→25 轮（余 1.6% 残差）；**20 台已超 30 秒**。慢轮成因逐列拆开为**丢包**（每跳约 9 秒）。**差两步拍板即闭合** | §2.4、§2.5、§4.3.3 第九条、§15.2 |
+| **10-16**（2026-10-16 15:51–16:37 8 列口径补跑） | 77 台 × 20 轮 / 45.8 分钟，同 `8/1`、并发 3、**8 列含 `ifLastChange`**。P95 中位 **4.26s**、max **47.98s**、`Load(P=60)=10.034`、满轮 76/77、作废 2 轮（`2873`）。**新增列覆盖 77/77、逐台行数与 `ifOperStatus` 77/77 相同**、中位 0.299 秒。**★ 但 `Load` 比 A4′ 低 47%，且该差异几乎全部来自慢台数量**（慢台 27 台 vs 13 台，`2880` 由 55.67s 变 4.15s）—— **`Load` 是尾部主导的，`19.020` / `W_rec=28` 按上界读** | §2.5「口径边界」、§4.3 |
 | **A6** | 170 条有向链路 / 126 条双向。**端到端 74.1%**、**可判定部分 92.0%**。主因是**对端不上报 `lldpRemSysName`**（30/44 条单向），不是本机配置；顺带**证伪 V7 §12 的「PortId=4」**（实为列 7，第 4 列是 subtype 整数） | §12、§15.5、§4.3.3 第十条 |
 | **A9** | SET `ifAdminStatus` → **`authorizationError`（16）**。根因是**只配了 `read-view`、没有 `write-view`**，认证是通的。**`enforce` 只能走 CLI**，且 Netmiko 是常态路径而非异常分支 | §15.3、§7.6.9.6 |
 | **A8** | **通过**：v3 13 MAC / v2c 13 MAC 集合相等（0.206s vs 0.131s，v3 慢约 1.6 倍）。**设备哈希 `3963c5541a304e6a` 与实验前逐字节一致** | §15.1、§7.6.9 |
@@ -2922,6 +3212,11 @@ LLDP 用 PySNMP 读 `LLDP-MIB` 的 `lldpRemTable`（`lldpRemChassisId`、`lldpRe
 **A 类 9 项至此：4 项做完、4 项永久接受、1 项（A3）留作离线。**
 唯一因偏差未能定案的是 A4 的**绝对值**——样本量够了（每台 20 轮），
 但样本是偏的（§2.5 的更正框），**待放宽 PySNMP 超时后重测**。
+**→ 2026-10-16 10-16 补跑（8 列口径）之后要加一条限定**：同参数同设备重跑得 `Load(P=60)=10.034`，
+两批差 **47% 几乎全部来自慢台数量**（慢台 27 台 vs 13 台，`2880` 由 55.67s 变 4.15s，墙钟 72.3 vs 45.8 分钟），
+**而中位数几乎没动（4.27 → 4.26s）**。**所以「`T_snmp` 口径已定为 8/1 下的实测值」这句仍成立，**
+**但 `19.020` 这个具体数字应按上界读，不是定值** —— 完整数据见 §2.5「口径边界」。
+
 **→ 2026-10-15 A4′ 已补跑，这一项定案**：`Load(P=60)=19.020`，
 **2026-10-16 两步拍板已完成并落地**（`walk_column` 默认已改 `8/1`、`COLLECT_TIMEOUT_SEC` 已定 60）。
 设备侧状态已逐字节复原，未执行任何 save / `save_config()`。
@@ -3303,8 +3598,214 @@ System will reboot! Continue?[Y/N]:
    `sys-info version` 始终只有一行。**所以"必须先单独开 Trap 侧 v3"这条是错的**，已从 §21.6.3 删除。
    读这一行仍有价值：**Trap 行全 disable 就说明这台还没有 target-host，直接判 `refused`。**
 4. **目的端口 162**【**默认值已由 `display` 确认**】。`Port : 162`。**能否改未验。**
-5. **配置模式下设备是否发 Trap、发什么**【未验】。这决定 §3.3 第 5 条防自激环的设备侧那一半
-   要不要做、怎么做。**需要打开 trap feature 且对端可达**，本轮刻意没做。
+5. **配置模式下设备是否发 Trap、发什么**【**2026-10-16 实测：在 `.27` 上「配置变更本身不发 trap」**】。
+   **原本的未验项已部分收敛，但结论对 §21.6 不利**：见下方 15.10.1.2。
+
+##### 15.10.1.2 2026-10-16 实测：`.27` 在非物理拔线前提下**一个包都不发**【对 §21.6 apply 不利】
+
+在 `.27`（V200R022C00SPC500）上做了一轮**完全可撤销**的验证
+（`test/2026-10-16-p0-raw-varbinds/`，配置前后 running config sha256 一致、
+与 2026-10-14 记录的基线也相同）。**结论：收不到真机 trap varbind，根因在设备侧。**
+
+**① 设备侧配置全部正确（再次印证本节第 1、3 条）**：
+`snmp-agent target-host inform …` 下发成功、读回 `Port 162 / Type inform / v3 / Privacy`；
+**Trap 行随其联动 `disable → enable → disable`**；撤销用 15.10.1 第 1 条的截断形态成功。
+
+**② 六个候选逐个排除（每条都有证据，不是推断）**：
+
+| # | 候选 | 排除依据 |
+|---|---|---|
+| 1 | 接收端 API 写法 | 2026-10-14 回环用**同一套** `add_v3_user` + `NotificationReceiver` 跑通 F/G/H 三用例 |
+| 2 | 反向可达 / 路由 | `ping <本机>` **5/5 通、1ms**；设备路由表走默认路由 `0.0.0.0/0 → 192.127.241.254` |
+| 3 | target-host 配置 | `display snmp-agent target-host` 读回逐字段正确 |
+| 4 | Trap 版本联动 | Trap 行 `disable → enable → disable` 全程正确 |
+| 5 | **抓包工具本身坏了** | **对照实验**：同法抓 161 得 **107 KB** pcap（自己的 SNMP GET 全被捕获）→ 工具有效 |
+| 6 | **设备到底有没有发包** | 同法抓 162 得 **172 字节**（≈ 只有 pcap 文件头）→ **一个包都没到** |
+
+**③ 两条设备侧事实（这两条纠正了想当然的前提）**：
+
+- **`IFNET` 里没有 linkUp/linkDown。** `display snmp-agent trap all` 显示 `IFNET` 的 15 个 trap
+  **全是 CRC 错误 / 流量阈值 / 端口名变更**一类；**接口链路事件在 `RUMNG`**
+  （`FMRuMngRuPortLinkDown` / `FMRuMngRuPortLinkUp`，**默认 on**）。
+  **所以「`snmp-agent trap enable feature-name IFNET` 能开接口上下线告警」在这台设备上不成立**，
+  别再拿 IFNET 当接口链路告警的开关。
+- **admin 层的 `shutdown` 不产生链路事件。** 先用空口（物理链路本就 down）试 → 0 包；
+  再用**物理 up 的** `GigabitEthernet0/0/1`（ifIndex=7，挂终端、已获用户授权短暂断网）
+  做 `shutdown` → 等 6 秒 → `undo shutdown` → **仍是 0 包**。
+  ~~**要产生真实链路事件只能物理拔线**——超出可自动化范围，也不该做。~~
+  `reset trap`（非配置命令）与配置变更（配/撤 target-host）同样**不发**，
+  即 `DATASYNC` 的 `FMCfgChgNotify` / `ENTITYMIB` 的 `entConfigChange` 虽是 on，未被 CLI 变更触发。
+
+> ⚠ **2026-10-16 14:00 撤销上面那条判断，并给出实测结果**（见 §15.10.1.4）：
+> **物理拔线已经做了，而且它也不发 trap。** 撤销的理由不是「做了才知道不该做」，
+> 而是当时那条判断**留了一个没说出口的假设**——
+> 「admin `shutdown` 不发」可能有两种解释：① admin 层不算链路变化 ② 这台设备这类事件根本不发，
+> 而当时**只验了 ①**。**留着没验的那一半当结论，正是本仓库反复出问题的地方**
+> （探针报的数字先归因到设备那一侧）。
+> **实测把 ② 证实了**：6 次真实插拔，设备侧 `Inform-PDU sent = 0`、待发队列为 0、抓包 162 端口零个包。
+
+**④ 对 §21.6 的直接影响（必须写明，否则 §21.6 的 apply 会卡在一个测不了的门槛上）**：
+§21.6 的前置「**先收一条真机 trap 验证链路**」**在这台设备上无法验证**——
+**不是接收端不行，而是这台设备在非物理拔线的前提下不产生任何 trap**。
+该前置的**可验证性**需要替代方案（换一台能制造事件的设备；或用会触发 `warmStart` 的手段——
+**两者本轮都没做，且前者需要新设备**）。**在替代方案定下来之前，
+§21.6 的 apply 流程里这一条只能标成「不可验证」，不得当作已通过的门槛。**
+
+> **2026-10-16 14:00 更新**：上面那句「非物理拔线」这个限定**已被实测去掉**——
+> **物理拔线也不发**（§15.10.1.4）。所以「换一台设备」不再是「可能需要」而是**确定需要**，
+> 除非找到别的造事件手段。**判据不变：这一条继续标「不可验证」。**
+
+**⑤ 本轮自己踩的三个坑（记在这里因为它们会重复发生）**：
+
+- **`snmp-agent target-host` 只在 system-view 下被识别**，而 `shutdown` 只在**接口视图**下被识别
+  （写成 `shutdown <port>` 同样是 Unrecognized）。
+  **两种错误形态可以分辨**：`Error:` 后**有**冒号（`Error:Incomplete…`）= 缺参数；
+  **无**冒号（`Error: Unrecognized…`）= 关键字在当前视图不被识别。
+  下发配置用 `send_config_set`，别用 `send_command` 拼多行。
+- **`?` 探针再次把命令执行了**：`reset trap ?` 返回 `<cr>` 而**没有**打印帮助，命令真的执行了。
+  这是本节 15.10.1.1 第 7 条的又一次印证。**任何 `?` 探针列表都不能包含能 `<cr>` 执行的命令。**
+- **ifIndex ≠ 端口序号**：`GigabitEthernet0/0/1` 的 ifIndex 是 **7**、`GigabitEthernet0/0/48` 是 **54**。
+  **这正是 §九 用 `port_ifindex` + `port_name` 双字段的原因，脚本里也必须照做。**
+
+##### 15.10.1.3 2026-10-16 新发现：`.27` 的 `u1` **绑定了 engineID**【与 §21.6.2 的结论存在张力，待验】
+
+`.27` 的 `display snmp-agent usm-user`：
+
+```
+   User name: u1
+       Engine ID: 8000DDED033CC786D87450 active
+       Authentication Protocol: sha
+       Privacy Protocol: aes128
+```
+
+而 `display snmp-agent local-engineid` 也是 `8000DDED033CC786D87450`——
+**这台设备的 `u1` 绑定了 engineID，且正好等于它自己**。
+
+**这与 §21.6.2「INFORM 不需要逐台 engineID」的依据存在张力，但本轮无法判定，两边都不要当成结论**：
+
+- §21.6.2 的依据是 **2026-10-14 的本地回环**（15.10.2 第 8 条）。**回环里发送端与接收端由同一个
+  PySNMP 栈建**，engineID 怎么配都对得上；而**真机上「发送端是华为自己的栈」才是那个从未被验证的变量**。
+  **回环能证明 API 怎么调，不能证明真机行为。**
+- 本轮两种收端设置都试了（**不传** / **显式传 `8000DDED033CC786D87450`**），
+  **但设备一包都没发**（15.10.1.2 ④），所以**既不能证实也不能证伪**。
+- **2026-10-16 14:00 下午追加一轮（§15.10.1.4）：仍是判不了。**
+  6 次物理插拔，**设备侧 `Inform-PDU sent = 0`、待发队列为 0、抓包 162 零个包**——
+  **设备连包都没生成，两个 engineID 传法连被验证的机会都没有。**
+  ⚠ **本条至今既未证实也未证伪，不得写成任何一方成立。**
+  （唯一推进的是：把接收端默认改为「不传」，因为那才是 INFORM 的正确形态——
+  见 §21.6.2；而这属于**按标准语义对齐**，不属于「本条被验证」。）
+
+> ⚠ **本条的实测事实本身仍未判定，不得写成已推翻，也不得写成已验证。**
+> **但它已经不再阻塞设计——2026-10-16 拍板：接收端按「两种都能收」双注册**
+> （本地 engineID 一条 + 每台设备自己的 engineID 一条，见 §21.6.2），
+> **无论设备 INFORM 里 `msgAuthoritativeEngineID` 是哪一个都解得开**，
+> 于是这条不确定性**由兼容性吸收，不再是设计前提**。
+>
+> 随之而来的三处定案：
+> ① `switches.snmp_engine_id` 与 `sql/dm8/007_snmp_engine_id.sql`
+>    **从「只服务 TRAP」改为「两条路线都要用」**；
+> ② 回填路径**只能走 SSH 读 `display snmp-agent usm-user`**
+>    （engineID **不在 SNMP 里**，不是读 `sysDescr`——与 `007` 注释里那句不是一回事，
+>    但「只加列、不许加回填 `UPDATE`」那条纪律不变）；
+> ③ **省掉那 77 条 usmUser 不再是设计目标**——真机验证剩下的价值只有「能不能省」，
+>    **那是优化，不是正确性**，不值得为它把正确性押在未验证的设备行为上。
+>
+> **留一句提醒**：如果将来真机验证证明「一条 usmUser 收全网」成立，
+> **双注册仍然不要退回去**——它只在多算了几条本地化密钥，**不会引入新的失败模式**；
+> 反过来，从双注册退回单注册则是**赌设备行为**，输了是全网静默收不到。
+
+##### 15.10.1.4 2026-10-16 14:00 实测：**物理插拔也不发** —— 归因从「不排除接收侧」收敛为「确定在设备的事件生成侧」
+
+**这一节把 §15.10.1.2 的结论升级了一层。** 上一轮用 admin `shutdown` 造事件，
+留下「也许是 admin 层不算链路变化」的空间；本轮**用真实物理插拔**把那个空间排除了。
+全程可撤销，收尾 `running config` sha256 回到基线 `3963c5541a304e6a`（含用户临时改过的端口一并还原）。
+
+**① 四层证据，全部一致，且方向一致（每一层都是设备侧的自证）**
+
+| 层 | 数据 | 说明 |
+|---|---|---|
+| 设备**全局**统计 | `Inform-PDU sent = 0`、`Trap-PDU accepted = 0` | `display snmp-agent statistics` |
+| 设备**per-target-host** 统计 | `retries 0, pending 0, sent 0, dropped 0, failed 0` | `display snmp-agent inform` |
+| 设备**待发队列** | `current notification count 0` | **连「待发」都不存在 → 不是发不出去，是没生成** |
+| 网线抓包 | 162 端口 **0 个包**（对照 161 有 **1240** 个） | `pktmon` 同一过滤器 |
+
+**事件量**：`GE0/0/1` 拔下 1 次 + `GE0/0/2` 插上/拔下 3 轮共 6 次，**每一次都逐次读回 `display interface brief` 确认 PHY 确实变了**。
+
+**② 上一轮排除的六项之外，本轮又排掉四项**
+
+| # | 候选 | 排除依据 |
+|---|---|---|
+| 7 | **Trap 版本联动没生效** | `display snmp-agent sys-info` → `Trap: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable`。**联动确实生效**，所以「联动没开导致不发」不成立 |
+| 8 | **trap 特征与 target-host 未关联** | `display snmp-agent trap all` 里 `RUMNG` 的 `FMRuMngRuPortLinkUp` / `Down` 是 `on/on`（当前状态，不是出厂默认） |
+| 9 | **USM engineID 传法错** | **包根本没到网卡**，与接收端任何配置无关。顺带修正一处推断错误：10-16 的脚本注释说「不传 engineID 会静默丢弃」，那是**把收发两端搞混了**——INFORM 的权威引擎在**接收方**，PySNMP 应用自己的本地 engineID 回应 discovery（见 §21.6.2） |
+| 10 | **插拔没生效** | 每一轮插拔都读回 PHY 的 `up`/`down` 才继续。**线没插紧的失败现象与「设备不发」完全一样**，所以这道验证不能省（§15.10.1.2 ⑤ 的第 3 条） |
+
+**③ 一处订正：P0-1a 没有被判死，是我探错了层级**
+
+上一轮试 `display snmp-agent trap log` / `buffer` / `history` 三条全 `Unrecognized`，
+而 `display snmp-agent trap ?` 的帮助只有 `all` / `feature-name`——
+据此判「这台设备没有 trap 历史缓冲」。**错的。**
+`display snmp-agent ?` 显示 **`notification-log`** 与 **`inform`** 两个子命令**在上一级**：
+
+- **`display snmp-agent inform`** 才是 per-target-host 的发送计数器，**本节①的核心证据就来自它**；
+- `display snmp-agent notification-log` 命令存在，本轮输出为空。
+
+> **教训**：「试了几个名字都 `Unrecognized`」**不能推出「没有这个功能」**——
+> 要把 `?` 打到**正确的层级**。我探的是 `snmp-agent trap ?`，
+> 而命令在 `snmp-agent ?` 下一级。**这是「先查探针」的第 10 次，探针的错被写成了设备的能力边界。**
+> 这条也说明 V7 §15.10.1.2 ⑥ 的判断方法本身是对的（用 `?` 而不是靠猜），
+> **错的是我打 `?` 的位置。**
+
+**④ 对 §21.6 的影响：从「不可验证」变成「已排除接收侧」**
+
+§21.6 的前置「先收一条真机 trap 验证链路」**仍然无法满足**，但**卡点变了**：
+
+- 上一轮写的是「**不是接收端不行**，而是这台设备在非物理拔线的前提下不产生任何 trap」，
+  而「非物理拔线」这个限定**当时没被验过**；
+- 本轮把限定去掉了：**这台设备在真实物理链路事件下同样不产生 trap**，
+  且四层设备侧证据一致，**接收侧、路由、USM、联动、关联、事件有效性六个方向全部排除**。
+
+**所以「换一台能制造事件的设备」从「可能需要」变成了「确定需要」**——
+除非找到能让这台产生 trap 的**其它**手段（§15.10.1.2 ④ 提到的 `warmStart` 一类，本轮未试）。
+**在替代方案落地之前，§21.6 的 apply 流程里这一条继续标「不可验证」，不得当作已通过的门槛。**
+
+**⑤ 连带发现的一条设备侧既有状态**
+
+基线里 `GigabitEthernet0/0/2` 是 `port default vlan 13`，而 **`display vlan 13` 报
+`Error: The VLAN does not exist.`** —— 这个 VLAN 在这台设备上本来就不存在。
+**不是任何一轮实验造成的**（10-14 记「8 个实验端口全部逐字节回到基线」）。
+**恢复时照原样写回 13**，不要「顺手改成存在的 VLAN」：把修复混进收尾，
+真出问题时没人分得清是本来就错还是刚改的。
+
+**⑥ ★ 这条线正式定为「不阻塞主链路」（2026-10-16，与 §1.6 的 NPM 实证一起读）**
+
+用户在生产内网现场观察到：**Solidwinds NPM 只配 SNMP 账号密码就能看到接口插拔事件。**
+查官方文档与 Orion SDK 后确认，**那些事件是轮询出来的，不是 Trap**
+（*"Interface status is polled via SNMP"*；`Orion.NPM.Interfaces` 的
+*"Status is calculated from the AdminStatus and OperStatus properties"*；
+8 个合法状态值无一个来自 Trap）。NPM 的 Trap Receiver 是**另一个功能**，
+需要设备侧另配发送目标，与「只配凭据」不是一回事。
+
+**所以：Trap 通道坏 / 不发，与轮询通道正常，是完全合法的组合。**
+本方案的主路径本来就是轮询（§4.3 + §4.5），与 NPM 同源，
+因此 **`.27` 不发 Trap 对一期与二期的检测能力没有任何影响**。
+
+**§21.6「Trap destination 下发」的实测阻塞因此明确为三期问题，不在关键路径上。**
+§21.6.5 步骤 6 的门禁判据不变（仍标「不可验证」）。
+
+**并且这条调查直接产出了一条可用的替代**（已回写 §4.3 并实测通过）：
+**接口变化时刻取 `ifLastChange`（`1.3.6.1.2.1.2.2.1.9`）**，
+精确到 0.01 秒、**完全不依赖 Trap**，
+`.27` 上当天插拔过的两个口的 `ifLastChange` 非零且换算时刻与人工操作吻合。
+
+> ⚠ **不得据此写成「Trap 通道已验证正常」**：本轮只证明了轮询通道正常。
+> **也不得写成「这批设备的 Trap 通道都有问题」**——`.27` 是单台单固件的实测。
+
+**⑦ 证据位置**
+
+`test/2026-10-17-p0-plan/`：`run-20261016-140508/ports.pcapng`（1240 个 161 包、0 个 162 包）
+与 `received.ndjson`、`restore-baseline-20261016-141216.json`（sha256 回到基线）、
+`read_pcapng.py`（自带 pcapng 解析器，本机无 tshark/dumpcap）。
 
 ##### 15.10.1.1 本轮新增的两条设备侧硬事实【已确认，直接影响实现与脚本】
 
@@ -3459,7 +3960,10 @@ DM8 的 `VARCHAR(n)` 按字节还是按字符，由实例参数 `LENGTH_IN_CHAR`
 - **56813 子树只验证了 FDB 一张表。** ARP、接口、VLAN、LLDP 各通道**仍按 2011 取数**——不能假定它们也在 56813 下。若这批设备的其它通道同样受影响，要**按 §4.3.2 的方法逐个查证**（在对照设备上先跑通脚本），不能顺手改。
 - **`switches.snmp_profile_id` 只能绑一档档案，而现场的 v3 账号是互斥的（2026-10-13 实测）。** 现场有两档 SNMP v3 档案（u1/SHA+AES-128、u2/SHA+DES），逐台实测：**每台只认其中一档**——`.26` 只通 u1、`.21` 只通 u2、`.12` 只通 u1，另一档稳定超时 4.5 秒。**所以「一台设备只能绑一档档案」在当前现场是硬约束**，批量登记前要先确认所选档案对这批设备都有效。**这不是 bug，是 v3 账号按设备建立的必然结果**；若要支持「一档不通就换下一档」，需要引入档案回退列表并明确其审计与容量影响，属未做项。
 - **`sysDescr` 读不到不等于设备不通。** 排查时曾因**探测脚本统一用了档案 152**而误判三台 S2700「失联」；换用它们真正绑定的档案 349 后 0.2 秒就通，SSH 档案 151 也能登进去读到 MAC。**先用设备自己绑定的档案复测，再谈设备的问题**——这与「先查探针」是同一条纪律。
-- **SNMPv3 的两组算法已在生产走通，v2c 与 AES-192/256 仍未验证（2026-10-14）。** 77 台在册设备**全部使用 v3**，绑定上一条那两档档案：u1 / SHA / **AES-128**（74 台）与 u2 / SHA / **DES**（3 台）。**两组都已实际 walk 成功**——即 §7.6.9 的交集里这两格**有实测支撑**，不再是「完全未测」。**仍未验证的两格**：① **v2c 对照**——两个档案的 `snmp_community_encrypted` 与 `snmp_write_community_encrypted` **全为空**（v3 档案本就不允许带 community，§7.6.9），要在真机做对照须新建 community 并改绑，属写操作；且 §15.1 原判据要求对照 `dot1qTpFdbPort`，而**该表全网 75 台皆空**，**判据必须先改**（改对照 `dot1dTpFdbPort`），否则测了也是零信息量。② **AES-192 / AES-256**——需改设备侧 `usm-user` 的 privacy mode，改坏即断采集，而 .27 是唯一可写设备，**放弃实测**，按 §7.6.9.5 保持双候选、不写死 OID 族。
+- **SNMPv3 的两组算法已在生产走通，v2c 与 AES-192/256 仍未验证（2026-10-14）。** 77 台在册设备**全部使用 v3**，绑定上一条那两档档案：u1 / SHA / **AES-128**（74 台）与 u2 / SHA / **DES**（3 台）。**两组都已实际 walk 成功**——即 §7.6.9 的交集里这两格**有实测支撑**，不再是「完全未测」。**⚠ 2026-10-16 订正：本条的「仍未验证的两格」已过期。**
+   ① **v2c 对照 2026-10-14 就已完成并通过**，产品代码路径也验过——`test/2026-10-14-a-class-test-plan/a8_compare.json` 的 `verdict` 是「通过」，v3 与 v2c 各 13 MAC、`only_in_v3: []`、`only_in_v2c: []`、`equal: true`、`crossed_mid_walk` 两侧都是 0；且 `a8_v2c_read.py` 的 `_read_one()` 里**v2c 与 v3 走的就是同一套 `_userdata()` + `walk_column()`**，也就是产品自己的路径。耗时 **v3 0.206s / v2c 0.131s**，即 **USM 开销约 1.6 倍**（单表、单轮、`.27` 一台，引用时连 n 一起给）。**所以 `snmp_version` 三个取值全部有真机样本，A8 已闭合。**
+   ② **AES-192 / AES-256** 仍未验证，2026-10-14 已定**放弃实测**——要改设备侧 `usm-user` 的 privacy mode，改坏即断采集，而 `.27` 是唯一可写设备。按 §7.6.9.5 保持双候选、不写死 OID 族。
+   **为什么会过期**：做 P0 盘点时直接采信了 `test/2026-10-14-gap-list/` 的条目，**没有核对同一次 A8 里「主体已完成」的标注**。**已完成的项被当成待做项**——与同日「`.27` 不发 trap」那条对照，那次的错是**探针的错被当成设备的能力边界**，这次的错是**没回查一手证据**；共同点是结论没落到证据上。② **AES-192 / AES-256**——需改设备侧 `usm-user` 的 privacy mode，改坏即断采集，而 .27 是唯一可写设备，**放弃实测**，按 §7.6.9.5 保持双候选、不写死 OID 族。
 - **四项 PoC 验收永久接受为「未验证分支」（2026-10-14 分类，见 §十五 开头）。** **A1** Q-BRIDGE「有行」样本：**75/75 全网表空**，本批固件上不存在，代之以硬约束「阶梯按行数 > 0 推进」（§4.3.1）；**A2** 其他固件的写入行为：唯一可写设备是 .27，而它的 `isolate-port vlan` 三条命令全报 `Error: Wrong parameter`，固件白名单保持空（§5.2 方向② 的既定代价，见 D3）；**⚠ 且 .27 在 2026-10-14 做 Trap 实验时已留下一条不可再撤的 `undo …` 残留行（见本节第一条），继续用它做写入实验会累积残留——后续写入类实验应另找干净设备**；**A5** >5000 条 FDB：实测最大 434 行，且已证耗时不由行数决定；**A7** §15.7 ARP VLAN context：需两台 L3 同持一个 MAC，造样本要写配置，非门槛。**四项都不阻塞一期，但代码里对应分支要显式标注未测**，不要写得像验过。
 - **不得按 FDB 行数外推采集耗时**（2026-10-13 实测）。821（393 行）一轮 17.42 秒，852（410 行）2.79 秒——行数更少反而慢 6.2 倍；406 与 819 同为 S6730，470 行与 39 行只差 1.5 倍。耗时由 agent 的每包响应决定，不由表的大小决定。§15.1 明写要测的「>5000 条 FDB 的设备」，其耗时**不能从现有样本按比例推出来**。
 - 阻断没有固定的 5–15 秒承诺。设备正在采集时要等锁，最坏是一次 `COLLECT_TIMEOUT_SEC`（默认 **60** 秒，2026-10-16 拍板定值，依据 §2.4）。
@@ -3662,16 +4166,96 @@ sequenceDiagram
   address  Specify the transport addresses to be used in the generation of SNMP messages
 ```
 
-**为什么 INFORM 明显优于 TRAP**——差别全在凭据这一侧。按 net-snmp 官方 wiki，**INFORM 的权威引擎是接收方**，`createUser` **不需要 `-e`**；而 TRAP 的权威引擎是**发送方**，接收端必须为每台设备各配一条绑定其 engineID 的 usmUser。换成 INFORM 之后，本方案三个包袱同时消失：
+#### 为什么选 INFORM 而不是 TRAP（2026-10-16 重排理由：核心理由从「省 engineID」改成「有应答」）
 
-| 包袱 | TRAP 路线 | INFORM 路线 |
+**⚠ 本节初版（2026-10-14）的三条理由里，前两条已作废**，原因见下面的更正框与 §15.10.1.3。
+**保留至今、且不依赖任何未验证行为的那一条是「INFORM 有应答」**——
+它才是本节选型的**真正核心理由**。
+
+| 维度 | TRAP 路线 | INFORM 路线（定案） |
 |---|---|---|
-| 接收端凭据 | **77 台各注册一条**（`securityEngineId` 逐台不同） | **一条收全网**，只配一次 |
-| `switches.snmp_engine_id` | 必需 | **不需要** |
-| 设备重建后 | engineID 变 → 接收端要跟着重配，**静默收不到** | **无此问题** |
+| **丢包可发现**（**选型的主要理由**） | fire-and-forget，**发出去就没了**，对端收没收到**不可知** | 属 `rfc3411.CONFIRMED_CLASS_PDUs`，**要求应答**；对端没应答会重传，**丢包可发现** |
+| 接收端凭据 | 每台一条 usmUser | **每台两条**（本地 engineID + 该台自己的 engineID，见下） |
+| `switches.snmp_engine_id` | 必需 | **同样必需**（初版写"不需要"，**已作废**） |
+| 设备重建后 | engineID 变 → 接收端要跟着重配 | **同样要重配**（初版写"无此问题"，**已作废**） |
 
-所以 `switches.snmp_engine_id` 与 `sql/dm8/007_snmp_engine_id.sql` **只服务 TRAP 路线**；
-§21.6 的 INFORM 路线走通后即可撤掉。**现在先保留**——INFORM 全链路尚未在真机上跑通（设备侧没配过、应答机制没验过），中途撤列、后面又要加回来。
+> **⚠⚠ 2026-10-16 更正：初版「换成 INFORM 之后三个包袱同时消失」整段作废。**
+>
+> 初版的依据是 net-snmp 官方 wiki 那条「INFORM 的权威引擎是接收方、`createUser` 不需要 `-e`」，
+> 以及 2026-10-14 的**本地回环**实测（F 用例「接收端不传 `securityEngineId` 也能收到」）。
+> **但 2026-10-16 在 `.27`（V200R022C00SPC500）上实测到：它的 `u1` 绑定了 engineID
+> `8000DDED033CC786D87450`，且正好等于该设备自己的 `local-engineid`**（§15.10.1.3）。
+>
+> **回环里收发两端由同一个 PySNMP 栈建**，engineID 怎么配都对得上；
+> **真机上「发送端是华为自己的栈」才是那个从未被验证的变量。**
+> 因此「一条 usmUser 收全网」这个前提**在真机上可能不成立**，
+> **而「设备重建不用重配」是它的推论，一并作废。**
+>
+> **⚠ 按纪律写成待验：不得写成已推翻，也不得写成已验证。**
+
+**★ 但本节不再等这个验证，改为按「两种都能收」实现（2026-10-16 拍板）**
+
+理由是**正确性与优化要分开**：
+
+- **正确性**（能不能收下这条通知）**不应该靠赌设备行为**，而应该靠兼容实现保证；
+- 真机验证剩下的价值只有「**能不能省掉那 77 条 usmUser**」——**那是优化，不是正确性**。
+
+所以接收端**为每个 `securityName` 注册两条 usmUser**：
+**① 本地 engineID 一条**（设备若真按 RFC 3414 用接收方 engineID，收这条）+
+**② 该台设备自己的 engineID 一条**（设备若用 usm-user 里绑定的那个，收这条）。
+**无论设备 INFORM 里 `msgAuthoritativeEngineID` 是哪一个，都解得开。**
+
+**技术上已证实可行**（读锁定版 `pysnmp==7.1.30` 源码 + 实测，不是推断）：
+
+| 事实 | 出处 |
+|---|---|
+| `usmUserEntry` 的索引是 `usmUserEntry.getInstIdFromIndices(securityEngineId, securityName)`——**含 engineID** | `pysnmp/entity/config.py::__cook_v3_user_info` |
+| 同名用户 + 不同 engineID = **不同索引**，实测 `(15,128,0,79,…)` vs `(11,128,0,221,…)` | 同上，实测 |
+| `add_v3_user` 的 `destroy` **只针对本条 `tblIdx1`**，不会删掉另一 engineID 的行 | 同上，源码 |
+| 两份本地化密钥**必然不同**（`localize_key(masterKey, securityEngineId)` 依赖 engineID） | RFC 3414 A.2，**算术必然** |
+
+> **别把这条"简化"回去**：`backend/tests/test_trap_usm.py` 守着两件事——
+> ① 同名 + 不同 engineID 在 `usmUserEntry` 里**落在两行**（索引含 engineID）；
+> ② **两个 engineID 算出的本地化密钥确实不同**。
+> **只注册一条是最容易犯、且不报错的写法**：少一条不会抛异常，
+> 只是那台设备**静默收不到**（§7.6.9 的同一条纪律）。
+
+**代价要认**：接收端凭据从「一条收全网」变成「77 台各两条」，与 TRAP 路线的成本**同一量级**。
+**认这笔账的理由是 INFORM 的「有应答」——它与 engineID 无关，是本节唯一确定的好处。**
+
+**`switches.snmp_engine_id` 与 `sql/dm8/007_snmp_engine_id.sql` 从「只服务 TRAP」改为「两条路线都要用」。**
+
+**★ 取数路径有一条必须讲清的坑（2026-10-16 实测，且原 `007` 注释把 OID 写错了）**
+
+engineID **在 SNMP 侧确实有一个对象**——`snmpEngineID.0`，真 OID
+`1.3.6.1.6.3.10.2.1.1.1.0`（RFC 3411 的 SNMP-FRAMEWORK-MIB，由锁定版 PySNMP 的
+`__SNMP-FRAMEWORK-MIB` 解出）。**但华为 VRP 不实现它**：
+`.27` 真机 GET 回 **`No Such Instance currently exists at this OID`**。
+
+原 `007_snmp_engine_id.sql` 注释写的是 `1.3.6.1.2.1.1.5.0`——**那个 OID 是 `sysName`**
+（`resolve_oids.py` 解析 `vendor/mibs` 原文核出；真机 GET 返回 `test`，正是该设备的 sysname）。
+**照原注释「采集时顺带 GET 一次」实现，会把 sysName 写进 `snmp_engine_id` 列，而且不报错。**
+已修正 `007` 注释、V7 §7.6.9.7 与 §七 的那张注释表（§七 里 `sysName` 行的用法本身是对的，未动）。
+
+**所以取值只能走 SSH 读 `display snmp-agent local-engineid`**
+（或 `display snmp-agent usm-user` 的 `Engine ID` 行，见 §15.10.1.3 的真实输出形态）——
+**不做成周期采集的一部分**。`007` 「只加列、不许加回填 `UPDATE`」那条纪律不变：
+回填要逐台开 SSH，本来就塞不进 `.sql`。
+
+> **⚠⚠ 2026-10-16 附记：「一条 usmUser 收全网」这个前提在 `.27` 上存疑，且本轮无法判定。**
+>
+> `.27` 的 `display snmp-agent usm-user` 显示 **`u1` 绑定了 engineID `8000DDED033CC786D87450`**，
+> 而它**正好等于该设备自己的 `local-engineid`**（详见 §15.10.1.3）。
+> 「一条收全网」的依据是 **2026-10-14 的本地回环**，而
+> **回环里收发两端由同一个 PySNMP 栈建，engineID 怎么配都对得上**——
+> **真机上「发送端是华为自己的栈」才是那个从未被验证的变量。**
+>
+> 本轮两种收端设置都试了（不传 / 显式传 `8000DDED033CC786D87450`），
+> **但设备一包都没发**（§15.10.1.2），**所以既不能证实也不能证伪。**
+>
+> **处理方式（2026-10-16 拍板）**：不继续等这个验证，**按「两种都能收」的双注册实现**（见上文），
+> 把不确定性交给兼容性吸收。`switches.snmp_engine_id` 与 `007_snmp_engine_id.sql`
+> **保留并转为两条路线都要用**。
 
 > **⚠ 上面「一条收全网」的确切含义，2026-10-14 本地回环实测校正过一次，不许简化成「engineID 随便填」。**
 > INFORM 的权威引擎是**接收端自己**，所以接收端做密钥本地化时用的是**它自己那一个** engineID。
@@ -3820,11 +4404,50 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
 
 1. 持 per-host 锁，读回现状：`snmp-agent target-host` 的目的地址列表、`snmp-agent sys-info version`、该 `securityname` 指向的 usm-user 是否存在且组别存在。
 2. **`snmp-agent sys-info version` 不含 `v3` → 该台 `refused`，不写。**
-3. `snmp_engine_id` 为空 → 该台 `refused`，不写。
+3. **engineID 的门禁改成按路线分支（2026-10-16 更正）**。
+   原写法「`snmp_engine_id` 为空 → 该台 `refused`」**与 §21.6.2 直接冲突**：
+   INFORM 路线**不需要**接收端知道设备 engineID，按原写法会让**全网在册设备因为这一列是空而 refused**。
+   - **走 INFORM**（当前路线）：`snmp_engine_id` 为空**不构成 `refused`**；
+     但若该台 `display snmp-agent usm-user` 显示它的 `securityname` **绑定了 engineID**，
+     则**记一条 warning**：这条设备可能不遵守「一条 usmUser 收全网」，
+     处理方式见下面第 6 条的门禁说明。
+   - **走 TRAP**（退回路线）：`snmp_engine_id` 为空仍 `refused`，此门禁不变。
 4. 目的地址已在且指向本机 → 该台 `noop`，不写。
-5. 下发 `target-host` 与 `trap enable` 两条。
+5. **只下发 `target-host` 一条（2026-10-16 更正，删掉 `trap enable`）**。
+   §15.10.1 第 3 条已实测 **`sys-info version` 的 Trap 行随 target-host 自动联动**
+   （`disable → enable`，undo 掉 target-host 后回到 `disable`），
+   **不存在「必须单独开 Trap 侧 v3」这条命令**。
+   另两条理由让 `trap enable` 更不能发：
+   ① 它在设备上**留不可撤销的 `undo …` 残留**（§15.10.1.1 第 6、7 条，`.27` 至今背着一条）；
+   ② **2026-10-16 实测 `IFNET` 里根本没有 linkUp/linkDown**，接口链路事件在 `RUMNG`，
+      而 `RUMNG` 本来就是 on（§15.10.1.2）。
+   **因此本步骤不产生任何 `trap enable` 写入。**
 6. **读回校验作为成功门禁**：重新读回，确认目的地址、版本 `v3`、级别 `privacy` 三项全部对上。**不一致即该台 `failed`。**
    - **读回结果的行数护栏**：行数异常少不能判成功。借 SolarWinds `Config Min Length`（默认拒绝少于 11 行的配置）这个做法——**残表和"本来就只有一行"在返回值上长得一样**（§4.3 同一族问题）。
+
+   > **⚠ 2026-10-16 补一条：这个门禁只管「配置侧」，管不了「链路侧」，而这一点必须写明。**
+   >
+   > 读回三项对上只证明**设备接受了配置**，**不证明它会真的发通知、更不证明我们收得到**。
+   > 2026-10-16 在 `.27` 上实测到的情况正是如此：**配置侧全对（读回 `Port 162 / Type inform /
+   > v3 / Privacy`、Trap 行随联动 `disable → enable → disable`），
+   > 但该设备一个包都没发**——抓包对照实验显示 162 端口上 **0 个包**
+   > （同法抓 161 有 107 KB，证明抓包工具有效），根因是该固件在**非物理拔线**的前提下不产生任何 trap
+   > （§15.10.1.2）。
+   >
+   > **2026-10-16 14:00 补强**：上面那个「非物理拔线」的限定**已被实测去掉**——
+> **6 次真实物理插拔，同样 0 个包**，且**四层设备侧证据一致**
+> （`display snmp-agent statistics` 的 `Inform-PDU sent = 0`、
+> `display snmp-agent inform` 的 per-host `sent 0 / pending 0`、
+> `current notification count 0`、抓包对照 161 有 **1240** 包而 162 有 **0** 包）。
+> **接收端、路由、USM engineID、版本联动、特征关联、事件有效性六个方向已全部排除**，
+> 卡点确定在**设备的事件生成侧**（§15.10.1.4）。
+>
+> **所以本节的 `applied` 不得被解读成「链路已通」。** 若运营上需要一条端到端的确认，
+   > 它必须单独做一个「**制造一个真实事件 → 等一条通知 → 核对 varbind**」的动作，
+   > **而这个动作在 `.27` 上做不到**（**物理插拔也不行**，需换一台能制造事件的设备，
+> 或找到别的造事件手段如 `warmStart`——本轮未试），
+   > **在替代方案定下来之前不得把它写成 apply 的通过条件**——
+   > 写成条件就等于把流程挂在一个当前测不了的门槛上。
 7. **`save` 默认不勾选。** 不勾选时该台记 `applied` 但 `startup_saved = false`，并在 `response_body` 里显式写明"运行配置已改、启动配置未保存，设备重启后需重新下发"。
    - **这是本节比 §21.4 更保守的地方，一并说明理由**：§21.4 第 5 条是"读回一致且确实变了就允许保存"，条件满足即自动保存；本节改成 SolarWinds NCM 的形态（`Write config to NVRAM after upload` 是 per-operation 勾选项，默认不勾）。SolarWinds 对此有明确理由——社区讨论里其官方人员说 *"If a change happens to cause problems, you can relatively quickly recover from it with a reboot of the device **as long as the change is not written to memory**"*。**把保存做成显式动作，让操作者自己判断这次下发值不值得持久化，比系统替他决定更稳。**
    - 勾选时才下发保存命令，且**只用 §15.8 记下来的交互**，不调 Netmiko `save_config()`。保存失败记 `failed`，但**不撤回已写入的运行配置**。

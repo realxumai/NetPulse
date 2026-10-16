@@ -1,0 +1,75 @@
+{
+ "started_at": "2026-10-16T13:58:58",
+ "device": {
+  "id": 3172,
+  "ip": "192.127.241.27",
+  "model": "S5735S-S48T4X-A",
+  "firmware": "V200R022C00SPC500",
+  "name": "test",
+  "snmp_profile_id": 152
+ },
+ "bind": "192.127.32.20",
+ "port": 162,
+ "engine_id": "8000DDED033CC786D87450",
+ "seconds": 3000.0,
+ "pktmon": [
+  {
+   "args": [
+    "pktmon",
+    "filter",
+    "remove"
+   ],
+   "rc": 0,
+   "out": "已删除所有筛选器。"
+  },
+  {
+   "args": [
+    "pktmon",
+    "filter",
+    "add",
+    "-p",
+    "162"
+   ],
+   "rc": 0,
+   "out": "已添加筛选器。"
+  },
+  {
+   "args": [
+    "pktmon",
+    "start",
+    "--capture",
+    "--pkt-size",
+    "0",
+    "--file-name",
+    "D:\\test\\NetPulse\\test\\2026-10-17-p0-plan\\run-20261016-135858\\p162.etl"
+   ],
+   "rc": 0,
+   "out": "记录程序参数:\r\n    记录程序名称:        PktMon\r\n    日志模式:       循环\r\n    日志文件:           D:\\test\\NetPulse\\test\\2026-10-17-p0-plan\\run-20261016-135858\\p162.etl\r\n    最大文件大小:      512 MB\r\n    已用内存:        1024 MB\r\n\r\n收集的数据:\r\n    数据包计数器，数据包捕获\r\n\r\n捕获类型:\r\n    所有数据包\r\n\r\n监视的组件:\r\n    全部\r\n\r\n数据包筛选器:\r\n     # 名称       端口 \r\n    "
+  },
+  {
+   "args": [
+    "pktmon",
+    "stop"
+   ],
+   "rc": 0,
+   "out": "正在刷新日志...\r\n正在合并元数据...\r\n日志文件: D:\\test\\NetPulse\\test\\2026-10-17-p0-plan\\run-20261016-135858\\p162.etl (无事件丢失)"
+  },
+  {
+   "args": [
+    "pktmon",
+    "etl2pcap",
+    "D:\\test\\NetPulse\\test\\2026-10-17-p0-plan\\run-20261016-135858\\p162.etl",
+    "-o",
+    "D:\\test\\NetPulse\\test\\2026-10-17-p0-plan\\run-20261016-135858\\p162.pcapng"
+   ],
+   "rc": 0,
+   "out": "正在处理...\r\n\r\n数据包总数:       0\r\n数据包丢弃计数:   0\r\n格式化数据包数:   0\r\n已设置格式的文件:      D:\\test\\NetPulse\\test\\2026-10-17-p0-plan\\run-20261016-135858\\p162.pcapng"
+  }
+ ],
+ "receiver_error": "Traceback (most recent call last):\n  File \"D:\\test\\NetPulse\\test\\2026-10-17-p0-plan\\run_capture.py\", line 175, in receiver\n    priv = {\"DES\": config.USM_PRIV_CBC56_DES, \"3DES\": config.USM_PRIV_CBC56_3DES,\n                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"D:\\test\\NetPulse\\backend\\.venv\\Lib\\site-packages\\pysnmp\\entity\\config.py\", line 71, in __getattr__\n    raise AttributeError(f\"module '{__name__}' has no attribute '{attr}'\")\nAttributeError: module 'pysnmp.entity.config' has no attribute 'USM_PRIV_CBC56_3DES'. Did you mean: 'USM_PRIV_CBC56_DES'?\n",
+ "finished_at": "2026-10-16T13:59:01",
+ "pcap_bytes": 172,
+ "n_inform": 0,
+ "n_get": 1,
+ "n_get_ok": 1
+}

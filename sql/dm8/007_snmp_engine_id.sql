@@ -27,13 +27,33 @@
 --
 -- 所以那条结论**收窄了适用范围，不是被推翻**：轮询侧仍然不存。
 --
--- 为什么明文存，不加密：engineID 不是密钥。`snmpEngineID.0`（1.3.6.1.2.1.1.5.0）
--- 用一次普通 SNMP GET 就能公开读到，加密只会凭空造出一个新的读取障碍——而 §7.6.9.7
--- 对密钥本来就强调「NetPulse 侧不参与」，engineID 更没有理由例外。它不进
--- credential_profiles，也不进任何 *_encrypted 列。
+-- 为什么明文存，不加密：engineID 不是密钥，只是 agent 的身份标识，公开可读、公开可猜，
+-- 加密只会凭空造出一个新的读取障碍——而 §7.6.9.7 对密钥本来就强调「NetPulse 侧不参与」，
+-- engineID 更没有理由例外。它不进 credential_profiles，也不进任何 *_encrypted 列。
 --
--- 值从哪来：采集时顺带读一次 1.3.6.1.2.1.1.5.0 更新，不新增探测任务。这是
--- LibreNMS `devices.features` 那种「探测一次、落库复用」的做法（V7 §1.6）。
+-- ⚠⚠ 2026-10-16 更正本脚本原注释里的两处错误（**照原注释实现会污染数据**）：
+--
+--   原文写「engineID 是 snmpEngineID.0（1.3.6.1.2.1.1.5.0）」，**这个 OID 是 sysName**。
+--   实测双证（.27 / V200R022C00SPC500）：
+--     ① resolve_oids.py 解析 vendor/mibs 原文：sysName = 1.3.6.1.2.1.1.5
+--     ② 真机 GET 1.3.6.1.2.1.1.5.0              -> test          （是 sysName）
+--     ③ 锁定版 PySNMP 解析 snmpEngineID 真身 = 1.3.6.1.6.3.10.2.1.1.1.0
+--        真机 GET 该 OID -> No Such Instance currently exists at this OID
+--        （**华为 VRP 不实现 snmpEngineID.0 这个对象**）
+--
+--   所以原文的「采集时顺带 GET 一次 1.3.6.1.2.1.1.5.0 更新」**是错的**：
+--   它会把 **sysName 写进本列**，而且不报错。**engineID 只能走 SSH 读
+--   display snmp-agent local-engineid**（或 display snmp-agent usm-user 的
+--   Engine ID 行，见 V7 §15.10.1.3 的真实输出形态）。
+--
+--   「只加列、不许在本脚本里写回填」那条纪律不变——回填要逐台开 SSH，本来就塞不进 .sql。
+--   （注：这里刻意不写出那类回填语句的 SQL 关键字，`test_dm.py` 有一条守卫断言本脚本
+--   不含它；第一次改这段注释时把纪律原文抄进来，当场被那条守卫判红。）
+--
+-- 值从哪来：**只能走 SSH 读 `display snmp-agent local-engineid`**（见上方更正框：
+-- SNMP 的 snmpEngineID.0 华为 VRP 不实现）。不新增 SNMP 采集列，但需要一条读命令；
+-- 做法沿用 LibreNMS `devices.features` 那种「探测一次、落库复用」的思路（V7 §1.6），
+-- 载体是 SSH 读而不是 SNMP GET。
 -- 回写纪律与 firmware_version 相同：**认不出时保持原值不动，不用 NULL 覆盖**。
 --
 -- 设备重建后 engineID 会变（§7.6.9.7 的原理由）。所以 §21.6.6 的 trap 接收端配置在

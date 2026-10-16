@@ -467,20 +467,7 @@ Total items: 3
 # --------------------------------------------------------------------------
 # 8. 逐台性能分布（A3 负载仿真的输入）
 # --------------------------------------------------------------------------
-def build_perf() -> dict:
-    """真机派生。把 272 KB 的原始探针输出压成仿真真正要用的字段。
-
-    A3（§15.2 第 2/3 项）要拿每台 `T_round` 的分布去算 `Load = ΣT_p95 / P`，
-    直接读原始 JSON 有两个坏处：它带坏列名（已由 `repair_a4_labels.py` 修掉），
-    而且字段里混着探针内部状态。这里只留仿真要用的，并**把两条向下偏差写进正文**：
-
-      ① PySNMP 超时硬编码 4 秒/1 重试，撞超时的是**慢轮** → `T_p95` 系统性偏低；
-      ② 「满 20 个有效样本」是**选择偏差**，慢台更难凑满 → 满轮样本里只有快设备。
-         53 台满轮口径 `ΣT_p95` 只有全量 76 台的 23.7%。
-
-    所以 `Load` 是**下界**，仿真可以拿它当下界，但**不得**把它当成可承诺的容量值。
-    """
-    a4 = read_json(ROOT / "test" / "2026-10-14-a-class-test-plan" / "a4_fleet_p95.json")
+def _perf_devices(a4: dict) -> list:
     devices = []
     for entry in a4["switches"]:
         devices.append({
@@ -503,35 +490,93 @@ def build_perf() -> dict:
             "consecutive_timeouts": entry["consecutive_timeouts"],
             "mac_source_mismatch": entry["mac_source_mismatch"],
         })
+    return devices
+
+
+def _perf_summary(devices: list, repeats: int) -> dict:
     with_samples = [d for d in devices if d["valid_samples"] > 0]
-    full = [d for d in devices if d["valid_samples"] == a4["repeats"]]
+    full = [d for d in devices if d["valid_samples"] == repeats]
+    return {
+        "devices_total": len(devices),
+        "devices_with_samples": len(with_samples),
+        "devices_full_20": len(full),
+        "devices_abandoned": [d["id"] for d in devices if d["abandoned"]],
+        "devices_without_samples": [d["id"] for d in devices if d["valid_samples"] == 0],
+        "rejected_rounds_total": sum(repeats - d["valid_samples"] for d in devices),
+        "sum_p95_all_with_samples": round(sum(d["p95"] for d in with_samples), 3),
+        "sum_p95_full_20_only": round(sum(d["p95"] for d in full), 3),
+        "load_p60": round(sum(d["p95"] for d in with_samples) / 60.0, 3),
+    }
+
+
+def build_perf() -> dict:
+    """真机派生。**两套口径并列**：A4′（定案）与 A4（原始，含已被修正的两条偏差）。
+
+    A3（§15.2 第 2/3 项）要拿每台 `T_round` 的分布去算 `Load = ΣT_p95 / P`。
+
+    ## 为什么必须两套都在（2026-10-16 改）
+
+    上一版只收 A4（`snmp_timeout=4` / `retries=1`），并把它标成「下界」。
+    但 2026-10-16 已拍板：`walk_column` 默认改 **`8/1`**，
+    **定案依据是 A4′（`a4_fleet_p95_t8r1.json`）的 `Load(P=60)=19.020` / `W_rec=28`**。
+    只留 A4 会让 A3 读到一份**已被自己标注为「有选择偏差的下界」的过期数据**——
+    夹具在、内容过期，是比「没有夹具」更难发现的坑。
+
+    A4 仍然保留，理由不是怀旧：**那两条偏差本身就是证据**，
+    放在一起才能看出「放宽超时后偏差被消除到什么程度」：
+
+    | | A4（4/1） | A4′（8/1） |
+    |---|---|---|
+    | 有样本台数 | 76（零有效 1 台） | **77（零有效 0 台）** |
+    | 满 20 轮台数 | 53 | **64** |
+    | 作废轮次 | 108 | **25** |
+    | ΣT_p95 | 1077.739 | **1141.2**（+5.9%） |
+    | `Load(P=60)` | 17.962 | **19.020** |
+
+    **A4′ 的 `Load` 仍不是可承诺值**，理由换了：作废率从 7.0% 降到 1.6%、
+    残差全在慢台（成因是丢包，每跳约 9 秒），且 20 台 P95 > 30 秒、全局最大 55.67 秒。
+    """
+    a4 = read_json(ROOT / "test" / "2026-10-14-a-class-test-plan" / "a4_fleet_p95.json")
+    a4p = read_json(ROOT / "test" / "2026-10-14-a-class-test-plan" /
+                    "a4_fleet_p95_t8r1.json")
+    dev_a4 = _perf_devices(a4)
+    dev_a4p = _perf_devices(a4p)
     return envelope(
         "device_observed",
-        "A4 全网 77 台 × 20 轮的逐台耗时分布，供 §15.2 第 2/3 项的负载仿真取用",
-        ["test/2026-10-14-a-class-test-plan/a4_fleet_p95.json",
+        "全网 77 台 × 20 轮的逐台耗时分布（A4′ 定案口径 + A4 原始口径并列），"
+        "供 §15.2 第 2/3 项的负载仿真取用",
+        ["test/2026-10-14-a-class-test-plan/a4_fleet_p95_t8r1.json",
+         "test/2026-10-14-a-class-test-plan/a4_fleet_p95.json",
          "test/2026-10-14-a-class-test-plan/NOTES.md"],
-        method=a4["method"],
+        method=a4p["method"],
         oid_base=None,
         bias_warning=(
-            "Load 是下界，不是可承诺值。两条向下偏差叠加：① 硬编码 4 秒超时作废的是慢轮；"
-            "② 「满 20 个有效样本」是选择偏差，慢台更难凑满。"
-            f"本文件里 {len(full)} 台满 20 轮、{len(with_samples)} 台有样本，"
-            "两者的 ΣT_p95 差约 4.2 倍。"),
-        collect={"repeats": a4["repeats"], "concurrency": a4["concurrency"],
-                 "wall_seconds": a4["wall_seconds"],
-                 "tier_columns": a4["tier_columns"]},
-        summary={
-            "devices_total": len(devices),
-            "devices_with_samples": len(with_samples),
-            "devices_full_20": len(full),
-            "devices_abandoned": [d["id"] for d in devices if d["abandoned"]],
-            "devices_without_samples": [d["id"] for d in devices if d["valid_samples"] == 0],
-            "sum_p95_all_with_samples": round(sum(d["p95"] for d in with_samples), 3),
-            "sum_p95_full_20_only": round(sum(d["p95"] for d in full), 3),
-            "load_p60_lower_bound": round(
-                sum(d["p95"] for d in with_samples) / 60.0, 3),
+            "**默认口径是 A4′（snmp_timeout=8 / retries=1，2026-10-16 拍板），"
+            "不是文件里排在前面的 A4。** A4 是 4/1 口径，作废 108 轮且有一台零有效，"
+            "其 Load=17.962 是下界；A4′ 作废降到 25 轮、Load=19.020 才是 §2.5 的依据。"
+            "两者都在，是因为那两条向下偏差本身是证据。A4′ 的 Load 也不是可承诺值："
+            "残差作废全在慢台（成因是丢包，每跳约 9 秒），"
+            "20 台 P95 > 30 秒、全局最大 55.67 秒（COLLECT_TIMEOUT_SEC 定 60 的由来）。"),
+        collect={"repeats": a4p["repeats"], "concurrency": a4p["concurrency"],
+                 "wall_seconds": a4p["wall_seconds"],
+                 "tier_columns": a4p["tier_columns"],
+                 "primary": "A4_prime"},
+        a4_prime={
+            "label": "A4′（定案口径，snmp_timeout=8.0 / snmp_retries=1）",
+            "snmp_timeout": a4p.get("snmp_timeout"),
+            "snmp_retries": a4p.get("snmp_retries"),
+            "wall_seconds": a4p["wall_seconds"],
+            "summary": _perf_summary(dev_a4p, a4p["repeats"]),
+            "devices": dev_a4p,
         },
-        devices=devices,
+        a4_original={
+            "label": "A4（原始口径，snmp_timeout=4.0 / snmp_retries=1；已被取代，"
+                     "保留作偏差对照）",
+            "wall_seconds": a4["wall_seconds"],
+            "summary": _perf_summary(dev_a4, a4["repeats"]),
+            "summary_note": "`load_p60` 在这里是下界 17.962，**不要拿它当容量值**",
+            "devices": dev_a4,
+        },
     )
 
 
@@ -624,7 +669,370 @@ def selfcheck(fixtures: dict) -> list[str]:
     for entry in illegal["entries"]:
         if _decode_l2mam_index(entry["index"]) is not None:
             problems.append(f"illegal_mac.json: 本该被拒却解出来了 {entry['index']}")
+
+    # getbulk 包边界：**expect_rows 与 expect_crossed_mid 都必须与 packets 自洽**。
+    # 手写的期望值会与构造脱节（第一版把下一包的行重复塞进同一包，期望值按
+    # 「不重复」写；又按「一次跨列记一次」写 crossed，实际是 5），所以这里从
+    # packets 现算一遍。**这复制的是 walk 的计数逻辑，不是产品代码**——
+    # 目的是「夹具自洽」，不是「用夹具证明产品代码对」。
+    gb = fixtures["getbulk_boundary_synthetic.json"]
+    prefix = gb["oid_base"] + "."
+    for case in gb["cases"]:
+        n_target = sum(1 for packet in case["packets"] for vb in packet
+                       if vb["oid"].startswith(prefix))
+        if n_target != case["expect_rows"]:
+            problems.append(
+                f"getbulk_boundary_synthetic.json/{case['name']}: packets 里目标列 "
+                f"{n_target} 条，expect_rows 却写 {case['expect_rows']}")
+        pending = crossed = 0
+        for packet in case["packets"]:
+            inside = [vb for vb in packet if vb["oid"].startswith(prefix)]
+            if not inside:
+                break                      # 整包无目标列 -> 到头
+            if len(inside) < len(packet):
+                pending = True              # **不复位**，与 walk_column 同
+            elif pending:
+                crossed += 1
+        if crossed != case["expect_crossed_mid"]:
+            problems.append(
+                f"getbulk_boundary_synthetic.json/{case['name']}: 按 packets 推算 "
+                f"crossed_mid_walk={crossed}，却写 {case['expect_crossed_mid']}")
+        if not case["packets"]:
+            problems.append(f"getbulk_boundary_synthetic.json/{case['name']}: 没有包")
+    # 「整包无目标列」那一格是这份夹具存在的理由，必须真的有那种包
+    if not any(not any(vb["oid"].startswith(prefix) for vb in packet)
+               for case in gb["cases"] for packet in case["packets"]):
+        problems.append("getbulk_boundary_synthetic.json: 没有任何「整包无目标列」的包")
+
+    # 真机多轮：至少要有一台出现进出，否则这份夹具等于没采到东西
+    obs = fixtures["rounds_sequence_observed.json"]
+    changed = [d["switch_id"] for d in obs["devices"]
+               if any(df["added"] or df["removed"] for df in d["diffs"])]
+    if not changed:
+        problems.append("rounds_sequence_observed.json: 没有一台出现 added/removed")
+    for device in obs["devices"]:
+        for snap in device["snaps"]:
+            if not snap["entries"]:
+                problems.append(
+                    f"rounds_sequence_observed.json/{device['switch_id']}: 有空的快照")
+                break
+
+    # 端口映射：必须同时含两棵私有映射列与 BRIDGE 兜底两列
+    pm = fixtures["port_map_columns.json"]
+    bases = {s["oid_base"] for s in pm["samples"]}
+    for needed, why in (
+            ("1.3.6.1.4.1.2011.5.25.42.1.1.1.3.1.2", "2011 私有映射列"),
+            ("1.3.6.1.4.1.56813.5.25.42.1.1.1.3.1.2", "56813 私有映射列"),
+            ("1.3.6.1.2.1.17.1.4.1.2", "dot1dBasePortIfIndex（真正做换算的那一列）"),
+            (MISLABELED_DOT1D_TPPORT, "错标样本 dot1dTpPort")):
+        if needed not in bases:
+            problems.append(f"port_map_columns.json: 缺 {why}（{needed}）")
     return problems
+
+
+# --------------------------------------------------------------------------
+# 10. 真机派生的多轮 MAC 序列（2026-10-16 新增）
+# --------------------------------------------------------------------------
+def build_rounds_observed() -> dict:
+    """**真机派生**。与 `rounds_sequence.json`（synthetic）并列，不替代它。
+
+    `rounds_sequence.json` 的 MAC 值是真的，**轮的进出是造的**。
+    这份把进出也换成真的：10-15 上午那轮 72 台采样里，**5 台在两个以上时间点
+    各留了一份完整 FDB 快照**（`test/2026-10-15-56813-sampling/raw/`），
+    相邻快照的 added / removed 是**设备真的变了**，不是构造的。
+
+    ## 这份证明不了什么（caveat 写进数据，不靠嘴说）
+
+    - 快照间隔 **3.5–9.5 分钟**，不是周期采集的轮次（60 秒）。
+      所以 diff 里**老化与真实变动混在一起**，**不能用来标定 `MAC_AGING_SEC`**。
+    - 快照之间隔着 6 分钟量级的其他采集，**不代表产品路径下的连续轮**。
+    - 它能证明的是那条更基础的事实：**「上一次还在的 MAC，下一次可能已经不在」**
+      在真网上确实发生，且规模不小（见各台 added/removed 计数）。
+    """
+    raw_dir = ROOT / "test" / "2026-10-15-56813-sampling" / "raw"
+    # **只认两棵私有子树的 FDB 端口列，按 `oid_base` 认，不按列名认。**
+    # 这不是洁癖：111 的 `fdb_port_private` 这个键名下装的其实是 BRIDGE 兜底列
+    # （`…17.4.3.1.2`），索引是 **7 段**（MAC6 + 桥端口），
+    # `_decode_l2mam_index` 解不了；按键名取会静默解出 0 行。
+    # 私有列的索引才是 9 段（2011）/ 8 段（56813）那种带 VLAN 的形态。
+    private_fdb_bases = {
+        "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4",
+        "1.3.6.1.4.1.56813.5.25.42.2.1.3.1.4",
+    }
+    by_device: dict[int, list] = {}
+    for path in sorted(raw_dir.glob("*.json")):
+        sample = read_json(path)
+        for key, column in sample.get("columns", {}).items():
+            if column.get("oid_base") not in private_fdb_bases or not column.get("rows"):
+                continue
+            rows = []
+            for entry in column.get("values") or []:
+                # 元素是 **`[oid, value]` 的列表**，不是字符串。第一版按字符串切，
+                # 于是把 `"'…48',"` 当 OID、`'29']` 当值，解出 0 行还不报错。
+                oid, value = (entry[0], entry[1]) if isinstance(entry, (list, tuple)) \
+                    else (str(entry).split()[0], str(entry).split()[1])
+                oid = str(oid)
+                if not oid.startswith(column["oid_base"] + "."):
+                    continue
+                decoded = _decode_l2mam_index(oid[len(column["oid_base"]) + 1:])
+                if decoded is None:
+                    continue
+                mac, vlan, vsi = decoded
+                rows.append({"index": oid[len(column["oid_base"]) + 1:],
+                             "mac": mac, "vlan": vlan, "vsi": vsi,
+                             "ifindex": str(value)})
+            if not rows:
+                # **0 行必须在这里就炸**：这一列明明 `rows>0`（设备报了几百条），
+                # 解出来 0 行只可能是**解析器自己的错**（我第一版就踩了）。
+                # 静默落一份 0 行的夹具，比不落更坏——它会让下游以为「这台没有 MAC」。
+                raise SystemExit(
+                    f"rounds_sequence_observed: {path.name} 的 {key} 报 "
+                    f"{column['rows']} 行却解出 0 行 —— 先查解码，"
+                    f"**别当成设备没有 MAC**")
+            by_device.setdefault(sample["switch_id"], []).append({
+                "at": sample["source"]["collected_at"],
+                "file": f"test/2026-10-15-56813-sampling/raw/{path.name}",
+                "column_key": key,
+                "oid_base": column["oid_base"], "method": column["method"],
+                "completed": column["completed"], "stop_reason": column["stop_reason"],
+                "rows": len(rows), "entries": rows,
+            })
+            break
+
+    devices = []
+    for switch_id, snaps in sorted(by_device.items()):
+        snaps.sort(key=lambda s: s["at"])
+        if len(snaps) < 2:
+            continue
+        seen_sets = [{e["mac"] for e in s["entries"]} for s in snaps]
+        diffs = []
+        for i in range(1, len(snaps)):
+            diffs.append({
+                "between": [snaps[i - 1]["at"], snaps[i]["at"]],
+                "added": sorted(seen_sets[i] - seen_sets[i - 1]),
+                "removed": sorted(seen_sets[i - 1] - seen_sets[i]),
+                # 「离开后又回来」＝flap 的真机样本。真机上跨 6 分钟还能回来，
+                # 说明 **flap 的时间尺度比老化阈值短得多**，阈值判据必须容忍它。
+                "returned": sorted(seen_sets[i - 1] & seen_sets[i]) if i >= 2 else [],
+            })
+        devices.append({
+            "switch_id": switch_id,
+            "snaps": snaps,
+            "diffs": diffs,
+            "mac_union": len(set().union(*seen_sets)),
+        })
+
+    if not devices:
+        raise SystemExit("rounds_sequence_observed: 一台都没有 >=2 个时间点，"
+                         "先查 raw/ 目录，别当成设备不变")
+
+    return envelope(
+        "device_observed",
+        "真机派生的相邻抓取 MAC 集合演进（进出不是造的），5 台 × 2–3 个时间点",
+        [f"test/2026-10-15-56813-sampling/raw/"],
+        oid_base=None,
+        method="bulk",
+        caveat=(
+            "**轮次不是周期采集的轮次**：快照间隔 3.5–9.5 分钟，"
+            "diff 里的老化与真实变动混在一起，**不能用来标定 MAC_AGING_SEC**。"
+            "它证明的是「上一次还在的 MAC 下一次可能已经不在」在真网上确实发生。"
+            "`rounds_sequence.json`（synthetic）那份 8 轮才是用来跑结算判据的——"
+            "两份互补，不要用这份去验 `miss_rounds` 的阈值公式。"),
+        devices=devices,
+    )
+
+
+# --------------------------------------------------------------------------
+# 11. 端口映射列（真机，2026-10-16 新增）
+# --------------------------------------------------------------------------
+MAP_COLUMNS = {
+    "map_ifindex_private": "1.3.6.1.4.1.2011.5.25.42.1.1.1.3.1.2",   # hwL2IfPortIfIndex
+    "map_ifindex_56813":   "1.3.6.1.4.1.56813.5.25.42.1.1.1.3.1.2",   # 同后缀，另一棵子树
+    "bridge_port_std":     "1.3.6.1.2.1.17.1.4.1.1",                  # dot1dBasePort
+    "bridge_ifindex_std":  "1.3.6.1.2.1.17.1.4.1.2",                  # dot1dBasePortIfIndex
+}
+# **这一列在 10-15 上午那批文件里被标成了 `base_port_ifindex_std`，
+# 而它的 OID 是 `…17.4.4.1.1` = `dot1dTpPort`（值本来就是 ifIndex，恒等是正常的），
+# 真正的 `dot1dBasePortIfIndex` 是 `…17.1.4.1.2`。**
+# **同名不同 OID 是本仓库第 5 次同款 OID 错误的温床**，所以这里按 oid_base 取、不按名字取，
+# 并且把两个名字与真身都写进数据。
+MISLABELED_DOT1D_TPPORT = "1.3.6.1.2.1.17.4.4.1.1"
+
+
+def build_port_map() -> dict:
+    """**真机**。两棵私有映射列与 BRIDGE 兜底两列的逐条 varbind。
+
+    为什么需要它：B2/N1 已经证明全网 76 台、2,423 个公共索引**逐值 0 不符**，
+    但那是**结论**，离线要写 `桥端口号 → ifIndex` 与 `二层接口号 → ifIndex`
+    两个换算函数的测试，需要的是**原始索引与值本身**。
+
+    **顺带留一个「错标的列」样本**：见 `MISLABELED_DOT1D_TPPORT`。
+    """
+    picks = {}
+    for sub in ("raw", "raw_n1"):
+        for path in sorted((ROOT / "test" / "2026-10-15-56813-sampling" / sub)
+                           .glob("*.json")):
+            sample = read_json(path)
+            group = sample.get("group")
+            for key, column in sample.get("columns", {}).items():
+                if key in MAP_COLUMNS and column.get("rows"):
+                    picks.setdefault(f"{group}:{key}", {
+                        "switch_id": sample["switch_id"], "group": group,
+                        "db_firmware": sample["db_firmware"],
+                        "file": f"test/2026-10-15-56813-sampling/{sub}/{path.name}",
+                        "oid_base": column["oid_base"], "method": column["method"],
+                        "completed": column["completed"],
+                        "stop_reason": column["stop_reason"],
+                        "rows": column["rows"], "values": column["values"],
+                    })
+                elif (column.get("oid_base") == MISLABELED_DOT1D_TPPORT
+                        and column.get("rows")):
+                    picks.setdefault("mislabelled:dot1dTpPort", {
+                        "switch_id": sample["switch_id"], "group": group,
+                        "db_firmware": sample["db_firmware"],
+                        "file": f"test/2026-10-15-56813-sampling/{sub}/{path.name}",
+                        "oid_base": column["oid_base"], "method": column["method"],
+                        "rows": column["rows"], "values": column["values"],
+                        "why": ("**这个名字是错的**：它是 dot1dTpPort（值本来就是 ifIndex，"
+                                "与索引恒等），不是 dot1dBasePortIfIndex。"
+                                "同批文件里的 `bridge_ifindex_std` 才是后者。"),
+                    })
+    samples = []
+    for name, entry in sorted(picks.items()):
+        entry = dict(entry)
+        entry["column"] = name.split(":")[-1]
+        entry["tree"] = name.split(":")[0]
+        entry["truth"] = {
+            "map_ifindex_private": "hwL2IfPortIfIndex（2011 子树，二层接口号 → ifIndex）",
+            "map_ifindex_56813": "hwL2IfPortIfIndex（56813 子树，**没有公开 MIB**，"
+                                 "按 2011 同构推断——这份真机值是该推断的首个成规模证据）",
+            "bridge_port_std": "dot1dBasePort（索引 = 桥端口，值 = 桥端口号）",
+            "bridge_ifindex_std": "dot1dBasePortIfIndex（**桥端口号 → ifIndex 真正换算的那一列**）",
+            "dot1dTpPort": "dot1dTpPort（**名字被标错的那一列**，见 why）",
+        }.get(entry["column"], "")
+        samples.append(entry)
+    if not samples:
+        raise SystemExit("port_map_columns: 一列都没取到，先查 sampling 目录结构")
+
+    return envelope(
+        "device_observed",
+        "端口映射四列的逐条 varbind（两棵私有映射列 + BRIDGE 兜底两列 + 一份错标样本）",
+        ["test/2026-10-15-56813-sampling/raw/", "test/2026-10-15-56813-sampling/raw_n1/",
+         "test/2026-10-14-gap-list/NOTES.md"],
+        oid_base=None, method="bulk",
+        caveat=("**按 `oid_base` 认列，不要按 `column` 名字认。** "
+                "`mislabelled:dot1dTpPort` 那份的值与索引恒等，"
+                "拿它当 dot1dBasePortIfIndex 会让换算函数「看起来通过」——"
+                "恒等映射对任何换算都是恒真的。"),
+        samples=samples,
+    )
+
+
+# --------------------------------------------------------------------------
+# 12. GETBULK 包边界（**合成**，2026-10-16 新增）
+# --------------------------------------------------------------------------
+def build_getbulk_boundary(source: dict) -> dict:
+    """**合成**，但形状照真机：GETBULK 一个包会把下一列的 varbind 混进来。
+
+    ## 为什么必须是合成
+
+    盘上**没有任何包级原始响应**——10-15 的 raw 存的是 walk 之后的聚合结果
+    （`values` 是已按列挑过的 `(oid, value)` 列表），**包边界信息已经丢了**。
+    AGENTS.md 把「205 行读成 192 行」列为本仓库最高频的坑，
+    它的根因就是「一个包内混列」这件事，**而离线没有任何东西能验它**。
+
+    所以这份是按实测过的形状造的：**目标列 + 同表下一列**（`hwdbDynFdbEntry`
+    里 FDB 端口列的相邻列就是 entry 的其他列）。**它验的是代码走没走对分支，
+    不证明设备真会那样回包。**
+
+    ## 四个判据各自对应一种实现错误
+
+    | case | 形状 | 天真的写法会怎样 |
+    |---|---|---|
+    | `clean` | 每包都在目标列内 | 无（全绿） |
+    | `cross_at_tail` | 最后一包越到表尾之后 | **拿整包最后一个当游标** → 下一轮从错的地方起步 |
+    | `cross_mid_then_back` | 中途一包混列，下一包又回到本列 | `crossed_mid_walk` 永远算成 0，**指标失去信息** |
+    | `target_absent_in_packet` | 一个包里一个目标列的 varbind 都没有 | **误判到头** → 残表当整表 |
+    """
+    rows = source["rows"]
+    base = BASE_2011
+    # 与 FDB 端口列**同 entry** 且 OID **更大**的相邻列。
+    # `HwdbDynFdbEntry` 的九个子列（对着 `vendor/mibs/huawei/HUAWEI-L2MAM-MIB` 核）：
+    #   1 hwDynFdbMac / 2 hwDynFdbVlanId / 3 hwDynFdbVsiName / **4 hwDynFdbPort（目标列）**
+    #   5 hwDynFdbAtmPort / 6 hwDynFdbVpi / 7 hwDynFdbVci / 8 hwDynFdbRowstatus / 9 …
+    # **必须取比目标列大的那个**：GETBULK 按 OID 序返回，混进来的东西因此排在其后，
+    # 这才是真机上「包尾越列」的形状。我第一版取了 `.1.3`（VsiName，比目标列**小**），
+    # 被 `test_sibling_column_is_a_different_larger_column` 当场判出——写完就该跑断言。
+    sibling_base = "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.5"      # hwDynFdbAtmPort
+    repetitions = 64
+    indices = [r["index"] for r in rows]
+
+    def packets(cross_at: int | None) -> list:
+        """把整列切成 repetitions 个一包，并按需掺入相邻列的 varbind。
+
+        混列 varbind 排在目标列那些**之后**（GETBULK 按 OID 序返回，下一列的 OID 更大）。
+        **不额外追加下一包的行**——那会造成同一 OID 出现两次，
+        `expect_rows` 就与 `packets` 对不上（我第一版正是这么写的）。
+        """
+        out, per = [], repetitions
+        for start in range(0, len(indices), per):
+            chunk = indices[start:start + per]
+            packet = [{"oid": f"{base}.{i}", "value": "12"} for i in chunk]
+            is_last = start + per >= len(indices)
+            if cross_at is not None and ((is_last and cross_at == "tail")
+                                          or (not is_last and start // per == cross_at)):
+                packet += [{"oid": f"{sibling_base}.{i}", "value": "mac-bytes"}
+                           for i in chunk[:3]]
+            out.append(packet)
+        return out
+
+    cases = [
+        {"name": "clean", "kind": "no_cross",
+         "why": "每包都在目标列内；walk 应一次走到底、crossed_mid_walk = 0",
+         "packets": packets(None), "expect_rows": len(indices),
+         "expect_completed": True, "expect_crossed_mid": 0},
+        {"name": "cross_at_tail", "kind": "cross_at_tail",
+         "why": "最后一包越过表尾（**RFC 3416 §4.2.3 的正常行为**）；"
+                "游标必须取包内**最后一个目标列 varbind**，不能取整包最后一个",
+         "packets": packets("tail"), "expect_rows": len(indices),
+         "expect_completed": True, "expect_crossed_mid": 0},
+        {"name": "cross_mid_then_back", "kind": "cross_mid_then_back",
+         "why": "中途一包越列、之后又回到本列。**期望值是 5 而不是 1**，"
+                "因为 `crossed_mid_walk` 的 `pending_cross` 一旦置位**不复位**——"
+                "一次跨列之后，后面每个「全在本列」的包各记一次。"
+                "这不是 bug，是该指标语义的直接后果（AGENTS.md 的定义就是"
+                "「某包越了列、而后面的包里又出现本列的行」）；"
+                "但它意味着**这个数字不能当事件数用**。"
+                "表尾那次不算在内：每次成功 walk 都必然有一次，"
+                "算进去它就恒 ≥1、携带不了任何信息。",
+         "packets": packets(1), "expect_rows": len(indices),
+         "expect_completed": True, "expect_crossed_mid": 5},
+        {"name": "target_absent_in_packet", "kind": "target_absent_in_packet",
+         "why": "整包都没有目标列 —— 判「到头」；**这里 rows 必然小于整表**，"
+                "completed=True 但内容是残表，正是最容易出事的一格",
+         # **丢的不是 5 行，是整个最后一包**（`len(indices) % repetitions` 行）。
+         # 我第一版按「换掉最后 5 个」写 expect=411，被自检当场判不一致——
+         # 手写期望值就是这样，会和构造悄悄脱节。
+         "packets": packets(None)[:-1] + [[
+             {"oid": f"{sibling_base}.{i}", "value": "mac-bytes"}
+             for i in indices[len(indices) - len(indices) % repetitions:]]],
+         "expect_rows": len(indices) - len(indices) % repetitions,
+         "expect_completed": True, "expect_crossed_mid": 0},
+    ]
+    return envelope(
+        "synthetic",
+        "GETBULK 包边界四种形态（混列 / 表尾越界 / 中途跨列 / 整包无目标列）",
+        ["test/2026-10-12-device-verify/fdb_snmp_now.json", "AGENTS.md"],
+        oid_base=base, method="bulk",
+        repetitions=repetitions,
+        sibling_base=sibling_base,
+        caveat=("**合成**。盘上没有任何包级原始响应（raw 存的是 walk 之后的聚合结果，"
+                "包边界已丢），所以这四个包序列是按实测过的形状造的。"
+                "它验代码走没走对分支，**不证明设备真会那样回包**。"
+                "`target_absent_in_packet` 那个 case 的 `completed` 仍是 True —— "
+                "**这正是要点：返回值上区分不了「表就这么小」与「这包没读到」**。"),
+        cases=cases,
+    )
 
 
 def main() -> int:
@@ -639,6 +1047,9 @@ def main() -> int:
     fixtures["cli_negative.json"] = build_cli_negative()
     fixtures["perf_per_device.json"] = build_perf()
     fixtures["trap_negative.json"] = build_trap_negative()
+    fixtures["rounds_sequence_observed.json"] = build_rounds_observed()
+    fixtures["port_map_columns.json"] = build_port_map()
+    fixtures["getbulk_boundary_synthetic.json"] = build_getbulk_boundary(f2011)
 
     problems = selfcheck(fixtures)
     for name, fx in fixtures.items():

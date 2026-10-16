@@ -174,9 +174,18 @@ class BarrierTests(unittest.TestCase):
 
 
 class SourceTests(unittest.TestCase):
-    def test_closed_until_samples(self):
+    def test_unknown_source_is_not_ready_and_cli_is_not_ready(self):
+        """`mac_source` 还没探测出来 → `CollectionNotReady`，**不是采集失败**。
+
+        两者含义不同：前者是「这台还没定走哪条路」，后者是「这台采失败了」。
+        混起来会让 worker 把「没探测」记成「采集失败」，
+        指向它的所有台账行就会推进 `miss_rounds`。
+        CLI 回退同理仍关闭，理由见 `snmp_source.cli_fallback`。
+        """
         with self.assertRaises(CollectionNotReady):
-            MacSource().walk(1)
+            MacSource().walk(1, credentials={"ip_address": "198.51.100.1",
+                                              "snmp_version": "v2c",
+                                              "community": "x"})
         with self.assertRaises(CollectionNotReady):
             cli_fallback("display mac-address")
 

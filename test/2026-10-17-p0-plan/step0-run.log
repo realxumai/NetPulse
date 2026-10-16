@@ -1,0 +1,110 @@
+﻿backend\.venv\Scripts\python.exe : D:\test\NetPulse\test\2026-10-17-p0-plan\step0_readonly_checkup.py:120: RuntimeWarni
+ng: coroutine 'get_cmd' was never awaited
+所在位置 行:3 字符: 1
++ backend\.venv\Scripts\python.exe -X utf8 test\2026-10-17-p0-plan\step ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (D:\test\NetPuls...s never awaited:String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  async for item in get_cmd(eng, _userdata(creds), target, ContextData(), *objs):
+RuntimeWarning: Enable tracemalloc to get the object allocation traceback
+目标 192.127.241.27  id=3172  S5735S-S48T4X-A  V200R022C00SPC500
+
+==============================================================================
+① 探连通性（SNMP GET sysDescr.0）
+==============================================================================
+    探针自身失败：TypeError: 'async for' requires an object with __aiter__ method, got coroutine
+
+==============================================================================
+② sysname 核对（AGENTS.md：不符立即断开，一条命令都不跑）
+==============================================================================
+    期望 'test'  实得 'sysname test'
+
+==============================================================================
+③ running config sha256（10-16 基线 3963c554…）
+==============================================================================
+    3963c5541a304e6a…  一致
+    276 行
+
+==============================================================================
+④ ★ 硬前置：到 NetPulse 接收地址的路由出接口
+==============================================================================
+    匹配 192.127.32.20 段或默认路由的条目共 3 行：
+              0.0.0.0/0   Static  60   0          RD   192.127.241.254 Vlanif241
+            127.0.0.1/32  Direct  0    0           D   127.0.0.1       InLoopBack0
+       192.127.241.27/32  Direct  0    0           D   127.0.0.1       Vlanif241
+
+    出接口候选：['InLoopBack0', 'Vlanif241']
+    ★ 是否命中 GE0/0/1：否，安全
+
+==============================================================================
+⑤ 端口现状（GE0/0/1 与 GE0/0/2）
+==============================================================================
+     Interface                   PHY   Protocol  InUti OutUti   inErrors  outErrors
+     GigabitEthernet0/0/1        up    up           0%     0%          0          0
+     GigabitEthernet0/0/2        down  down         0%     0%          0          0
+     GigabitEthernet0/0/48       up    up           0%     0%          0          0
+     XGigabitEthernet0/0/1       *down down         0%     0%          0          0
+     XGigabitEthernet0/0/2       *down down         0%     0%          0          0
+    --- GigabitEthernet0/0/1 ---
+       #
+       interface GigabitEthernet0/0/1
+        port link-type access
+        port default vlan 321
+       #
+       return
+    --- GigabitEthernet0/0/2 ---
+       #
+       interface GigabitEthernet0/0/2
+        port link-type access
+        port default vlan 13
+       #
+       return
+
+==============================================================================
+⑥ ★ P0-1a：设备侧 trap 日志能不能读到
+==============================================================================
+    （直接跑、用报错信息当答案；不打 `?`——`?` 会把命令执行掉）
+    [OK  ] display snmp-agent trap log
+           2 行 / 52 字符
+             ^
+             Error: Unrecognized command found at '^' position.
+    [OK  ] display snmp-agent trap buffer
+           2 行 / 52 字符
+             ^
+             Error: Unrecognized command found at '^' position.
+    [OK  ] display snmp-agent trap history
+           2 行 / 52 字符
+             ^
+             Error: Unrecognized command found at '^' position.
+
+==============================================================================
+⑦ display snmp-agent trap all（全量特征开关）
+==============================================================================
+    1401 行，已存 trap_all.txt
+    RUMNG    出现   0 条，开着 0
+    IFNET    出现   0 条，开着 0
+    LLDP     出现   0 条，开着 0
+    MACTAB   出现   0 条，开着 0
+    [OK  ] display snmp-agent usm-user
+             User name: u1 
+                    Engine ID: 8000DDED033CC786D87450 active
+                    Authentication Protocol: sha 
+                    Privacy Protocol: aes128 
+                    Group name: nms01
+    [OK  ] display snmp-agent local-engineid
+             SNMP local EngineID: 8000DDED033CC786D87450
+    [OK  ] display snmp-agent target-host
+    [OK  ] display current-configuration | include sys-info
+             snmp-agent sys-info version v3
+    [OK  ] display current-configuration | include snmp-agent target-host
+
+==============================================================================
+⑧ 测试终端 2b67cf2452 是否仍在 FDB（阶段 B 的验证锚点）
+==============================================================================
+    ^
+Error: Wrong parameter found at '^' position.
+
+==============================================================================
+命令 15/15 成功；出接口风险=False  -> step0-readonly-20261016-135205.json
+==============================================================================

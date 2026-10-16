@@ -50,8 +50,14 @@ class AppTests(unittest.TestCase):
                 os.environ["SNMP_COLLECT_ENABLED"] = old
 
     def test_tick_does_not_poll(self):
+        """**开关关着不是失败**，打开也不会立刻采集（worker 还没接）。
+
+        原断言是 `collection_not_ready`（那时靠 `MacSource.walk` 抛异常表达
+        「一期不采集」）。实现落地后把那两件事分开：
+        开关在 `collect_shell`，取数在 `snmp_source`。
+        """
         self.assertEqual(tick(enabled=False)["reason"], "snmp_collect_disabled")
-        self.assertEqual(tick(MacSource(), enabled=True)["reason"], "collection_not_ready")
+        self.assertEqual(tick(MacSource(), enabled=True)["reason"], "worker_not_wired")
 
     def test_preview_does_not_write_replicas(self):
         with tempfile.TemporaryDirectory() as folder:

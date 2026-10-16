@@ -1,0 +1,7 @@
+Traceback (most recent call last):
+  File "D:\test\NetPulse\test\2026-10-17-p0-plan\run_capture.py", line 175, in receiver
+    priv = {"DES": config.USM_PRIV_CBC56_DES, "3DES": config.USM_PRIV_CBC56_3DES,
+                                                      ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "D:\test\NetPulse\backend\.venv\Lib\site-packages\pysnmp\entity\config.py", line 71, in __getattr__
+    raise AttributeError(f"module '{__name__}' has no attribute '{attr}'")
+AttributeError: module 'pysnmp.entity.config' has no attribute 'USM_PRIV_CBC56_3DES'. Did you mean: 'USM_PRIV_CBC56_DES'?

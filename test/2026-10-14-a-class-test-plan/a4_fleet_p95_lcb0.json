@@ -1,0 +1,7856 @@
+{
+ "repeats": 3,
+ "concurrency": 3,
+ "method": "bulk",
+ "round_budget": 90.0,
+ "abandon_after": 2,
+ "wall_seconds": 303.1,
+ "tag": "_lcb0",
+ "snmp_timeout": 8.0,
+ "snmp_retries": 1,
+ "walk_extra": {
+  "snmp_timeout": 8.0,
+  "snmp_retries": 1
+ },
+ "tier_columns": [
+  [
+   "① Q-BRIDGE",
+   "1.3.6.1.2.1.17.7.1.2.2.1.2",
+   "snmp"
+  ],
+  [
+   "② 私有 2011",
+   "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4",
+   "snmp_l2mam"
+  ],
+  [
+   "② 私有 56813",
+   "1.3.6.1.4.1.56813.5.25.42.2.1.3.1.4",
+   "snmp_l2mam"
+  ],
+  [
+   "③ BRIDGE 兜底",
+   "1.3.6.1.2.1.17.4.3.1.2",
+   "snmp"
+  ]
+ ],
+ "after_tier": [
+  [
+   "ARP",
+   "1.3.6.1.2.1.4.22.1.2",
+   true
+  ],
+  [
+   "接口名 ifName",
+   "1.3.6.1.2.1.31.1.1.1.1",
+   true
+  ],
+  [
+   "接口状态 ifOperStatus",
+   "1.3.6.1.2.1.2.2.1.8",
+   true
+  ],
+  [
+   "端口 PVID",
+   "1.3.6.1.2.1.17.7.1.4.5.1.1",
+   true
+  ],
+  [
+   "LLDP 邻居",
+   "1.0.8802.1.1.2.1.4.1.1.4",
+   false
+  ]
+ ],
+ "with_if_last_change": false,
+ "switches": [
+  {
+   "id": 111,
+   "name": "241.26|4#3F_ICN",
+   "model": "S5720-52P-LI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "26",
+   "samples": [
+    7.048,
+    7.162,
+    7.117
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.344,
+     0.42,
+     0.389
+    ],
+    "② 私有 2011": [
+     3.162,
+     3.08,
+     3.142
+    ],
+    "ARP": [
+     0.878,
+     0.607,
+     0.937
+    ],
+    "接口名 ifName": [
+     0.563,
+     0.917,
+     0.56
+    ],
+    "接口状态 ifOperStatus": [
+     0.968,
+     1.013,
+     0.965
+    ],
+    "端口 PVID": [
+     0.526,
+     0.517,
+     0.525
+    ],
+    "LLDP 邻居": [
+     0.607,
+     0.608,
+     0.599
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     407
+    ],
+    "ARP": [
+     45
+    ],
+    "接口名 ifName": [
+     57
+    ],
+    "接口状态 ifOperStatus": [
+     57
+    ],
+    "端口 PVID": [
+     52
+    ],
+    "LLDP 邻居": [
+     4
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 7.117,
+   "p95": 7.162,
+   "max": 7.162,
+   "min": 7.048,
+   "stdev": 0.057,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 319,
+   "name": "241.21|4#1F_LT",
+   "model": "S2700-18TP-EI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "21",
+   "samples": [
+    10.964,
+    12.816,
+    11.228
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.499,
+     0.915,
+     0.269
+    ],
+    "② 私有 2011": [
+     4.409,
+     4.684,
+     4.35
+    ],
+    "ARP": [
+     2.243,
+     2.178,
+     2.25
+    ],
+    "接口名 ifName": [
+     1.647,
+     1.261,
+     1.226
+    ],
+    "接口状态 ifOperStatus": [
+     0.819,
+     1.42,
+     1.793
+    ],
+    "端口 PVID": [
+     0.521,
+     0.499,
+     0.579
+    ],
+    "LLDP 邻居": [
+     0.826,
+     1.858,
+     0.762
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     395,
+     396
+    ],
+    "ARP": [
+     3
+    ],
+    "接口名 ifName": [
+     23
+    ],
+    "接口状态 ifOperStatus": [
+     23
+    ],
+    "端口 PVID": [
+     18
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 11.228,
+   "p95": 12.816,
+   "max": 12.816,
+   "min": 10.964,
+   "stdev": 1.002,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 320,
+   "name": "241.12|17#_SBJ_HJ",
+   "model": "S5735S-S24T4X-XA",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "12",
+   "samples": [
+    3.175,
+    3.376,
+    3.157
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.246,
+     0.26,
+     0.159
+    ],
+    "② 私有 2011": [
+     0.289,
+     0.322,
+     0.294
+    ],
+    "② 私有 56813": [
+     1.472,
+     1.526,
+     1.502
+    ],
+    "ARP": [
+     0.329,
+     0.332,
+     0.325
+    ],
+    "接口名 ifName": [
+     0.212,
+     0.277,
+     0.239
+    ],
+    "接口状态 ifOperStatus": [
+     0.218,
+     0.211,
+     0.214
+    ],
+    "端口 PVID": [
+     0.194,
+     0.239,
+     0.193
+    ],
+    "LLDP 邻居": [
+     0.213,
+     0.209,
+     0.232
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     450
+    ],
+    "ARP": [
+     14
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     5
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.175,
+   "p95": 3.376,
+   "max": 3.376,
+   "min": 3.157,
+   "stdev": 0.122,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 340,
+   "name": "241.42|8#_PenQi",
+   "model": "S5735-L24P4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "42",
+   "samples": [
+    3.278,
+    3.085,
+    3.336
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.135,
+     0.137,
+     0.141
+    ],
+    "② 私有 2011": [
+     1.016,
+     0.997,
+     0.971
+    ],
+    "ARP": [
+     1.204,
+     1.072,
+     1.17
+    ],
+    "接口名 ifName": [
+     0.206,
+     0.205,
+     0.449
+    ],
+    "接口状态 ifOperStatus": [
+     0.304,
+     0.316,
+     0.194
+    ],
+    "端口 PVID": [
+     0.184,
+     0.177,
+     0.224
+    ],
+    "LLDP 邻居": [
+     0.228,
+     0.179,
+     0.187
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     259,
+     261,
+     262
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.278,
+   "p95": 3.336,
+   "max": 3.336,
+   "min": 3.085,
+   "stdev": 0.131,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 3,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 362,
+   "name": "8.10|Security",
+   "model": "S5735-L48T4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "10",
+   "samples": [
+    3.283,
+    3.773,
+    3.276
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.139,
+     0.139,
+     0.177
+    ],
+    "② 私有 2011": [
+     0.225,
+     0.212,
+     0.472
+    ],
+    "② 私有 56813": [
+     0.361,
+     0.289,
+     0.258
+    ],
+    "ARP": [
+     1.428,
+     1.794,
+     1.321
+    ],
+    "接口名 ifName": [
+     0.22,
+     0.271,
+     0.196
+    ],
+    "接口状态 ifOperStatus": [
+     0.266,
+     0.528,
+     0.439
+    ],
+    "端口 PVID": [
+     0.298,
+     0.245,
+     0.188
+    ],
+    "LLDP 邻居": [
+     0.345,
+     0.296,
+     0.224
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     8
+    ],
+    "ARP": [
+     10
+    ],
+    "接口名 ifName": [
+     57
+    ],
+    "接口状态 ifOperStatus": [
+     57
+    ],
+    "端口 PVID": [
+     52
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.283,
+   "p95": 3.773,
+   "max": 3.773,
+   "min": 3.276,
+   "stdev": 0.285,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 405,
+   "name": "241.38|15-3#_ZL",
+   "model": "S5720S-28P-LI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "38",
+   "samples": [
+    2.766,
+    2.95,
+    3.933
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.145,
+     0.213,
+     0.142
+    ],
+    "② 私有 2011": [
+     1.301,
+     1.189,
+     2.094
+    ],
+    "ARP": [
+     0.348,
+     0.461,
+     0.487
+    ],
+    "接口名 ifName": [
+     0.229,
+     0.256,
+     0.305
+    ],
+    "接口状态 ifOperStatus": [
+     0.296,
+     0.273,
+     0.267
+    ],
+    "端口 PVID": [
+     0.187,
+     0.242,
+     0.349
+    ],
+    "LLDP 邻居": [
+     0.261,
+     0.314,
+     0.289
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     383
+    ],
+    "ARP": [
+     10
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.95,
+   "p95": 3.933,
+   "max": 3.933,
+   "min": 2.766,
+   "stdev": 0.627,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 406,
+   "name": "241.254|10-1#HJ",
+   "model": "S6730-H48X6C",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "254",
+   "samples": [
+    1.752,
+    1.508,
+    2.016
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.095,
+     0.092,
+     0.089
+    ],
+    "② 私有 2011": [
+     0.534,
+     0.531,
+     0.587
+    ],
+    "ARP": [
+     0.596,
+     0.34,
+     0.442
+    ],
+    "接口名 ifName": [
+     0.123,
+     0.153,
+     0.287
+    ],
+    "接口状态 ifOperStatus": [
+     0.146,
+     0.136,
+     0.232
+    ],
+    "端口 PVID": [
+     0.104,
+     0.102,
+     0.164
+    ],
+    "LLDP 邻居": [
+     0.155,
+     0.154,
+     0.214
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     495
+    ],
+    "ARP": [
+     528
+    ],
+    "接口名 ifName": [
+     83
+    ],
+    "接口状态 ifOperStatus": [
+     83
+    ],
+    "端口 PVID": [
+     58
+    ],
+    "LLDP 邻居": [
+     8
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 1.752,
+   "p95": 2.016,
+   "max": 2.016,
+   "min": 1.508,
+   "stdev": 0.254,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 407,
+   "name": "241.187|XH303#ZL",
+   "model": "Huawei YunShan OS",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "187",
+   "samples": [
+    5.135,
+    4.505,
+    3.68
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     1.155,
+     0.347,
+     0.336
+    ],
+    "② 私有 2011": [
+     1.223,
+     1.339,
+     1.094
+    ],
+    "ARP": [
+     0.675,
+     0.732,
+     0.572
+    ],
+    "接口名 ifName": [
+     0.381,
+     0.369,
+     0.21
+    ],
+    "接口状态 ifOperStatus": [
+     0.244,
+     0.282,
+     0.2
+    ],
+    "端口 PVID": [
+     0.222,
+     0.246,
+     0.175
+    ],
+    "LLDP 邻居": [
+     1.235,
+     1.192,
+     1.093
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     209,
+     211
+    ],
+    "ARP": [
+     5
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     8
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 4.505,
+   "p95": 5.135,
+   "max": 5.135,
+   "min": 3.68,
+   "stdev": 0.73,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 818,
+   "name": "8.2|Router",
+   "model": "S12700E-4 assembly chassis",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "2",
+   "samples": [
+    1.672,
+    1.555,
+    1.575
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.164,
+     0.107,
+     0.085
+    ],
+    "② 私有 2011": [
+     0.319,
+     0.258,
+     0.331
+    ],
+    "ARP": [
+     0.243,
+     0.257,
+     0.335
+    ],
+    "接口名 ifName": [
+     0.182,
+     0.205,
+     0.247
+    ],
+    "接口状态 ifOperStatus": [
+     0.264,
+     0.276,
+     0.248
+    ],
+    "端口 PVID": [
+     0.258,
+     0.203,
+     0.174
+    ],
+    "LLDP 邻居": [
+     0.241,
+     0.251,
+     0.155
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     5
+    ],
+    "ARP": [
+     15
+    ],
+    "接口名 ifName": [
+     116
+    ],
+    "接口状态 ifOperStatus": [
+     116
+    ],
+    "端口 PVID": [
+     100
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 1.575,
+   "p95": 1.672,
+   "max": 1.672,
+   "min": 1.555,
+   "stdev": 0.063,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 819,
+   "name": "8.26|DataCenter",
+   "model": "S6730-H48X6C",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "26",
+   "samples": [
+    1.429,
+    1.528,
+    1.561
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.158,
+     0.102,
+     0.128
+    ],
+    "② 私有 2011": [
+     0.178,
+     0.295,
+     0.317
+    ],
+    "ARP": [
+     0.242,
+     0.207,
+     0.248
+    ],
+    "接口名 ifName": [
+     0.179,
+     0.112,
+     0.175
+    ],
+    "接口状态 ifOperStatus": [
+     0.237,
+     0.366,
+     0.241
+    ],
+    "端口 PVID": [
+     0.172,
+     0.255,
+     0.248
+    ],
+    "LLDP 邻居": [
+     0.263,
+     0.191,
+     0.204
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     40
+    ],
+    "ARP": [
+     15
+    ],
+    "接口名 ifName": [
+     64
+    ],
+    "接口状态 ifOperStatus": [
+     64
+    ],
+    "端口 PVID": [
+     57
+    ],
+    "LLDP 邻居": [
+     13
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 1.528,
+   "p95": 1.561,
+   "max": 1.561,
+   "min": 1.429,
+   "stdev": 0.069,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 820,
+   "name": "241.22|4#1F_JY",
+   "model": "S2700-18TP-EI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "22",
+   "samples": [
+    10.182,
+    9.498,
+    10.414
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.367,
+     0.272,
+     0.334
+    ],
+    "② 私有 2011": [
+     3.475,
+     2.49,
+     3.052
+    ],
+    "ARP": [
+     2.158,
+     3.178,
+     2.701
+    ],
+    "接口名 ifName": [
+     0.787,
+     0.706,
+     0.69
+    ],
+    "接口状态 ifOperStatus": [
+     1.179,
+     1.169,
+     0.904
+    ],
+    "端口 PVID": [
+     0.597,
+     0.649,
+     0.959
+    ],
+    "LLDP 邻居": [
+     1.619,
+     1.034,
+     1.775
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     274
+    ],
+    "ARP": [
+     2
+    ],
+    "接口名 ifName": [
+     22
+    ],
+    "接口状态 ifOperStatus": [
+     22
+    ],
+    "端口 PVID": [
+     18
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 10.182,
+   "p95": 10.414,
+   "max": 10.414,
+   "min": 9.498,
+   "stdev": 0.476,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 821,
+   "name": "241.23|4#2F_SBJ",
+   "model": "S5700S-28P-LI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "23",
+   "samples": [
+    17.587,
+    16.663,
+    16.866
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.227,
+     0.505,
+     0.479
+    ],
+    "② 私有 2011": [
+     9.384,
+     9.102,
+     8.946
+    ],
+    "ARP": [
+     2.067,
+     1.725,
+     2.166
+    ],
+    "接口名 ifName": [
+     1.918,
+     1.3,
+     1.372
+    ],
+    "接口状态 ifOperStatus": [
+     1.53,
+     1.518,
+     1.454
+    ],
+    "端口 PVID": [
+     0.997,
+     1.034,
+     1.053
+    ],
+    "LLDP 邻居": [
+     1.464,
+     1.478,
+     1.395
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     386,
+     388
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     35
+    ],
+    "接口状态 ifOperStatus": [
+     35
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 16.866,
+   "p95": 17.587,
+   "max": 17.587,
+   "min": 16.663,
+   "stdev": 0.486,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 822,
+   "name": "241.25|10-1#-LiKu",
+   "model": "S2700-9TP-SI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "25",
+   "samples": [
+    7.239,
+    6.903,
+    6.788
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.304,
+     0.335,
+     0.302
+    ],
+    "② 私有 2011": [
+     1.519,
+     0.72,
+     0.737
+    ],
+    "ARP": [
+     1.854,
+     1.905,
+     2.757
+    ],
+    "接口名 ifName": [
+     0.718,
+     1.937,
+     0.698
+    ],
+    "接口状态 ifOperStatus": [
+     0.699,
+     0.698,
+     0.688
+    ],
+    "端口 PVID": [
+     0.71,
+     0.657,
+     0.66
+    ],
+    "LLDP 邻居": [
+     1.435,
+     0.651,
+     0.947
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     26
+    ],
+    "ARP": [
+     2
+    ],
+    "接口名 ifName": [
+     13
+    ],
+    "接口状态 ifOperStatus": [
+     13
+    ],
+    "端口 PVID": [
+     9
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 6.903,
+   "p95": 7.239,
+   "max": 7.239,
+   "min": 6.788,
+   "stdev": 0.234,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 848,
+   "name": "241.32|15-3#_SMT",
+   "model": "S5720S-28P-LI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "32",
+   "samples": [
+    1.621,
+    1.886,
+    1.729
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.146,
+     0.148,
+     0.187
+    ],
+    "② 私有 2011": [
+     0.403,
+     0.498,
+     0.366
+    ],
+    "ARP": [
+     0.25,
+     0.307,
+     0.244
+    ],
+    "接口名 ifName": [
+     0.217,
+     0.291,
+     0.217
+    ],
+    "接口状态 ifOperStatus": [
+     0.198,
+     0.212,
+     0.281
+    ],
+    "端口 PVID": [
+     0.195,
+     0.193,
+     0.235
+    ],
+    "LLDP 邻居": [
+     0.213,
+     0.237,
+     0.199
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     56
+    ],
+    "ARP": [
+     30
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 1.729,
+   "p95": 1.886,
+   "max": 1.886,
+   "min": 1.621,
+   "stdev": 0.133,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 849,
+   "name": "241.33|17#HJ_SBJ",
+   "model": "S5720S-28P-LI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "33",
+   "samples": [
+    2.743,
+    3.596,
+    2.694
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.143,
+     0.271,
+     0.145
+    ],
+    "② 私有 2011": [
+     1.218,
+     1.907,
+     1.16
+    ],
+    "ARP": [
+     0.345,
+     0.426,
+     0.329
+    ],
+    "接口名 ifName": [
+     0.287,
+     0.264,
+     0.228
+    ],
+    "接口状态 ifOperStatus": [
+     0.228,
+     0.26,
+     0.261
+    ],
+    "端口 PVID": [
+     0.239,
+     0.211,
+     0.296
+    ],
+    "LLDP 邻居": [
+     0.283,
+     0.256,
+     0.275
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     363
+    ],
+    "ARP": [
+     13
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.743,
+   "p95": 3.596,
+   "max": 3.596,
+   "min": 2.694,
+   "stdev": 0.507,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 850,
+   "name": "241.34|17-1#_ZL",
+   "model": "S5720S-28P-LI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "34",
+   "samples": [
+    2.989,
+    2.984,
+    2.975
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.142,
+     0.158,
+     0.161
+    ],
+    "② 私有 2011": [
+     1.289,
+     1.326,
+     1.277
+    ],
+    "ARP": [
+     0.452,
+     0.393,
+     0.35
+    ],
+    "接口名 ifName": [
+     0.281,
+     0.246,
+     0.277
+    ],
+    "接口状态 ifOperStatus": [
+     0.341,
+     0.254,
+     0.275
+    ],
+    "端口 PVID": [
+     0.207,
+     0.239,
+     0.381
+    ],
+    "LLDP 邻居": [
+     0.277,
+     0.369,
+     0.254
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     400
+    ],
+    "ARP": [
+     11
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.984,
+   "p95": 2.989,
+   "max": 2.989,
+   "min": 2.975,
+   "stdev": 0.007,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 851,
+   "name": "241.35|17-1#_ZL",
+   "model": "S5735S-L24P4S-A",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "35",
+   "samples": [
+    2.678,
+    2.659,
+    2.89
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.118,
+     0.132,
+     0.367
+    ],
+    "② 私有 2011": [
+     0.839,
+     0.797,
+     0.726
+    ],
+    "ARP": [
+     1.029,
+     1.018,
+     1.193
+    ],
+    "接口名 ifName": [
+     0.188,
+     0.197,
+     0.16
+    ],
+    "接口状态 ifOperStatus": [
+     0.141,
+     0.156,
+     0.155
+    ],
+    "端口 PVID": [
+     0.16,
+     0.24,
+     0.178
+    ],
+    "LLDP 邻居": [
+     0.204,
+     0.118,
+     0.112
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     364,
+     370,
+     379
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     34
+    ],
+    "接口状态 ifOperStatus": [
+     34
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     0
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.678,
+   "p95": 2.89,
+   "max": 2.89,
+   "min": 2.659,
+   "stdev": 0.128,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 3,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 852,
+   "name": "241.36|17-2#_ZL",
+   "model": "S5720S-28P-LI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "36",
+   "samples": [
+    2.968,
+    3.599,
+    2.906
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.172,
+     0.216,
+     0.187
+    ],
+    "② 私有 2011": [
+     1.369,
+     1.309,
+     1.433
+    ],
+    "ARP": [
+     0.442,
+     0.377,
+     0.346
+    ],
+    "接口名 ifName": [
+     0.332,
+     0.203,
+     0.294
+    ],
+    "接口状态 ifOperStatus": [
+     0.252,
+     0.865,
+     0.223
+    ],
+    "端口 PVID": [
+     0.2,
+     0.347,
+     0.216
+    ],
+    "LLDP 邻居": [
+     0.201,
+     0.282,
+     0.207
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     407
+    ],
+    "ARP": [
+     11
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.968,
+   "p95": 3.599,
+   "max": 3.599,
+   "min": 2.906,
+   "stdev": 0.383,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 853,
+   "name": "241.37|17-2#_ZL",
+   "model": "S5735S-L24P4S-A",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "37",
+   "samples": [
+    2.845,
+    2.818,
+    2.713
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.154,
+     0.161,
+     0.202
+    ],
+    "② 私有 2011": [
+     0.94,
+     0.836,
+     0.815
+    ],
+    "ARP": [
+     1.032,
+     0.932,
+     1.005
+    ],
+    "接口名 ifName": [
+     0.155,
+     0.352,
+     0.199
+    ],
+    "接口状态 ifOperStatus": [
+     0.15,
+     0.293,
+     0.158
+    ],
+    "端口 PVID": [
+     0.28,
+     0.134,
+     0.208
+    ],
+    "LLDP 邻居": [
+     0.134,
+     0.11,
+     0.126
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     393,
+     401
+    ],
+    "ARP": [
+     13
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     0
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.818,
+   "p95": 2.845,
+   "max": 2.845,
+   "min": 2.713,
+   "stdev": 0.07,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 881,
+   "name": "241.39|15-3#_ZL",
+   "model": "S5735S-L24P4S-A",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "39",
+   "samples": [
+    2.672,
+    2.824,
+    3.082
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.109,
+     0.119,
+     0.245
+    ],
+    "② 私有 2011": [
+     0.589,
+     0.752,
+     0.902
+    ],
+    "ARP": [
+     1.073,
+     1.028,
+     1.048
+    ],
+    "接口名 ifName": [
+     0.183,
+     0.226,
+     0.22
+    ],
+    "接口状态 ifOperStatus": [
+     0.419,
+     0.278,
+     0.255
+    ],
+    "端口 PVID": [
+     0.143,
+     0.13,
+     0.148
+    ],
+    "LLDP 邻居": [
+     0.157,
+     0.291,
+     0.264
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     357
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.824,
+   "p95": 3.082,
+   "max": 3.082,
+   "min": 2.672,
+   "stdev": 0.207,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 882,
+   "name": "241.40|ky4F",
+   "model": "S5735-L24P4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "40",
+   "samples": [
+    3.631,
+    3.773,
+    3.568
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.14,
+     0.217,
+     0.215
+    ],
+    "② 私有 2011": [
+     1.095,
+     1.206,
+     1.049
+    ],
+    "ARP": [
+     1.232,
+     1.234,
+     1.168
+    ],
+    "接口名 ifName": [
+     0.295,
+     0.264,
+     0.353
+    ],
+    "接口状态 ifOperStatus": [
+     0.35,
+     0.322,
+     0.258
+    ],
+    "端口 PVID": [
+     0.17,
+     0.274,
+     0.274
+    ],
+    "LLDP 邻居": [
+     0.349,
+     0.254,
+     0.252
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     267,
+     270,
+     291
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.631,
+   "p95": 3.773,
+   "max": 3.773,
+   "min": 3.568,
+   "stdev": 0.105,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 3,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2612,
+   "name": "241.50|17-2#BZJ2",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "50",
+   "samples": [
+    3.329,
+    3.368,
+    3.343
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.231,
+     0.177,
+     0.224
+    ],
+    "② 私有 2011": [
+     0.309,
+     0.389,
+     0.308
+    ],
+    "② 私有 56813": [
+     1.298,
+     1.282,
+     1.254
+    ],
+    "ARP": [
+     0.434,
+     0.392,
+     0.324
+    ],
+    "接口名 ifName": [
+     0.272,
+     0.337,
+     0.337
+    ],
+    "接口状态 ifOperStatus": [
+     0.266,
+     0.308,
+     0.358
+    ],
+    "端口 PVID": [
+     0.259,
+     0.233,
+     0.245
+    ],
+    "LLDP 邻居": [
+     0.261,
+     0.25,
+     0.293
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     382
+    ],
+    "ARP": [
+     46
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.343,
+   "p95": 3.368,
+   "max": 3.368,
+   "min": 3.329,
+   "stdev": 0.02,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2797,
+   "name": "241.51|17-2#_BZJ3",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "51",
+   "samples": [
+    3.489,
+    3.711,
+    3.511
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.215,
+     0.212,
+     0.216
+    ],
+    "② 私有 2011": [
+     0.396,
+     0.427,
+     0.413
+    ],
+    "② 私有 56813": [
+     1.367,
+     1.366,
+     1.333
+    ],
+    "ARP": [
+     0.453,
+     0.453,
+     0.482
+    ],
+    "接口名 ifName": [
+     0.235,
+     0.239,
+     0.307
+    ],
+    "接口状态 ifOperStatus": [
+     0.238,
+     0.424,
+     0.228
+    ],
+    "端口 PVID": [
+     0.316,
+     0.266,
+     0.294
+    ],
+    "LLDP 邻居": [
+     0.27,
+     0.323,
+     0.238
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     339
+    ],
+    "ARP": [
+     3
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.511,
+   "p95": 3.711,
+   "max": 3.711,
+   "min": 3.489,
+   "stdev": 0.122,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2798,
+   "name": "241.52|17-2#_BZJ5",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "52",
+   "samples": [
+    3.979,
+    3.886,
+    3.495
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.216,
+     0.234,
+     0.19
+    ],
+    "② 私有 2011": [
+     0.317,
+     0.639,
+     0.332
+    ],
+    "② 私有 56813": [
+     1.305,
+     1.378,
+     1.262
+    ],
+    "ARP": [
+     0.527,
+     0.554,
+     0.568
+    ],
+    "接口名 ifName": [
+     0.329,
+     0.346,
+     0.274
+    ],
+    "接口状态 ifOperStatus": [
+     0.433,
+     0.23,
+     0.354
+    ],
+    "端口 PVID": [
+     0.581,
+     0.257,
+     0.211
+    ],
+    "LLDP 邻居": [
+     0.27,
+     0.248,
+     0.303
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     342
+    ],
+    "ARP": [
+     8
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.886,
+   "p95": 3.979,
+   "max": 3.979,
+   "min": 3.495,
+   "stdev": 0.257,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2799,
+   "name": "241.53|17-2#_BZJ5",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "53",
+   "samples": [
+    3.752,
+    3.395,
+    3.731
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.165,
+     0.204,
+     0.158
+    ],
+    "② 私有 2011": [
+     0.416,
+     0.304,
+     0.365
+    ],
+    "② 私有 56813": [
+     1.275,
+     1.221,
+     1.156
+    ],
+    "ARP": [
+     0.536,
+     0.452,
+     0.483
+    ],
+    "接口名 ifName": [
+     0.43,
+     0.291,
+     0.29
+    ],
+    "接口状态 ifOperStatus": [
+     0.316,
+     0.271,
+     0.719
+    ],
+    "端口 PVID": [
+     0.246,
+     0.319,
+     0.277
+    ],
+    "LLDP 邻居": [
+     0.369,
+     0.332,
+     0.283
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     345
+    ],
+    "ARP": [
+     8
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.731,
+   "p95": 3.752,
+   "max": 3.752,
+   "min": 3.395,
+   "stdev": 0.2,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2800,
+   "name": "241.54|17-2#_ZZJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "54",
+   "samples": [
+    3.419,
+    3.55,
+    4.047
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.373,
+     0.262,
+     0.214
+    ],
+    "② 私有 2011": [
+     0.406,
+     0.306,
+     0.282
+    ],
+    "② 私有 56813": [
+     1.225,
+     1.524,
+     1.815
+    ],
+    "ARP": [
+     0.462,
+     0.434,
+     0.796
+    ],
+    "接口名 ifName": [
+     0.214,
+     0.268,
+     0.247
+    ],
+    "接口状态 ifOperStatus": [
+     0.266,
+     0.228,
+     0.224
+    ],
+    "端口 PVID": [
+     0.188,
+     0.272,
+     0.188
+    ],
+    "LLDP 邻居": [
+     0.286,
+     0.256,
+     0.28
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     342
+    ],
+    "ARP": [
+     6
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.55,
+   "p95": 4.047,
+   "max": 4.047,
+   "min": 3.419,
+   "stdev": 0.331,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2801,
+   "name": "241.55|17-2#_ZZJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "55",
+   "samples": [
+    3.762,
+    3.818,
+    3.487
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.165,
+     0.207,
+     0.15
+    ],
+    "② 私有 2011": [
+     0.321,
+     0.372,
+     0.277
+    ],
+    "② 私有 56813": [
+     1.37,
+     1.596,
+     1.43
+    ],
+    "ARP": [
+     0.479,
+     0.56,
+     0.462
+    ],
+    "接口名 ifName": [
+     0.242,
+     0.281,
+     0.31
+    ],
+    "接口状态 ifOperStatus": [
+     0.281,
+     0.251,
+     0.341
+    ],
+    "端口 PVID": [
+     0.474,
+     0.275,
+     0.273
+    ],
+    "LLDP 邻居": [
+     0.431,
+     0.275,
+     0.245
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     340
+    ],
+    "ARP": [
+     6
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.762,
+   "p95": 3.818,
+   "max": 3.818,
+   "min": 3.487,
+   "stdev": 0.177,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2802,
+   "name": "241.56|17-2#_CSJ1",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "56",
+   "samples": [
+    4.254,
+    3.507,
+    3.642
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.144,
+     0.245,
+     0.227
+    ],
+    "② 私有 2011": [
+     0.313,
+     0.408,
+     0.355
+    ],
+    "② 私有 56813": [
+     1.348,
+     1.327,
+     1.275
+    ],
+    "ARP": [
+     0.88,
+     0.533,
+     0.653
+    ],
+    "接口名 ifName": [
+     0.397,
+     0.291,
+     0.225
+    ],
+    "接口状态 ifOperStatus": [
+     0.62,
+     0.239,
+     0.44
+    ],
+    "端口 PVID": [
+     0.268,
+     0.192,
+     0.187
+    ],
+    "LLDP 邻居": [
+     0.284,
+     0.272,
+     0.279
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     341
+    ],
+    "ARP": [
+     3
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.642,
+   "p95": 4.254,
+   "max": 4.254,
+   "min": 3.507,
+   "stdev": 0.398,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2803,
+   "name": "241.58|17-2#_BZJ1",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "58",
+   "samples": [
+    3.706,
+    3.39,
+    3.605
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.194,
+     0.147,
+     0.205
+    ],
+    "② 私有 2011": [
+     0.432,
+     0.315,
+     0.509
+    ],
+    "② 私有 56813": [
+     1.643,
+     1.654,
+     1.638
+    ],
+    "ARP": [
+     0.309,
+     0.256,
+     0.328
+    ],
+    "接口名 ifName": [
+     0.256,
+     0.241,
+     0.236
+    ],
+    "接口状态 ifOperStatus": [
+     0.255,
+     0.277,
+     0.202
+    ],
+    "端口 PVID": [
+     0.234,
+     0.273,
+     0.228
+    ],
+    "LLDP 邻居": [
+     0.382,
+     0.226,
+     0.258
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     385
+    ],
+    "ARP": [
+     43
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.605,
+   "p95": 3.706,
+   "max": 3.706,
+   "min": 3.39,
+   "stdev": 0.161,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2804,
+   "name": "241.59|17-2#BZJ1",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "59",
+   "samples": [
+    3.709,
+    3.568,
+    3.162
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.146,
+     0.214,
+     0.141
+    ],
+    "② 私有 2011": [
+     0.328,
+     0.361,
+     0.307
+    ],
+    "② 私有 56813": [
+     1.633,
+     1.449,
+     1.412
+    ],
+    "ARP": [
+     0.403,
+     0.355,
+     0.325
+    ],
+    "接口名 ifName": [
+     0.27,
+     0.323,
+     0.282
+    ],
+    "接口状态 ifOperStatus": [
+     0.339,
+     0.289,
+     0.258
+    ],
+    "端口 PVID": [
+     0.294,
+     0.248,
+     0.216
+    ],
+    "LLDP 邻居": [
+     0.297,
+     0.328,
+     0.221
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     385
+    ],
+    "ARP": [
+     43
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.568,
+   "p95": 3.709,
+   "max": 3.709,
+   "min": 3.162,
+   "stdev": 0.284,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2805,
+   "name": "241.60|17-2#_BZJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "60",
+   "samples": [
+    3.304,
+    3.289,
+    3.994
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.229,
+     0.231,
+     0.227
+    ],
+    "② 私有 2011": [
+     0.309,
+     0.346,
+     0.67
+    ],
+    "② 私有 56813": [
+     1.398,
+     1.219,
+     1.676
+    ],
+    "ARP": [
+     0.265,
+     0.36,
+     0.288
+    ],
+    "接口名 ifName": [
+     0.275,
+     0.208,
+     0.28
+    ],
+    "接口状态 ifOperStatus": [
+     0.2,
+     0.395,
+     0.279
+    ],
+    "端口 PVID": [
+     0.282,
+     0.287,
+     0.322
+    ],
+    "LLDP 邻居": [
+     0.345,
+     0.245,
+     0.252
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     363
+    ],
+    "ARP": [
+     37
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.304,
+   "p95": 3.994,
+   "max": 3.994,
+   "min": 3.289,
+   "stdev": 0.403,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2806,
+   "name": "241.41|8#",
+   "model": "S5735-L24P4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "41",
+   "samples": [
+    3.866,
+    3.684,
+    4.138
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.202,
+     0.222,
+     0.202
+    ],
+    "② 私有 2011": [
+     1.435,
+     1.167,
+     1.348
+    ],
+    "ARP": [
+     1.095,
+     1.269,
+     1.149
+    ],
+    "接口名 ifName": [
+     0.319,
+     0.216,
+     0.337
+    ],
+    "接口状态 ifOperStatus": [
+     0.222,
+     0.183,
+     0.387
+    ],
+    "端口 PVID": [
+     0.345,
+     0.256,
+     0.262
+    ],
+    "LLDP 邻居": [
+     0.249,
+     0.37,
+     0.454
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     259,
+     266,
+     274
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.866,
+   "p95": 4.138,
+   "max": 4.138,
+   "min": 3.684,
+   "stdev": 0.228,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 3,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2807,
+   "name": "241.43|10#_ReChuLi",
+   "model": "S5735-L24P4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "43",
+   "samples": [
+    3.344,
+    3.576,
+    3.868
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.152,
+     0.215,
+     0.2
+    ],
+    "② 私有 2011": [
+     0.878,
+     0.985,
+     1.148
+    ],
+    "ARP": [
+     1.239,
+     1.133,
+     1.137
+    ],
+    "接口名 ifName": [
+     0.219,
+     0.348,
+     0.411
+    ],
+    "接口状态 ifOperStatus": [
+     0.347,
+     0.347,
+     0.397
+    ],
+    "端口 PVID": [
+     0.24,
+     0.175,
+     0.332
+    ],
+    "LLDP 邻居": [
+     0.268,
+     0.373,
+     0.244
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     255,
+     263,
+     268
+    ],
+    "ARP": [
+     11
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.576,
+   "p95": 3.868,
+   "max": 3.868,
+   "min": 3.344,
+   "stdev": 0.263,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 3,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2808,
+   "name": "241.44|17-1#_ZL",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "44",
+   "samples": [
+    3.8,
+    3.606,
+    3.652
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.225,
+     0.143,
+     0.284
+    ],
+    "② 私有 2011": [
+     0.324,
+     0.296,
+     0.295
+    ],
+    "② 私有 56813": [
+     1.378,
+     1.348,
+     1.241
+    ],
+    "ARP": [
+     0.517,
+     0.419,
+     0.554
+    ],
+    "接口名 ifName": [
+     0.385,
+     0.255,
+     0.227
+    ],
+    "接口状态 ifOperStatus": [
+     0.316,
+     0.407,
+     0.312
+    ],
+    "端口 PVID": [
+     0.366,
+     0.443,
+     0.408
+    ],
+    "LLDP 邻居": [
+     0.288,
+     0.294,
+     0.332
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     367
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.652,
+   "p95": 3.8,
+   "max": 3.8,
+   "min": 3.606,
+   "stdev": 0.101,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2809,
+   "name": "241.45|17-1#_CSJ3",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "45",
+   "samples": [
+    3.396,
+    4.153,
+    8.019
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.146,
+     0.372,
+     0.211
+    ],
+    "② 私有 2011": [
+     0.364,
+     0.502,
+     0.428
+    ],
+    "② 私有 56813": [
+     1.314,
+     1.346,
+     1.253
+    ],
+    "ARP": [
+     0.469,
+     0.608,
+     0.635
+    ],
+    "接口名 ifName": [
+     0.281,
+     0.292,
+     0.338
+    ],
+    "接口状态 ifOperStatus": [
+     0.282,
+     0.385,
+     0.282
+    ],
+    "端口 PVID": [
+     0.309,
+     0.271,
+     0.319
+    ],
+    "LLDP 邻居": [
+     0.231,
+     0.376,
+     4.553
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     340,
+     341
+    ],
+    "ARP": [
+     4
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 4.153,
+   "p95": 8.019,
+   "max": 8.019,
+   "min": 3.396,
+   "stdev": 2.48,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2810,
+   "name": "241.46|17-1#_CSJ3",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "46",
+   "samples": [
+    3.341,
+    3.656,
+    3.967
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.226,
+     0.275,
+     0.274
+    ],
+    "② 私有 2011": [
+     0.332,
+     0.553,
+     0.355
+    ],
+    "② 私有 56813": [
+     1.199,
+     1.258,
+     1.737
+    ],
+    "ARP": [
+     0.3,
+     0.319,
+     0.65
+    ],
+    "接口名 ifName": [
+     0.286,
+     0.305,
+     0.223
+    ],
+    "接口状态 ifOperStatus": [
+     0.418,
+     0.343,
+     0.2
+    ],
+    "端口 PVID": [
+     0.364,
+     0.277,
+     0.25
+    ],
+    "LLDP 邻居": [
+     0.216,
+     0.325,
+     0.279
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     345,
+     346
+    ],
+    "ARP": [
+     44
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.656,
+   "p95": 3.967,
+   "max": 3.967,
+   "min": 3.341,
+   "stdev": 0.313,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2811,
+   "name": "241.47|17-1#_HYS",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "47",
+   "samples": [
+    3.295,
+    3.707,
+    3.478
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.219,
+     0.157,
+     0.143
+    ],
+    "② 私有 2011": [
+     0.282,
+     0.351,
+     0.385
+    ],
+    "② 私有 56813": [
+     1.254,
+     1.24,
+     1.331
+    ],
+    "ARP": [
+     0.366,
+     0.445,
+     0.383
+    ],
+    "接口名 ifName": [
+     0.305,
+     0.33,
+     0.287
+    ],
+    "接口状态 ifOperStatus": [
+     0.291,
+     0.206,
+     0.279
+    ],
+    "端口 PVID": [
+     0.258,
+     0.73,
+     0.211
+    ],
+    "LLDP 邻居": [
+     0.321,
+     0.248,
+     0.459
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     346
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.478,
+   "p95": 3.707,
+   "max": 3.707,
+   "min": 3.295,
+   "stdev": 0.206,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2812,
+   "name": "241.49|17-2#_ZL",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "49",
+   "samples": [
+    3.63,
+    3.606,
+    3.756
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.152,
+     0.158,
+     0.204
+    ],
+    "② 私有 2011": [
+     0.285,
+     0.344,
+     0.349
+    ],
+    "② 私有 56813": [
+     1.47,
+     1.415,
+     1.418
+    ],
+    "ARP": [
+     0.339,
+     0.494,
+     0.421
+    ],
+    "接口名 ifName": [
+     0.305,
+     0.309,
+     0.362
+    ],
+    "接口状态 ifOperStatus": [
+     0.371,
+     0.217,
+     0.333
+    ],
+    "端口 PVID": [
+     0.276,
+     0.317,
+     0.266
+    ],
+    "LLDP 邻居": [
+     0.432,
+     0.352,
+     0.404
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     395
+    ],
+    "ARP": [
+     15
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     5
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.63,
+   "p95": 3.756,
+   "max": 3.756,
+   "min": 3.606,
+   "stdev": 0.081,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2813,
+   "name": "241.61|17-2#_BZJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "61",
+   "samples": [
+    3.343,
+    3.43,
+    4.202
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.164,
+     0.2,
+     0.277
+    ],
+    "② 私有 2011": [
+     0.326,
+     0.353,
+     0.667
+    ],
+    "② 私有 56813": [
+     1.136,
+     1.225,
+     1.687
+    ],
+    "ARP": [
+     0.34,
+     0.336,
+     0.451
+    ],
+    "接口名 ifName": [
+     0.377,
+     0.337,
+     0.27
+    ],
+    "接口状态 ifOperStatus": [
+     0.291,
+     0.377,
+     0.301
+    ],
+    "端口 PVID": [
+     0.437,
+     0.268,
+     0.281
+    ],
+    "LLDP 邻居": [
+     0.27,
+     0.335,
+     0.268
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     368
+    ],
+    "ARP": [
+     37
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.43,
+   "p95": 4.202,
+   "max": 4.202,
+   "min": 3.343,
+   "stdev": 0.473,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2814,
+   "name": "241.62|15-3#_ZL",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "62",
+   "samples": [
+    3.72,
+    3.702,
+    3.453
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.227,
+     0.168,
+     0.169
+    ],
+    "② 私有 2011": [
+     0.425,
+     0.537,
+     0.422
+    ],
+    "② 私有 56813": [
+     1.213,
+     1.285,
+     1.238
+    ],
+    "ARP": [
+     0.53,
+     0.42,
+     0.422
+    ],
+    "接口名 ifName": [
+     0.223,
+     0.285,
+     0.238
+    ],
+    "接口状态 ifOperStatus": [
+     0.332,
+     0.338,
+     0.334
+    ],
+    "端口 PVID": [
+     0.409,
+     0.214,
+     0.402
+    ],
+    "LLDP 邻居": [
+     0.361,
+     0.455,
+     0.226
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     347
+    ],
+    "ARP": [
+     10
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.702,
+   "p95": 3.72,
+   "max": 3.72,
+   "min": 3.453,
+   "stdev": 0.149,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2815,
+   "name": "241.63|15-3#_DZJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "63",
+   "samples": [
+    3.5,
+    4.222,
+    3.584
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.145,
+     0.161,
+     0.226
+    ],
+    "② 私有 2011": [
+     0.426,
+     0.276,
+     0.367
+    ],
+    "② 私有 56813": [
+     1.243,
+     1.843,
+     1.317
+    ],
+    "ARP": [
+     0.52,
+     0.45,
+     0.471
+    ],
+    "接口名 ifName": [
+     0.251,
+     0.636,
+     0.266
+    ],
+    "接口状态 ifOperStatus": [
+     0.214,
+     0.361,
+     0.222
+    ],
+    "端口 PVID": [
+     0.401,
+     0.212,
+     0.479
+    ],
+    "LLDP 邻居": [
+     0.3,
+     0.282,
+     0.238
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     344
+    ],
+    "ARP": [
+     6
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.584,
+   "p95": 4.222,
+   "max": 4.222,
+   "min": 3.5,
+   "stdev": 0.395,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2816,
+   "name": "241.64|15-3#_DZJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "64",
+   "samples": [
+    3.804,
+    3.955,
+    3.564
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.211,
+     0.174,
+     0.195
+    ],
+    "② 私有 2011": [
+     0.323,
+     0.384,
+     0.281
+    ],
+    "② 私有 56813": [
+     1.245,
+     1.722,
+     1.306
+    ],
+    "ARP": [
+     0.619,
+     0.608,
+     0.626
+    ],
+    "接口名 ifName": [
+     0.387,
+     0.351,
+     0.368
+    ],
+    "接口状态 ifOperStatus": [
+     0.327,
+     0.264,
+     0.356
+    ],
+    "端口 PVID": [
+     0.48,
+     0.226,
+     0.204
+    ],
+    "LLDP 邻居": [
+     0.211,
+     0.226,
+     0.227
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     343
+    ],
+    "ARP": [
+     6
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.804,
+   "p95": 3.955,
+   "max": 3.955,
+   "min": 3.564,
+   "stdev": 0.197,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2817,
+   "name": "241.65|15-3#_DZJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "65",
+   "samples": [
+    3.482,
+    3.513,
+    3.389
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.277,
+     0.151,
+     0.159
+    ],
+    "② 私有 2011": [
+     0.401,
+     0.31,
+     0.49
+    ],
+    "② 私有 56813": [
+     1.25,
+     1.443,
+     1.349
+    ],
+    "ARP": [
+     0.407,
+     0.5,
+     0.417
+    ],
+    "接口名 ifName": [
+     0.22,
+     0.213,
+     0.219
+    ],
+    "接口状态 ifOperStatus": [
+     0.329,
+     0.253,
+     0.302
+    ],
+    "端口 PVID": [
+     0.327,
+     0.256,
+     0.223
+    ],
+    "LLDP 邻居": [
+     0.271,
+     0.388,
+     0.229
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     345,
+     346
+    ],
+    "ARP": [
+     7
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.482,
+   "p95": 3.513,
+   "max": 3.513,
+   "min": 3.389,
+   "stdev": 0.065,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2818,
+   "name": "241.66|15-3#_DZJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "66",
+   "samples": [
+    3.367,
+    2.973,
+    3.029
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.204,
+     0.14,
+     0.146
+    ],
+    "② 私有 2011": [
+     0.355,
+     0.281,
+     0.328
+    ],
+    "② 私有 56813": [
+     1.368,
+     1.238,
+     1.223
+    ],
+    "ARP": [
+     0.446,
+     0.363,
+     0.476
+    ],
+    "接口名 ifName": [
+     0.312,
+     0.261,
+     0.212
+    ],
+    "接口状态 ifOperStatus": [
+     0.277,
+     0.235,
+     0.199
+    ],
+    "端口 PVID": [
+     0.211,
+     0.244,
+     0.224
+    ],
+    "LLDP 邻居": [
+     0.195,
+     0.211,
+     0.221
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     345
+    ],
+    "ARP": [
+     7
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.029,
+   "p95": 3.367,
+   "max": 3.367,
+   "min": 2.973,
+   "stdev": 0.213,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2819,
+   "name": "241.67|4#1F_LT",
+   "model": "S5735S-L48P4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "67",
+   "samples": [
+    5.562,
+    5.419,
+    4.736
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.207,
+     0.214,
+     0.13
+    ],
+    "② 私有 2011": [
+     0.41,
+     0.465,
+     0.236
+    ],
+    "② 私有 56813": [
+     1.502,
+     1.697,
+     1.378
+    ],
+    "ARP": [
+     2.03,
+     2.011,
+     1.934
+    ],
+    "接口名 ifName": [
+     0.273,
+     0.193,
+     0.207
+    ],
+    "接口状态 ifOperStatus": [
+     0.65,
+     0.202,
+     0.34
+    ],
+    "端口 PVID": [
+     0.247,
+     0.456,
+     0.305
+    ],
+    "LLDP 邻居": [
+     0.243,
+     0.182,
+     0.206
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     436,
+     438
+    ],
+    "ARP": [
+     8
+    ],
+    "接口名 ifName": [
+     56
+    ],
+    "接口状态 ifOperStatus": [
+     56
+    ],
+    "端口 PVID": [
+     52
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 5.419,
+   "p95": 5.562,
+   "max": 5.562,
+   "min": 4.736,
+   "stdev": 0.441,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2820,
+   "name": "241.68|4#1F_GJK",
+   "model": "S5735S-L48P4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "68",
+   "samples": [
+    5.69,
+    5.443,
+    5.635
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.198,
+     0.191,
+     0.129
+    ],
+    "② 私有 2011": [
+     0.677,
+     0.252,
+     0.241
+    ],
+    "② 私有 56813": [
+     1.621,
+     1.721,
+     2.101
+    ],
+    "ARP": [
+     1.873,
+     2.096,
+     1.964
+    ],
+    "接口名 ifName": [
+     0.364,
+     0.191,
+     0.322
+    ],
+    "接口状态 ifOperStatus": [
+     0.205,
+     0.205,
+     0.292
+    ],
+    "端口 PVID": [
+     0.425,
+     0.196,
+     0.228
+    ],
+    "LLDP 邻居": [
+     0.328,
+     0.591,
+     0.358
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     417,
+     418
+    ],
+    "ARP": [
+     8
+    ],
+    "接口名 ifName": [
+     56
+    ],
+    "接口状态 ifOperStatus": [
+     56
+    ],
+    "端口 PVID": [
+     52
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 5.635,
+   "p95": 5.69,
+   "max": 5.69,
+   "min": 5.443,
+   "stdev": 0.13,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2821,
+   "name": "241.69|4#1F_GZK",
+   "model": "S5735S-L48P4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "69",
+   "samples": [
+    4.992,
+    5.051,
+    5.342
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.211,
+     0.147,
+     0.224
+    ],
+    "② 私有 2011": [
+     0.236,
+     0.511,
+     0.258
+    ],
+    "② 私有 56813": [
+     1.348,
+     1.429,
+     1.711
+    ],
+    "ARP": [
+     2.13,
+     1.624,
+     1.826
+    ],
+    "接口名 ifName": [
+     0.359,
+     0.496,
+     0.277
+    ],
+    "接口状态 ifOperStatus": [
+     0.265,
+     0.249,
+     0.545
+    ],
+    "端口 PVID": [
+     0.197,
+     0.245,
+     0.276
+    ],
+    "LLDP 邻居": [
+     0.246,
+     0.35,
+     0.224
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     424,
+     427,
+     429
+    ],
+    "ARP": [
+     8
+    ],
+    "接口名 ifName": [
+     56
+    ],
+    "接口状态 ifOperStatus": [
+     56
+    ],
+    "端口 PVID": [
+     52
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 5.051,
+   "p95": 5.342,
+   "max": 5.342,
+   "min": 4.992,
+   "stdev": 0.187,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 3,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2822,
+   "name": "241.70|4#1F_ZJ",
+   "model": "S5735S-L48P4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "70",
+   "samples": [
+    5.063,
+    5.541,
+    5.73
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.148,
+     0.189,
+     0.146
+    ],
+    "② 私有 2011": [
+     0.239,
+     0.595,
+     0.759
+    ],
+    "② 私有 56813": [
+     1.384,
+     1.579,
+     1.542
+    ],
+    "ARP": [
+     2.144,
+     2.002,
+     1.886
+    ],
+    "接口名 ifName": [
+     0.238,
+     0.193,
+     0.313
+    ],
+    "接口状态 ifOperStatus": [
+     0.297,
+     0.224,
+     0.387
+    ],
+    "端口 PVID": [
+     0.285,
+     0.509,
+     0.348
+    ],
+    "LLDP 邻居": [
+     0.327,
+     0.25,
+     0.348
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     405,
+     407,
+     408
+    ],
+    "ARP": [
+     8
+    ],
+    "接口名 ifName": [
+     56
+    ],
+    "接口状态 ifOperStatus": [
+     56
+    ],
+    "端口 PVID": [
+     52
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 5.541,
+   "p95": 5.73,
+   "max": 5.73,
+   "min": 5.063,
+   "stdev": 0.344,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 3,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2823,
+   "name": "241.71|CD",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "71",
+   "samples": [
+    3.118,
+    2.919,
+    4.14
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.201,
+     0.153,
+     0.141
+    ],
+    "② 私有 2011": [
+     0.331,
+     0.29,
+     0.293
+    ],
+    "② 私有 56813": [
+     1.214,
+     1.224,
+     2.145
+    ],
+    "ARP": [
+     0.373,
+     0.353,
+     0.541
+    ],
+    "接口名 ifName": [
+     0.245,
+     0.255,
+     0.291
+    ],
+    "接口状态 ifOperStatus": [
+     0.315,
+     0.206,
+     0.281
+    ],
+    "端口 PVID": [
+     0.189,
+     0.211,
+     0.219
+    ],
+    "LLDP 邻居": [
+     0.25,
+     0.227,
+     0.229
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     355
+    ],
+    "ARP": [
+     10
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.118,
+   "p95": 4.14,
+   "max": 4.14,
+   "min": 2.919,
+   "stdev": 0.655,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2824,
+   "name": "241.73|10-1#2F_SBJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "73",
+   "samples": [
+    3.326,
+    3.29,
+    3.566
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.211,
+     0.223,
+     0.172
+    ],
+    "② 私有 2011": [
+     0.326,
+     0.287,
+     0.463
+    ],
+    "② 私有 56813": [
+     1.354,
+     1.297,
+     1.356
+    ],
+    "ARP": [
+     0.462,
+     0.353,
+     0.485
+    ],
+    "接口名 ifName": [
+     0.215,
+     0.213,
+     0.283
+    ],
+    "接口状态 ifOperStatus": [
+     0.213,
+     0.355,
+     0.257
+    ],
+    "端口 PVID": [
+     0.316,
+     0.195,
+     0.292
+    ],
+    "LLDP 邻居": [
+     0.229,
+     0.367,
+     0.257
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     383
+    ],
+    "ARP": [
+     13
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.326,
+   "p95": 3.566,
+   "max": 3.566,
+   "min": 3.29,
+   "stdev": 0.15,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2825,
+   "name": "241.74|17-1#_TDM",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "74",
+   "samples": [
+    2.476,
+    2.621,
+    2.743
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.175,
+     0.275,
+     0.2
+    ],
+    "② 私有 2011": [
+     0.336,
+     0.366,
+     0.415
+    ],
+    "② 私有 56813": [
+     0.427,
+     0.489,
+     0.484
+    ],
+    "ARP": [
+     0.397,
+     0.367,
+     0.551
+    ],
+    "接口名 ifName": [
+     0.235,
+     0.299,
+     0.296
+    ],
+    "接口状态 ifOperStatus": [
+     0.328,
+     0.287,
+     0.25
+    ],
+    "端口 PVID": [
+     0.221,
+     0.259,
+     0.335
+    ],
+    "LLDP 邻居": [
+     0.356,
+     0.279,
+     0.213
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     54
+    ],
+    "ARP": [
+     19
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     4
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.621,
+   "p95": 2.743,
+   "max": 2.743,
+   "min": 2.476,
+   "stdev": 0.134,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2826,
+   "name": "241.75|JY",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "75",
+   "samples": [
+    3.508,
+    3.739,
+    3.81
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.156,
+     0.227,
+     0.19
+    ],
+    "② 私有 2011": [
+     0.37,
+     0.449,
+     0.634
+    ],
+    "② 私有 56813": [
+     1.533,
+     1.329,
+     1.328
+    ],
+    "ARP": [
+     0.428,
+     0.496,
+     0.45
+    ],
+    "接口名 ifName": [
+     0.239,
+     0.319,
+     0.302
+    ],
+    "接口状态 ifOperStatus": [
+     0.287,
+     0.233,
+     0.274
+    ],
+    "端口 PVID": [
+     0.27,
+     0.413,
+     0.362
+    ],
+    "LLDP 邻居": [
+     0.226,
+     0.272,
+     0.27
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     357
+    ],
+    "ARP": [
+     10
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.739,
+   "p95": 3.81,
+   "max": 3.81,
+   "min": 3.508,
+   "stdev": 0.158,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2873,
+   "name": "241.173|XH304-TDM-C",
+   "model": "S5735-L48T4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "173",
+   "samples": [
+    4.497,
+    4.425,
+    4.065
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.485,
+     0.271,
+     0.195
+    ],
+    "② 私有 2011": [
+     0.251,
+     0.346,
+     0.504
+    ],
+    "② 私有 56813": [
+     0.971,
+     0.866,
+     0.777
+    ],
+    "ARP": [
+     1.492,
+     1.61,
+     1.474
+    ],
+    "接口名 ifName": [
+     0.198,
+     0.294,
+     0.268
+    ],
+    "接口状态 ifOperStatus": [
+     0.388,
+     0.366,
+     0.188
+    ],
+    "端口 PVID": [
+     0.446,
+     0.286,
+     0.219
+    ],
+    "LLDP 邻居": [
+     0.265,
+     0.387,
+     0.44
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     209
+    ],
+    "ARP": [
+     11
+    ],
+    "接口名 ifName": [
+     57
+    ],
+    "接口状态 ifOperStatus": [
+     57
+    ],
+    "端口 PVID": [
+     52
+    ],
+    "LLDP 邻居": [
+     5
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 4.425,
+   "p95": 4.497,
+   "max": 4.497,
+   "min": 4.065,
+   "stdev": 0.231,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2874,
+   "name": "241.174|XH304-TDM-A",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "174",
+   "samples": [
+    3.118,
+    3.137,
+    3.195
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.145,
+     0.165,
+     0.285
+    ],
+    "② 私有 2011": [
+     0.384,
+     0.509,
+     0.395
+    ],
+    "② 私有 56813": [
+     1.1,
+     1.048,
+     1.022
+    ],
+    "ARP": [
+     0.333,
+     0.312,
+     0.319
+    ],
+    "接口名 ifName": [
+     0.324,
+     0.3,
+     0.296
+    ],
+    "接口状态 ifOperStatus": [
+     0.292,
+     0.301,
+     0.325
+    ],
+    "端口 PVID": [
+     0.275,
+     0.28,
+     0.255
+    ],
+    "LLDP 邻居": [
+     0.265,
+     0.223,
+     0.296
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     233
+    ],
+    "ARP": [
+     17
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.137,
+   "p95": 3.195,
+   "max": 3.195,
+   "min": 3.118,
+   "stdev": 0.04,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2875,
+   "name": "241.175|XH304-TDM-B",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "175",
+   "samples": [
+    3.121,
+    3.077,
+    3.229
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.154,
+     0.282,
+     0.195
+    ],
+    "② 私有 2011": [
+     0.368,
+     0.353,
+     0.363
+    ],
+    "② 私有 56813": [
+     0.95,
+     1.006,
+     1.084
+    ],
+    "ARP": [
+     0.61,
+     0.519,
+     0.567
+    ],
+    "接口名 ifName": [
+     0.334,
+     0.215,
+     0.218
+    ],
+    "接口状态 ifOperStatus": [
+     0.267,
+     0.222,
+     0.218
+    ],
+    "端口 PVID": [
+     0.215,
+     0.19,
+     0.354
+    ],
+    "LLDP 邻居": [
+     0.225,
+     0.29,
+     0.23
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     221
+    ],
+    "ARP": [
+     5
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.121,
+   "p95": 3.229,
+   "max": 3.229,
+   "min": 3.077,
+   "stdev": 0.078,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2876,
+   "name": "241.176|XH201",
+   "model": "S5700S-28P-LI-AC",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "176",
+   "samples": [
+    6.726,
+    6.835,
+    6.559
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.403,
+     0.431,
+     0.329
+    ],
+    "② 私有 2011": [
+     3.09,
+     3.093,
+     2.911
+    ],
+    "ARP": [
+     1.265,
+     1.239,
+     1.347
+    ],
+    "接口名 ifName": [
+     0.673,
+     0.69,
+     0.639
+    ],
+    "接口状态 ifOperStatus": [
+     0.653,
+     0.598,
+     0.653
+    ],
+    "端口 PVID": [
+     0.369,
+     0.437,
+     0.414
+    ],
+    "LLDP 邻居": [
+     0.274,
+     0.347,
+     0.266
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     213
+    ],
+    "ARP": [
+     11
+    ],
+    "接口名 ifName": [
+     32
+    ],
+    "接口状态 ifOperStatus": [
+     32
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     0
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 6.726,
+   "p95": 6.835,
+   "max": 6.835,
+   "min": 6.559,
+   "stdev": 0.139,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2877,
+   "name": "241.177|XH102",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp",
+   "ip_last_octet": "177",
+   "samples": [
+    3.21,
+    3.031,
+    2.867
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.223,
+     0.228,
+     0.178
+    ],
+    "② 私有 2011": [
+     0.358,
+     0.347,
+     0.336
+    ],
+    "② 私有 56813": [
+     1.228,
+     1.015,
+     0.966
+    ],
+    "ARP": [
+     0.469,
+     0.378,
+     0.428
+    ],
+    "接口名 ifName": [
+     0.227,
+     0.337,
+     0.213
+    ],
+    "接口状态 ifOperStatus": [
+     0.211,
+     0.298,
+     0.221
+    ],
+    "端口 PVID": [
+     0.203,
+     0.208,
+     0.324
+    ],
+    "LLDP 邻居": [
+     0.291,
+     0.219,
+     0.201
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     199
+    ],
+    "ARP": [
+     20
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.031,
+   "p95": 3.21,
+   "max": 3.21,
+   "min": 2.867,
+   "stdev": 0.172,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": true
+  },
+  {
+   "id": 2878,
+   "name": "241.179|XH212",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "179",
+   "samples": [
+    2.82,
+    3.073,
+    2.849
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.21,
+     0.366,
+     0.155
+    ],
+    "② 私有 2011": [
+     0.295,
+     0.365,
+     0.402
+    ],
+    "② 私有 56813": [
+     0.895,
+     0.825,
+     0.931
+    ],
+    "ARP": [
+     0.499,
+     0.456,
+     0.414
+    ],
+    "接口名 ifName": [
+     0.213,
+     0.304,
+     0.226
+    ],
+    "接口状态 ifOperStatus": [
+     0.22,
+     0.211,
+     0.221
+    ],
+    "端口 PVID": [
+     0.206,
+     0.329,
+     0.208
+    ],
+    "LLDP 邻居": [
+     0.282,
+     0.218,
+     0.292
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     211
+    ],
+    "ARP": [
+     9
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.849,
+   "p95": 3.073,
+   "max": 3.073,
+   "min": 2.82,
+   "stdev": 0.138,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2879,
+   "name": "241.180|XH303-1",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "180",
+   "samples": [
+    2.932,
+    2.916,
+    3.345
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.158,
+     0.205,
+     0.146
+    ],
+    "② 私有 2011": [
+     0.434,
+     0.339,
+     0.303
+    ],
+    "② 私有 56813": [
+     0.883,
+     1.064,
+     1.181
+    ],
+    "ARP": [
+     0.352,
+     0.307,
+     0.398
+    ],
+    "接口名 ifName": [
+     0.288,
+     0.282,
+     0.26
+    ],
+    "接口状态 ifOperStatus": [
+     0.261,
+     0.235,
+     0.257
+    ],
+    "端口 PVID": [
+     0.322,
+     0.247,
+     0.395
+    ],
+    "LLDP 邻居": [
+     0.235,
+     0.237,
+     0.404
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     209,
+     210
+    ],
+    "ARP": [
+     22
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.932,
+   "p95": 3.345,
+   "max": 3.345,
+   "min": 2.916,
+   "stdev": 0.243,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2880,
+   "name": "241.181|XH303-2",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "181",
+   "samples": [
+    2.676,
+    3.16,
+    3.723
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.174,
+     0.28,
+     0.168
+    ],
+    "② 私有 2011": [
+     0.311,
+     0.308,
+     0.429
+    ],
+    "② 私有 56813": [
+     0.913,
+     1.086,
+     1.085
+    ],
+    "ARP": [
+     0.345,
+     0.392,
+     1.004
+    ],
+    "接口名 ifName": [
+     0.273,
+     0.335,
+     0.255
+    ],
+    "接口状态 ifOperStatus": [
+     0.224,
+     0.312,
+     0.214
+    ],
+    "端口 PVID": [
+     0.219,
+     0.227,
+     0.343
+    ],
+    "LLDP 邻居": [
+     0.217,
+     0.22,
+     0.226
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     210,
+     211
+    ],
+    "ARP": [
+     22
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.16,
+   "p95": 3.723,
+   "max": 3.723,
+   "min": 2.676,
+   "stdev": 0.524,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2881,
+   "name": "241.182|XH303-3",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "182",
+   "samples": [
+    3.216,
+    3.255,
+    3.387
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.221,
+     0.203,
+     0.229
+    ],
+    "② 私有 2011": [
+     0.464,
+     0.427,
+     0.493
+    ],
+    "② 私有 56813": [
+     0.948,
+     0.913,
+     0.912
+    ],
+    "ARP": [
+     0.429,
+     0.495,
+     0.449
+    ],
+    "接口名 ifName": [
+     0.35,
+     0.344,
+     0.336
+    ],
+    "接口状态 ifOperStatus": [
+     0.283,
+     0.34,
+     0.415
+    ],
+    "端口 PVID": [
+     0.216,
+     0.248,
+     0.24
+    ],
+    "LLDP 邻居": [
+     0.305,
+     0.286,
+     0.315
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     211
+    ],
+    "ARP": [
+     22
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.255,
+   "p95": 3.387,
+   "max": 3.387,
+   "min": 3.216,
+   "stdev": 0.09,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2882,
+   "name": "241.183|XH303-4",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp",
+   "ip_last_octet": "183",
+   "samples": [
+    2.9,
+    3.162,
+    3.188
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.148,
+     0.221,
+     0.226
+    ],
+    "② 私有 2011": [
+     0.296,
+     0.44,
+     0.502
+    ],
+    "② 私有 56813": [
+     0.912,
+     0.897,
+     1.04
+    ],
+    "ARP": [
+     0.402,
+     0.378,
+     0.41
+    ],
+    "接口名 ifName": [
+     0.245,
+     0.332,
+     0.224
+    ],
+    "接口状态 ifOperStatus": [
+     0.284,
+     0.328,
+     0.319
+    ],
+    "端口 PVID": [
+     0.332,
+     0.277,
+     0.231
+    ],
+    "LLDP 邻居": [
+     0.281,
+     0.288,
+     0.234
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     209,
+     210,
+     211
+    ],
+    "ARP": [
+     22
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.162,
+   "p95": 3.188,
+   "max": 3.188,
+   "min": 2.9,
+   "stdev": 0.159,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 3,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": true
+  },
+  {
+   "id": 2883,
+   "name": "241.184|XH303-5",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "184",
+   "samples": [
+    3.147,
+    3.332,
+    3.102
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.227,
+     0.217,
+     0.22
+    ],
+    "② 私有 2011": [
+     0.334,
+     0.49,
+     0.374
+    ],
+    "② 私有 56813": [
+     1.102,
+     1.04,
+     1.0
+    ],
+    "ARP": [
+     0.287,
+     0.52,
+     0.492
+    ],
+    "接口名 ifName": [
+     0.39,
+     0.23,
+     0.228
+    ],
+    "接口状态 ifOperStatus": [
+     0.215,
+     0.231,
+     0.203
+    ],
+    "端口 PVID": [
+     0.287,
+     0.246,
+     0.228
+    ],
+    "LLDP 邻居": [
+     0.305,
+     0.359,
+     0.357
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     211
+    ],
+    "ARP": [
+     22
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.147,
+   "p95": 3.332,
+   "max": 3.332,
+   "min": 3.102,
+   "stdev": 0.122,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2884,
+   "name": "241.185|XH303-6",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "185",
+   "samples": [
+    2.984,
+    3.528,
+    3.223
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.166,
+     0.226,
+     0.283
+    ],
+    "② 私有 2011": [
+     0.368,
+     0.423,
+     0.3
+    ],
+    "② 私有 56813": [
+     0.915,
+     1.226,
+     0.938
+    ],
+    "ARP": [
+     0.406,
+     0.463,
+     0.5
+    ],
+    "接口名 ifName": [
+     0.273,
+     0.347,
+     0.29
+    ],
+    "接口状态 ifOperStatus": [
+     0.352,
+     0.251,
+     0.271
+    ],
+    "端口 PVID": [
+     0.234,
+     0.234,
+     0.347
+    ],
+    "LLDP 邻居": [
+     0.27,
+     0.358,
+     0.295
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     207
+    ],
+    "ARP": [
+     11
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.223,
+   "p95": 3.528,
+   "max": 3.528,
+   "min": 2.984,
+   "stdev": 0.273,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2885,
+   "name": "241.186|XH303-7",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp",
+   "ip_last_octet": "186",
+   "samples": [
+    3.044,
+    3.009,
+    3.084
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.197,
+     0.147,
+     0.262
+    ],
+    "② 私有 2011": [
+     0.359,
+     0.284,
+     0.371
+    ],
+    "② 私有 56813": [
+     0.906,
+     1.061,
+     1.007
+    ],
+    "ARP": [
+     0.347,
+     0.392,
+     0.393
+    ],
+    "接口名 ifName": [
+     0.357,
+     0.287,
+     0.327
+    ],
+    "接口状态 ifOperStatus": [
+     0.348,
+     0.314,
+     0.27
+    ],
+    "端口 PVID": [
+     0.305,
+     0.248,
+     0.242
+    ],
+    "LLDP 邻居": [
+     0.226,
+     0.276,
+     0.21
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     210
+    ],
+    "ARP": [
+     22
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.044,
+   "p95": 3.084,
+   "max": 3.084,
+   "min": 3.009,
+   "stdev": 0.038,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": true
+  },
+  {
+   "id": 2886,
+   "name": "241.188|XH201#",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "188",
+   "samples": [
+    2.814,
+    3.181,
+    2.876
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.162,
+     0.264,
+     0.235
+    ],
+    "② 私有 2011": [
+     0.35,
+     0.308,
+     0.371
+    ],
+    "② 私有 56813": [
+     1.057,
+     1.061,
+     0.895
+    ],
+    "ARP": [
+     0.352,
+     0.43,
+     0.359
+    ],
+    "接口名 ifName": [
+     0.232,
+     0.324,
+     0.345
+    ],
+    "接口状态 ifOperStatus": [
+     0.198,
+     0.294,
+     0.219
+    ],
+    "端口 PVID": [
+     0.204,
+     0.272,
+     0.251
+    ],
+    "LLDP 邻居": [
+     0.259,
+     0.229,
+     0.202
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     218,
+     221
+    ],
+    "ARP": [
+     22
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 2.876,
+   "p95": 3.181,
+   "max": 3.181,
+   "min": 2.814,
+   "stdev": 0.196,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2887,
+   "name": "241.189|XH208#",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "189",
+   "samples": [
+    3.367,
+    2.955,
+    3.868
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.27,
+     0.321,
+     0.209
+    ],
+    "② 私有 2011": [
+     0.387,
+     0.294,
+     0.421
+    ],
+    "② 私有 56813": [
+     1.094,
+     0.841,
+     1.396
+    ],
+    "ARP": [
+     0.46,
+     0.407,
+     0.454
+    ],
+    "接口名 ifName": [
+     0.339,
+     0.268,
+     0.28
+    ],
+    "接口状态 ifOperStatus": [
+     0.264,
+     0.266,
+     0.467
+    ],
+    "端口 PVID": [
+     0.243,
+     0.27,
+     0.278
+    ],
+    "LLDP 邻居": [
+     0.308,
+     0.289,
+     0.363
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     198,
+     200,
+     201
+    ],
+    "ARP": [
+     9
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.367,
+   "p95": 3.868,
+   "max": 3.868,
+   "min": 2.955,
+   "stdev": 0.457,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 3,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2888,
+   "name": "241.190|XH312#",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "190",
+   "samples": [
+    3.269,
+    3.111,
+    3.173
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.15,
+     0.212,
+     0.266
+    ],
+    "② 私有 2011": [
+     0.348,
+     0.402,
+     0.392
+    ],
+    "② 私有 56813": [
+     1.156,
+     0.91,
+     0.884
+    ],
+    "ARP": [
+     0.407,
+     0.491,
+     0.431
+    ],
+    "接口名 ifName": [
+     0.284,
+     0.269,
+     0.24
+    ],
+    "接口状态 ifOperStatus": [
+     0.281,
+     0.277,
+     0.288
+    ],
+    "端口 PVID": [
+     0.342,
+     0.223,
+     0.21
+    ],
+    "LLDP 邻居": [
+     0.302,
+     0.327,
+     0.462
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     220
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.173,
+   "p95": 3.269,
+   "max": 3.269,
+   "min": 3.111,
+   "stdev": 0.08,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2889,
+   "name": "241.191|XH310#",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "191",
+   "samples": [
+    3.107,
+    3.102,
+    3.224
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.159,
+     0.146,
+     0.167
+    ],
+    "② 私有 2011": [
+     0.356,
+     0.339,
+     0.347
+    ],
+    "② 私有 56813": [
+     1.029,
+     1.005,
+     0.959
+    ],
+    "ARP": [
+     0.503,
+     0.469,
+     0.47
+    ],
+    "接口名 ifName": [
+     0.252,
+     0.268,
+     0.301
+    ],
+    "接口状态 ifOperStatus": [
+     0.361,
+     0.359,
+     0.319
+    ],
+    "端口 PVID": [
+     0.226,
+     0.258,
+     0.276
+    ],
+    "LLDP 邻居": [
+     0.22,
+     0.258,
+     0.386
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     217
+    ],
+    "ARP": [
+     10
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.107,
+   "p95": 3.224,
+   "max": 3.224,
+   "min": 3.102,
+   "stdev": 0.069,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2890,
+   "name": "241.192|XH307#",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "192",
+   "samples": [
+    3.278,
+    4.234,
+    3.222
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.166,
+     0.189,
+     0.174
+    ],
+    "② 私有 2011": [
+     0.45,
+     0.412,
+     0.349
+    ],
+    "② 私有 56813": [
+     0.963,
+     1.829,
+     1.036
+    ],
+    "ARP": [
+     0.424,
+     0.615,
+     0.425
+    ],
+    "接口名 ifName": [
+     0.225,
+     0.297,
+     0.297
+    ],
+    "接口状态 ifOperStatus": [
+     0.338,
+     0.322,
+     0.399
+    ],
+    "端口 PVID": [
+     0.432,
+     0.207,
+     0.211
+    ],
+    "LLDP 邻居": [
+     0.281,
+     0.362,
+     0.331
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     217,
+     218
+    ],
+    "ARP": [
+     10
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.278,
+   "p95": 4.234,
+   "max": 4.234,
+   "min": 3.222,
+   "stdev": 0.569,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2891,
+   "name": "241.193_XH306#KZJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp",
+   "ip_last_octet": "193",
+   "samples": [
+    3.293,
+    3.126,
+    3.263
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.245,
+     0.263,
+     0.162
+    ],
+    "② 私有 2011": [
+     0.439,
+     0.362,
+     0.465
+    ],
+    "② 私有 56813": [
+     0.923,
+     0.93,
+     1.08
+    ],
+    "ARP": [
+     0.528,
+     0.439,
+     0.461
+    ],
+    "接口名 ifName": [
+     0.272,
+     0.242,
+     0.293
+    ],
+    "接口状态 ifOperStatus": [
+     0.271,
+     0.224,
+     0.245
+    ],
+    "端口 PVID": [
+     0.283,
+     0.202,
+     0.276
+    ],
+    "LLDP 邻居": [
+     0.332,
+     0.464,
+     0.28
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     207,
+     208
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.263,
+   "p95": 3.293,
+   "max": 3.293,
+   "min": 3.126,
+   "stdev": 0.089,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": true
+  },
+  {
+   "id": 2892,
+   "name": "241.194_XH306_ZWJ",
+   "model": "S5735S-L24P4S-A2",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "194",
+   "samples": [
+    3.162,
+    3.255,
+    3.381
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.19,
+     0.228,
+     0.351
+    ],
+    "② 私有 2011": [
+     0.285,
+     0.377,
+     0.283
+    ],
+    "② 私有 56813": [
+     0.861,
+     0.933,
+     0.965
+    ],
+    "ARP": [
+     0.54,
+     0.478,
+     0.552
+    ],
+    "接口名 ifName": [
+     0.348,
+     0.341,
+     0.303
+    ],
+    "接口状态 ifOperStatus": [
+     0.265,
+     0.287,
+     0.266
+    ],
+    "端口 PVID": [
+     0.346,
+     0.281,
+     0.258
+    ],
+    "LLDP 邻居": [
+     0.326,
+     0.33,
+     0.402
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     204
+    ],
+    "ARP": [
+     12
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     1
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.255,
+   "p95": 3.381,
+   "max": 3.381,
+   "min": 3.162,
+   "stdev": 0.11,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2893,
+   "name": "241.219|XH-ZHK",
+   "model": "S5735S-L24T4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "219",
+   "samples": [
+    3.127,
+    3.062,
+    3.251
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.143,
+     0.208,
+     0.291
+    ],
+    "② 私有 2011": [
+     0.475,
+     0.337,
+     0.4
+    ],
+    "② 私有 56813": [
+     0.862,
+     0.674,
+     0.664
+    ],
+    "ARP": [
+     0.447,
+     0.623,
+     0.704
+    ],
+    "接口名 ifName": [
+     0.272,
+     0.348,
+     0.369
+    ],
+    "接口状态 ifOperStatus": [
+     0.371,
+     0.346,
+     0.344
+    ],
+    "端口 PVID": [
+     0.313,
+     0.21,
+     0.277
+    ],
+    "LLDP 邻居": [
+     0.244,
+     0.316,
+     0.203
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     170
+    ],
+    "ARP": [
+     21
+    ],
+    "接口名 ifName": [
+     33
+    ],
+    "接口状态 ifOperStatus": [
+     33
+    ],
+    "端口 PVID": [
+     28
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.127,
+   "p95": 3.251,
+   "max": 3.251,
+   "min": 3.062,
+   "stdev": 0.096,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2894,
+   "name": "241.253|XH-HJ|301#",
+   "model": "S500-32ST4X",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "253",
+   "samples": [
+    3.987,
+    4.1,
+    4.397
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.226,
+     0.243,
+     0.3
+    ],
+    "② 私有 2011": [
+     0.265,
+     0.356,
+     0.577
+    ],
+    "② 私有 56813": [
+     1.091,
+     0.949,
+     1.018
+    ],
+    "ARP": [
+     1.209,
+     1.284,
+     1.145
+    ],
+    "接口名 ifName": [
+     0.283,
+     0.307,
+     0.266
+    ],
+    "接口状态 ifOperStatus": [
+     0.375,
+     0.359,
+     0.348
+    ],
+    "端口 PVID": [
+     0.288,
+     0.256,
+     0.369
+    ],
+    "LLDP 邻居": [
+     0.251,
+     0.347,
+     0.375
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     263,
+     264
+    ],
+    "ARP": [
+     13
+    ],
+    "接口名 ifName": [
+     42
+    ],
+    "接口状态 ifOperStatus": [
+     42
+    ],
+    "端口 PVID": [
+     37
+    ],
+    "LLDP 邻居": [
+     13
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 4.1,
+   "p95": 4.397,
+   "max": 4.397,
+   "min": 3.987,
+   "stdev": 0.212,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 2,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 2895,
+   "name": "241.254|XH-HX|KeBao",
+   "model": "S5731S-H24T4X-A",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "254",
+   "samples": [
+    1.566,
+    1.512,
+    1.412
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.123,
+     0.103,
+     0.13
+    ],
+    "② 私有 2011": [
+     0.373,
+     0.393,
+     0.293
+    ],
+    "ARP": [
+     0.298,
+     0.406,
+     0.337
+    ],
+    "接口名 ifName": [
+     0.172,
+     0.194,
+     0.117
+    ],
+    "接口状态 ifOperStatus": [
+     0.24,
+     0.107,
+     0.171
+    ],
+    "端口 PVID": [
+     0.117,
+     0.11,
+     0.118
+    ],
+    "LLDP 邻居": [
+     0.243,
+     0.199,
+     0.246
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     256
+    ],
+    "ARP": [
+     263
+    ],
+    "接口名 ifName": [
+     45
+    ],
+    "接口状态 ifOperStatus": [
+     45
+    ],
+    "端口 PVID": [
+     29
+    ],
+    "LLDP 邻居": [
+     3
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 2011",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 1.512,
+   "p95": 1.566,
+   "max": 1.566,
+   "min": 1.412,
+   "stdev": 0.078,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 3172,
+   "name": "test",
+   "model": "S5735S-S48T4X-A",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "27",
+   "samples": [
+    2.005,
+    1.843,
+    1.689
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.264,
+     0.098,
+     0.104
+    ],
+    "② 私有 2011": [
+     0.141,
+     0.171,
+     0.25
+    ],
+    "② 私有 56813": [
+     0.296,
+     0.47,
+     0.25
+    ],
+    "ARP": [
+     0.446,
+     0.383,
+     0.341
+    ],
+    "接口名 ifName": [
+     0.307,
+     0.128,
+     0.199
+    ],
+    "接口状态 ifOperStatus": [
+     0.153,
+     0.126,
+     0.187
+    ],
+    "端口 PVID": [
+     0.186,
+     0.264,
+     0.118
+    ],
+    "LLDP 邻居": [
+     0.211,
+     0.204,
+     0.241
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     13
+    ],
+    "ARP": [
+     10
+    ],
+    "接口名 ifName": [
+     57
+    ],
+    "接口状态 ifOperStatus": [
+     57
+    ],
+    "端口 PVID": [
+     52
+    ],
+    "LLDP 邻居": [
+     2
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 1.843,
+   "p95": 2.005,
+   "max": 2.005,
+   "min": 1.689,
+   "stdev": 0.158,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  },
+  {
+   "id": 3173,
+   "name": "6.62|10-1#APP",
+   "model": "S5735-L48T4S-A1",
+   "db_mac_source": "snmp_l2mam",
+   "ip_last_octet": "62",
+   "samples": [
+    3.852,
+    3.107,
+    2.633
+   ],
+   "rejected": [],
+   "column_seconds": {
+    "① Q-BRIDGE": [
+     0.177,
+     0.187,
+     0.161
+    ],
+    "② 私有 2011": [
+     0.544,
+     0.49,
+     0.287
+    ],
+    "② 私有 56813": [
+     0.675,
+     0.611,
+     0.734
+    ],
+    "ARP": [
+     0.394,
+     0.327,
+     0.216
+    ],
+    "接口名 ifName": [
+     0.634,
+     0.436,
+     0.39
+    ],
+    "接口状态 ifOperStatus": [
+     0.581,
+     0.337,
+     0.441
+    ],
+    "端口 PVID": [
+     0.346,
+     0.33,
+     0.18
+    ],
+    "LLDP 邻居": [
+     0.501,
+     0.39,
+     0.225
+    ]
+   },
+   "column_rows": {
+    "① Q-BRIDGE": [
+     0
+    ],
+    "② 私有 2011": [
+     0
+    ],
+    "② 私有 56813": [
+     54
+    ],
+    "ARP": [
+     54
+    ],
+    "接口名 ifName": [
+     67
+    ],
+    "接口状态 ifOperStatus": [
+     67
+    ],
+    "端口 PVID": [
+     55
+    ],
+    "LLDP 邻居": [
+     6
+    ]
+   },
+   "lldp_failures": 0,
+   "abandoned": false,
+   "consecutive_timeouts": 0,
+   "tier": "② 私有 56813",
+   "mac_source_measured": "snmp_l2mam",
+   "valid": 3,
+   "median": 3.107,
+   "p95": 3.852,
+   "max": 3.852,
+   "min": 2.633,
+   "stdev": 0.615,
+   "rows_variation": {
+    "① Q-BRIDGE": 1,
+    "② 私有 2011": 1,
+    "② 私有 56813": 1,
+    "ARP": 1,
+    "接口名 ifName": 1,
+    "接口状态 ifOperStatus": 1,
+    "端口 PVID": 1,
+    "LLDP 邻居": 1
+   },
+   "mac_source_mismatch": false
+  }
+ ],
+ "fleet": {
+  "total": 77,
+  "with_valid_samples": 77,
+  "zero_valid": [],
+  "p95_min": 1.561,
+  "p95_median": 3.711,
+  "p95_max": 17.587,
+  "tier_hits": {
+   "② 私有 2011": 23,
+   "② 私有 56813": 54
+  },
+  "mac_source_measured": {
+   "snmp_l2mam": 77
+  },
+  "mac_source_mismatch": [
+   2877,
+   2882,
+   2885,
+   2891
+  ],
+  "lldp_failures": {}
+ },
+ "column_seconds_fleet_median": {
+  "① Q-BRIDGE": 0.198,
+  "② 私有 2011": 0.399,
+  "ARP": 0.459,
+  "接口名 ifName": 0.278,
+  "接口状态 ifOperStatus": 0.295,
+  "端口 PVID": 0.267,
+  "LLDP 邻居": 0.284,
+  "② 私有 56813": 1.276
+ }
+}

@@ -1,0 +1,4406 @@
+{
+ "source": {
+  "kind": "real",
+  "collected_at": "2026-10-16T09:09:52"
+ },
+ "switch_id": 2873,
+ "ip": "192.128.241.173",
+ "db_name": "241.173|XH304-TDM-C",
+ "db_firmware": "V200R021C00SPC100",
+ "db_mac_source": "snmp_l2mam",
+ "group": "56813",
+ "identity": {
+  "1.3.6.1.2.1.1.2.0": "1.3.6.1.4.1.56813.2.23.891",
+  "1.3.6.1.2.1.1.1.0": "S5735-L48T4S-A1\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735-L48T4S-A1 V200R021C00SPC100) \r\n Copyright (C) 2015 by FutureMatrix Co., Ltd.",
+  "1.3.6.1.2.1.1.5.0": "241.173|XH304-TDM-C",
+  "1.3.6.1.2.1.1.3.0": "120058943"
+ },
+ "method": "bulk",
+ "columns": {
+  "if_name": {
+   "label": "ifName",
+   "oid_base": "1.3.6.1.2.1.31.1.1.1.1",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 57,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.1",
+     "pyasn1": "OctetString",
+     "str": "InLoopBack0",
+     "hex": "496e4c6f6f704261636b30",
+     "text": "InLoopBack0",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.2",
+     "pyasn1": "OctetString",
+     "str": "NULL0",
+     "hex": "4e554c4c30",
+     "text": "NULL0",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.3",
+     "pyasn1": "OctetString",
+     "str": "Console9/0/0",
+     "hex": "436f6e736f6c65392f302f30",
+     "text": "Console9/0/0",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.5",
+     "pyasn1": "OctetString",
+     "str": "Vlanif1",
+     "hex": "566c616e696631",
+     "text": "Vlanif1",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.6",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/1",
+     "hex": "4769676162697445746865726e6574302f302f31",
+     "text": "GigabitEthernet0/0/1",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.7",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/2",
+     "hex": "4769676162697445746865726e6574302f302f32",
+     "text": "GigabitEthernet0/0/2",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.8",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/3",
+     "hex": "4769676162697445746865726e6574302f302f33",
+     "text": "GigabitEthernet0/0/3",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.9",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/4",
+     "hex": "4769676162697445746865726e6574302f302f34",
+     "text": "GigabitEthernet0/0/4",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.10",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/5",
+     "hex": "4769676162697445746865726e6574302f302f35",
+     "text": "GigabitEthernet0/0/5",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.11",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/6",
+     "hex": "4769676162697445746865726e6574302f302f36",
+     "text": "GigabitEthernet0/0/6",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.12",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/7",
+     "hex": "4769676162697445746865726e6574302f302f37",
+     "text": "GigabitEthernet0/0/7",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.13",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/8",
+     "hex": "4769676162697445746865726e6574302f302f38",
+     "text": "GigabitEthernet0/0/8",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.14",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/9",
+     "hex": "4769676162697445746865726e6574302f302f39",
+     "text": "GigabitEthernet0/0/9",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.15",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/10",
+     "hex": "4769676162697445746865726e6574302f302f3130",
+     "text": "GigabitEthernet0/0/10",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.16",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/11",
+     "hex": "4769676162697445746865726e6574302f302f3131",
+     "text": "GigabitEthernet0/0/11",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.17",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/12",
+     "hex": "4769676162697445746865726e6574302f302f3132",
+     "text": "GigabitEthernet0/0/12",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.18",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/13",
+     "hex": "4769676162697445746865726e6574302f302f3133",
+     "text": "GigabitEthernet0/0/13",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.19",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/14",
+     "hex": "4769676162697445746865726e6574302f302f3134",
+     "text": "GigabitEthernet0/0/14",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.20",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/15",
+     "hex": "4769676162697445746865726e6574302f302f3135",
+     "text": "GigabitEthernet0/0/15",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.21",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/16",
+     "hex": "4769676162697445746865726e6574302f302f3136",
+     "text": "GigabitEthernet0/0/16",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.22",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/17",
+     "hex": "4769676162697445746865726e6574302f302f3137",
+     "text": "GigabitEthernet0/0/17",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.23",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/18",
+     "hex": "4769676162697445746865726e6574302f302f3138",
+     "text": "GigabitEthernet0/0/18",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.24",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/19",
+     "hex": "4769676162697445746865726e6574302f302f3139",
+     "text": "GigabitEthernet0/0/19",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.25",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/20",
+     "hex": "4769676162697445746865726e6574302f302f3230",
+     "text": "GigabitEthernet0/0/20",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.26",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/21",
+     "hex": "4769676162697445746865726e6574302f302f3231",
+     "text": "GigabitEthernet0/0/21",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.27",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/22",
+     "hex": "4769676162697445746865726e6574302f302f3232",
+     "text": "GigabitEthernet0/0/22",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.28",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/23",
+     "hex": "4769676162697445746865726e6574302f302f3233",
+     "text": "GigabitEthernet0/0/23",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.29",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/24",
+     "hex": "4769676162697445746865726e6574302f302f3234",
+     "text": "GigabitEthernet0/0/24",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.30",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/25",
+     "hex": "4769676162697445746865726e6574302f302f3235",
+     "text": "GigabitEthernet0/0/25",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.31",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/26",
+     "hex": "4769676162697445746865726e6574302f302f3236",
+     "text": "GigabitEthernet0/0/26",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.32",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/27",
+     "hex": "4769676162697445746865726e6574302f302f3237",
+     "text": "GigabitEthernet0/0/27",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.33",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/28",
+     "hex": "4769676162697445746865726e6574302f302f3238",
+     "text": "GigabitEthernet0/0/28",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.34",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/29",
+     "hex": "4769676162697445746865726e6574302f302f3239",
+     "text": "GigabitEthernet0/0/29",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.35",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/30",
+     "hex": "4769676162697445746865726e6574302f302f3330",
+     "text": "GigabitEthernet0/0/30",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.36",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/31",
+     "hex": "4769676162697445746865726e6574302f302f3331",
+     "text": "GigabitEthernet0/0/31",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.37",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/32",
+     "hex": "4769676162697445746865726e6574302f302f3332",
+     "text": "GigabitEthernet0/0/32",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.38",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/33",
+     "hex": "4769676162697445746865726e6574302f302f3333",
+     "text": "GigabitEthernet0/0/33",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.39",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/34",
+     "hex": "4769676162697445746865726e6574302f302f3334",
+     "text": "GigabitEthernet0/0/34",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.40",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/35",
+     "hex": "4769676162697445746865726e6574302f302f3335",
+     "text": "GigabitEthernet0/0/35",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.41",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/36",
+     "hex": "4769676162697445746865726e6574302f302f3336",
+     "text": "GigabitEthernet0/0/36",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.42",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/37",
+     "hex": "4769676162697445746865726e6574302f302f3337",
+     "text": "GigabitEthernet0/0/37",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.43",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/38",
+     "hex": "4769676162697445746865726e6574302f302f3338",
+     "text": "GigabitEthernet0/0/38",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.44",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/39",
+     "hex": "4769676162697445746865726e6574302f302f3339",
+     "text": "GigabitEthernet0/0/39",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.45",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/40",
+     "hex": "4769676162697445746865726e6574302f302f3430",
+     "text": "GigabitEthernet0/0/40",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.46",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/41",
+     "hex": "4769676162697445746865726e6574302f302f3431",
+     "text": "GigabitEthernet0/0/41",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.47",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/42",
+     "hex": "4769676162697445746865726e6574302f302f3432",
+     "text": "GigabitEthernet0/0/42",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.48",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/43",
+     "hex": "4769676162697445746865726e6574302f302f3433",
+     "text": "GigabitEthernet0/0/43",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.49",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/44",
+     "hex": "4769676162697445746865726e6574302f302f3434",
+     "text": "GigabitEthernet0/0/44",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.50",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/45",
+     "hex": "4769676162697445746865726e6574302f302f3435",
+     "text": "GigabitEthernet0/0/45",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.51",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/46",
+     "hex": "4769676162697445746865726e6574302f302f3436",
+     "text": "GigabitEthernet0/0/46",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.52",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/47",
+     "hex": "4769676162697445746865726e6574302f302f3437",
+     "text": "GigabitEthernet0/0/47",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.53",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/48",
+     "hex": "4769676162697445746865726e6574302f302f3438",
+     "text": "GigabitEthernet0/0/48",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.54",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/49",
+     "hex": "4769676162697445746865726e6574302f302f3439",
+     "text": "GigabitEthernet0/0/49",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.55",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/50",
+     "hex": "4769676162697445746865726e6574302f302f3530",
+     "text": "GigabitEthernet0/0/50",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.56",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/51",
+     "hex": "4769676162697445746865726e6574302f302f3531",
+     "text": "GigabitEthernet0/0/51",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.57",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/52",
+     "hex": "4769676162697445746865726e6574302f302f3532",
+     "text": "GigabitEthernet0/0/52",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.1.58",
+     "pyasn1": "OctetString",
+     "str": "Vlanif241",
+     "hex": "566c616e6966323431",
+     "text": "Vlanif241",
+     "text_encoding": "utf-8"
+    }
+   ],
+   "seconds": 0.196
+  },
+  "if_descr": {
+   "label": "ifDescr",
+   "oid_base": "1.3.6.1.2.1.2.2.1.2",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 57,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.1",
+     "pyasn1": "OctetString",
+     "str": "InLoopBack0",
+     "hex": "496e4c6f6f704261636b30",
+     "text": "InLoopBack0",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.2",
+     "pyasn1": "OctetString",
+     "str": "NULL0",
+     "hex": "4e554c4c30",
+     "text": "NULL0",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.3",
+     "pyasn1": "OctetString",
+     "str": "Console9/0/0",
+     "hex": "436f6e736f6c65392f302f30",
+     "text": "Console9/0/0",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.5",
+     "pyasn1": "OctetString",
+     "str": "Vlanif1",
+     "hex": "566c616e696631",
+     "text": "Vlanif1",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.6",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/1",
+     "hex": "4769676162697445746865726e6574302f302f31",
+     "text": "GigabitEthernet0/0/1",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.7",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/2",
+     "hex": "4769676162697445746865726e6574302f302f32",
+     "text": "GigabitEthernet0/0/2",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.8",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/3",
+     "hex": "4769676162697445746865726e6574302f302f33",
+     "text": "GigabitEthernet0/0/3",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.9",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/4",
+     "hex": "4769676162697445746865726e6574302f302f34",
+     "text": "GigabitEthernet0/0/4",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.10",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/5",
+     "hex": "4769676162697445746865726e6574302f302f35",
+     "text": "GigabitEthernet0/0/5",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.11",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/6",
+     "hex": "4769676162697445746865726e6574302f302f36",
+     "text": "GigabitEthernet0/0/6",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.12",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/7",
+     "hex": "4769676162697445746865726e6574302f302f37",
+     "text": "GigabitEthernet0/0/7",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.13",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/8",
+     "hex": "4769676162697445746865726e6574302f302f38",
+     "text": "GigabitEthernet0/0/8",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.14",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/9",
+     "hex": "4769676162697445746865726e6574302f302f39",
+     "text": "GigabitEthernet0/0/9",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.15",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/10",
+     "hex": "4769676162697445746865726e6574302f302f3130",
+     "text": "GigabitEthernet0/0/10",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.16",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/11",
+     "hex": "4769676162697445746865726e6574302f302f3131",
+     "text": "GigabitEthernet0/0/11",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.17",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/12",
+     "hex": "4769676162697445746865726e6574302f302f3132",
+     "text": "GigabitEthernet0/0/12",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.18",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/13",
+     "hex": "4769676162697445746865726e6574302f302f3133",
+     "text": "GigabitEthernet0/0/13",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.19",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/14",
+     "hex": "4769676162697445746865726e6574302f302f3134",
+     "text": "GigabitEthernet0/0/14",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.20",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/15",
+     "hex": "4769676162697445746865726e6574302f302f3135",
+     "text": "GigabitEthernet0/0/15",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.21",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/16",
+     "hex": "4769676162697445746865726e6574302f302f3136",
+     "text": "GigabitEthernet0/0/16",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.22",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/17",
+     "hex": "4769676162697445746865726e6574302f302f3137",
+     "text": "GigabitEthernet0/0/17",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.23",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/18",
+     "hex": "4769676162697445746865726e6574302f302f3138",
+     "text": "GigabitEthernet0/0/18",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.24",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/19",
+     "hex": "4769676162697445746865726e6574302f302f3139",
+     "text": "GigabitEthernet0/0/19",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.25",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/20",
+     "hex": "4769676162697445746865726e6574302f302f3230",
+     "text": "GigabitEthernet0/0/20",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.26",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/21",
+     "hex": "4769676162697445746865726e6574302f302f3231",
+     "text": "GigabitEthernet0/0/21",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.27",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/22",
+     "hex": "4769676162697445746865726e6574302f302f3232",
+     "text": "GigabitEthernet0/0/22",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.28",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/23",
+     "hex": "4769676162697445746865726e6574302f302f3233",
+     "text": "GigabitEthernet0/0/23",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.29",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/24",
+     "hex": "4769676162697445746865726e6574302f302f3234",
+     "text": "GigabitEthernet0/0/24",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.30",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/25",
+     "hex": "4769676162697445746865726e6574302f302f3235",
+     "text": "GigabitEthernet0/0/25",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.31",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/26",
+     "hex": "4769676162697445746865726e6574302f302f3236",
+     "text": "GigabitEthernet0/0/26",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.32",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/27",
+     "hex": "4769676162697445746865726e6574302f302f3237",
+     "text": "GigabitEthernet0/0/27",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.33",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/28",
+     "hex": "4769676162697445746865726e6574302f302f3238",
+     "text": "GigabitEthernet0/0/28",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.34",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/29",
+     "hex": "4769676162697445746865726e6574302f302f3239",
+     "text": "GigabitEthernet0/0/29",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.35",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/30",
+     "hex": "4769676162697445746865726e6574302f302f3330",
+     "text": "GigabitEthernet0/0/30",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.36",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/31",
+     "hex": "4769676162697445746865726e6574302f302f3331",
+     "text": "GigabitEthernet0/0/31",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.37",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/32",
+     "hex": "4769676162697445746865726e6574302f302f3332",
+     "text": "GigabitEthernet0/0/32",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.38",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/33",
+     "hex": "4769676162697445746865726e6574302f302f3333",
+     "text": "GigabitEthernet0/0/33",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.39",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/34",
+     "hex": "4769676162697445746865726e6574302f302f3334",
+     "text": "GigabitEthernet0/0/34",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.40",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/35",
+     "hex": "4769676162697445746865726e6574302f302f3335",
+     "text": "GigabitEthernet0/0/35",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.41",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/36",
+     "hex": "4769676162697445746865726e6574302f302f3336",
+     "text": "GigabitEthernet0/0/36",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.42",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/37",
+     "hex": "4769676162697445746865726e6574302f302f3337",
+     "text": "GigabitEthernet0/0/37",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.43",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/38",
+     "hex": "4769676162697445746865726e6574302f302f3338",
+     "text": "GigabitEthernet0/0/38",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.44",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/39",
+     "hex": "4769676162697445746865726e6574302f302f3339",
+     "text": "GigabitEthernet0/0/39",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.45",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/40",
+     "hex": "4769676162697445746865726e6574302f302f3430",
+     "text": "GigabitEthernet0/0/40",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.46",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/41",
+     "hex": "4769676162697445746865726e6574302f302f3431",
+     "text": "GigabitEthernet0/0/41",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.47",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/42",
+     "hex": "4769676162697445746865726e6574302f302f3432",
+     "text": "GigabitEthernet0/0/42",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.48",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/43",
+     "hex": "4769676162697445746865726e6574302f302f3433",
+     "text": "GigabitEthernet0/0/43",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.49",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/44",
+     "hex": "4769676162697445746865726e6574302f302f3434",
+     "text": "GigabitEthernet0/0/44",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.50",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/45",
+     "hex": "4769676162697445746865726e6574302f302f3435",
+     "text": "GigabitEthernet0/0/45",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.51",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/46",
+     "hex": "4769676162697445746865726e6574302f302f3436",
+     "text": "GigabitEthernet0/0/46",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.52",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/47",
+     "hex": "4769676162697445746865726e6574302f302f3437",
+     "text": "GigabitEthernet0/0/47",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.53",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/48",
+     "hex": "4769676162697445746865726e6574302f302f3438",
+     "text": "GigabitEthernet0/0/48",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.54",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/49",
+     "hex": "4769676162697445746865726e6574302f302f3439",
+     "text": "GigabitEthernet0/0/49",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.55",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/50",
+     "hex": "4769676162697445746865726e6574302f302f3530",
+     "text": "GigabitEthernet0/0/50",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.56",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/51",
+     "hex": "4769676162697445746865726e6574302f302f3531",
+     "text": "GigabitEthernet0/0/51",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.57",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/52",
+     "hex": "4769676162697445746865726e6574302f302f3532",
+     "text": "GigabitEthernet0/0/52",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.2.58",
+     "pyasn1": "OctetString",
+     "str": "Vlanif241",
+     "hex": "566c616e6966323431",
+     "text": "Vlanif241",
+     "text_encoding": "utf-8"
+    }
+   ],
+   "seconds": 0.183
+  },
+  "if_type": {
+   "label": "ifType",
+   "oid_base": "1.3.6.1.2.1.2.2.1.3",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 57,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.1",
+     "pyasn1": "Integer",
+     "pretty": "24",
+     "str": "24",
+     "int": 24
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.2",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.3",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.5",
+     "pyasn1": "Integer",
+     "pretty": "53",
+     "str": "53",
+     "int": 53
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.6",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.7",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.8",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.9",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.10",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.11",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.12",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.13",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.14",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.15",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.16",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.17",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.18",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.19",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.20",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.21",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.22",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.23",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.24",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.25",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.26",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.27",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.28",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.29",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.30",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.31",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.32",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.33",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.34",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.35",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.36",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.37",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.38",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.39",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.40",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.41",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.42",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.43",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.44",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.45",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.46",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.47",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.48",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.49",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.50",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.51",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.52",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.53",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.54",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.55",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.56",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.57",
+     "pyasn1": "Integer",
+     "pretty": "6",
+     "str": "6",
+     "int": 6
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.3.58",
+     "pyasn1": "Integer",
+     "pretty": "53",
+     "str": "53",
+     "int": 53
+    }
+   ],
+   "seconds": 0.191
+  },
+  "if_admin": {
+   "label": "ifAdminStatus",
+   "oid_base": "1.3.6.1.2.1.2.2.1.7",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 57,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.1",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.2",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.3",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.5",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.6",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.7",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.8",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.9",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.10",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.11",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.12",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.13",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.14",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.15",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.16",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.17",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.18",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.19",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.20",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.21",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.22",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.23",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.24",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.25",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.26",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.27",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.28",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.29",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.30",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.31",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.32",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.33",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.34",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.35",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.36",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.37",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.38",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.39",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.40",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.41",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.42",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.43",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.44",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.45",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.46",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.47",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.48",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.49",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.50",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.51",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.52",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.53",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.54",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.55",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.56",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.57",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.7.58",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    }
+   ],
+   "seconds": 0.668
+  },
+  "if_oper": {
+   "label": "ifOperStatus",
+   "oid_base": "1.3.6.1.2.1.2.2.1.8",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 57,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.1",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.2",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.3",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.5",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.6",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.7",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.8",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.9",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.10",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.11",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.12",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.13",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.14",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.15",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.16",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.17",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.18",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.19",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.20",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.21",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.22",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.23",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.24",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.25",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.26",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.27",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.28",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.29",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.30",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.31",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.32",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.33",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.34",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.35",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.36",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.37",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.38",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.39",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.40",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.41",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.42",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.43",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.44",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.45",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.46",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.47",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.48",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.49",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.50",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.51",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.52",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.53",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.54",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.55",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.56",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.57",
+     "pyasn1": "Integer",
+     "pretty": "2",
+     "str": "2",
+     "int": 2
+    },
+    {
+     "oid": "1.3.6.1.2.1.2.2.1.8.58",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    }
+   ],
+   "seconds": 0.215
+  },
+  "if_alias": {
+   "label": "ifAlias",
+   "oid_base": "1.3.6.1.2.1.31.1.1.1.18",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 57,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.1",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.2",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.3",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.5",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.6",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.7",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.8",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.9",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.10",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.11",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.12",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.13",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.14",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.15",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.16",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.17",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.18",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.19",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.20",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.21",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.22",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.23",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.24",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.25",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.26",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.27",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.28",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.29",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.30",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.31",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.32",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.33",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.34",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.35",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.36",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.37",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.38",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.39",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.40",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.41",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.42",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.43",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.44",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.45",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.46",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.47",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.48",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.49",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.50",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.51",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.52",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.53",
+     "pyasn1": "OctetString",
+     "str": "to_241.174|XH304-TDM-A",
+     "hex": "746f5f3234312e3137347c58483330342d54444d2d41",
+     "text": "to_241.174|XH304-TDM-A",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.54",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.55",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.56",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.57",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.31.1.1.1.18.58",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    }
+   ],
+   "seconds": 8.985
+  },
+  "arp_phys": {
+   "label": "ipNetToMediaPhysAddress",
+   "oid_base": "1.3.6.1.2.1.4.22.1.2",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 11,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.5.192.168.1.253",
+     "pyasn1": "OctetString",
+     "str": "<Ç5Æ",
+     "hex": "3cc7869e35c6",
+     "text": "<Ç5Æ",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.173",
+     "pyasn1": "OctetString",
+     "str": "<Ç5Æ",
+     "hex": "3cc7869e35c6",
+     "text": "<Ç5Æ",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.177",
+     "pyasn1": "OctetString",
+     "str": "<Ç§q",
+     "hex": "3cc786a78671",
+     "text": "<Ç§q",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.180",
+     "pyasn1": "OctetString",
+     "str": "<Ç§\u0012r",
+     "hex": "3cc786a71272",
+     "text": "<Ç§\u0012r",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.181",
+     "pyasn1": "OctetString",
+     "str": "<Ç§\u0012<",
+     "hex": "3cc786a7123c",
+     "text": "<Ç§\u0012<",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.182",
+     "pyasn1": "OctetString",
+     "str": "<Ç§\u0012~",
+     "hex": "3cc786a7127e",
+     "text": "<Ç§\u0012~",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.183",
+     "pyasn1": "OctetString",
+     "str": "<Ç§\u000f\n",
+     "hex": "3cc786a70f0a",
+     "text": "<Ç§\u000f\n",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.184",
+     "pyasn1": "OctetString",
+     "str": "<Ç§\u0011­",
+     "hex": "3cc786a711ad",
+     "text": "<Ç§\u0011­",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.186",
+     "pyasn1": "OctetString",
+     "str": "<Ç§\u0011¢",
+     "hex": "3cc786a711a2",
+     "text": "<Ç§\u0011¢",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.188",
+     "pyasn1": "OctetString",
+     "str": "<Ç§;",
+     "hex": "3cc786a7873b",
+     "text": "<Ç§;",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.2.58.192.128.241.254",
+     "pyasn1": "OctetString",
+     "str": "¨+Ía¢",
+     "hex": "a82bcd6183a2",
+     "text": "¨+Ía¢",
+     "text_encoding": "latin-1"
+    }
+   ],
+   "seconds": 1.301
+  },
+  "arp_ifindex": {
+   "label": "ipNetToMediaIfIndex",
+   "oid_base": "1.3.6.1.2.1.4.22.1.1",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 11,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.5.192.168.1.253",
+     "pyasn1": "Integer",
+     "pretty": "5",
+     "str": "5",
+     "int": 5
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.173",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.177",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.180",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.181",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.182",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.183",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.184",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.186",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.188",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.1.58.192.128.241.254",
+     "pyasn1": "Integer",
+     "pretty": "58",
+     "str": "58",
+     "int": 58
+    }
+   ],
+   "seconds": 1.357
+  },
+  "arp_net": {
+   "label": "ipNetToMediaNetAddress",
+   "oid_base": "1.3.6.1.2.1.4.22.1.3",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 11,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.5.192.168.1.253",
+     "pyasn1": "IpAddress",
+     "str": "À¨\u0001ý",
+     "hex": "c0a801fd",
+     "text": "À¨\u0001ý",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.173",
+     "pyasn1": "IpAddress",
+     "str": "Àñ­",
+     "hex": "c080f1ad",
+     "text": "纮癍",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.177",
+     "pyasn1": "IpAddress",
+     "str": "Àñ±",
+     "hex": "c080f1b1",
+     "text": "纮癖",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.180",
+     "pyasn1": "IpAddress",
+     "str": "Àñ´",
+     "hex": "c080f1b4",
+     "text": "纮翊",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.181",
+     "pyasn1": "IpAddress",
+     "str": "Àñµ",
+     "hex": "c080f1b5",
+     "text": "纮竦",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.182",
+     "pyasn1": "IpAddress",
+     "str": "Àñ¶",
+     "hex": "c080f1b6",
+     "text": "纮穸",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.183",
+     "pyasn1": "IpAddress",
+     "str": "Àñ·",
+     "hex": "c080f1b7",
+     "text": "纮穹",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.184",
+     "pyasn1": "IpAddress",
+     "str": "Àñ¸",
+     "hex": "c080f1b8",
+     "text": "纮窀",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.186",
+     "pyasn1": "IpAddress",
+     "str": "Àñº",
+     "hex": "c080f1ba",
+     "text": "纮窈",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.188",
+     "pyasn1": "IpAddress",
+     "str": "Àñ¼",
+     "hex": "c080f1bc",
+     "text": "纮窦",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.3.58.192.128.241.254",
+     "pyasn1": "IpAddress",
+     "str": "Àñþ",
+     "hex": "c080f1fe",
+     "text": "纮颃",
+     "text_encoding": "gbk"
+    }
+   ],
+   "seconds": 1.722
+  },
+  "arp_type": {
+   "label": "ipNetToMediaType",
+   "oid_base": "1.3.6.1.2.1.4.22.1.4",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 11,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.5.192.168.1.253",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.173",
+     "pyasn1": "Integer",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.177",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.180",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.181",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.182",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.183",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.184",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.186",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.188",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    },
+    {
+     "oid": "1.3.6.1.2.1.4.22.1.4.58.192.128.241.254",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    }
+   ],
+   "seconds": 2.084
+  },
+  "lldp_rem_1": {
+   "label": "lldpRemTimeMark",
+   "oid_base": "1.0.8802.1.1.2.1.4.1.1.1",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 1,
+   "rows": 0,
+   "values": [],
+   "seconds": 0.153
+  },
+  "lldp_rem_4": {
+   "label": "lldpRemChassisIdSubtype",
+   "oid_base": "1.0.8802.1.1.2.1.4.1.1.4",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 5,
+   "values": [
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.4.0.5.1",
+     "pyasn1": "Integer",
+     "pretty": "4",
+     "str": "4",
+     "int": 4
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.4.0.6.1",
+     "pyasn1": "Integer",
+     "pretty": "4",
+     "str": "4",
+     "int": 4
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.4.0.11.1",
+     "pyasn1": "Integer",
+     "pretty": "4",
+     "str": "4",
+     "int": 4
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.4.0.17.1",
+     "pyasn1": "Integer",
+     "pretty": "4",
+     "str": "4",
+     "int": 4
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.4.0.48.1",
+     "pyasn1": "Integer",
+     "pretty": "4",
+     "str": "4",
+     "int": 4
+    }
+   ],
+   "seconds": 0.226
+  },
+  "lldp_rem_5": {
+   "label": "lldpRemChassisId",
+   "oid_base": "1.0.8802.1.1.2.1.4.1.1.5",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 5,
+   "values": [
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.5.0.5.1",
+     "pyasn1": "OctetString",
+     "str": "hí¤;c:",
+     "hex": "68eda43b633a",
+     "text": "h恧;c:",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.5.0.6.1",
+     "pyasn1": "OctetString",
+     "str": "Lç\u0005R\u0006#",
+     "hex": "4ce705520623",
+     "text": "Lç\u0005R\u0006#",
+     "text_encoding": "latin-1"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.5.0.11.1",
+     "pyasn1": "OctetString",
+     "str": "ó\u0019c!(",
+     "hex": "8cf319632128",
+     "text": "岓\u0019c!(",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.5.0.17.1",
+     "pyasn1": "OctetString",
+     "str": "ó\u0019ÜjY",
+     "hex": "8cf319dc6a59",
+     "text": "岓\u0019躩Y",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.5.0.48.1",
+     "pyasn1": "OctetString",
+     "str": "<Ç­¹w",
+     "hex": "3cc786adb977",
+     "text": "<Ç­¹w",
+     "text_encoding": "latin-1"
+    }
+   ],
+   "seconds": 0.368
+  },
+  "lldp_rem_6": {
+   "label": "lldpRemPortIdSubtype",
+   "oid_base": "1.0.8802.1.1.2.1.4.1.1.6",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 5,
+   "values": [
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.6.0.5.1",
+     "pyasn1": "Integer",
+     "pretty": "3",
+     "str": "3",
+     "int": 3
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.6.0.6.1",
+     "pyasn1": "Integer",
+     "pretty": "7",
+     "str": "7",
+     "int": 7
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.6.0.11.1",
+     "pyasn1": "Integer",
+     "pretty": "7",
+     "str": "7",
+     "int": 7
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.6.0.17.1",
+     "pyasn1": "Integer",
+     "pretty": "7",
+     "str": "7",
+     "int": 7
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.6.0.48.1",
+     "pyasn1": "Integer",
+     "pretty": "5",
+     "str": "5",
+     "int": 5
+    }
+   ],
+   "seconds": 0.347
+  },
+  "lldp_rem_7": {
+   "label": "lldpRemPortId",
+   "oid_base": "1.0.8802.1.1.2.1.4.1.1.7",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 5,
+   "values": [
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.7.0.5.1",
+     "pyasn1": "OctetString",
+     "str": "hí¤;c:",
+     "hex": "68eda43b633a",
+     "text": "h恧;c:",
+     "text_encoding": "gbk"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.7.0.6.1",
+     "pyasn1": "OctetString",
+     "str": "port-001",
+     "hex": "706f72742d303031",
+     "text": "port-001",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.7.0.11.1",
+     "pyasn1": "OctetString",
+     "str": "port-001",
+     "hex": "706f72742d303031",
+     "text": "port-001",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.7.0.17.1",
+     "pyasn1": "OctetString",
+     "str": "port-001",
+     "hex": "706f72742d303031",
+     "text": "port-001",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.7.0.48.1",
+     "pyasn1": "OctetString",
+     "str": "GigabitEthernet0/0/24",
+     "hex": "4769676162697445746865726e6574302f302f3234",
+     "text": "GigabitEthernet0/0/24",
+     "text_encoding": "utf-8"
+    }
+   ],
+   "seconds": 0.206
+  },
+  "lldp_rem_8": {
+   "label": "lldpRemPortDesc",
+   "oid_base": "1.0.8802.1.1.2.1.4.1.1.8",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 5,
+   "values": [
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.8.0.5.1",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.8.0.6.1",
+     "pyasn1": "OctetString",
+     "str": "Siemens, SIMATIC S7, Ethernet Port, X1 P1",
+     "hex": "5369656d656e732c2053494d415449432053372c2045746865726e657420506f72742c205831205031",
+     "text": "Siemens, SIMATIC S7, Ethernet Port, X1 P1",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.8.0.11.1",
+     "pyasn1": "OctetString",
+     "str": "Siemens, SIMATIC S7, Ethernet Port, X1 P1",
+     "hex": "5369656d656e732c2053494d415449432053372c2045746865726e657420506f72742c205831205031",
+     "text": "Siemens, SIMATIC S7, Ethernet Port, X1 P1",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.8.0.17.1",
+     "pyasn1": "OctetString",
+     "str": "Siemens, SIMATIC S7, Ethernet Port, X1 P1",
+     "hex": "5369656d656e732c2053494d415449432053372c2045746865726e657420506f72742c205831205031",
+     "text": "Siemens, SIMATIC S7, Ethernet Port, X1 P1",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.8.0.48.1",
+     "pyasn1": "OctetString",
+     "str": "to_241.173|XH304-TDM-C",
+     "hex": "746f5f3234312e3137337c58483330342d54444d2d43",
+     "text": "to_241.173|XH304-TDM-C",
+     "text_encoding": "utf-8"
+    }
+   ],
+   "seconds": 0.203
+  },
+  "lldp_rem_9": {
+   "label": "lldpRemSysName",
+   "oid_base": "1.0.8802.1.1.2.1.4.1.1.9",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 5,
+   "values": [
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.9.0.5.1",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.9.0.6.1",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.9.0.11.1",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.9.0.17.1",
+     "pyasn1": "OctetString",
+     "str": "",
+     "hex": "",
+     "text": "",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.0.8802.1.1.2.1.4.1.1.9.0.48.1",
+     "pyasn1": "OctetString",
+     "str": "241.174|XH304-TDM-A",
+     "hex": "3234312e3137347c58483330342d54444d2d41",
+     "text": "241.174|XH304-TDM-A",
+     "text_encoding": "utf-8"
+    }
+   ],
+   "seconds": 0.345
+  },
+  "lldp_loc_3": {
+   "label": "lldpLocPortId",
+   "oid_base": "1.0.8802.1.1.2.1.3.7.1.3",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 1,
+   "rows": 0,
+   "values": [],
+   "seconds": 0.277
+  },
+  "lldp_loc_4": {
+   "label": "lldpLocPortDesc",
+   "oid_base": "1.0.8802.1.1.2.1.3.7.1.4",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 1,
+   "rows": 0,
+   "values": [],
+   "seconds": 0.147
+  },
+  "vlan_name": {
+   "label": "dot1qVlanStaticName",
+   "oid_base": "1.3.6.1.2.1.17.7.1.4.3.1.1",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 3,
+   "rows": 74,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.1",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0001",
+     "hex": "564c414e2030303031",
+     "text": "VLAN 0001",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.10",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0010",
+     "hex": "564c414e2030303130",
+     "text": "VLAN 0010",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.170",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0170",
+     "hex": "564c414e2030313730",
+     "text": "VLAN 0170",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.171",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0171",
+     "hex": "564c414e2030313731",
+     "text": "VLAN 0171",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.172",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0172",
+     "hex": "564c414e2030313732",
+     "text": "VLAN 0172",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.173",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0173",
+     "hex": "564c414e2030313733",
+     "text": "VLAN 0173",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.174",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0174",
+     "hex": "564c414e2030313734",
+     "text": "VLAN 0174",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.175",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0175",
+     "hex": "564c414e2030313735",
+     "text": "VLAN 0175",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.176",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0176",
+     "hex": "564c414e2030313736",
+     "text": "VLAN 0176",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.177",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0177",
+     "hex": "564c414e2030313737",
+     "text": "VLAN 0177",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.178",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0178",
+     "hex": "564c414e2030313738",
+     "text": "VLAN 0178",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.179",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0179",
+     "hex": "564c414e2030313739",
+     "text": "VLAN 0179",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.180",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0180",
+     "hex": "564c414e2030313830",
+     "text": "VLAN 0180",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.181",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0181",
+     "hex": "564c414e2030313831",
+     "text": "VLAN 0181",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.182",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0182",
+     "hex": "564c414e2030313832",
+     "text": "VLAN 0182",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.183",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0183",
+     "hex": "564c414e2030313833",
+     "text": "VLAN 0183",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.184",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0184",
+     "hex": "564c414e2030313834",
+     "text": "VLAN 0184",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.185",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0185",
+     "hex": "564c414e2030313835",
+     "text": "VLAN 0185",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.186",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0186",
+     "hex": "564c414e2030313836",
+     "text": "VLAN 0186",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.187",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0187",
+     "hex": "564c414e2030313837",
+     "text": "VLAN 0187",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.188",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0188",
+     "hex": "564c414e2030313838",
+     "text": "VLAN 0188",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.189",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0189",
+     "hex": "564c414e2030313839",
+     "text": "VLAN 0189",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.190",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0190",
+     "hex": "564c414e2030313930",
+     "text": "VLAN 0190",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.191",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0191",
+     "hex": "564c414e2030313931",
+     "text": "VLAN 0191",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.192",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0192",
+     "hex": "564c414e2030313932",
+     "text": "VLAN 0192",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.193",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0193",
+     "hex": "564c414e2030313933",
+     "text": "VLAN 0193",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.194",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0194",
+     "hex": "564c414e2030313934",
+     "text": "VLAN 0194",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.195",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0195",
+     "hex": "564c414e2030313935",
+     "text": "VLAN 0195",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.196",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0196",
+     "hex": "564c414e2030313936",
+     "text": "VLAN 0196",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.197",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0197",
+     "hex": "564c414e2030313937",
+     "text": "VLAN 0197",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.198",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0198",
+     "hex": "564c414e2030313938",
+     "text": "VLAN 0198",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.199",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0199",
+     "hex": "564c414e2030313939",
+     "text": "VLAN 0199",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.200",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0200",
+     "hex": "564c414e2030323030",
+     "text": "VLAN 0200",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.201",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0201",
+     "hex": "564c414e2030323031",
+     "text": "VLAN 0201",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.202",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0202",
+     "hex": "564c414e2030323032",
+     "text": "VLAN 0202",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.203",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0203",
+     "hex": "564c414e2030323033",
+     "text": "VLAN 0203",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.204",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0204",
+     "hex": "564c414e2030323034",
+     "text": "VLAN 0204",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.205",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0205",
+     "hex": "564c414e2030323035",
+     "text": "VLAN 0205",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.206",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0206",
+     "hex": "564c414e2030323036",
+     "text": "VLAN 0206",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.207",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0207",
+     "hex": "564c414e2030323037",
+     "text": "VLAN 0207",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.208",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0208",
+     "hex": "564c414e2030323038",
+     "text": "VLAN 0208",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.209",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0209",
+     "hex": "564c414e2030323039",
+     "text": "VLAN 0209",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.210",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0210",
+     "hex": "564c414e2030323130",
+     "text": "VLAN 0210",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.211",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0211",
+     "hex": "564c414e2030323131",
+     "text": "VLAN 0211",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.212",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0212",
+     "hex": "564c414e2030323132",
+     "text": "VLAN 0212",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.213",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0213",
+     "hex": "564c414e2030323133",
+     "text": "VLAN 0213",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.214",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0214",
+     "hex": "564c414e2030323134",
+     "text": "VLAN 0214",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.215",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0215",
+     "hex": "564c414e2030323135",
+     "text": "VLAN 0215",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.216",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0216",
+     "hex": "564c414e2030323136",
+     "text": "VLAN 0216",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.217",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0217",
+     "hex": "564c414e2030323137",
+     "text": "VLAN 0217",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.218",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0218",
+     "hex": "564c414e2030323138",
+     "text": "VLAN 0218",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.219",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0219",
+     "hex": "564c414e2030323139",
+     "text": "VLAN 0219",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.220",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0220",
+     "hex": "564c414e2030323230",
+     "text": "VLAN 0220",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.221",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0221",
+     "hex": "564c414e2030323231",
+     "text": "VLAN 0221",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.222",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0222",
+     "hex": "564c414e2030323232",
+     "text": "VLAN 0222",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.223",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0223",
+     "hex": "564c414e2030323233",
+     "text": "VLAN 0223",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.224",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0224",
+     "hex": "564c414e2030323234",
+     "text": "VLAN 0224",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.225",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0225",
+     "hex": "564c414e2030323235",
+     "text": "VLAN 0225",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.226",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0226",
+     "hex": "564c414e2030323236",
+     "text": "VLAN 0226",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.227",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0227",
+     "hex": "564c414e2030323237",
+     "text": "VLAN 0227",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.228",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0228",
+     "hex": "564c414e2030323238",
+     "text": "VLAN 0228",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.229",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0229",
+     "hex": "564c414e2030323239",
+     "text": "VLAN 0229",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.230",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0230",
+     "hex": "564c414e2030323330",
+     "text": "VLAN 0230",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.231",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0231",
+     "hex": "564c414e2030323331",
+     "text": "VLAN 0231",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.232",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0232",
+     "hex": "564c414e2030323332",
+     "text": "VLAN 0232",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.233",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0233",
+     "hex": "564c414e2030323333",
+     "text": "VLAN 0233",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.234",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0234",
+     "hex": "564c414e2030323334",
+     "text": "VLAN 0234",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.235",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0235",
+     "hex": "564c414e2030323335",
+     "text": "VLAN 0235",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.236",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0236",
+     "hex": "564c414e2030323336",
+     "text": "VLAN 0236",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.237",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0237",
+     "hex": "564c414e2030323337",
+     "text": "VLAN 0237",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.238",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0238",
+     "hex": "564c414e2030323338",
+     "text": "VLAN 0238",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.239",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0239",
+     "hex": "564c414e2030323339",
+     "text": "VLAN 0239",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.240",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0240",
+     "hex": "564c414e2030323430",
+     "text": "VLAN 0240",
+     "text_encoding": "utf-8"
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.3.1.1.241",
+     "pyasn1": "OctetString",
+     "str": "VLAN 0241",
+     "hex": "564c414e2030323431",
+     "text": "VLAN 0241",
+     "text_encoding": "utf-8"
+    }
+   ],
+   "seconds": 0.363
+  },
+  "pvid_qbridge": {
+   "label": "dot1qPvid",
+   "oid_base": "1.3.6.1.2.1.17.7.1.4.5.1.1",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 2,
+   "rows": 52,
+   "values": [
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.1",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.2",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.3",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.4",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.5",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.6",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.7",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.8",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.9",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.10",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.11",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.12",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.13",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.14",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.15",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.16",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.17",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.18",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.19",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.20",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.21",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.22",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.23",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.24",
+     "pyasn1": "Gauge32",
+     "pretty": "178",
+     "str": "178",
+     "int": 178
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.25",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.26",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.27",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.28",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.29",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.30",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.31",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.32",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.33",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.34",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.35",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.36",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.37",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.38",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.39",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.40",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.41",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.42",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.43",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.44",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.45",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.46",
+     "pyasn1": "Gauge32",
+     "pretty": "180",
+     "str": "180",
+     "int": 180
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.47",
+     "pyasn1": "Gauge32",
+     "pretty": "10",
+     "str": "10",
+     "int": 10
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.48",
+     "pyasn1": "Gauge32",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.49",
+     "pyasn1": "Gauge32",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.50",
+     "pyasn1": "Gauge32",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.51",
+     "pyasn1": "Gauge32",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    },
+    {
+     "oid": "1.3.6.1.2.1.17.7.1.4.5.1.1.52",
+     "pyasn1": "Gauge32",
+     "pretty": "1",
+     "str": "1",
+     "int": 1
+    }
+   ],
+   "seconds": 0.292
+  },
+  "fdb_qbridge": {
+   "label": "dot1qTpFdbPort",
+   "oid_base": "1.3.6.1.2.1.17.7.1.2.2.1.2",
+   "method": "bulk",
+   "completed": true,
+   "stop_reason": "end_of_column",
+   "error": null,
+   "crossed_mid_walk": 0,
+   "requests": 1,
+   "rows": 0,
+   "values": [],
+   "seconds": 0.124
+  }
+ }
+}

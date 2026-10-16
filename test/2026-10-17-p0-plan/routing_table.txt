@@ -1,0 +1,12 @@
+Route Flags: R - relay, D - download to fib
+------------------------------------------------------------------------------
+Routing Tables: Public
+         Destinations : 5        Routes : 5        
+
+Destination/Mask    Proto   Pre  Cost      Flags NextHop         Interface
+
+        0.0.0.0/0   Static  60   0          RD   192.127.241.254 Vlanif241
+      127.0.0.0/8   Direct  0    0           D   127.0.0.1       InLoopBack0
+      127.0.0.1/32  Direct  0    0           D   127.0.0.1       InLoopBack0
+  192.127.241.0/24  Direct  0    0           D   192.127.241.27  Vlanif241
+ 192.127.241.27/32  Direct  0    0           D   127.0.0.1       Vlanif241

@@ -1,0 +1,13 @@
+{
+ "at": "2026-10-16T14:11:49",
+ "baseline_sha_prefix": "3963c5541a304e6a",
+ "sysname": "sysname test",
+ "sha_before": "a6477584af635efda5ef326d135b01b784c753081d5cce299bed27b5f4c60585",
+ "ge2_before": "#\ninterface GigabitEthernet0/0/2\n port link-type access\n port default vlan 321\n#\nreturn",
+ "ge2_echo": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]interface GigabitEthernet0/0/2\n[test-GigabitEthernet0/0/2]port default vlan 13\n[test-GigabitEthernet0/0/2]return\n<test>",
+ "target_before": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.20\n  Domain        : -\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : inform\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------",
+ "target_echo": "system-view\nEnter system view, return user view with Ctrl+Z.\n[test]undo snmp-agent target-host inform address udp-domain 192.127.32.20 params securityname u1\n[test]return\n<test>",
+ "target_readback": "",
+ "sha_after": "3963c5541a304e6a409e5f8ff3955b89e8de8e399bcb5fb51fbe2883b53a9d45",
+ "restored": true
+}

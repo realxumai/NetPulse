@@ -5,7 +5,7 @@ import os
 import tempfile
 import unittest
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from cryptography.fernet import Fernet
@@ -13,7 +13,18 @@ from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from netpulse.auth import hash_password, login, user_from_session
+from netpulse.barrier import RoundGate
+from netpulse.collect_round import run_round, start_round
 from netpulse.collect_shell import apply_collect_clock, probe_enabled, snmp_enabled
+from netpulse.collect_store import (
+    bind_sightings,
+    collect_targets,
+    count_non_global_bindings,
+    effective_authorized_macs,
+    load_inputs,
+    load_ports,
+    persist_round,
+)
 from netpulse.crypto import decrypt, load_keys
 from netpulse.db import make_engine
 from netpulse.dm_dialect import DMDialect  # noqa: F401
@@ -26,6 +37,7 @@ from netpulse.models import (
     AuditLog,
     CredentialProfile,
     DeviceLedger,
+    DetectionEvent,
     Switch,
     SwitchDeleted,
     SwitchPort,
@@ -57,6 +69,8 @@ from netpulse.services import (
     update_credential_profile,
 )
 from netpulse.stores import FileReplicaStore
+from netpulse.settlement import Sighting
+from netpulse.snmp_source import CollectionFailed
 
 NOW = datetime(2026, 10, 11, 8, 0, 0)
 LATER = datetime(2026, 10, 12, 9, 0, 0)
@@ -71,6 +85,15 @@ IP_D = "10.255.8.21"
 IP_RANGE = tuple(f"10.255.8.{n}" for n in range(11, 22))
 MAC = "aa:bb:cc:81:00:01"
 MAC2 = "aa:bb:cc:81:00:02"
+# 采集落库判据要凑够「同一端口多个 MAC」才触发 suspect_cascade，所以另外几个 MAC。
+# **必须一并进 _wipe 的清理列表**：落库会写 device_ledger 与 detection_events，
+# 不清就会留在**共享的开发库**里，下一轮 _wipe 的外键级联会报 -6607，
+# 而报错指向 setUp，与真正的病因（上一个用例写脏了数据）隔着两层（同 IP_RANGE 那条注释）。
+MAC3 = "aa:bb:cc:81:00:03"
+MAC4 = "aa:bb:cc:81:00:04"
+MAC5 = "aa:bb:cc:81:00:05"
+MAC6 = "aa:bb:cc:81:00:06"
+COLLECT_MACS = (MAC, MAC2, MAC3, MAC4, MAC5, MAC6)
 CLIENT = "test-phase1"
 USER = "test-phase1-user"
 SNMP_PROFILE = "SNMP-默认"
@@ -158,14 +181,17 @@ class DmFixture:
                 session.query(ApiClient).filter(ApiClient.id.in_(client_ids)).delete(synchronize_session=False)
             # 台账先按 MAC 删，再按归属交换机删。交换机没了以后 current_switch_id 会被置空，
             # 只按 switch_id 删会漏掉上一轮失败留下的行。
-            session.query(DeviceLedger).filter(DeviceLedger.mac_address.in_([MAC, MAC2])).delete(synchronize_session=False)
+            session.query(DeviceLedger).filter(DeviceLedger.mac_address.in_(COLLECT_MACS)).delete(synchronize_session=False)
+            # 落库写的告警行也归本测试清。shared 开发库里还有别人的行，
+            # 所以只按**本测试用的 MAC** 删，不按时间窗。
+            session.query(DetectionEvent).filter(DetectionEvent.mac_address.in_(COLLECT_MACS)).delete(synchronize_session=False)
             switch_ids = list(session.scalars(select(Switch.id).where(Switch.ip_address.in_(IP_RANGE))))
             if switch_ids:
                 session.query(SwitchPort).filter(SwitchPort.switch_id.in_(switch_ids)).delete(synchronize_session=False)
                 session.query(DeviceLedger).filter(DeviceLedger.current_switch_id.in_(switch_ids)).delete(synchronize_session=False)
                 session.query(SwitchDeleted).filter(SwitchDeleted.switch_id.in_(switch_ids)).delete(synchronize_session=False)
                 session.query(Switch).filter(Switch.id.in_(switch_ids)).delete(synchronize_session=False)
-            session.query(Whitelist).filter(Whitelist.mac_address.in_([MAC, MAC2])).delete(synchronize_session=False)
+            session.query(Whitelist).filter(Whitelist.mac_address.in_(COLLECT_MACS)).delete(synchronize_session=False)
             # 只删本测试写的档案。档案被引用时 switches 已在上一步清掉，这里不会撞 RESTRICT。
             session.query(CredentialProfile).filter(
                 CredentialProfile.name.in_([SNMP_PROFILE, SSH_PROFILE, "SNMP-改绑", "档案-待接入"])
@@ -1795,6 +1821,327 @@ class MigrationScriptTests(unittest.TestCase):
         self.assertNotIn("UPDATE", engine_id.upper(),
                          "007 只加列不回填：回填要逐台连设备读 SNMP")
         self.assertIn("SELECT COUNT(*)", engine_id, "脚本自带的核查 SELECT 要留着")
+
+
+class CollectPersistDmTests(DmFixture, unittest.TestCase):
+    """一轮结算落库的达梦往返。见 V7 §4.5、§5.2、§5.4 与 AGENTS.md 的不可回退约束。
+
+    这组判据守的是**会静默出错**的那几条：
+    失败的设备把终端推进离线、`suspect_cascade` 粘住不消、失败轮刷新了
+    `last_collect_time` 导致采集健康度误报、落库顺手回写了端口配置列、
+    白名单过期仍算放行。每一条错掉都不报错，只是界面上数字慢慢不对。
+    """
+
+    # ---- 夹具
+    def setUp(self):
+        super().setUp()
+        self._round_seq = 0
+
+    def _port(self, session, switch_id, ifindex, *, name=None, role="user",
+              threshold=5):
+        """建端口行。role 显式给，因为本组判据要验「只有 user 才可能标记级联」。"""
+        session.add(SwitchPort(
+            switch_id=switch_id, port_ifindex=ifindex,
+            port_name=name or f"GE0/0/{ifindex}", role=role,
+            admin_status="up", oper_status="up",
+            mac_count=0, suspect_cascade=False, mac_count_threshold=threshold))
+        session.flush()
+        return ifindex
+
+    def _round(self, session, gate, *, table=None, authorized=(), period_sec=60,
+               switch_ids=None, now=NOW, fetch=None):
+        """按 `table` 跑一轮完整流程：编排 -> 结算 -> 落库。
+
+        `table` 是 `{switch_id: [(ifindex, mac), ...]}`，**直接给 sightings**，
+        不经过 `MacSource.walk`——本组验的是落库口径，SNMP 那侧由
+        `tests/test_mac_source.py` 单独钉住。
+        `fetch` 非 None 时用它替换取数（用来造失败那一路）。
+        """
+        ids = set(table or {}) if switch_ids is None else set(switch_ids)
+        inputs = load_inputs(session, sorted(ids), now=now)
+        port_views = load_ports(session, sorted(ids))
+        round_id = f"r{self._round_seq}"
+        self._round_seq += 1
+        if fetch is None:
+            table = table or {}
+
+            def fetch(switch_id):
+                return [Sighting(switch_id=switch_id, port_ifindex=ifindex,
+                                 port_name=f"GE0/0/{ifindex}", role="user", mac=mac)
+                        for ifindex, mac in table.get(switch_id, [])]
+
+        outcome = run_round(start_round(gate, round_id, ids), fetch=fetch,
+                            ledger=inputs.ledger, period_sec=period_sec,
+                            whitelisted=set(authorized), ports=inputs.ports)
+        summary = persist_round(session, outcome, now=now,
+                                authorized=set(authorized) | inputs.authorized,
+                                port_views=port_views)
+        session.commit()
+        return outcome, summary
+
+    def _ledger(self, session, mac):
+        return session.scalars(
+            select(DeviceLedger).where(DeviceLedger.mac_address == mac)).one_or_none()
+
+    def _port_row(self, session, switch_id, ifindex):
+        return session.scalars(select(SwitchPort).where(
+            SwitchPort.switch_id == switch_id,
+            SwitchPort.port_ifindex == ifindex)).one()
+
+    def _events(self, session, mac, kind=None):
+        query = select(DetectionEvent).where(DetectionEvent.mac_address == mac)
+        if kind:
+            query = query.where(DetectionEvent.event_type == kind)
+        return list(session.scalars(query))
+
+    # ---- 判据
+    def test_a_good_round_writes_ledger_events_and_collect_time(self):
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            self._port(session, switch_id, 7, name="GE0/0/7")
+            session.commit()
+
+            outcome, summary = self._round(session, RoundGate(),
+                                           table={switch_id: [(7, MAC), (7, MAC2)]})
+            self.assertEqual(outcome.terminals, {switch_id: "success"})
+            self.assertEqual(summary.ledger_inserted, 2)
+            self.assertEqual(summary.last_collect_refreshed, 1)
+
+            row = self._ledger(session, MAC)
+            self.assertIsNotNone(row)
+            self.assertEqual(row.current_switch_id, switch_id)
+            self.assertEqual(row.current_port_ifindex, 7)
+            self.assertEqual(row.current_port_name, "GE0/0/7")
+            self.assertEqual(row.miss_rounds, 0)
+            self.assertEqual(row.status, "online")
+            self.assertIsNotNone(row.first_seen)
+            self.assertEqual(row.last_seen, NOW)
+            # 两个都不在白名单 -> 各写一条 unauthorized
+            self.assertEqual(len(self._events(session, MAC, "unauthorized")), 1)
+
+            switch = session.get(Switch, switch_id)
+            self.assertEqual(switch.last_collect_time, NOW)
+
+    def test_a_failed_device_advances_nothing_and_leaves_collect_time(self):
+        """**最要紧的一条**：采集失败既不推进 miss_rounds，也不刷新 last_collect_time。"""
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            self._port(session, switch_id, 7)
+            session.commit()
+            self._round(session, RoundGate(), table={switch_id: [(7, MAC)]})
+
+            # 第二轮：这张表读不到（残表 -> 采集失败）
+            def fetch(_switch_id):
+                raise CollectionFailed("partial_walk", "② stop_reason=timeout")
+
+            outcome, summary = self._round(session, RoundGate(), fetch=fetch,
+                                           switch_ids={switch_id}, now=LATER)
+            self.assertEqual(outcome.terminals, {switch_id: "failure"})
+            self.assertEqual(summary.last_collect_refreshed, 0)
+
+            row = self._ledger(session, MAC)
+            self.assertEqual(row.miss_rounds, 0, "采集失败却把终端推进离线了")
+            self.assertEqual(row.status, "online")
+            self.assertEqual(row.last_seen, NOW, "失败的一轮刷新了 last_seen")
+            self.assertEqual(session.get(Switch, switch_id).last_collect_time, NOW,
+                             "失败的一轮刷新了 last_collect_time")
+
+    def test_a_failed_round_writes_nothing_at_all(self):
+        """`settled is None`（barrier 没收齐）时**一个字都不写**。
+
+        半轮落库的后果：台账变成「一半更新一半没更新」，下一轮结算的基线就是错的。
+        构造方式是**给两台设备、只回一台**——`run_round` 自己会把 `waiting` 里的
+        全部标完，所以要让 `settled is None` 只能直接造一个没收齐的 outcome。
+        """
+        from netpulse.collect_round import RoundOutcome
+
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            self._port(session, switch_id, 7)
+            session.commit()
+
+            barrier = start_round(RoundGate(), "r1", {switch_id, -999})
+            barrier.mark(switch_id, "success")
+            self.assertFalse(barrier.ready())
+            outcome = RoundOutcome(round_id="r1", barrier=barrier,
+                                   terminals={switch_id: "success"})
+            summary = persist_round(session, outcome, now=NOW)
+            session.commit()
+            self.assertIsNone(outcome.settled)
+            self.assertEqual(summary.ledger_inserted, 0)
+            self.assertEqual(summary.last_collect_refreshed, 0)
+            self.assertIsNone(self._ledger(session, MAC))
+            self.assertIsNone(session.get(Switch, switch_id).last_collect_time)
+
+    def test_cascade_is_marked_then_cleared_not_sticky(self):
+        """**标记不是粘住的**（§5.4 第 1 条）。粘住的后果是该端口永久禁止自动阻断。"""
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            self._port(session, switch_id, 7, threshold=2)
+            session.commit()
+
+            self._round(session, RoundGate(), table={switch_id: [(7, MAC), (7, MAC2),
+                                                                  (7, MAC3)]})
+            self.assertTrue(self._port_row(session, switch_id, 7).suspect_cascade)
+            self.assertEqual(self._port_row(session, switch_id, 7).mac_count, 3)
+
+            # 第二轮：MAC 都迁到别的端口，这台端口上只剩 1 个
+            self._round(session, RoundGate(),
+                        table={switch_id: [(8, MAC), (8, MAC2), (7, MAC3)]}, now=LATER)
+            port = self._port_row(session, switch_id, 7)
+            self.assertEqual(port.mac_count, 1)
+            self.assertFalse(port.suspect_cascade, "suspect_cascade 粘住不消了")
+
+    def test_only_user_ports_can_be_marked(self):
+        """`uplink` 等端口不参与级联标记（§5.4 作用域仅限 role='user'）。"""
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            self._port(session, switch_id, 9, role="uplink", threshold=1)
+            session.commit()
+            self._round(session, RoundGate(),
+                        table={switch_id: [(9, MAC), (9, MAC2), (9, MAC3)]})
+            port = self._port_row(session, switch_id, 9)
+            self.assertGreater(port.mac_count, 1)
+            self.assertFalse(port.suspect_cascade, "非 user 端口被标记级联了")
+
+    def test_persist_does_not_write_port_configuration_columns(self):
+        """端口配置列**不由落库回写**（单一真相原则）：阻断快照与回放都靠它们。"""
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            self._port(session, switch_id, 7)
+            session.commit()
+            before = self._port_row(session, switch_id, 7)
+            snapshot = (before.admin_status, before.oper_status, before.access_vlan,
+                        before.allowed_vlans, before.link_type, before.port_name,
+                        before.mac_count_threshold, before.enforce_suppressed)
+            self._round(session, RoundGate(), table={switch_id: [(7, MAC)]})
+            after = self._port_row(session, switch_id, 7)
+            self.assertEqual(
+                (after.admin_status, after.oper_status, after.access_vlan,
+                 after.allowed_vlans, after.link_type, after.port_name,
+                 after.mac_count_threshold, after.enforce_suppressed),
+                snapshot,
+                "落库改了端口配置列")
+
+    def test_a_missing_port_row_keeps_the_mac_with_role_unknown(self):
+        """端口没登记过**不丢这条 MAC**，记 `role='unknown'`。
+
+        丢弃的话那条 MAC 从表里消失，§4.5 会当成终端离线；而 `unknown` 本来
+        就永不阻断（护栏），保留它没有阻断风险。
+        """
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            session.commit()          # **一个端口行都不建**
+
+            views = load_ports(session, [switch_id])
+            self.assertEqual(views, [])
+            sightings, unknown = bind_sightings(
+                [{"switch_id": switch_id, "port_ifindex": 7, "mac": MAC}], views)
+            self.assertEqual(unknown, 1)
+            self.assertEqual(sightings[0].role, "unknown")
+            self.assertIsNone(sightings[0].port_name)
+
+    def test_expired_or_disabled_whitelist_is_not_authorized(self):
+        """过期或停用的白名单**视为未授权**（§5.2 末）。判据在库里做，不在 Python 里比。"""
+        with Session(self.engine) as session:
+            live = Whitelist(mac_address=MAC, status="active", bind_type="global",
+                             created_at=NOW, updated_at=NOW)
+            expired = Whitelist(mac_address=MAC2, status="active", bind_type="global",
+                                valid_to=NOW - timedelta(days=1),
+                                created_at=NOW, updated_at=NOW)
+            disabled = Whitelist(mac_address=MAC3, status="disabled", bind_type="global",
+                                 created_at=NOW, updated_at=NOW)
+            bound = Whitelist(mac_address=MAC4, status="active", bind_type="port",
+                              created_at=NOW, updated_at=NOW)
+            session.add_all([live, expired, disabled, bound])
+            session.commit()
+
+            authorized = effective_authorized_macs(session, now=NOW)
+            self.assertEqual(authorized, {MAC})
+            self.assertEqual(count_non_global_bindings(session, now=NOW), 1,
+                             "非 global 的绑定白名单条数要能报出来，不能静默当不存在")
+
+    def test_flap_mac_keeps_no_owner_so_it_never_goes_offline(self):
+        """两台交换机同时看到 = `mac_flap`，**不给归属**，于是永远不会被判离线。
+
+        落库这一侧不许拿 sightings 里的某一处去补归属——那等于把抖动写成了
+        「确定在 X 端口」，而下一轮它可能就不在了。
+        """
+        with Session(self.engine) as session:
+            first = self._switch(session, name="A", ip=IP_A)
+            second = self._switch(session, name="B", ip=IP_B)
+            ids = (int(first["id"]), int(second["id"]))
+            for switch_id in ids:
+                self._port(session, switch_id, 7)
+            session.commit()
+
+            self._round(session, RoundGate(),
+                        table={ids[0]: [(7, MAC)], ids[1]: [(7, MAC)]})
+            row = self._ledger(session, MAC)
+            self.assertIsNone(row.current_switch_id, "抖动 MAC 被写上了归属")
+            self.assertEqual(row.status, "online")
+            self.assertEqual(row.miss_rounds, 0)
+            self.assertEqual(len(self._events(session, MAC, "mac_flap")), 1)
+
+    def test_mac_leaving_writes_offline_event_and_bumps_miss_rounds(self):
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            self._port(session, switch_id, 7)
+            session.commit()
+            self._round(session, RoundGate(), table={switch_id: [(7, MAC), (7, MAC2)]})
+
+            # 之后连着 6 轮这台表里没有 MAC -> 第 6 轮判离线
+            for step in range(6):
+                now = LATER.replace(second=step + 1)
+                self._round(session, RoundGate(), table={switch_id: []}, now=now)
+            row = self._ledger(session, MAC)
+            self.assertEqual(row.miss_rounds, 6)
+            self.assertEqual(row.status, "offline")
+            self.assertEqual(len(self._events(session, MAC, "offline")), 1)
+
+    def test_collect_targets_cover_active_huawei_only(self):
+        """barrier 的分母口径：**vendor=huawei 且 is_active**，不按 mac_source 过滤。
+
+        ⚠ **断言只看本测试建的设备**，不去数全库条数——这是**共享开发库**，
+        里面本来就有一批真实在册的华为设备（本条实测 78 台）。按总数断言会得到
+        「停用或非华为的设备进了采集分母」这种**与病因无关的报错**，
+        而真正的口径问题会被它盖住。
+        """
+        with Session(self.engine) as session:
+            live = self._switch(session, name="在用", ip=IP_A)
+            stopped = self._switch(session, name="停用", ip=IP_B)
+            other = self._switch(session, name="别家", ip=IP_C)
+            mine = {live["id"], stopped["id"], other["id"]}
+            rows = {row.id: row for row in session.scalars(
+                select(Switch).where(Switch.id.in_(mine)))}
+            rows[stopped["id"]].is_active = False
+            rows[other["id"]].vendor = "cisco"
+            session.commit()
+            ids = {row.id for row in collect_targets(session)}
+        self.assertIn(live["id"], ids)
+        self.assertNotIn(stopped["id"], ids, "已停用的设备进了采集分母")
+        self.assertNotIn(other["id"], ids, "非华为设备进了采集分母")
+
+    def test_targets_are_not_filtered_by_mac_source(self):
+        """**不按 `mac_source` 过滤**：`unknown` / `cli` 的设备在 `run_round` 里记 `drop`。
+
+        在这里过滤掉会让**分母与实际投递的不一致**——barrier 等的是过滤后的集合，
+        而运维看到的是「这台设备开着却一次没被采」。
+        """
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            session.commit()
+            row = session.scalars(select(Switch).where(Switch.id == created["id"])).one()
+            self.assertEqual(row.mac_source, "unknown")
+            self.assertIn(row.id, {target.id for target in collect_targets(session)})
 
 
 if __name__ == "__main__":
