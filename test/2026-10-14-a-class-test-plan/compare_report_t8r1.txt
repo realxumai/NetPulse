@@ -1,0 +1,117 @@
+
+=== A4 原版(4s/1) ===
+  timeout=None retries=None wall=4658.5s
+  台数 77 有样本 76 零有效 1 满20轮 53
+  ΣT_p95(全)=1077.7s  ΣT_p95(满轮)=255.5s
+  P95 中位 4.03s  区间 1.84–51.05s
+  P95>30s: 15 台 [(2889, 51.054), (2882, 46.52), (2881, 45.501), (2875, 44.237), (2887, 42.694), (2886, 42.334), (2880, 42.038), (2888, 41.949), (2884, 38.195), (2885, 37.809), (2883, 37.707), (2895, 36.667), (2873, 34.964), (2874, 33.285), (2894, 30.293)]
+  作废轮 108/1540 (7.0%) 原因 {'ARP:error': 52, '端口 PVID:error': 31, '接口名 ifName:error': 21, '接口状态 ifOperStatus:error': 4}
+  abandoned: 无
+  阶梯命中: {'② 私有 2011': 22, '② 私有 56813': 50, '③ BRIDGE 兜底': 4}  mac_source: {'snmp_l2mam': 72, 'snmp': 4}
+  P=60    Load=17.962  W_rec=26  S= 41.5s  占用率=69%
+  P=90    Load=11.975  W_rec=18  S= 59.9s  占用率=67%
+  P=180   Load= 5.987  W_rec=9   S=119.7s  占用率=67%
+
+=== A4′(8s/1) ===
+  timeout=8.0 retries=1 wall=4339.8s
+  台数 77 有样本 77 零有效 0 满20轮 64
+  ΣT_p95(全)=1141.2s  ΣT_p95(满轮)=618.6s
+  P95 中位 4.27s  区间 1.4–55.67s
+  P95>30s: 20 台 [(2880, 55.668), (2894, 47.289), (2874, 46.951), (2889, 46.66), (407, 41.425), (2886, 38.633), (2887, 38.374), (2888, 38.168), (2877, 37.97), (2883, 37.889), (2884, 37.843), (2878, 37.801), (2875, 37.794), (2891, 37.779), (2881, 37.775), (2882, 37.747), (2890, 37.49), (2895, 36.44), (2876, 33.124), (2873, 30.73)]
+  作废轮 25/1540 (1.6%) 原因 {'ARP:error': 11, '接口名 ifName:error': 9, '端口 PVID:error': 3, '接口状态 ifOperStatus:error': 2}
+  abandoned: 无
+  阶梯命中: {'② 私有 2011': 23, '② 私有 56813': 53, '③ BRIDGE 兜底': 1}  mac_source: {'snmp_l2mam': 76, 'snmp': 1}
+  P=60    Load=19.020  W_rec=28  S= 40.8s  占用率=68%
+  P=90    Load=12.680  W_rec=19  S= 60.1s  占用率=67%
+  P=180   Load= 6.340  W_rec=10  S=114.1s  占用率=63%
+
+=== 逐台对照（只列变化项）===
+   id  p95_old  p95_new valid_old valid_new 实测来源(old→new)               
+ 2880   42.038   55.668        18        18   snmp_l2mam→snmp_l2mam
+ 2894   30.293   47.289        19        19   snmp_l2mam→snmp_l2mam
+ 2874   33.285   46.951        17        16   snmp_l2mam→snmp_l2mam
+ 2889   51.054   46.660        18        18   snmp_l2mam→snmp_l2mam
+  407   28.283   41.425        20        20   snmp→snmp_l2mam
+ 2886   42.334   38.633        16        19   snmp_l2mam→snmp_l2mam
+ 2887   42.694   38.374        15        18   snmp_l2mam→snmp_l2mam
+ 2888   41.949   38.168        15        20   snmp_l2mam→snmp_l2mam
+ 2877   25.117   37.970        18        20   snmp_l2mam→snmp_l2mam
+ 2883   37.707   37.889        12        19   snmp_l2mam→snmp_l2mam
+ 2884   38.195   37.843        14        20   snmp_l2mam→snmp_l2mam
+ 2878   24.739   37.801        19        18   snmp_l2mam→snmp_l2mam
+ 2875   44.237   37.794        18        20   snmp_l2mam→snmp
+ 2891   29.139   37.779        18        18   snmp_l2mam→snmp_l2mam
+ 2881   45.501   37.775        13        18   snmp_l2mam→snmp_l2mam
+ 2882   46.520   37.747         9        17   snmp→snmp_l2mam
+ 2890   29.754   37.490        18        20   snmp_l2mam→snmp_l2mam
+ 2895   36.667   36.440        19        20   snmp_l2mam→snmp_l2mam
+ 2876   28.279   33.124        17        20   snmp_l2mam→snmp_l2mam
+ 2873   34.964   30.730        17        19   snmp_l2mam→snmp_l2mam
+ 2892   25.127   29.306        18        18   snmp_l2mam→snmp_l2mam
+ 2893   25.812   29.021        16        20   snmp→snmp_l2mam
+ 2879   29.063   28.935        14        20   snmp_l2mam→snmp_l2mam
+ 2885   37.809   20.537        14        20   snmp→snmp_l2mam
+  821   18.068   18.034        20        20   snmp_l2mam→snmp_l2mam
+  319   12.588   12.455        20        20   snmp_l2mam→snmp_l2mam
+  820   10.624   10.548        20        20   snmp_l2mam→snmp_l2mam
+  822    7.690    7.200        20        20   snmp_l2mam→snmp_l2mam
+  111    7.172    7.143        20        20   snmp_l2mam→snmp_l2mam
+ 2820    5.569    6.723        20        20   snmp_l2mam→snmp_l2mam
+ 2822    5.573    6.676        20        20   snmp_l2mam→snmp_l2mam
+ 2819    5.545    6.528        20        20   snmp_l2mam→snmp_l2mam
+ 2821    5.153    6.203        20        20   snmp_l2mam→snmp_l2mam
+ 2803    3.981    4.515        20        20   snmp_l2mam→snmp_l2mam
+ 2817    4.015    4.370        20        20   snmp_l2mam→snmp_l2mam
+ 2812    4.072    4.361        20        20   snmp_l2mam→snmp_l2mam
+ 2815    3.408    4.352        20        20   snmp_l2mam→snmp_l2mam
+ 2808    3.707    4.279        20        20   snmp_l2mam→snmp_l2mam
+ 2798    3.794    4.274        20        20   snmp_l2mam→snmp_l2mam
+ 2804    3.754    4.259        20        20   snmp_l2mam→snmp_l2mam
+ 2823    3.378    4.259        20        20   snmp_l2mam→snmp_l2mam
+ 2810    3.671    4.211        20        20   snmp_l2mam→snmp_l2mam
+ 2801    3.754    4.204        20        20   snmp_l2mam→snmp_l2mam
+ 2813    3.692    4.200        20        20   snmp_l2mam→snmp_l2mam
+ 2811    3.673    4.189        20        20   snmp_l2mam→snmp_l2mam
+ 2814    3.814    4.087        20        20   snmp_l2mam→snmp_l2mam
+ 2797        -    4.081         0        20   新出样本(A4 零有效)
+ 2612    3.951    4.075        20        20   snmp_l2mam→snmp_l2mam
+  852    3.860    4.041        20        20   snmp_l2mam→snmp_l2mam
+ 2802    3.426    3.950        20        20   snmp_l2mam→snmp_l2mam
+  320    3.749    3.933        20        20   snmp_l2mam→snmp_l2mam
+ 2805    3.652    3.899        20        20   snmp_l2mam→snmp_l2mam
+ 2800    3.631    3.898        20        20   snmp_l2mam→snmp_l2mam
+ 2809    4.110    3.888        20        20   snmp_l2mam→snmp_l2mam
+  362    3.892    3.799        20        20   snmp_l2mam→snmp_l2mam
+ 2824    4.125    3.777        20        20   snmp_l2mam→snmp_l2mam
+  850    3.484    3.751        20        20   snmp_l2mam→snmp_l2mam
+ 2816    4.039    3.747        20        20   snmp_l2mam→snmp_l2mam
+ 2818    3.607    3.732        20        20   snmp_l2mam→snmp_l2mam
+  882    3.785    3.699        20        20   snmp_l2mam→snmp_l2mam
+ 2806    3.613    3.667        20        20   snmp_l2mam→snmp_l2mam
+ 2826    3.913    3.632        20        20   snmp_l2mam→snmp_l2mam
+ 2799    4.159    3.596        20        20   snmp_l2mam→snmp_l2mam
+  405    3.478    3.574        20        20   snmp_l2mam→snmp_l2mam
+ 2807    3.604    3.556        20        20   snmp_l2mam→snmp_l2mam
+ 3173    3.456    3.381        20        20   snmp_l2mam→snmp_l2mam
+  340    3.335    3.252        20        20   snmp_l2mam→snmp_l2mam
+  849    3.279    3.241        20        20   snmp_l2mam→snmp_l2mam
+  851    3.111    3.072        20        20   snmp_l2mam→snmp_l2mam
+  881    2.957    3.005        20        20   snmp_l2mam→snmp_l2mam
+  853    3.150    2.990        20        20   snmp_l2mam→snmp_l2mam
+ 2825    3.082    2.910        20        20   snmp_l2mam→snmp_l2mam
+  848    2.425    2.160        20        20   snmp_l2mam→snmp_l2mam
+ 3172    1.866    1.767        20        20   snmp_l2mam→snmp_l2mam
+  818    2.061    1.670        20        20   snmp_l2mam→snmp_l2mam
+  406    1.841    1.643        20        20   snmp_l2mam→snmp_l2mam
+  819    1.843    1.401        20        20   snmp_l2mam→snmp_l2mam
+
+有效轮增加的台数：17
+P95 迁移（阈值 ±0.5s）：升 24 / 降 10 / 持平 42
+
+A4 库内与实测 mac_source 不符：5 台 [407, 822, 2877, 2891, 2893]
+
+A4′ 库内与实测 mac_source 不符：5 台 [2875, 2877, 2882, 2885, 2891]
+A4 走到过③列的台数：21 台 [407, 2873, 2875, 2876, 2877, 2878, 2879, 2880, 2881, 2882, 2884, 2885, 2886, 2887, 2888, 2889, 2890, 2891, 2893, 2894, 2895]
+A4′ 走到过③列的台数：12 台 [407, 2874, 2875, 2877, 2878, 2883, 2884, 2890, 2891, 2892, 2894, 2895]
+A4 原版(4s/1) 满轮Σ占全量Σ：23.7%   零有效设备：[2797]
+A4′(8s/1) 满轮Σ占全量Σ：54.2%   零有效设备：[]

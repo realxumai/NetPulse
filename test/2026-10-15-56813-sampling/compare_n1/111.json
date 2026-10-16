@@ -1,0 +1,84 @@
+{
+  "switch_id": 111,
+  "n1_sample": null,
+  "ip": "192.127.241.26",
+  "firmware": "V200R010C00SPC600",
+  "group": "2011",
+  "stale": false,
+  "columns": {
+    "private_fdb": "fdb_port_private",
+    "private_map": "map_ifindex_private",
+    "standard_fdb": "fdb_port_std",
+    "bridge_ifindex": "bridge_ifindex_std",
+    "bridge_port": "bridge_port_std"
+  },
+  "bridge_source": "raw",
+  "column_reports": {
+    "private_fdb": {
+      "rows": 337,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "oid_base": "1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4"
+    },
+    "bridge_ifindex": {
+      "rows": 52,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "oid_base": "1.3.6.1.2.1.17.1.4.1.2"
+    },
+    "standard_fdb": {
+      "rows": 337,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "oid_base": "1.3.6.1.2.1.17.4.3.1.2"
+    },
+    "private_map": {
+      "rows": 52,
+      "completed": true,
+      "stop_reason": "end_of_column",
+      "oid_base": "1.3.6.1.4.1.2011.5.25.42.1.1.1.3.1.2"
+    }
+  },
+  "usable": true,
+  "A_two_paths": {
+    "alignment": "私有值=ifIndex；标准值=桥端口号 → dot1dBasePortIfIndex → ifIndex（独立双路径）",
+    "private_macs": 337,
+    "standard_rows": 337,
+    "standard_odd_rows": 0,
+    "common": 337,
+    "aligned": 337,
+    "value_mismatch": [],
+    "value_mismatch_count": 0,
+    "unaligned": [],
+    "unaligned_count": 0,
+    "multi_vlan_macs": 0,
+    "fdb_segment_histogram": {
+      "9": 337
+    },
+    "pass": true
+  },
+  "B_same_index": {
+    "alignment": "索引=桥端口号/二层接口号，值=ifIndex；**索引空间不同只报差集，不算不一致**",
+    "private_map_rows": 52,
+    "bridge_map_rows": 52,
+    "private_map_shapes": {
+      "1": 52
+    },
+    "map_unverified_rows": 0,
+    "common": 52,
+    "equal": 52,
+    "value_mismatch": [],
+    "value_mismatch_count": 0,
+    "only_in_private": 0,
+    "only_in_private_examples": [],
+    "only_in_bridge": 0,
+    "only_in_bridge_examples": [],
+    "pass": true
+  },
+  "bridge_port_inventory": {
+    "oid_base": "1.3.6.1.2.1.17.1.4.1.1",
+    "rows": 52,
+    "ports": 52,
+    "note": "dot1dBasePort 的 INDEX 就是端口号、值=端号，**恒等是结构使然，不作证据**"
+  }
+}

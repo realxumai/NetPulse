@@ -161,10 +161,12 @@ def classify(vendor_oid: str) -> str:
 
 # --------------------------------------------------------------------------- 采集
 async def collect_one(switch, creds: dict, identity: dict, method: str,
-                      stale_seconds: float, group: str = "56813") -> dict:
+                      stale_seconds: float, group: str = "56813",
+                      only: tuple[str, ...] | None = None) -> dict:
     """一台设备的完整样本。**各列紧挨着读**，并记录真实间隔。
 
     `group` 决定私有子树的根（56813 / 2011）—— **根不同是事实，不是推断**。
+    `only` 是列名白名单（N1 补采只读两列用）；**默认 None = 全读，与历史行为一致**。
     """
     userdata = _userdata(creds)
     root = FAMILY_ROOT[group]
@@ -175,6 +177,9 @@ async def collect_one(switch, creds: dict, identity: dict, method: str,
         ("bridge_port_std", STD_BRIDGE_PORT, "bulk"),
         ("bridge_ifindex_std", STD_BRIDGE_IFINDEX, "bulk"),
     ]
+    if only:
+        keep = set(only)
+        targets = [t for t in targets if t[0] in keep]
     started = time.time()
     columns: dict[str, dict] = {}
     stamps: list[float] = []
@@ -327,12 +332,17 @@ async def run(args) -> int:
         return 0
 
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    (OUT / "raw").mkdir(exist_ok=True)
+    out_dir = OUT / args.outdir
+    out_dir.mkdir(exist_ok=True)
+    only = tuple(c.strip() for c in args.cols.split(",") if c.strip()) or None
+    if only:
+        print(f"列白名单：{list(only)}（其余列不读）")
     for item, creds, identity, group in targets:
         print(f"\n采 {item['ip']} (id={item['id']}, fw={item['firmware']}, {group}) …")
         sample = await collect_one(_fake_switch(item), creds, identity,
-                                   args.method, args.stale_seconds, group)
-        path = OUT / "raw" / f"{stamp}-{item['id']}.json"
+                                   args.method, args.stale_seconds, group,
+                                   only=only)
+        path = out_dir / f"{stamp}-{item['id']}.json"
         path.write_text(json.dumps(sample, ensure_ascii=False, indent=2),
                         encoding="utf-8", newline="\n")   # 行尾见 prescreen 处的注释
         for name, column in sample["columns"].items():
@@ -344,12 +354,21 @@ async def run(args) -> int:
         print(f"   -> {path.name}")
         results.append(sample)
 
-    (OUT / "skipped.json").write_text(json.dumps(
+    # **补采轮不许覆盖主轮的 `skipped.json`** —— 它与 `prescreen-*.json` 一样是证据。
+    # 10-15 下午真踩过一次：补采四台时按默认 `outdir=raw` 走到这条分支，把上午那份覆盖了，
+    # 靠 `git checkout` 才拿回来。**已存在的跳过文件一律不覆盖**，改写带时间戳的新文件。
+    skipped_path = (OUT / "skipped.json" if args.outdir == "raw"
+                    else OUT / f"skipped-{args.outdir}.json")
+    if skipped_path.exists():
+        skipped_path = skipped_path.with_name(
+            f"{skipped_path.stem}-{stamp}{skipped_path.suffix}")
+        print(f"  ★ 目标跳过文件已存在，改为写 {skipped_path.name}（不覆盖既有证据）")
+    skipped_path.write_text(json.dumps(
         {"updated_at": datetime.now(timezone.utc).isoformat(),
          "skipped": skipped}, ensure_ascii=False, indent=2),
         encoding="utf-8", newline="\n")                 # 行尾见 prescreen 处的注释
     print(f"\n本轮：采集 {len(results)} 台 / 跳过 {len(skipped)} 台"
-          f"（明细见 skipped.json）")
+          f"（明细见 {skipped_path.name}）")
     return 0
 
 
@@ -379,6 +398,10 @@ def main() -> int:
                         help="读间隔超过这个秒数就标 stale（老化 300 秒）")
     parser.add_argument("--prescreen-only", action="store_true",
                         help="只做 1 次 GET/台 的预筛，不 walk 任何表")
+    parser.add_argument("--outdir", default="raw",
+                        help="样本子目录（默认 raw；N1 补采用 raw_n1，避免与主轮混淆）")
+    parser.add_argument("--cols", default="",
+                        help="逗号分隔的列名白名单，空=全读（默认行为不变）")
     args = parser.parse_args()
     return asyncio.run(run(args))
 

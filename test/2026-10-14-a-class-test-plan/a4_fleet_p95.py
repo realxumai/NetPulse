@@ -45,6 +45,7 @@ B1（`test/2026-10-14-dot27-collection/b1_b4_retry.py`）写死了
 import asyncio
 import json
 import math
+import os
 import pathlib
 import statistics
 import sys
@@ -66,9 +67,32 @@ from netpulse.models import Switch  # noqa: E402
 from netpulse.services import _probe_credentials  # noqa: E402
 from netpulse.mac_probe import _userdata  # noqa: E402
 from netpulse.snmp_walk import walk_column  # noqa: E402
+from netpulse.snmp_walk import DEFAULT_SNMP_TIMEOUT, DEFAULT_SNMP_RETRIES  # noqa: E402
 from netpulse.checks import (  # noqa: E402
     BRIDGE_FDB_PORT, L2MAM_FDB_PORTS, QBRIDGE_FDB_PORT,
 )
+
+# ---- A4′（= 缺口台账必采 N2）：放宽单包超时的三个环境变量 --------------------
+#
+# **为什么要放宽再重测**：A4 的 1540 轮里 108 轮（7.0%）作废、而 `timeout` 计数为 0——
+# `snmp_timeout` 当时是硬编码 4 秒 / 1 重试，**撞超时的正好是慢轮**，被记成 `error` 砍掉；
+# 再叠上「满 20 轮」的选择偏差（慢台更难凑满），A4 只能给出**下界** `Load ≥ 17.962`。
+# 放宽后重测才能定 `COLLECT_TIMEOUT_SEC`（§2.4）与建议副本数（§2.5）。
+#
+# **三个变量都可不设**：不设 = 一个字节都不多改，走 `walk_column` 的默认值，
+# 行为与原 A4 完全一致（默认值从 `snmp_walk` 读出来记进产物，不靠记忆）。
+#   NETPULSE_A4_SNMP_TIMEOUT  单包超时秒数（原 A4 事实值 4.0）
+#   NETPULSE_A4_SNMP_RETRIES  单包重试次数（原 A4 事实值 1）
+#   NETPULSE_A4_TAG           产物文件名后缀；**设了才不会覆盖 `a4_fleet_p95.json` 原证据**
+SNMP_TIMEOUT = os.environ.get("NETPULSE_A4_SNMP_TIMEOUT", "").strip()
+SNMP_RETRIES = os.environ.get("NETPULSE_A4_SNMP_RETRIES", "").strip()
+TAG = os.environ.get("NETPULSE_A4_TAG", "").strip()
+# 给 walk_column 的附加参数：没设就不传，保持「不改默认」这个性质
+WALK_EXTRA: dict = {}
+if SNMP_TIMEOUT:
+    WALK_EXTRA["snmp_timeout"] = float(SNMP_TIMEOUT)
+if SNMP_RETRIES:
+    WALK_EXTRA["snmp_retries"] = int(SNMP_RETRIES)
 
 REPEATS = 20
 CONCURRENCY = 3
@@ -100,8 +124,11 @@ AFTER_TIER = [
     ("LLDP 邻居", LLDP, False),   # 尽力而为，失败不作废
 ]
 
-LOG = HERE / "a4_progress.log"
-PROGRESS = HERE / "a4_running.json"
+LOG = HERE / f"a4_progress{TAG}.log"
+PROGRESS = HERE / f"a4_running{TAG}.json"
+# 生效值只认这里读出来的，不靠记忆写进产物
+EFFECTIVE_SNMP_TIMEOUT = WALK_EXTRA.get("snmp_timeout", DEFAULT_SNMP_TIMEOUT)
+EFFECTIVE_SNMP_RETRIES = WALK_EXTRA.get("snmp_retries", DEFAULT_SNMP_RETRIES)
 
 
 def log(msg: str) -> None:
@@ -115,7 +142,7 @@ async def walk(creds, base, timeout=WALK_TIMEOUT):
     t0 = time.perf_counter()
     try:
         rows, rep = await walk_column(creds, _userdata(creds), base,
-                                      method=METHOD, timeout=timeout)
+                                      method=METHOD, timeout=timeout, **WALK_EXTRA)
         return {"completed": bool(rep["completed"]),
                 "stop_reason": rep["stop_reason"], "error": rep["error"],
                 "rows": len(rows),
@@ -256,7 +283,11 @@ async def main() -> int:
                 "ip_last_octet": str(sw.ip_address).rsplit(".", 1)[-1]}
 
     ids = sorted(cred_map)
-    log(f"A4 开始：{len(ids)} 台 × {REPEATS} 轮 × 阶梯口径，并发 {CONCURRENCY}")
+    log(f"A4{'′' if WALK_EXTRA else ''} 开始：{len(ids)} 台 × {REPEATS} 轮 × 阶梯口径，"
+        f"并发 {CONCURRENCY}"
+        + (f"，TAG={TAG}" if TAG else "，TAG=（空=原产物名）"))
+    log(f"单包 snmp_timeout={EFFECTIVE_SNMP_TIMEOUT}s snmp_retries={EFFECTIVE_SNMP_RETRIES}"
+        + ("（A4′ 放宽，原 A4 事实值 4.0/1）" if WALK_EXTRA else "（walk_column 默认=原 A4）"))
     log(f"单轮预算 {ROUND_BUDGET}s，连续 {ABANDON_AFTER} 轮超时放弃该台")
 
     sem = asyncio.Semaphore(CONCURRENCY)
@@ -336,6 +367,11 @@ async def main() -> int:
         "repeats": REPEATS, "concurrency": CONCURRENCY, "method": METHOD,
         "round_budget": ROUND_BUDGET, "abandon_after": ABANDON_AFTER,
         "wall_seconds": round(wall, 1),
+        # A4′ 参数留痕：产物自证是哪一档跑出来的，不靠文件名外的口头说明
+        "tag": TAG,
+        "snmp_timeout": EFFECTIVE_SNMP_TIMEOUT,
+        "snmp_retries": EFFECTIVE_SNMP_RETRIES,
+        "walk_extra": WALK_EXTRA,
         "tier_columns": [(l, b, s) for l, b, s in TIER_COLUMNS],
         "after_tier": [(l, b, rq) for l, b, rq in AFTER_TIER],
         "switches": [r for r in results],
@@ -353,14 +389,14 @@ async def main() -> int:
         "column_seconds_fleet_median": {
             c: round(statistics.median(m), 3) for c, m in col_means.items()},
     }
-    (HERE / "a4_fleet_p95.json").write_text(
+    (HERE / f"a4_fleet_p95{TAG}.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=1, default=list),
         encoding="utf-8")
     PROGRESS.write_text(json.dumps(
         {"done": True, "wall_seconds": round(wall, 1),
          "with_valid_samples": len(reached)}, ensure_ascii=False),
         encoding="utf-8")
-    log(f"明细已落 {HERE.name}/a4_fleet_p95.json")
+    log(f"明细已落 {HERE.name}/a4_fleet_p95{TAG}.json")
     return 0
 
 

@@ -1,0 +1,305 @@
+{
+  "cmd": "display mac-address",
+  "results": [
+    {
+      "switch_id": 820,
+      "ip": "192.127.241.22",
+      "firmware": "V100R006C05",
+      "model": "S2700-18TP-EI-AC",
+      "t_connect": 4.859,
+      "t_cmd": 5.05,
+      "fixture": "820-192.127.241.22.txt",
+      "chars": 22428,
+      "lines": 282,
+      "t_total": 9.909,
+      "template": "pass",
+      "parsed_rows": 276,
+      "rows_without_port": 0,
+      "template_detail": "276 条，缺端口 0 条",
+      "reparse": {
+        "rows": 276,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    },
+    {
+      "switch_id": 821,
+      "ip": "192.127.241.23",
+      "firmware": "V200R008C00SPC500",
+      "model": "S5700S-28P-LI-AC",
+      "t_connect": 4.035,
+      "t_cmd": 2.505,
+      "fixture": "821-192.127.241.23.txt",
+      "chars": 31148,
+      "lines": 391,
+      "t_total": 6.54,
+      "template": "pass",
+      "parsed_rows": 385,
+      "rows_without_port": 0,
+      "template_detail": "385 条，缺端口 0 条",
+      "reparse": {
+        "rows": 385,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    },
+    {
+      "switch_id": 2876,
+      "ip": "192.128.241.176",
+      "firmware": "V200R011C10SPC600",
+      "model": "S5700S-28P-LI-AC",
+      "t_connect": 7.763,
+      "t_cmd": 1.288,
+      "fixture": "2876-192.128.241.176.txt",
+      "chars": 17548,
+      "lines": 221,
+      "t_total": 9.051,
+      "template": "pass",
+      "parsed_rows": 215,
+      "rows_without_port": 0,
+      "template_detail": "215 条，缺端口 0 条",
+      "reparse": {
+        "rows": 215,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    },
+    {
+      "switch_id": 851,
+      "ip": "192.127.241.35",
+      "firmware": "V200R019C00SPC500",
+      "model": "S5735S-L24P4S-A",
+      "t_connect": 3.381,
+      "t_cmd": 1.949,
+      "fixture": "851-192.127.241.35.txt",
+      "chars": 32588,
+      "lines": 409,
+      "t_total": 5.33,
+      "template": "pass",
+      "parsed_rows": 403,
+      "rows_without_port": 0,
+      "template_detail": "403 条，缺端口 0 条",
+      "reparse": {
+        "rows": 403,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    },
+    {
+      "switch_id": 405,
+      "ip": "192.127.241.38",
+      "firmware": "V200R019C10SPC500",
+      "model": "S5720S-28P-LI-AC",
+      "t_connect": 16.794,
+      "t_cmd": 1.868,
+      "fixture": "405-192.127.241.38.txt",
+      "chars": 31228,
+      "lines": 392,
+      "t_total": 18.662,
+      "template": "pass",
+      "parsed_rows": 386,
+      "rows_without_port": 0,
+      "template_detail": "386 条，缺端口 0 条",
+      "reparse": {
+        "rows": 386,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    },
+    {
+      "switch_id": 340,
+      "ip": "192.127.241.42",
+      "firmware": "V200R020C10SPC500",
+      "model": "S5735-L24P4S-A1",
+      "t_connect": 14.913,
+      "t_cmd": 1.597,
+      "fixture": "340-192.127.241.42.txt",
+      "chars": 21708,
+      "lines": 273,
+      "t_total": 16.51,
+      "template": "pass",
+      "parsed_rows": 267,
+      "rows_without_port": 0,
+      "template_detail": "267 条，缺端口 0 条",
+      "reparse": {
+        "rows": 267,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    },
+    {
+      "switch_id": 362,
+      "ip": "192.127.8.10",
+      "firmware": "V200R021C00SPC100",
+      "model": "S5735-L48T4S-A1",
+      "t_connect": 16.059,
+      "t_cmd": 0.601,
+      "fixture": "362-192.127.8.10.txt",
+      "chars": 986,
+      "lines": 14,
+      "t_total": 16.66,
+      "template": "pass",
+      "parsed_rows": 8,
+      "rows_without_port": 0,
+      "template_detail": "8 条，缺端口 0 条",
+      "reparse": {
+        "rows": 8,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    },
+    {
+      "switch_id": 320,
+      "ip": "192.127.241.12",
+      "firmware": "V200R021C01SPC200",
+      "model": "S5735S-S24T4X-XA",
+      "t_connect": 13.383,
+      "t_cmd": 2.019,
+      "fixture": "320-192.127.241.12.txt",
+      "chars": 36828,
+      "lines": 462,
+      "t_total": 15.402,
+      "template": "pass",
+      "parsed_rows": 456,
+      "rows_without_port": 0,
+      "template_detail": "456 条，缺端口 0 条",
+      "reparse": {
+        "rows": 456,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    },
+    {
+      "switch_id": 2612,
+      "ip": "192.127.241.50",
+      "firmware": "V200R021C10SPC600",
+      "model": "S5735S-L24P4S-A2",
+      "t_connect": 15.703,
+      "t_cmd": 1.716,
+      "fixture": "2612-192.127.241.50.txt",
+      "chars": 28588,
+      "lines": 359,
+      "t_total": 17.419,
+      "template": "pass",
+      "parsed_rows": 353,
+      "rows_without_port": 0,
+      "template_detail": "353 条，缺端口 0 条",
+      "reparse": {
+        "rows": 353,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    },
+    {
+      "switch_id": 406,
+      "ip": "192.127.241.254",
+      "firmware": "V200R022C00SPC500",
+      "model": "S6730-H48X6C",
+      "t_connect": 4.186,
+      "t_cmd": 1.764,
+      "fixture": "406-192.127.241.254.txt",
+      "chars": 35548,
+      "lines": 446,
+      "t_total": 5.95,
+      "template": "pass",
+      "parsed_rows": 440,
+      "rows_without_port": 0,
+      "template_detail": "440 条，缺端口 0 条",
+      "reparse": {
+        "rows": 440,
+        "columns": [
+          "destination_address",
+          "destination_port",
+          "type",
+          "vlan_id"
+        ],
+        "four_columns_ok": true,
+        "rows_without_mac": 0,
+        "rows_without_port": 0,
+        "rows_without_vlan": 0,
+        "gate_pass": true
+      }
+    }
+  ]
+}

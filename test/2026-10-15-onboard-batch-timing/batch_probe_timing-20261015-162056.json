@@ -1,0 +1,3451 @@
+{
+  "measured_at": "2026-10-15T16:20:56",
+  "network": [
+    "192.127.241.1-192.127.241.128",
+    "192.127.241.129-192.127.241.254"
+  ],
+  "frontend_constants": {
+    "BATCH_LIMIT": 128,
+    "BATCH_SECONDS": 45,
+    "BATCH_WORKERS": 4,
+    "BATCH_PER_ADDRESS": 60,
+    "BATCH_CHUNK": 3
+  },
+  "backend": {
+    "SCAN_LIMIT": 128,
+    "BATCH_PROBE_WORKERS": 4,
+    "BATCH_PROBE_BUDGET": 60.0
+  },
+  "profiles": {
+    "snmp_profile_id": 152,
+    "ssh_profile_id": 151,
+    "ssh_attached": true
+  },
+  "batches": [
+    {
+      "started_at": "2026-10-15T15:42:25",
+      "finished_at": "2026-10-15T15:57:42",
+      "addresses": 128,
+      "wall_seconds": 916.96,
+      "workers": 4,
+      "records": [
+        {
+          "address": "192.127.241.1",
+          "seconds": 44.377,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.2",
+          "seconds": 44.253,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.3",
+          "seconds": 44.413,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.4",
+          "seconds": 44.368,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.5",
+          "seconds": 43.558,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.6",
+          "seconds": 43.69,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.7",
+          "seconds": 43.912,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.8",
+          "seconds": 43.904,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.9",
+          "seconds": 43.52,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.10",
+          "seconds": 43.537,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.11",
+          "seconds": 43.583,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.12",
+          "seconds": 0.428,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.12|17#_SBJ_HJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.13",
+          "seconds": 43.529,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.14",
+          "seconds": 43.598,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.15",
+          "seconds": 43.533,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.16",
+          "seconds": 43.629,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.17",
+          "seconds": 43.567,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.18",
+          "seconds": 43.511,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.19",
+          "seconds": 43.488,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.20",
+          "seconds": 43.498,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.21",
+          "seconds": 24.343,
+          "mac_source": "cli",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.22",
+          "seconds": 21.324,
+          "mac_source": "cli",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.23",
+          "seconds": 0.297,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.23|4#2F_SBJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.24",
+          "seconds": 43.579,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.25",
+          "seconds": 16.53,
+          "mac_source": "cli",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.26",
+          "seconds": 0.295,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.26|4#3F_ICN",
+          "error": null
+        },
+        {
+          "address": "192.127.241.27",
+          "seconds": 0.3,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "test",
+          "error": null
+        },
+        {
+          "address": "192.127.241.28",
+          "seconds": 43.529,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.29",
+          "seconds": 43.638,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.30",
+          "seconds": 43.529,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.31",
+          "seconds": 43.763,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.32",
+          "seconds": 0.245,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.32|15-3#_SMT",
+          "error": null
+        },
+        {
+          "address": "192.127.241.33",
+          "seconds": 0.227,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.33|17#HJ_SBJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.34",
+          "seconds": 0.228,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.34|17-1#_ZL",
+          "error": null
+        },
+        {
+          "address": "192.127.241.35",
+          "seconds": 0.281,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.35|17-1#_ZL",
+          "error": null
+        },
+        {
+          "address": "192.127.241.36",
+          "seconds": 0.246,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.36|17-2#_ZL",
+          "error": null
+        },
+        {
+          "address": "192.127.241.37",
+          "seconds": 0.28,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.37|17-2#_ZL",
+          "error": null
+        },
+        {
+          "address": "192.127.241.38",
+          "seconds": 0.239,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.38|15-3#_ZL",
+          "error": null
+        },
+        {
+          "address": "192.127.241.39",
+          "seconds": 0.222,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.39|15-3#_ZL",
+          "error": null
+        },
+        {
+          "address": "192.127.241.40",
+          "seconds": 0.36,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.40|ky4F",
+          "error": null
+        },
+        {
+          "address": "192.127.241.41",
+          "seconds": 0.402,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.41|8#",
+          "error": null
+        },
+        {
+          "address": "192.127.241.42",
+          "seconds": 0.508,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.42|8#_PenQi",
+          "error": null
+        },
+        {
+          "address": "192.127.241.43",
+          "seconds": 0.499,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.43|10#_ReChuLi",
+          "error": null
+        },
+        {
+          "address": "192.127.241.44",
+          "seconds": 0.516,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.44|17-1#_ZL",
+          "error": null
+        },
+        {
+          "address": "192.127.241.45",
+          "seconds": 0.612,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.45|17-1#_CSJ3",
+          "error": null
+        },
+        {
+          "address": "192.127.241.46",
+          "seconds": 0.635,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.46|17-1#_CSJ3",
+          "error": null
+        },
+        {
+          "address": "192.127.241.47",
+          "seconds": 0.59,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.47|17-1#_HYS",
+          "error": null
+        },
+        {
+          "address": "192.127.241.48",
+          "seconds": 43.692,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.49",
+          "seconds": 0.426,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.49|17-2#_ZL",
+          "error": null
+        },
+        {
+          "address": "192.127.241.50",
+          "seconds": 0.388,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.50|17-2#BZJ2",
+          "error": null
+        },
+        {
+          "address": "192.127.241.51",
+          "seconds": 0.754,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.51|17-2#_BZJ3",
+          "error": null
+        },
+        {
+          "address": "192.127.241.52",
+          "seconds": 0.403,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.52|17-2#_BZJ5",
+          "error": null
+        },
+        {
+          "address": "192.127.241.53",
+          "seconds": 0.387,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.53|17-2#_BZJ5",
+          "error": null
+        },
+        {
+          "address": "192.127.241.54",
+          "seconds": 0.383,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.54|17-2#_ZZJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.55",
+          "seconds": 0.488,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.55|17-2#_ZZJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.56",
+          "seconds": 0.386,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.56|17-2#_CSJ1",
+          "error": null
+        },
+        {
+          "address": "192.127.241.57",
+          "seconds": 43.571,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.58",
+          "seconds": 0.431,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.58|17-2#_BZJ1",
+          "error": null
+        },
+        {
+          "address": "192.127.241.59",
+          "seconds": 0.442,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.59|17-2#BZJ1",
+          "error": null
+        },
+        {
+          "address": "192.127.241.60",
+          "seconds": 0.432,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.60|17-2#_BZJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.61",
+          "seconds": 0.431,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.61|17-2#_BZJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.62",
+          "seconds": 0.433,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.62|15-3#_ZL",
+          "error": null
+        },
+        {
+          "address": "192.127.241.63",
+          "seconds": 0.376,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.63|15-3#_DZJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.64",
+          "seconds": 0.381,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.64|15-3#_DZJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.65",
+          "seconds": 0.383,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.65|15-3#_DZJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.66",
+          "seconds": 0.5,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.66|15-3#_DZJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.67",
+          "seconds": 0.359,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.67|4#1F_LT",
+          "error": null
+        },
+        {
+          "address": "192.127.241.68",
+          "seconds": 0.695,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.68|4#1F_GJK",
+          "error": null
+        },
+        {
+          "address": "192.127.241.69",
+          "seconds": 0.672,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.69|4#1F_GZK",
+          "error": null
+        },
+        {
+          "address": "192.127.241.70",
+          "seconds": 0.497,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.70|4#1F_ZJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.71",
+          "seconds": 0.4,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.71|CD",
+          "error": null
+        },
+        {
+          "address": "192.127.241.72",
+          "seconds": 43.589,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.73",
+          "seconds": 0.405,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.73|10-1#2F_SBJ",
+          "error": null
+        },
+        {
+          "address": "192.127.241.74",
+          "seconds": 0.523,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.74|17-1#_TDM",
+          "error": null
+        },
+        {
+          "address": "192.127.241.75",
+          "seconds": 0.401,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.75|JY",
+          "error": null
+        },
+        {
+          "address": "192.127.241.76",
+          "seconds": 43.534,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.77",
+          "seconds": 43.622,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.78",
+          "seconds": 43.604,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.79",
+          "seconds": 43.574,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.80",
+          "seconds": 43.529,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.81",
+          "seconds": 43.574,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.82",
+          "seconds": 43.515,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.83",
+          "seconds": 43.567,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.84",
+          "seconds": 43.541,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.85",
+          "seconds": 43.536,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.86",
+          "seconds": 43.528,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.87",
+          "seconds": 43.52,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.88",
+          "seconds": 43.564,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.89",
+          "seconds": 43.544,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.90",
+          "seconds": 43.579,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.91",
+          "seconds": 43.51,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.92",
+          "seconds": 43.555,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.93",
+          "seconds": 43.532,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.94",
+          "seconds": 43.542,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.95",
+          "seconds": 43.522,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.96",
+          "seconds": 43.487,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.97",
+          "seconds": 43.512,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.98",
+          "seconds": 43.521,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.99",
+          "seconds": 43.572,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.100",
+          "seconds": 43.555,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.101",
+          "seconds": 43.621,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.102",
+          "seconds": 43.531,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.103",
+          "seconds": 43.54,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.104",
+          "seconds": 43.529,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.105",
+          "seconds": 43.539,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.106",
+          "seconds": 43.532,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.107",
+          "seconds": 43.533,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.108",
+          "seconds": 43.548,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.109",
+          "seconds": 43.565,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.110",
+          "seconds": 43.551,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.111",
+          "seconds": 43.493,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.112",
+          "seconds": 43.623,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.113",
+          "seconds": 43.618,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.114",
+          "seconds": 43.588,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.115",
+          "seconds": 43.562,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.116",
+          "seconds": 43.532,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.117",
+          "seconds": 43.54,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.118",
+          "seconds": 43.539,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.119",
+          "seconds": 43.565,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.120",
+          "seconds": 43.527,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.121",
+          "seconds": 43.531,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.122",
+          "seconds": 43.549,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.123",
+          "seconds": 43.528,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.124",
+          "seconds": 43.553,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.125",
+          "seconds": 43.508,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.126",
+          "seconds": 43.608,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.127",
+          "seconds": 43.573,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.128",
+          "seconds": 43.59,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        }
+      ],
+      "tally": {
+        "reachable_snmp": 45,
+        "reachable_cli": 3,
+        "unreachable": 80,
+        "errors": 0
+      },
+      "seconds_dead": {
+        "n": 80,
+        "median": 43.551,
+        "p95": 44.253,
+        "max": 44.413,
+        "sum": 3488.51
+      },
+      "seconds_alive": {
+        "n": 48,
+        "median": 0.405,
+        "p95": 16.53,
+        "max": 24.343,
+        "sum": 80.98
+      },
+      "segments": {
+        "chunk": 3,
+        "segments": 43,
+        "segment_wall": {
+          "n": 43,
+          "median": 43.565,
+          "p95": 43.912,
+          "max": 44.413,
+          "sum": 1375.11
+        },
+        "total_seconds": 1375.112,
+        "detail": [
+          {
+            "index": 1,
+            "addresses": [
+              "192.127.241.1",
+              "192.127.241.2",
+              "192.127.241.3"
+            ],
+            "wall_seconds": 44.413
+          },
+          {
+            "index": 2,
+            "addresses": [
+              "192.127.241.4",
+              "192.127.241.5",
+              "192.127.241.6"
+            ],
+            "wall_seconds": 44.368
+          },
+          {
+            "index": 3,
+            "addresses": [
+              "192.127.241.7",
+              "192.127.241.8",
+              "192.127.241.9"
+            ],
+            "wall_seconds": 43.912
+          },
+          {
+            "index": 4,
+            "addresses": [
+              "192.127.241.10",
+              "192.127.241.11",
+              "192.127.241.12"
+            ],
+            "wall_seconds": 43.583
+          },
+          {
+            "index": 5,
+            "addresses": [
+              "192.127.241.13",
+              "192.127.241.14",
+              "192.127.241.15"
+            ],
+            "wall_seconds": 43.598
+          },
+          {
+            "index": 6,
+            "addresses": [
+              "192.127.241.16",
+              "192.127.241.17",
+              "192.127.241.18"
+            ],
+            "wall_seconds": 43.629
+          },
+          {
+            "index": 7,
+            "addresses": [
+              "192.127.241.19",
+              "192.127.241.20",
+              "192.127.241.21"
+            ],
+            "wall_seconds": 43.498
+          },
+          {
+            "index": 8,
+            "addresses": [
+              "192.127.241.22",
+              "192.127.241.23",
+              "192.127.241.24"
+            ],
+            "wall_seconds": 43.579
+          },
+          {
+            "index": 9,
+            "addresses": [
+              "192.127.241.25",
+              "192.127.241.26",
+              "192.127.241.27"
+            ],
+            "wall_seconds": 16.53
+          },
+          {
+            "index": 10,
+            "addresses": [
+              "192.127.241.28",
+              "192.127.241.29",
+              "192.127.241.30"
+            ],
+            "wall_seconds": 43.638
+          },
+          {
+            "index": 11,
+            "addresses": [
+              "192.127.241.31",
+              "192.127.241.32",
+              "192.127.241.33"
+            ],
+            "wall_seconds": 43.763
+          },
+          {
+            "index": 12,
+            "addresses": [
+              "192.127.241.34",
+              "192.127.241.35",
+              "192.127.241.36"
+            ],
+            "wall_seconds": 0.281
+          },
+          {
+            "index": 13,
+            "addresses": [
+              "192.127.241.37",
+              "192.127.241.38",
+              "192.127.241.39"
+            ],
+            "wall_seconds": 0.28
+          },
+          {
+            "index": 14,
+            "addresses": [
+              "192.127.241.40",
+              "192.127.241.41",
+              "192.127.241.42"
+            ],
+            "wall_seconds": 0.508
+          },
+          {
+            "index": 15,
+            "addresses": [
+              "192.127.241.43",
+              "192.127.241.44",
+              "192.127.241.45"
+            ],
+            "wall_seconds": 0.612
+          },
+          {
+            "index": 16,
+            "addresses": [
+              "192.127.241.46",
+              "192.127.241.47",
+              "192.127.241.48"
+            ],
+            "wall_seconds": 43.692
+          },
+          {
+            "index": 17,
+            "addresses": [
+              "192.127.241.49",
+              "192.127.241.50",
+              "192.127.241.51"
+            ],
+            "wall_seconds": 0.754
+          },
+          {
+            "index": 18,
+            "addresses": [
+              "192.127.241.52",
+              "192.127.241.53",
+              "192.127.241.54"
+            ],
+            "wall_seconds": 0.403
+          },
+          {
+            "index": 19,
+            "addresses": [
+              "192.127.241.55",
+              "192.127.241.56",
+              "192.127.241.57"
+            ],
+            "wall_seconds": 43.571
+          },
+          {
+            "index": 20,
+            "addresses": [
+              "192.127.241.58",
+              "192.127.241.59",
+              "192.127.241.60"
+            ],
+            "wall_seconds": 0.442
+          },
+          {
+            "index": 21,
+            "addresses": [
+              "192.127.241.61",
+              "192.127.241.62",
+              "192.127.241.63"
+            ],
+            "wall_seconds": 0.433
+          },
+          {
+            "index": 22,
+            "addresses": [
+              "192.127.241.64",
+              "192.127.241.65",
+              "192.127.241.66"
+            ],
+            "wall_seconds": 0.5
+          },
+          {
+            "index": 23,
+            "addresses": [
+              "192.127.241.67",
+              "192.127.241.68",
+              "192.127.241.69"
+            ],
+            "wall_seconds": 0.695
+          },
+          {
+            "index": 24,
+            "addresses": [
+              "192.127.241.70",
+              "192.127.241.71",
+              "192.127.241.72"
+            ],
+            "wall_seconds": 43.589
+          },
+          {
+            "index": 25,
+            "addresses": [
+              "192.127.241.73",
+              "192.127.241.74",
+              "192.127.241.75"
+            ],
+            "wall_seconds": 0.523
+          },
+          {
+            "index": 26,
+            "addresses": [
+              "192.127.241.76",
+              "192.127.241.77",
+              "192.127.241.78"
+            ],
+            "wall_seconds": 43.622
+          },
+          {
+            "index": 27,
+            "addresses": [
+              "192.127.241.79",
+              "192.127.241.80",
+              "192.127.241.81"
+            ],
+            "wall_seconds": 43.574
+          },
+          {
+            "index": 28,
+            "addresses": [
+              "192.127.241.82",
+              "192.127.241.83",
+              "192.127.241.84"
+            ],
+            "wall_seconds": 43.567
+          },
+          {
+            "index": 29,
+            "addresses": [
+              "192.127.241.85",
+              "192.127.241.86",
+              "192.127.241.87"
+            ],
+            "wall_seconds": 43.536
+          },
+          {
+            "index": 30,
+            "addresses": [
+              "192.127.241.88",
+              "192.127.241.89",
+              "192.127.241.90"
+            ],
+            "wall_seconds": 43.579
+          },
+          {
+            "index": 31,
+            "addresses": [
+              "192.127.241.91",
+              "192.127.241.92",
+              "192.127.241.93"
+            ],
+            "wall_seconds": 43.555
+          },
+          {
+            "index": 32,
+            "addresses": [
+              "192.127.241.94",
+              "192.127.241.95",
+              "192.127.241.96"
+            ],
+            "wall_seconds": 43.542
+          },
+          {
+            "index": 33,
+            "addresses": [
+              "192.127.241.97",
+              "192.127.241.98",
+              "192.127.241.99"
+            ],
+            "wall_seconds": 43.572
+          },
+          {
+            "index": 34,
+            "addresses": [
+              "192.127.241.100",
+              "192.127.241.101",
+              "192.127.241.102"
+            ],
+            "wall_seconds": 43.621
+          },
+          {
+            "index": 35,
+            "addresses": [
+              "192.127.241.103",
+              "192.127.241.104",
+              "192.127.241.105"
+            ],
+            "wall_seconds": 43.54
+          },
+          {
+            "index": 36,
+            "addresses": [
+              "192.127.241.106",
+              "192.127.241.107",
+              "192.127.241.108"
+            ],
+            "wall_seconds": 43.548
+          },
+          {
+            "index": 37,
+            "addresses": [
+              "192.127.241.109",
+              "192.127.241.110",
+              "192.127.241.111"
+            ],
+            "wall_seconds": 43.565
+          },
+          {
+            "index": 38,
+            "addresses": [
+              "192.127.241.112",
+              "192.127.241.113",
+              "192.127.241.114"
+            ],
+            "wall_seconds": 43.623
+          },
+          {
+            "index": 39,
+            "addresses": [
+              "192.127.241.115",
+              "192.127.241.116",
+              "192.127.241.117"
+            ],
+            "wall_seconds": 43.562
+          },
+          {
+            "index": 40,
+            "addresses": [
+              "192.127.241.118",
+              "192.127.241.119",
+              "192.127.241.120"
+            ],
+            "wall_seconds": 43.565
+          },
+          {
+            "index": 41,
+            "addresses": [
+              "192.127.241.121",
+              "192.127.241.122",
+              "192.127.241.123"
+            ],
+            "wall_seconds": 43.549
+          },
+          {
+            "index": 42,
+            "addresses": [
+              "192.127.241.124",
+              "192.127.241.125",
+              "192.127.241.126"
+            ],
+            "wall_seconds": 43.608
+          },
+          {
+            "index": 43,
+            "addresses": [
+              "192.127.241.127",
+              "192.127.241.128"
+            ],
+            "wall_seconds": 43.59
+          }
+        ]
+      }
+    },
+    {
+      "started_at": "2026-10-15T15:57:42",
+      "finished_at": "2026-10-15T16:20:56",
+      "addresses": 126,
+      "wall_seconds": 1393.88,
+      "workers": 4,
+      "records": [
+        {
+          "address": "192.127.241.129",
+          "seconds": 44.035,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.130",
+          "seconds": 43.864,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.131",
+          "seconds": 44.154,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.132",
+          "seconds": 44.128,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.133",
+          "seconds": 43.639,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.134",
+          "seconds": 43.54,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.135",
+          "seconds": 43.79,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.136",
+          "seconds": 43.738,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.137",
+          "seconds": 43.522,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.138",
+          "seconds": 43.517,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.139",
+          "seconds": 43.751,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.140",
+          "seconds": 43.754,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.141",
+          "seconds": 43.571,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.142",
+          "seconds": 43.553,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.143",
+          "seconds": 43.775,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.144",
+          "seconds": 43.772,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.145",
+          "seconds": 43.589,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.146",
+          "seconds": 43.634,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.147",
+          "seconds": 43.634,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.148",
+          "seconds": 43.731,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.149",
+          "seconds": 43.541,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.150",
+          "seconds": 43.541,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.151",
+          "seconds": 43.543,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.152",
+          "seconds": 43.526,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.153",
+          "seconds": 43.567,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.154",
+          "seconds": 43.551,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.155",
+          "seconds": 43.563,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.156",
+          "seconds": 43.549,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.157",
+          "seconds": 43.55,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.158",
+          "seconds": 43.565,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.159",
+          "seconds": 43.537,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.160",
+          "seconds": 43.645,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.161",
+          "seconds": 43.542,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.162",
+          "seconds": 43.541,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.163",
+          "seconds": 43.537,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.164",
+          "seconds": 43.553,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.165",
+          "seconds": 43.568,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.166",
+          "seconds": 43.619,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.167",
+          "seconds": 43.547,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.168",
+          "seconds": 43.546,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.169",
+          "seconds": 43.556,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.170",
+          "seconds": 43.568,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.171",
+          "seconds": 43.564,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.172",
+          "seconds": 43.552,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.173",
+          "seconds": 43.543,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.174",
+          "seconds": 43.545,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.175",
+          "seconds": 43.545,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.176",
+          "seconds": 43.526,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.177",
+          "seconds": 43.608,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.178",
+          "seconds": 43.529,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.179",
+          "seconds": 43.586,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.180",
+          "seconds": 43.511,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.181",
+          "seconds": 43.519,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.182",
+          "seconds": 43.694,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.183",
+          "seconds": 43.496,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.184",
+          "seconds": 43.51,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.185",
+          "seconds": 43.485,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.186",
+          "seconds": 43.514,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.187",
+          "seconds": 43.509,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.188",
+          "seconds": 43.495,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.189",
+          "seconds": 43.587,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.190",
+          "seconds": 43.554,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.191",
+          "seconds": 43.524,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.192",
+          "seconds": 43.539,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.193",
+          "seconds": 43.493,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.194",
+          "seconds": 43.541,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.195",
+          "seconds": 43.558,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.196",
+          "seconds": 43.5,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.197",
+          "seconds": 43.515,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.198",
+          "seconds": 43.527,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.199",
+          "seconds": 43.515,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.200",
+          "seconds": 43.543,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.201",
+          "seconds": 43.57,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.202",
+          "seconds": 43.51,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.203",
+          "seconds": 43.539,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.204",
+          "seconds": 43.618,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.205",
+          "seconds": 43.555,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.206",
+          "seconds": 43.538,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.207",
+          "seconds": 43.523,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.208",
+          "seconds": 43.522,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.209",
+          "seconds": 43.57,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.210",
+          "seconds": 43.557,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.211",
+          "seconds": 43.632,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.212",
+          "seconds": 43.584,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.213",
+          "seconds": 43.515,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.214",
+          "seconds": 43.53,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.215",
+          "seconds": 43.532,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.216",
+          "seconds": 43.518,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.217",
+          "seconds": 43.506,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.218",
+          "seconds": 43.505,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.219",
+          "seconds": 43.492,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.220",
+          "seconds": 43.508,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.221",
+          "seconds": 43.547,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.222",
+          "seconds": 43.655,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.223",
+          "seconds": 43.514,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.224",
+          "seconds": 43.516,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.225",
+          "seconds": 43.499,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.226",
+          "seconds": 43.5,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.227",
+          "seconds": 43.499,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.228",
+          "seconds": 43.498,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.229",
+          "seconds": 43.564,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.230",
+          "seconds": 43.531,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.231",
+          "seconds": 43.53,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.232",
+          "seconds": 43.528,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.233",
+          "seconds": 43.632,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.234",
+          "seconds": 43.542,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.235",
+          "seconds": 43.547,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.236",
+          "seconds": 43.532,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.237",
+          "seconds": 43.511,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.238",
+          "seconds": 43.526,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.239",
+          "seconds": 43.525,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.240",
+          "seconds": 43.525,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.241",
+          "seconds": 43.526,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.242",
+          "seconds": 43.526,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.243",
+          "seconds": 43.509,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.244",
+          "seconds": 43.526,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.245",
+          "seconds": 43.602,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.246",
+          "seconds": 43.603,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.247",
+          "seconds": 43.585,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.248",
+          "seconds": 43.631,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.249",
+          "seconds": 43.492,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.250",
+          "seconds": 43.477,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.251",
+          "seconds": 43.512,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.252",
+          "seconds": 43.482,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.253",
+          "seconds": 43.524,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.254",
+          "seconds": 0.213,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.254|10-1#HJ",
+          "error": null
+        }
+      ],
+      "tally": {
+        "reachable_snmp": 1,
+        "reachable_cli": 0,
+        "unreachable": 125,
+        "errors": 0
+      },
+      "seconds_dead": {
+        "n": 125,
+        "median": 43.541,
+        "p95": 43.772,
+        "max": 44.154,
+        "sum": 5446.61
+      },
+      "seconds_alive": {
+        "n": 1,
+        "median": 0.213,
+        "p95": 0.213,
+        "max": 0.213,
+        "sum": 0.21
+      },
+      "segments": {
+        "chunk": 3,
+        "segments": 42,
+        "segment_wall": {
+          "n": 42,
+          "median": 43.568,
+          "p95": 43.79,
+          "max": 44.154,
+          "sum": 1832.03
+        },
+        "total_seconds": 1832.034,
+        "detail": [
+          {
+            "index": 1,
+            "addresses": [
+              "192.127.241.129",
+              "192.127.241.130",
+              "192.127.241.131"
+            ],
+            "wall_seconds": 44.154
+          },
+          {
+            "index": 2,
+            "addresses": [
+              "192.127.241.132",
+              "192.127.241.133",
+              "192.127.241.134"
+            ],
+            "wall_seconds": 44.128
+          },
+          {
+            "index": 3,
+            "addresses": [
+              "192.127.241.135",
+              "192.127.241.136",
+              "192.127.241.137"
+            ],
+            "wall_seconds": 43.79
+          },
+          {
+            "index": 4,
+            "addresses": [
+              "192.127.241.138",
+              "192.127.241.139",
+              "192.127.241.140"
+            ],
+            "wall_seconds": 43.754
+          },
+          {
+            "index": 5,
+            "addresses": [
+              "192.127.241.141",
+              "192.127.241.142",
+              "192.127.241.143"
+            ],
+            "wall_seconds": 43.775
+          },
+          {
+            "index": 6,
+            "addresses": [
+              "192.127.241.144",
+              "192.127.241.145",
+              "192.127.241.146"
+            ],
+            "wall_seconds": 43.772
+          },
+          {
+            "index": 7,
+            "addresses": [
+              "192.127.241.147",
+              "192.127.241.148",
+              "192.127.241.149"
+            ],
+            "wall_seconds": 43.731
+          },
+          {
+            "index": 8,
+            "addresses": [
+              "192.127.241.150",
+              "192.127.241.151",
+              "192.127.241.152"
+            ],
+            "wall_seconds": 43.543
+          },
+          {
+            "index": 9,
+            "addresses": [
+              "192.127.241.153",
+              "192.127.241.154",
+              "192.127.241.155"
+            ],
+            "wall_seconds": 43.567
+          },
+          {
+            "index": 10,
+            "addresses": [
+              "192.127.241.156",
+              "192.127.241.157",
+              "192.127.241.158"
+            ],
+            "wall_seconds": 43.565
+          },
+          {
+            "index": 11,
+            "addresses": [
+              "192.127.241.159",
+              "192.127.241.160",
+              "192.127.241.161"
+            ],
+            "wall_seconds": 43.645
+          },
+          {
+            "index": 12,
+            "addresses": [
+              "192.127.241.162",
+              "192.127.241.163",
+              "192.127.241.164"
+            ],
+            "wall_seconds": 43.553
+          },
+          {
+            "index": 13,
+            "addresses": [
+              "192.127.241.165",
+              "192.127.241.166",
+              "192.127.241.167"
+            ],
+            "wall_seconds": 43.619
+          },
+          {
+            "index": 14,
+            "addresses": [
+              "192.127.241.168",
+              "192.127.241.169",
+              "192.127.241.170"
+            ],
+            "wall_seconds": 43.568
+          },
+          {
+            "index": 15,
+            "addresses": [
+              "192.127.241.171",
+              "192.127.241.172",
+              "192.127.241.173"
+            ],
+            "wall_seconds": 43.564
+          },
+          {
+            "index": 16,
+            "addresses": [
+              "192.127.241.174",
+              "192.127.241.175",
+              "192.127.241.176"
+            ],
+            "wall_seconds": 43.545
+          },
+          {
+            "index": 17,
+            "addresses": [
+              "192.127.241.177",
+              "192.127.241.178",
+              "192.127.241.179"
+            ],
+            "wall_seconds": 43.608
+          },
+          {
+            "index": 18,
+            "addresses": [
+              "192.127.241.180",
+              "192.127.241.181",
+              "192.127.241.182"
+            ],
+            "wall_seconds": 43.694
+          },
+          {
+            "index": 19,
+            "addresses": [
+              "192.127.241.183",
+              "192.127.241.184",
+              "192.127.241.185"
+            ],
+            "wall_seconds": 43.51
+          },
+          {
+            "index": 20,
+            "addresses": [
+              "192.127.241.186",
+              "192.127.241.187",
+              "192.127.241.188"
+            ],
+            "wall_seconds": 43.514
+          },
+          {
+            "index": 21,
+            "addresses": [
+              "192.127.241.189",
+              "192.127.241.190",
+              "192.127.241.191"
+            ],
+            "wall_seconds": 43.587
+          },
+          {
+            "index": 22,
+            "addresses": [
+              "192.127.241.192",
+              "192.127.241.193",
+              "192.127.241.194"
+            ],
+            "wall_seconds": 43.541
+          },
+          {
+            "index": 23,
+            "addresses": [
+              "192.127.241.195",
+              "192.127.241.196",
+              "192.127.241.197"
+            ],
+            "wall_seconds": 43.558
+          },
+          {
+            "index": 24,
+            "addresses": [
+              "192.127.241.198",
+              "192.127.241.199",
+              "192.127.241.200"
+            ],
+            "wall_seconds": 43.543
+          },
+          {
+            "index": 25,
+            "addresses": [
+              "192.127.241.201",
+              "192.127.241.202",
+              "192.127.241.203"
+            ],
+            "wall_seconds": 43.57
+          },
+          {
+            "index": 26,
+            "addresses": [
+              "192.127.241.204",
+              "192.127.241.205",
+              "192.127.241.206"
+            ],
+            "wall_seconds": 43.618
+          },
+          {
+            "index": 27,
+            "addresses": [
+              "192.127.241.207",
+              "192.127.241.208",
+              "192.127.241.209"
+            ],
+            "wall_seconds": 43.57
+          },
+          {
+            "index": 28,
+            "addresses": [
+              "192.127.241.210",
+              "192.127.241.211",
+              "192.127.241.212"
+            ],
+            "wall_seconds": 43.632
+          },
+          {
+            "index": 29,
+            "addresses": [
+              "192.127.241.213",
+              "192.127.241.214",
+              "192.127.241.215"
+            ],
+            "wall_seconds": 43.532
+          },
+          {
+            "index": 30,
+            "addresses": [
+              "192.127.241.216",
+              "192.127.241.217",
+              "192.127.241.218"
+            ],
+            "wall_seconds": 43.518
+          },
+          {
+            "index": 31,
+            "addresses": [
+              "192.127.241.219",
+              "192.127.241.220",
+              "192.127.241.221"
+            ],
+            "wall_seconds": 43.547
+          },
+          {
+            "index": 32,
+            "addresses": [
+              "192.127.241.222",
+              "192.127.241.223",
+              "192.127.241.224"
+            ],
+            "wall_seconds": 43.655
+          },
+          {
+            "index": 33,
+            "addresses": [
+              "192.127.241.225",
+              "192.127.241.226",
+              "192.127.241.227"
+            ],
+            "wall_seconds": 43.5
+          },
+          {
+            "index": 34,
+            "addresses": [
+              "192.127.241.228",
+              "192.127.241.229",
+              "192.127.241.230"
+            ],
+            "wall_seconds": 43.564
+          },
+          {
+            "index": 35,
+            "addresses": [
+              "192.127.241.231",
+              "192.127.241.232",
+              "192.127.241.233"
+            ],
+            "wall_seconds": 43.632
+          },
+          {
+            "index": 36,
+            "addresses": [
+              "192.127.241.234",
+              "192.127.241.235",
+              "192.127.241.236"
+            ],
+            "wall_seconds": 43.547
+          },
+          {
+            "index": 37,
+            "addresses": [
+              "192.127.241.237",
+              "192.127.241.238",
+              "192.127.241.239"
+            ],
+            "wall_seconds": 43.526
+          },
+          {
+            "index": 38,
+            "addresses": [
+              "192.127.241.240",
+              "192.127.241.241",
+              "192.127.241.242"
+            ],
+            "wall_seconds": 43.526
+          },
+          {
+            "index": 39,
+            "addresses": [
+              "192.127.241.243",
+              "192.127.241.244",
+              "192.127.241.245"
+            ],
+            "wall_seconds": 43.602
+          },
+          {
+            "index": 40,
+            "addresses": [
+              "192.127.241.246",
+              "192.127.241.247",
+              "192.127.241.248"
+            ],
+            "wall_seconds": 43.631
+          },
+          {
+            "index": 41,
+            "addresses": [
+              "192.127.241.249",
+              "192.127.241.250",
+              "192.127.241.251"
+            ],
+            "wall_seconds": 43.512
+          },
+          {
+            "index": 42,
+            "addresses": [
+              "192.127.241.252",
+              "192.127.241.253",
+              "192.127.241.254"
+            ],
+            "wall_seconds": 43.524
+          }
+        ]
+      }
+    }
+  ],
+  "totals": {
+    "addresses": 254,
+    "wall_seconds_sum": 2310.84,
+    "seconds_all": {
+      "n": 254,
+      "median": 43.532,
+      "p95": 43.772,
+      "max": 44.413,
+      "sum": 9016.32
+    },
+    "max_address_seconds": 44.413,
+    "max_within_budget_60s": true,
+    "segment_simulated": {
+      "chunk": 3,
+      "segments": 85,
+      "segment_wall": {
+        "n": 85,
+        "median": 43.568,
+        "p95": 43.912,
+        "max": 44.413,
+        "sum": 3207.13
+      },
+      "total_seconds": 3207.127,
+      "detail": [
+        {
+          "index": 1,
+          "addresses": [
+            "192.127.241.1",
+            "192.127.241.2",
+            "192.127.241.3"
+          ],
+          "wall_seconds": 44.413
+        },
+        {
+          "index": 2,
+          "addresses": [
+            "192.127.241.4",
+            "192.127.241.5",
+            "192.127.241.6"
+          ],
+          "wall_seconds": 44.368
+        },
+        {
+          "index": 3,
+          "addresses": [
+            "192.127.241.7",
+            "192.127.241.8",
+            "192.127.241.9"
+          ],
+          "wall_seconds": 43.912
+        },
+        {
+          "index": 4,
+          "addresses": [
+            "192.127.241.10",
+            "192.127.241.11",
+            "192.127.241.12"
+          ],
+          "wall_seconds": 43.583
+        },
+        {
+          "index": 5,
+          "addresses": [
+            "192.127.241.13",
+            "192.127.241.14",
+            "192.127.241.15"
+          ],
+          "wall_seconds": 43.598
+        },
+        {
+          "index": 6,
+          "addresses": [
+            "192.127.241.16",
+            "192.127.241.17",
+            "192.127.241.18"
+          ],
+          "wall_seconds": 43.629
+        },
+        {
+          "index": 7,
+          "addresses": [
+            "192.127.241.19",
+            "192.127.241.20",
+            "192.127.241.21"
+          ],
+          "wall_seconds": 43.498
+        },
+        {
+          "index": 8,
+          "addresses": [
+            "192.127.241.22",
+            "192.127.241.23",
+            "192.127.241.24"
+          ],
+          "wall_seconds": 43.579
+        },
+        {
+          "index": 9,
+          "addresses": [
+            "192.127.241.25",
+            "192.127.241.26",
+            "192.127.241.27"
+          ],
+          "wall_seconds": 16.53
+        },
+        {
+          "index": 10,
+          "addresses": [
+            "192.127.241.28",
+            "192.127.241.29",
+            "192.127.241.30"
+          ],
+          "wall_seconds": 43.638
+        },
+        {
+          "index": 11,
+          "addresses": [
+            "192.127.241.31",
+            "192.127.241.32",
+            "192.127.241.33"
+          ],
+          "wall_seconds": 43.763
+        },
+        {
+          "index": 12,
+          "addresses": [
+            "192.127.241.34",
+            "192.127.241.35",
+            "192.127.241.36"
+          ],
+          "wall_seconds": 0.281
+        },
+        {
+          "index": 13,
+          "addresses": [
+            "192.127.241.37",
+            "192.127.241.38",
+            "192.127.241.39"
+          ],
+          "wall_seconds": 0.28
+        },
+        {
+          "index": 14,
+          "addresses": [
+            "192.127.241.40",
+            "192.127.241.41",
+            "192.127.241.42"
+          ],
+          "wall_seconds": 0.508
+        },
+        {
+          "index": 15,
+          "addresses": [
+            "192.127.241.43",
+            "192.127.241.44",
+            "192.127.241.45"
+          ],
+          "wall_seconds": 0.612
+        },
+        {
+          "index": 16,
+          "addresses": [
+            "192.127.241.46",
+            "192.127.241.47",
+            "192.127.241.48"
+          ],
+          "wall_seconds": 43.692
+        },
+        {
+          "index": 17,
+          "addresses": [
+            "192.127.241.49",
+            "192.127.241.50",
+            "192.127.241.51"
+          ],
+          "wall_seconds": 0.754
+        },
+        {
+          "index": 18,
+          "addresses": [
+            "192.127.241.52",
+            "192.127.241.53",
+            "192.127.241.54"
+          ],
+          "wall_seconds": 0.403
+        },
+        {
+          "index": 19,
+          "addresses": [
+            "192.127.241.55",
+            "192.127.241.56",
+            "192.127.241.57"
+          ],
+          "wall_seconds": 43.571
+        },
+        {
+          "index": 20,
+          "addresses": [
+            "192.127.241.58",
+            "192.127.241.59",
+            "192.127.241.60"
+          ],
+          "wall_seconds": 0.442
+        },
+        {
+          "index": 21,
+          "addresses": [
+            "192.127.241.61",
+            "192.127.241.62",
+            "192.127.241.63"
+          ],
+          "wall_seconds": 0.433
+        },
+        {
+          "index": 22,
+          "addresses": [
+            "192.127.241.64",
+            "192.127.241.65",
+            "192.127.241.66"
+          ],
+          "wall_seconds": 0.5
+        },
+        {
+          "index": 23,
+          "addresses": [
+            "192.127.241.67",
+            "192.127.241.68",
+            "192.127.241.69"
+          ],
+          "wall_seconds": 0.695
+        },
+        {
+          "index": 24,
+          "addresses": [
+            "192.127.241.70",
+            "192.127.241.71",
+            "192.127.241.72"
+          ],
+          "wall_seconds": 43.589
+        },
+        {
+          "index": 25,
+          "addresses": [
+            "192.127.241.73",
+            "192.127.241.74",
+            "192.127.241.75"
+          ],
+          "wall_seconds": 0.523
+        },
+        {
+          "index": 26,
+          "addresses": [
+            "192.127.241.76",
+            "192.127.241.77",
+            "192.127.241.78"
+          ],
+          "wall_seconds": 43.622
+        },
+        {
+          "index": 27,
+          "addresses": [
+            "192.127.241.79",
+            "192.127.241.80",
+            "192.127.241.81"
+          ],
+          "wall_seconds": 43.574
+        },
+        {
+          "index": 28,
+          "addresses": [
+            "192.127.241.82",
+            "192.127.241.83",
+            "192.127.241.84"
+          ],
+          "wall_seconds": 43.567
+        },
+        {
+          "index": 29,
+          "addresses": [
+            "192.127.241.85",
+            "192.127.241.86",
+            "192.127.241.87"
+          ],
+          "wall_seconds": 43.536
+        },
+        {
+          "index": 30,
+          "addresses": [
+            "192.127.241.88",
+            "192.127.241.89",
+            "192.127.241.90"
+          ],
+          "wall_seconds": 43.579
+        },
+        {
+          "index": 31,
+          "addresses": [
+            "192.127.241.91",
+            "192.127.241.92",
+            "192.127.241.93"
+          ],
+          "wall_seconds": 43.555
+        },
+        {
+          "index": 32,
+          "addresses": [
+            "192.127.241.94",
+            "192.127.241.95",
+            "192.127.241.96"
+          ],
+          "wall_seconds": 43.542
+        },
+        {
+          "index": 33,
+          "addresses": [
+            "192.127.241.97",
+            "192.127.241.98",
+            "192.127.241.99"
+          ],
+          "wall_seconds": 43.572
+        },
+        {
+          "index": 34,
+          "addresses": [
+            "192.127.241.100",
+            "192.127.241.101",
+            "192.127.241.102"
+          ],
+          "wall_seconds": 43.621
+        },
+        {
+          "index": 35,
+          "addresses": [
+            "192.127.241.103",
+            "192.127.241.104",
+            "192.127.241.105"
+          ],
+          "wall_seconds": 43.54
+        },
+        {
+          "index": 36,
+          "addresses": [
+            "192.127.241.106",
+            "192.127.241.107",
+            "192.127.241.108"
+          ],
+          "wall_seconds": 43.548
+        },
+        {
+          "index": 37,
+          "addresses": [
+            "192.127.241.109",
+            "192.127.241.110",
+            "192.127.241.111"
+          ],
+          "wall_seconds": 43.565
+        },
+        {
+          "index": 38,
+          "addresses": [
+            "192.127.241.112",
+            "192.127.241.113",
+            "192.127.241.114"
+          ],
+          "wall_seconds": 43.623
+        },
+        {
+          "index": 39,
+          "addresses": [
+            "192.127.241.115",
+            "192.127.241.116",
+            "192.127.241.117"
+          ],
+          "wall_seconds": 43.562
+        },
+        {
+          "index": 40,
+          "addresses": [
+            "192.127.241.118",
+            "192.127.241.119",
+            "192.127.241.120"
+          ],
+          "wall_seconds": 43.565
+        },
+        {
+          "index": 41,
+          "addresses": [
+            "192.127.241.121",
+            "192.127.241.122",
+            "192.127.241.123"
+          ],
+          "wall_seconds": 43.549
+        },
+        {
+          "index": 42,
+          "addresses": [
+            "192.127.241.124",
+            "192.127.241.125",
+            "192.127.241.126"
+          ],
+          "wall_seconds": 43.608
+        },
+        {
+          "index": 43,
+          "addresses": [
+            "192.127.241.127",
+            "192.127.241.128",
+            "192.127.241.129"
+          ],
+          "wall_seconds": 44.035
+        },
+        {
+          "index": 44,
+          "addresses": [
+            "192.127.241.130",
+            "192.127.241.131",
+            "192.127.241.132"
+          ],
+          "wall_seconds": 44.154
+        },
+        {
+          "index": 45,
+          "addresses": [
+            "192.127.241.133",
+            "192.127.241.134",
+            "192.127.241.135"
+          ],
+          "wall_seconds": 43.79
+        },
+        {
+          "index": 46,
+          "addresses": [
+            "192.127.241.136",
+            "192.127.241.137",
+            "192.127.241.138"
+          ],
+          "wall_seconds": 43.738
+        },
+        {
+          "index": 47,
+          "addresses": [
+            "192.127.241.139",
+            "192.127.241.140",
+            "192.127.241.141"
+          ],
+          "wall_seconds": 43.754
+        },
+        {
+          "index": 48,
+          "addresses": [
+            "192.127.241.142",
+            "192.127.241.143",
+            "192.127.241.144"
+          ],
+          "wall_seconds": 43.775
+        },
+        {
+          "index": 49,
+          "addresses": [
+            "192.127.241.145",
+            "192.127.241.146",
+            "192.127.241.147"
+          ],
+          "wall_seconds": 43.634
+        },
+        {
+          "index": 50,
+          "addresses": [
+            "192.127.241.148",
+            "192.127.241.149",
+            "192.127.241.150"
+          ],
+          "wall_seconds": 43.731
+        },
+        {
+          "index": 51,
+          "addresses": [
+            "192.127.241.151",
+            "192.127.241.152",
+            "192.127.241.153"
+          ],
+          "wall_seconds": 43.567
+        },
+        {
+          "index": 52,
+          "addresses": [
+            "192.127.241.154",
+            "192.127.241.155",
+            "192.127.241.156"
+          ],
+          "wall_seconds": 43.563
+        },
+        {
+          "index": 53,
+          "addresses": [
+            "192.127.241.157",
+            "192.127.241.158",
+            "192.127.241.159"
+          ],
+          "wall_seconds": 43.565
+        },
+        {
+          "index": 54,
+          "addresses": [
+            "192.127.241.160",
+            "192.127.241.161",
+            "192.127.241.162"
+          ],
+          "wall_seconds": 43.645
+        },
+        {
+          "index": 55,
+          "addresses": [
+            "192.127.241.163",
+            "192.127.241.164",
+            "192.127.241.165"
+          ],
+          "wall_seconds": 43.568
+        },
+        {
+          "index": 56,
+          "addresses": [
+            "192.127.241.166",
+            "192.127.241.167",
+            "192.127.241.168"
+          ],
+          "wall_seconds": 43.619
+        },
+        {
+          "index": 57,
+          "addresses": [
+            "192.127.241.169",
+            "192.127.241.170",
+            "192.127.241.171"
+          ],
+          "wall_seconds": 43.568
+        },
+        {
+          "index": 58,
+          "addresses": [
+            "192.127.241.172",
+            "192.127.241.173",
+            "192.127.241.174"
+          ],
+          "wall_seconds": 43.552
+        },
+        {
+          "index": 59,
+          "addresses": [
+            "192.127.241.175",
+            "192.127.241.176",
+            "192.127.241.177"
+          ],
+          "wall_seconds": 43.608
+        },
+        {
+          "index": 60,
+          "addresses": [
+            "192.127.241.178",
+            "192.127.241.179",
+            "192.127.241.180"
+          ],
+          "wall_seconds": 43.586
+        },
+        {
+          "index": 61,
+          "addresses": [
+            "192.127.241.181",
+            "192.127.241.182",
+            "192.127.241.183"
+          ],
+          "wall_seconds": 43.694
+        },
+        {
+          "index": 62,
+          "addresses": [
+            "192.127.241.184",
+            "192.127.241.185",
+            "192.127.241.186"
+          ],
+          "wall_seconds": 43.514
+        },
+        {
+          "index": 63,
+          "addresses": [
+            "192.127.241.187",
+            "192.127.241.188",
+            "192.127.241.189"
+          ],
+          "wall_seconds": 43.587
+        },
+        {
+          "index": 64,
+          "addresses": [
+            "192.127.241.190",
+            "192.127.241.191",
+            "192.127.241.192"
+          ],
+          "wall_seconds": 43.554
+        },
+        {
+          "index": 65,
+          "addresses": [
+            "192.127.241.193",
+            "192.127.241.194",
+            "192.127.241.195"
+          ],
+          "wall_seconds": 43.558
+        },
+        {
+          "index": 66,
+          "addresses": [
+            "192.127.241.196",
+            "192.127.241.197",
+            "192.127.241.198"
+          ],
+          "wall_seconds": 43.527
+        },
+        {
+          "index": 67,
+          "addresses": [
+            "192.127.241.199",
+            "192.127.241.200",
+            "192.127.241.201"
+          ],
+          "wall_seconds": 43.57
+        },
+        {
+          "index": 68,
+          "addresses": [
+            "192.127.241.202",
+            "192.127.241.203",
+            "192.127.241.204"
+          ],
+          "wall_seconds": 43.618
+        },
+        {
+          "index": 69,
+          "addresses": [
+            "192.127.241.205",
+            "192.127.241.206",
+            "192.127.241.207"
+          ],
+          "wall_seconds": 43.555
+        },
+        {
+          "index": 70,
+          "addresses": [
+            "192.127.241.208",
+            "192.127.241.209",
+            "192.127.241.210"
+          ],
+          "wall_seconds": 43.57
+        },
+        {
+          "index": 71,
+          "addresses": [
+            "192.127.241.211",
+            "192.127.241.212",
+            "192.127.241.213"
+          ],
+          "wall_seconds": 43.632
+        },
+        {
+          "index": 72,
+          "addresses": [
+            "192.127.241.214",
+            "192.127.241.215",
+            "192.127.241.216"
+          ],
+          "wall_seconds": 43.532
+        },
+        {
+          "index": 73,
+          "addresses": [
+            "192.127.241.217",
+            "192.127.241.218",
+            "192.127.241.219"
+          ],
+          "wall_seconds": 43.506
+        },
+        {
+          "index": 74,
+          "addresses": [
+            "192.127.241.220",
+            "192.127.241.221",
+            "192.127.241.222"
+          ],
+          "wall_seconds": 43.655
+        },
+        {
+          "index": 75,
+          "addresses": [
+            "192.127.241.223",
+            "192.127.241.224",
+            "192.127.241.225"
+          ],
+          "wall_seconds": 43.516
+        },
+        {
+          "index": 76,
+          "addresses": [
+            "192.127.241.226",
+            "192.127.241.227",
+            "192.127.241.228"
+          ],
+          "wall_seconds": 43.5
+        },
+        {
+          "index": 77,
+          "addresses": [
+            "192.127.241.229",
+            "192.127.241.230",
+            "192.127.241.231"
+          ],
+          "wall_seconds": 43.564
+        },
+        {
+          "index": 78,
+          "addresses": [
+            "192.127.241.232",
+            "192.127.241.233",
+            "192.127.241.234"
+          ],
+          "wall_seconds": 43.632
+        },
+        {
+          "index": 79,
+          "addresses": [
+            "192.127.241.235",
+            "192.127.241.236",
+            "192.127.241.237"
+          ],
+          "wall_seconds": 43.547
+        },
+        {
+          "index": 80,
+          "addresses": [
+            "192.127.241.238",
+            "192.127.241.239",
+            "192.127.241.240"
+          ],
+          "wall_seconds": 43.526
+        },
+        {
+          "index": 81,
+          "addresses": [
+            "192.127.241.241",
+            "192.127.241.242",
+            "192.127.241.243"
+          ],
+          "wall_seconds": 43.526
+        },
+        {
+          "index": 82,
+          "addresses": [
+            "192.127.241.244",
+            "192.127.241.245",
+            "192.127.241.246"
+          ],
+          "wall_seconds": 43.603
+        },
+        {
+          "index": 83,
+          "addresses": [
+            "192.127.241.247",
+            "192.127.241.248",
+            "192.127.241.249"
+          ],
+          "wall_seconds": 43.631
+        },
+        {
+          "index": 84,
+          "addresses": [
+            "192.127.241.250",
+            "192.127.241.251",
+            "192.127.241.252"
+          ],
+          "wall_seconds": 43.512
+        },
+        {
+          "index": 85,
+          "addresses": [
+            "192.127.241.253",
+            "192.127.241.254"
+          ],
+          "wall_seconds": 43.524
+        }
+      ]
+    },
+    "every_segment_within_BATCH_SECONDS": true
+  },
+  "notes": [
+    "与 services.batch_register_switches 的唯一差异：不调 _batch_result（不写库）。",
+    "整批实测墙钟（4 个工人贯穿全批）比前端口径快；前端口径看 segment_simulated。",
+    "真路径会先把已登记地址挑出去（不浪费一次探测）；本测量按全新网段全测。"
+  ]
+}

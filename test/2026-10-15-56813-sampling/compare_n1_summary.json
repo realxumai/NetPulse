@@ -1,0 +1,21 @@
+{
+  "raw_valid_devices": 76,
+  "raw_n1_devices": 54,
+  "judged": 76,
+  "skipped": {},
+  "A": {
+    "devices_pass": 76,
+    "common": 19346,
+    "aligned": 19346,
+    "value_mismatch": 0,
+    "unaligned": 0
+  },
+  "B": {
+    "devices_pass": 76,
+    "common": 2423,
+    "equal": 2423,
+    "value_mismatch": 0,
+    "only_private": 36,
+    "only_bridge": 0
+  }
+}

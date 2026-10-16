@@ -1,0 +1,179 @@
+{
+  "measured_at": "2026-10-15T15:41:45",
+  "network": [
+    "192.127.241.249-192.127.241.254"
+  ],
+  "frontend_constants": {
+    "BATCH_LIMIT": 128,
+    "BATCH_SECONDS": 45,
+    "BATCH_WORKERS": 4,
+    "BATCH_PER_ADDRESS": 60,
+    "BATCH_CHUNK": 3
+  },
+  "backend": {
+    "SCAN_LIMIT": 128,
+    "BATCH_PROBE_WORKERS": 4,
+    "BATCH_PROBE_BUDGET": 60.0
+  },
+  "profiles": {
+    "snmp_profile_id": 152,
+    "ssh_profile_id": 151,
+    "ssh_attached": false
+  },
+  "batches": [
+    {
+      "started_at": "2026-10-15T15:40:59",
+      "finished_at": "2026-10-15T15:41:45",
+      "addresses": 6,
+      "wall_seconds": 46.2,
+      "workers": 4,
+      "records": [
+        {
+          "address": "192.127.241.249",
+          "seconds": 23.587,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.250",
+          "seconds": 23.587,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.251",
+          "seconds": 23.586,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.252",
+          "seconds": 23.562,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.253",
+          "seconds": 22.64,
+          "mac_source": "unknown",
+          "sys_name": null,
+          "error": null
+        },
+        {
+          "address": "192.127.241.254",
+          "seconds": 0.284,
+          "mac_source": "snmp_l2mam",
+          "sys_name": "241.254|10-1#HJ",
+          "error": null
+        }
+      ],
+      "tally": {
+        "reachable_snmp": 1,
+        "reachable_cli": 0,
+        "unreachable": 5,
+        "errors": 0
+      },
+      "seconds_dead": {
+        "n": 5,
+        "median": 23.586,
+        "p95": 23.587,
+        "max": 23.587,
+        "sum": 116.96
+      },
+      "seconds_alive": {
+        "n": 1,
+        "median": 0.284,
+        "p95": 0.284,
+        "max": 0.284,
+        "sum": 0.28
+      },
+      "segments": {
+        "chunk": 3,
+        "segments": 2,
+        "segment_wall": {
+          "n": 2,
+          "median": 23.587,
+          "p95": 23.587,
+          "max": 23.587,
+          "sum": 47.15
+        },
+        "total_seconds": 47.149,
+        "detail": [
+          {
+            "index": 1,
+            "addresses": [
+              "192.127.241.249",
+              "192.127.241.250",
+              "192.127.241.251"
+            ],
+            "wall_seconds": 23.587
+          },
+          {
+            "index": 2,
+            "addresses": [
+              "192.127.241.252",
+              "192.127.241.253",
+              "192.127.241.254"
+            ],
+            "wall_seconds": 23.562
+          }
+        ]
+      }
+    }
+  ],
+  "totals": {
+    "addresses": 6,
+    "wall_seconds_sum": 46.2,
+    "seconds_all": {
+      "n": 6,
+      "median": 23.586,
+      "p95": 23.587,
+      "max": 23.587,
+      "sum": 117.25
+    },
+    "max_address_seconds": 23.587,
+    "max_within_budget_60s": true,
+    "segment_simulated": {
+      "chunk": 3,
+      "segments": 2,
+      "segment_wall": {
+        "n": 2,
+        "median": 23.587,
+        "p95": 23.587,
+        "max": 23.587,
+        "sum": 47.15
+      },
+      "total_seconds": 47.149,
+      "detail": [
+        {
+          "index": 1,
+          "addresses": [
+            "192.127.241.249",
+            "192.127.241.250",
+            "192.127.241.251"
+          ],
+          "wall_seconds": 23.587
+        },
+        {
+          "index": 2,
+          "addresses": [
+            "192.127.241.252",
+            "192.127.241.253",
+            "192.127.241.254"
+          ],
+          "wall_seconds": 23.562
+        }
+      ]
+    },
+    "every_segment_within_BATCH_SECONDS": true
+  },
+  "notes": [
+    "与 services.batch_register_switches 的唯一差异：不调 _batch_result（不写库）。",
+    "整批实测墙钟（4 个工人贯穿全批）比前端口径快；前端口径看 segment_simulated。",
+    "真路径会先把已登记地址挑出去（不浪费一次探测）；本测量按全新网段全测。"
+  ]
+}
