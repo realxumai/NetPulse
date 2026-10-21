@@ -1849,7 +1849,7 @@ now - last_collect_time > 2 × P  →  switches.status = stale，事件类型 st
 
 `PRECHECK_TTL = 1 小时`。`now - precheck_time > PRECHECK_TTL`，或 VLAN / 上联 allowed VLAN 刚被改过，都视为过期，必须重跑。过期期间 `precheck_status` 可以留着旧值，执行端认时间，不认过期的 `pass`。
 
-**执行规则**：**先判固件能力，再跑预检**——这台不在已实测固件清单里时，按 §5.2 第 6 条直接降级为 `shutdown`，走 §5.6 的 `shutdown` 分支，**不跑本节的两条预检**。理由是预检读 VLAN 表、判的是「策略 VLAN 在不在、上联放行没有」，与「这台有没有隔离命令」无关；先跑预检会白读一次定点 GET，更坏的是让「预检 `pass`」被后来的人误读成「这台支持 `isolate_vlan`」。`isolate_vlan` 之前的其余条件都要同时满足：`precheck_status = pass`、未过期、端口 `link_type = access`、`voice_vlan` 为空、预检 VLAN 与策略 VLAN 一致。任一不满足就拒绝并降级 `alert`。下发时再查一次第 2 条用过的邻居。已超过 60 分钟，则这次降级 `alert`，并把该端口 `precheck_status` 置为 `unknown`、清空 `precheck_time`。本机隔离不看邻居时间。不把 trunk / hybrid 口改成 access 来凑隔离。预检只读：上联没放行时不得顺手改 trunk。要追加 VLAN 只能走 §二十一，阻断路径不能调用它。
+**执行规则**：**先判固件能力，再跑预检**——这台不在已实测固件清单里时，按 §5.2 第 6 条直接降级为 `shutdown`，走 §5.6 的 `shutdown` 分支，**不跑本节的两条预检**。理由是预检读 VLAN 表、判的是「策略 VLAN 在不在、上联放行没有」，与「这台有没有隔离命令」无关；先跑预检会白读一次定点 GET，更坏的是让「预检 `pass`」被后来的人误读成「这台支持 `isolate_vlan`」。`isolate_vlan` 之前的其余条件都要同时满足：`precheck_status = pass`、未过期、端口 `link_type = access`、`voice_vlan` 为空、预检 VLAN 与策略 VLAN 一致。任一不满足就**降级为 `shutdown`**，并按 §5.2 第 6 条显式留痕（`block_records.action_taken` 写实际执行的 `shutdown`、`detection_events.detail` 写 `requested=isolate_vlan executed=shutdown reason=…`）——**2026-10-21 人工拍板**：本节原先写的是「拒绝并降级 `alert`」，执行端做的是降级 `shutdown`，拍板保持 `shutdown`、并把规格改成这样。**为什么不退回 `alert`**：① 动作是策略给的（人明确配了 `isolate_vlan`），预检只是「能不能用 isolate_vlan」的判据；退回 `alert` 等于**静默撤销人的策略意图**，而 §5.2 第 6 条明写**禁止静默替换**；② 预检不过时 `shutdown` 的破坏性**并不比 `isolate_vlan` 小**（一个断链路、一个把终端挪进不通的 VLAN），既然隔离不可用就退成更弱的 `alert`＝**放跑**，代价高于断链路（断链路有明确恢复路径、有 `block_records` 记录、有解除接口）；③ `isolate_vlan` 的前提是「把终端挪进一个**通的** VLAN」，预检不过说明这个前提不成立，此时任何端口动作都不该被解释成「做了隔离」。下发时再查一次第 2 条用过的邻居。已超过 60 分钟，则这次**降级 `shutdown`**（同上，2026-10-21 拍板），并把该端口 `precheck_status` 置为 `unknown`、清空 `precheck_time`。本机隔离不看邻居时间。不把 trunk / hybrid 口改成 access 来凑隔离。预检只读：上联没放行时不得顺手改 trunk。要追加 VLAN 只能走 §二十一，阻断路径不能调用它。
 
 #### 5.5.1 预检服务的实现（2026-10-20 接线）
 
@@ -1891,6 +1891,24 @@ now - last_collect_time > 2 × P  →  switches.status = stale，事件类型 st
 | 逐跳判据 | `111→406` pass、`111→3172` pass、`3172→111` pass、`406→111` **unknown** | 前三条与 CLI 一致；最后一条是**对端没记录这条 LLDP 邻居**，反向边没有本端口 → `unknown`（**宁可 unknown 不假通过**） |
 
 **两条被真机否掉的实现**：① 「远端终点按 VLAN 名字匹配」——现场 VLAN 大多没名字，这条会把预检永远卡在 `unknown`；② 沿用 `get_instance` 的默认外层 15 秒——比传输层两次尝试还短，重试根本没发生（见上面「单次 GET 的外层预算」）。**两条都是先写代码、后被现场数据否掉**，所以进 V7 的都是改过之后的版本。
+
+**降级去向一览（2026-10-21 补）**——「准入到底 shutdown 优先还是 isolate_vlan 优先」的最短答案：
+
+| 层级 | 动作分级 | `isolate_vlan` 不成立时降到哪 | 依据 |
+|---|---|---|---|
+| 动作分级 | `alert` → `isolate_vlan` → `shutdown` | —— | §5.2 第 1~3 条（`shutdown` 标注**最激进**） |
+| 固件能力 | 策略动作是 `isolate_vlan`，但固件不在实测清单 | **`shutdown`** | §5.2 第 6 条、§5.6 第 2 条 |
+| 库内预检（三列） | `precheck_status` 非 `pass` / 过期 / VLAN 与策略不一致 | **`shutdown`**（2026-10-21 人工拍板，原写 `alert`） | §5.5 执行规则 |
+| 设备侧预检（两条） | 目标 VLAN 有三层网关 / 被 trunk 承载 | **`shutdown`** | §5.6 第 2 条 |
+| 端口类型 | 不是 access / 带 voice VLAN / role 不是 `user` | **`shutdown`** | §5.1、§5.5 执行规则 |
+
+**三处「不成立」都降到 `shutdown`、没有一处降到 `alert`**，理由见上面「执行规则」的第 ①~③ 条。
+**但 `alert` 仍然是「没有策略」与「上不了阻断队列」时的默认动作**（§5.2 第 3、4 条）——
+降级链是 `alert` → `isolate_vlan` → `shutdown`，**不是**「`alert` 与 `shutdown` 二选一」。
+
+**§6.2 时序图里那句「shutdown 优先 SNMP set。isolate_vlan 走 CLI」**说的是**传输通道**的优先
+（`shutdown` 能走 SNMP SET，`isolate_vlan` 只能走 Netmiko CLI），**不是动作优先级**。
+
 
 ### 5.6 配置快照与回滚（V6-P1-4）
 
@@ -2195,7 +2213,7 @@ sequenceDiagram
         POL->>DB: detection_events
     else 动作不是 alert
         alt isolate_vlan 但预检或端口类型不通过
-            POL->>DB: detection_events，只告警，不改端口
+            POL->>DB: 降级 shutdown 并显式留痕（2026-10-21 拍板，见 §5.5 执行规则）
         else shutdown，或 isolate_vlan 且预检通过
             POL->>SNAP: 下发前快照
             POL->>SCH: enforce，等待锁，持有者续租

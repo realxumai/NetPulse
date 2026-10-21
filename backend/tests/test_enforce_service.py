@@ -296,6 +296,28 @@ class OutcomeEventTests(unittest.TestCase):
              "mac": MAC, "switch_id": 1, "port_ifindex": 7, "port_name": PORT}]})
         self.assertEqual([item["event_type"] for item in events], ["enforce_failed"])
 
+    def test_degraded_event_says_why_it_degraded(self):
+        """**降级必须留痕**：§5.2 第 6 条要求 `detail` 写明
+        `requested=… executed=… reason=…`。
+
+        只写 `action=shutdown` 的话，事后只看告警行分不出
+        「按策略就该 shutdown」和「本来要隔离、预检没过才降级」。
+        """
+        events = outcome_events({"results": [
+            {"result": "degraded", "reason": "precheck_expired",
+             "detail": "requested=isolate_vlan executed=shutdown | 降级原因=precheck_expired",
+             "action_taken": "shutdown", "requested_action": "isolate_vlan",
+             "snapshot_id": 7, "block_record_id": 9,
+             "mac": MAC, "switch_id": 1, "port_ifindex": 7, "port_name": PORT}]})
+        self.assertEqual(len(events), 1)
+        detail = events[0]["detail"]
+        self.assertIn("requested=isolate_vlan", detail)
+        self.assertIn("reason=precheck_expired", detail)
+        self.assertIn("action=shutdown", detail)
+        # 结构化的两列也在，事后可以按列筛
+        self.assertEqual(events[0]["requested_action"], "isolate_vlan")
+        self.assertEqual(events[0]["action_taken"], "shutdown")
+
 
 class PayloadTests(unittest.TestCase):
     def test_round_trip_keeps_the_fields_the_executor_needs(self):

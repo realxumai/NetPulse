@@ -506,6 +506,14 @@ def outcome_events(outcome: dict) -> list[dict]:
             detail = (f"action={item.get('action_taken')} "
                       f"snapshot_id={item.get('snapshot_id')} "
                       f"block_record_id={item.get('block_record_id')}")
+            if result == "degraded":
+                # **降级必须在这行留痕**：§5.2 第 6 条要求
+                # `detail` 写明 `requested=… executed=… reason=…`。
+                # 只写 `action=shutdown` 的话，事后只看告警行分不出
+                # 「按策略就该 shutdown」和「本来要隔离、预检没过才降级」。
+                detail += (f" | requested={item.get('requested_action')} "
+                           f"reason={item.get('reason')}"
+                           f" | {item.get('detail')}")
         elif result == "failed":
             event_type = "enforce_failed"
             detail = f"{item.get('reason')}: {item.get('detail')}"
