@@ -80,18 +80,50 @@
 
 以下每一条的存在，都是因为缺失它会让产品出问题（审计过程见 V6 §1.1、§1.2 与 §1.4；复用边界见 V7 §1.6）。任何触及检测、阻断或数据模型的改动都必须保持这些约束：
 
-- **默认动作是 `alert`，绝不能是 `shutdown`。** 三级降级（`alert` → `isolate_vlan` → `shutdown`）只在误报率被证明可控后才逐步放开。永远不要引入默认阻断。**`isolate_vlan` 还要多过一道固件白名单**（V7 §5.2 第 6 条、§5.6 第 2 条，2026-10-14 定案走方向②）：它只在**已实测**支持隔离 VLAN 命令的固件上执行，其余固件（含 `firmware_version` 为空、认不出，以及清单为空）一律降级为 `shutdown`，且降级必须在 `block_records.action_taken` 与 `detection_events.detail` 里显式留痕。**禁止静默替换**——`isolate_vlan` 保留二层可达性，`shutdown` 是断链路，静默换掉等于运维以为做了隔离、实际把人踢下线了。清单的键是 `switches.firmware_version`，**不是型号**；初始为空即全网降级；入册只认实测，不认官方文档，也不做自动探测（判定要发**写**命令）。固件能力判定排在 §5.5 预检之前。
-  - **白名单现状（2026-10-21，3-5 实测）**：`checks.ISOLATE_VLAN_CONFIRMED_FIRMWARES` 共 **8 条**（`V100R006C05` / `V200R010C00SPC600` / `V200R019C10SPC500` / `V200R020C10SPC500` / `V200R021C00SPC100` / `V200R021C01SPC200` / `V200R021C10SPC600` / `V200R022C00SPC500`），每条都有「下发 → 读回 → **链路保持 up** → 恢复 → 哈希回基线」的留档（`test/2026-10-21-firmware-whitelist/`）。**入册 ≠ 隔离会被启用**：真正下发还要 §5.5 预检三列 `pass`（目前实测几乎拿不到 `pass`）+ 端口是 access + 目标 VLAN 无网关且不被 trunk 承载。**`shutdown` 的实测清单仍只有 2 条**（`SHUTDOWN_TESTED_FIRMWARES`），其余 10 种固件的 `shutdown` **不可发送**——别把「隔离清单有 8 条」当成「阻断能下发」。
-  - **四种固件入不了册**（是「测不了」不是「没测」）：`V200R008C00SPC500`（全网只有 821 一台，up 的口全挂终端）、`V200R011C10SPC600`（全网只有 2876 一台，同上）、`V200R019C00SPC500`（三台同上）、`V600R023C00SPC500`（**CE / YunShan OS 不是 VRP**，且无 access 口）。**down 的口测不出「链路保持 up」，缺一段就不入册。**
-  - **测固件能力时选口的两条硬条件**：`oper_status='up'` 且 **`mac_count=0`**（**口上有终端就等于真的踢人**）；`mac_count` 必须用**执行前当场重跑的采集**，不能用旧值。**全程不下发 `save`。**
-  - **★ 端口名是另一个端口名的前缀时，设备端过滤与本地 `include` 一样会错**：`display interface brief | include Ethernet0/0/1` 会把 `Ethernet0/0/10`~`18` 一起捞出来。`NetmikoChannel.read_port_oper_line` 已改成**读全量再按整列相等挑行**——**别再改回 `| include`**（319 上因此把 `Ethernet0/0/1` 判成 `*down`，而 SNMP 的 `ifOper` 是 1）。见 V7 §5.5。
-  - **预检第 2 条的出口位图**用 `backend/netpulse/vlan_egress.py::check_uplink_egress`（定点 GET `dot1qVlanStaticEgressPorts.<vid>`，不 walk 整列）。**位序按固件精确串实测**（`EGRESS_OFFSET_BY_FIRMWARE`），未登记 → `unknown`，不按前缀/版本号外推。**`dot1qVlanStaticEgressPorts` 与 `dot1qVlanStaticUntaggedPorts` 的位序不同**（R006–R011 上 egress=1 / untagged=0），不许互相推断。**没配过 VLAN 的口会出现在每个 VLAN 的 egress 里**，所以只接受 `link_type='trunk'` 的口，其余 `unknown`。端口映射只用 `dot1dBasePortIfIndex`（`hwL2IfPortIfIndex` 在 4 种固件上返回 0 行）。见 V7 §5.5。
-- **预检写三列，执行端必须认三列。** `switch_ports.precheck_status` / `precheck_time` / `isolate_vlan_id` 由 `precheck_service` 写，`enforce_exec.check_precheck_columns` 读：`pass` + **未过期** + **VLAN 与策略一致**，任一不满足（含**根本没有三列**）即降级 `shutdown` 并留痕。`PRECHECK_TTL` 的**唯一定义在 `checks.PRECHECK_TTL`**，两边不许各写一个。**「没预检过」不等于「默认通过」。** 预检**只读设备**：远端有任何一台没读到就是 `unknown / remote_unread`（不把未读当成没有），**每一跳查两端**（只查路径方向会漏掉「对端口不放行」，漏掉的后果是假通过）。**远端终点按 VLAN 号判定，不按名字**（802.1Q 的 VLAN 号是全局的；现场 VLAN 大多没名字）。**`get_instance` 的外层 `timeout` 必须大于传输层的 `snmp_timeout × (1 + retries)`**，否则重试根本没发生。见 V7 §5.5.1。
-  - **★ `isolate_vlan` 不成立时一律降级 `shutdown`，不退回 `alert`**（2026-10-21 人工拍板）。四种「不成立」同向：固件不在实测清单、库内预检三列不过（`precheck_status` 非 `pass` / 过期 / VLAN 与策略不一致）、设备侧两条预检（目标 VLAN 有网关 / 被 trunk 承载）、端口类型不对。**理由**：动作是策略给的，退回 `alert` 等于静默撤销人的策略意图（§5.2 第 6 条禁止静默替换）；预检不过时 `shutdown` 的破坏性并不比 `isolate_vlan` 小，退成更弱的 `alert` 就是**放跑**。**V7 §5.5 的字面原先写的是「降级 `alert`」，已按此定案改成 `shutdown`**——**别照旧字面把它改回去**。`alert` 仍是「没有策略」「上不了阻断队列」时的默认动作。
-  - **降级必须留痕**：`detection_events.detail` 要写明 `requested=… executed=… reason=…`（§5.2 第 6 条）。**只写 `action=shutdown` 的话，事后只看告警行分不出「按策略就该 shutdown」和「本来要隔离、预检没过才降级」。**
-- **阻断执行与判定是两个开关，`ENFORCE_MODE` 默认 `off`。** `off` 只判定、记 `enforce_held`、**一条 SSH 都不开**；`dry_run` 读端口配置但**不写库、不发命令**；`apply` 才走「快照 → 下发 → 回显 + 读回 → `block_records`」。**不要把 `off` 改成默认 `dry_run`**：那会让「建了一条 `shutdown` 策略」等于「每轮去连那台设备」。同端口只保留一条未释放成功记录（原地更新，`created_at` 不动）；失败写 `result='failed'` 且 `released=true`；`isolate_vlan` 的漂移判定依赖配置刷新，比 `shutdown` 慢。见 V7 §5.6.1。
-- **解除阻断的「当前配置」只能由服务端从设备读，不接受请求体里的 `current_config`。** 带这个字段直接 `400`。以前收它等于让调用方自己宣布「端口已恢复」——`released=true` 进库而设备上的 `shutdown` 还在，运维只看库里那一行。原文命令与快照同源：`display current-configuration interface <port>`。模式沿用 `ENFORCE_MODE`：`off` 一律 `409 enforce_off` 且**不连设备**；`dry_run` 读设备但**不改记录**；`apply` 才在**配置与快照一致**时标 `released=true`。响应里 `mark_released`（配置已一致）/ `released`（真改了库）/ `sendable`（补偿命令能否照抄）**三个布尔不许混用**，`dry_run` 下第一个是 `true` 而库一行没动。设备读不到**不抛 5xx**：返回 `released=false` 并写 `audit_logs.action='block.release'`（抛异常会把审计行一起回滚掉）；**空原文按读失败**，不当成「配置全是默认值」。**不一致时只给草稿、不发恢复命令**——`port default vlan` 的补偿只有 `V200R010C00SPC600` 有实测，所以 `isolate_vlan` 阻断的解除必然先回「不一致」，要人工按草稿改回再点一次。见 V7 §5.6.2。
+- **默认动作是 `alert`，绝不能是 `shutdown`。** 阻断只有两个动作：`alert` → `shutdown`，
+  而 `shutdown` 只在**有策略命中**时才发。**永远不要引入默认阻断。**
+  ① **`isolate_vlan` 已退场（2026-10-21 人工拍板，退场计划第 5 步已落地）**：策略接口只收 `alert` / `shutdown`，
+  收到 `isolate_vlan` 或 `isolate_vlan_id` 一律 `400 isolate_vlan_disabled`（**不静默忽略**）；
+  **引擎不认它**：库里手工插进来的历史 `isolate_vlan` 行按 **`action_disabled` 跳过**，
+  **一条命令都不发**（**不降级成 `shutdown`**——降级等于「温和的动作被悄悄换成断链路的动作」，
+  而它是**停用**不是「不可用」）。预检服务、预检端点与出口位图模块**代码已删**；
+  三列与 `block_policies.isolate_vlan_id` **保留但不再写入**。**恢复条件与落点写在 V7 §5.2**；
+  **删掉的是代码，不是证据**——V7 §5.5 / §5.6 第 2 条 / §15.9.2 的设计与留档不删。
+  ② **`shutdown` 的固件白名单**：`checks.SHUTDOWN_TESTED_FIRMWARES` 共 **8 条**，覆盖 **71/77 台**。
+  **键是 `switches.firmware_version`，不是型号**；**不做前缀/通配**（通配会把一份实测结论扩到没测过的固件上）。
+  **入册只认实测**，不认官方文档，也不做自动探测（判定能力要发**写**命令）。
+  不在清单里的固件**一条命令都不发**（`firmware_not_tested`）。
+  ③ **测固件能力时选口的两条硬条件**：`oper_status='up'` 且 **`mac_count=0`**（**口上有终端就等于真的踢人**）；
+  `mac_count` 必须用**执行前当场重跑的采集**，不能用旧值。**全程不下发 `save`。**
+  ④ **四种固件入不了册**（是「测不了」不是「没测」）：`V200R008C00SPC500`（全网只有 821 一台，up 的口全挂终端）、
+  `V200R011C10SPC600`（全网只有 2876 一台，同上）、`V200R019C00SPC500`（三台同上）、
+  `V600R023C00SPC500`（**CE / YunShan OS 不是 VRP**，且无 access 口）。
+  **别把「清单有 8 条」当成「全网 77 台都能阻断」**——那 6 台口上全挂着真实终端或不是 VRP，**测不了就不可用**。
+  ⑤ **★ 端口名是另一个端口名的前缀时，设备端过滤与本地 `include` 一样会错**：
+  `display interface brief | include Ethernet0/0/1` 会把 `Ethernet0/0/10`~`18` 一起捞出来。
+  `NetmikoChannel.read_port_oper_line` 已改成**读全量再按整列相等挑行**——**别再改回 `| include`**
+  （319 上因此把 `Ethernet0/0/1` 判成 `*down`，而 SNMP 的 `ifOper` 是 1）。见 V7 §5.6.1。
+  ⑥ **★ 端口名必须是「设备接口视图里的那个名字」，而那个名字可能是短名也可能是全名**：
+  判据是**设备配置原文里那行 `interface X` 的写法**（`display current-configuration` 下的块名），
+  **不是「全名」**——两台真机实测方向**正好相反**：
+  - 2815（`V200R021C10SPC600`）：`interface GE0/0/18` 报 `Error: Wrong parameter found at '^' position.`，**它要全名**；
+  - 407（`V600R023C00SPC500`）：`interface GigabitEthernet1/0/1` 报**同样的错**，**它要短名**
+    （实测 `GE1/0/1` 读回 9 行配置，`display interface brief` 里那口就叫 `GE1/0/1`）。
+  **名字一错，快照、下发、解除整条链一条命令都发不出去**；而**把 407 的 24 个 `GE*` 口
+  「归一化成全名」会把它改坏**。`switch_ports.port_name` 的真相来源是 SNMP `ifName`，
+  它与块名**当前全库 2469/2469 逐字相等**，所以**不要动这个名字**。
+  两道闸（2026-10-21 落地）：判定层 `reason=skipped_port_name_mismatch`（拿该台
+  `config_backups` 的块名校验，**缺备份就不校验**，不拿过期备份误拒）；
+  登记端口只改 `role` 不改 `port_name`（人工覆盖 `ifName` 正是 2815 那次报错的成因）。
+  见 V7 §5.6 第 2 条「端口名自检」与 §5.1 同名段。
+- **阻断执行与判定是两个开关，`ENFORCE_MODE` 默认 `off`。** `off` 只判定、记 `enforce_held`、**一条 SSH 都不开**；`dry_run` 读端口配置但**不写库、不发命令**；`apply` 才走「快照 → 下发 → 回显 + 读回 → `block_records`」。**不要把 `off` 改成默认 `dry_run`**：那会让「建了一条 `shutdown` 策略」等于「每轮去连那台设备」。同端口只保留一条未释放成功记录（原地更新，`created_at` 不动）；失败写 `result='failed'` 且 `released=true`。见 V7 §5.6.1。
+- **解除阻断的「当前配置」只能由服务端从设备读，不接受请求体里的 `current_config`。** 带这个字段直接 `400`。以前收它等于让调用方自己宣布「端口已恢复」——`released=true` 进库而设备上的 `shutdown` 还在，运维只看库里那一行。原文命令与快照同源：`display current-configuration interface <port>`。模式沿用 `ENFORCE_MODE`：`off` 一律 `409 enforce_off` 且**不连设备**；`dry_run` 读设备但**不改记录**；`apply` 才在**配置与快照一致**时标 `released=true`。响应里 `mark_released`（配置已一致）/ `released`（真改了库）/ `sendable`（补偿命令能否照抄）**三个布尔不许混用**，`dry_run` 下第一个是 `true` 而库一行没动。设备读不到**不抛 5xx**：返回 `released=false` 并写 `audit_logs.action='block.release'`（抛异常会把审计行一起回滚掉）；**空原文按读失败**，不当成「配置全是默认值」。**不一致时只给草稿、不发恢复命令**——`shutdown` 的补偿是 `undo shutdown`（固件在实测清单里时可照抄，`sendable=true`），而 PVID / trunk 放行这类补偿没有实测，**草稿不可发送**。**点一次解除不等于端口复原了**：第一次点它给的是草稿（设备还关着），人照草稿下发之后再点一次，配置一致才 `released=true`。见 V7 §5.6.2。
 - **只有显式标注 `role='user'` 的端口才可能被阻断。** 护栏为白名单式（V4 审计 `V5-P0-4` 引入）：`uplink`/`downlink`/`trusted`/`phone`/`ap`/`unknown`/`management` 全部永不阻断，`unknown`（含新纳管端口）降级为 `alert`。`uplink` 只指朝上游的那一端。`downlink` 是朝下游交换机的 trunk，不做准入，也不作为终端位置，更不是 trunk 追加的起点。`management` 是管理端口，不做准入，也不当上联。`switches.admission_exempt` 是整台交换机不做准入，端口角色即使是 `user` 也不下发。任何新增阻断路径都必须先过这一关。
+- **★ 端口类型与 voice VLAN 两道闸（2026-10-21 新增，`isolate_vlan` 退场后补齐）**：`shutdown` 路径原先只认 `role='user'`，而 `link_type` 与 voice VLAN 的检查**只存在于隔离 VLAN 的预检里**，隔离退场后这两道闸会跟着消失，所以补到 `shutdown` 路径上。
+  - **trunk / hybrid 不自动阻断**（`reason=skipped_not_access`），带 `port trunk allow-pass vlan` 的口同样排除。**判据是「没有 trunk 特征」不是「`link_type == 'access'`」**——VRP 上 access 是默认值，`display current-configuration` 常常不打印 `port link-type access`，全库 917 个 `link_type IS NULL` 的口绝大多数就是这种默认 access 口，要求显式 `access` 会把它们全误伤。
+  - **带 voice VLAN 的口不自动阻断**（`reason=voice_vlan_present`）。**库里的 `switch_ports.voice_vlan` 恒为空**（没有任何解析器写它），所以判据只能读**设备原文**（`undo voice-vlan` 撤销行不算）。PC + 话机共口关断会把话机一起踢下线。
+  - **执行器要再判一遍**（`enforce_exec.live_refusal_reason`），读的是设备原文而不是库里的 `link_type`（配置备份刷新，可能过期）；**拒绝时不写快照**。
+  - **单台单轮最多 5 个**（`checks.MAX_BLOCKS_PER_SWITCH_PER_ROUND`），超出的记 `skipped_quota`，只写 `detection_events`，不写 `block_records`、不下发命令，下一轮重新判定。**`isolate_vlan` 时代靠预检天然限流，`shutdown` 没有这道闸。**
 - **`miss_rounds` 只在一轮成功采集结算时更新。** 禁止每台交换机返回时给「本表没有的 MAC」加一。只处理 `current_switch_id` 落在本轮成功交换机上的台账行；采集失败、被丢弃、超时、熔断期间不增不减，也不刷新 `last_collect_time`。barrier 的分母是本轮 `vendor=huawei` 且 `is_active=true` 的设备。熔断在投递前就记为终态。终态是成功、失败、丢弃、超时、熔断。上一轮 barrier 未结束时不投下一轮。不在时钟到达时把还在执行的交换机当成失败。离线阈值是 `ceil(MAC_AGING_SEC / P) + 1`（默认老化 300 秒），不是固定 3 轮。采集健康度看 `last_collect_time` 是否超过 `2 × P`（V6-P0-2、V6-P1-7）。
 - **并发度分两项。** `K_i` 只数 SSH，默认 `K_ssh(P) = P/3600`（MAC、ARP、LLDP 走 SNMP，只把每小时一次的配置备份摊进 VTY）。净空是 `S = Σ(T_round,i) / W`，`T_round` 是该设备这一轮的墙钟秒数。工人副本数按 V7 §2.5 的工时 `Load` 计算。周期采集每轮算一次，禁止把 `T_snmp` 或 `T_round` 乘上 `K_ssh` / `K_cli`。全网退回 CLI 时才使用 V6 的包络 `K(P) = 1 + P/1800 + P/3600`，此时 `T_round = T × K(P)`，已生效的副本数不得低于 2 / 5 / 14。禁止把这份包络当成 SNMP 主路径的建议 `W`。向导用 `T_onboard = 15s` 预填初值（默认档 8 / 18 / 48），这个数不是建议 `W`，也不是 `T_snmp`。建议值未经人工确认不得改 `COLLECT_REPLICAS`。应用不挂载 Docker socket，不自己启停容器。禁止使用未分项的常数 `1.2`。同一台的 CLI 回退合并进一次 SSH，用实测秒数作为 `T_round`，禁止把全网 K 写成 `2.2`（V6-P0-1，V7 §2.1、§2.2、§2.5）。
 - **端口下发的变更不回写 `switch_ports` 配置列**，一律由采集轮询回写（单一真相原则）。阻断前必须快照到 `port_config_snapshots`，否则解除阻断时无原值可恢复（V4-P0-3）。

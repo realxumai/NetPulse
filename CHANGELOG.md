@@ -10,6 +10,71 @@
 
 ## [未发布]
 
+- **2026-10-21 17:05:43** **★ 端口名短名问题核查定案：更正「设备只认全名」的错误表述，落地两道闸（判定层 `skipped_port_name_mismatch` + 登记端口不改名）**。起因是问「`switch_ports.port_name` 存在短名怎么办」，核查结果**把问题的前提推翻了一半**：
+  - **407（`V600R023C00SPC500`）不是问题设备，是反例**：只发 `display` 命令的只读探针实测——`display current-configuration interface GE1/0/1`（短名）读回 9 行配置，**`interface GigabitEthernet1/0/1`（全名）才报 `Error: Wrong parameter found at '^' position.`**；`display interface brief` 里那口就叫 `GE1/0/1`，库里 `port_name='GE1/0/1'` 与设备一致。脚本 `test/2026-10-21-shutdown-first/probe_407_portname.py`，留档 `probe_407_names.json`。**2815 要全名、407 要短名，两台方向正好相反**——原表述「设备接口视图只认全名」是拿 2815 的经验外推的，**照它把 407 那 24 个 `GE*` 口归一化成全名，会把本来能用的名字改坏、一条命令都发不出去**。
+  - **全库体检（零设备开销）：2469 个端口与 `config_backups` 块名逐字相等、0 个不一致**。判据取「配置原文块名」是因为两台相反的实测都指向同一条规律——设备只认 `display current-configuration` 下那行 `interface X` 的写法。所以**当前没有活跃缺陷**，2815 那次是暂态（人工登记填的短名，采集 `ifName` 刷新后自愈），两道闸**防的是窗口期**（人工登记、设备改名、备份过期）。
+  - **更正的三处错误表述**：`AGENTS.md` ⑥、V7 §5.6 第 2 条（扩写为「端口名自检」段，含实测、体检、两道闸与不做 SNMP 换名的理由）、V7 §15.9.2 ⑤（保留 2815 历史事实，标注泛化结论已作废 + 407 反例）；V7 §5.6.1 第 3 条同步标注「那是 319 这一台的事实」。
+  - **两道闸**：① **判定层**（`enforce_plan._decide`，新参数 `plan_round(config_names=…)`）——`port_name` 与该台块名**都不互认**（`running_config.name_keys` 长短互认）才拦，`reason=skipped_port_name_mismatch`，**不投递、不连设备**；**缺备份 = 不校验**（`services.latest_config_block_names` 对没有备份的台不进返回值），因为**漏拦截比多一次失败更糟**（名字真错时执行器会响亮失败、回显解析记 `result=failed`）。取数在 `collect_worker`（`assemble_round` 声明「不碰数据库」，块名由有 session 的这层算好传进去）。② **登记端口不改名**（`services.set_port_role` 只改 `role`）：`port_name` 的真相是 SNMP `ifName`、由采集回写，与「端口下发的变更不回写 `switch_ports`」同一条单一真相原则；**人工覆盖它正是 2815 那次报错的成因**；响应返回**库里的名字**与 `port_name_changed`。
+  - **为什么不做「下发前统一换成全名」/方案 B 重试 /方案 D SNMP SET**：`ifName` 与块名本就一致，**没有通用的「正确名字」可换**；方案 D 是 V7 §5.6 第 2 条已设计、§5.6.1 已记搁置理由的路（无写 community 列，不为走 SNMP 新增明文写凭证），且只改运行态会让 §5.6.2 的「配置与快照比对」直接判 `config_match` 而端口其实还关着——**解除判据要先重写**，故不做。
+  - **§1.6 参照核查（留痕）**：已查全表——Netdisco README 明写 *"It does not use CLI access"*（不碰 CLI）；PacketFence 写操作只有 SNMP SET（`ifAdminStatus`、`ifLinkUpDownTrapEnable`）与 RADIUS、**没有 SSH CLI**（2026-10-14 逐行核 `lib/pf/Switch.pm`，143,589 字符）；Oxidized 只读、ntopng 只轮询、NetBox 不存设备凭证、ntc-templates 只解析。**没有任何一个 §1.6 项目处理「CLI 接口视图参数名」（要么不写设备、要么不用 CLI 写）——已查过，无现成做法，本节自写。**
+  - **顺带修掉一处引用失效**：代码与文档里 10 处「§5.6 第 2 条 ②b / ②c」引用**指向 V7 中不存在的编号**（②b/②c 只是 `enforce_plan._decide` 的内部步骤序号），已改为 §5.1（判定层护栏清单，新增「端口名自检」段）与 §5.6 第 2 条「端口名自检」；V7 §5.1 的「新增两种跳过」改为三种、改动清单补一条。
+  - **单测 522 项全绿**（512 + 9 项 `PortNameGuardTests` + 1 项 `set_port_role` 不覆盖名字）。**用户选定方案：C（治本）+ A（计划期拦截），B/D 不做**。
+
+- **2026-10-21 15:50:52** **★ 采集驱动的阻断闭环在真机上验通了**（用真机上真实存在、白名单里没有的未授权 MAC）。目标：111（`192.127.241.26` / S5720-52P-LI-AC / V200R010C00SPC600）的 `GigabitEthernet0/0/9`（ifIndex 13），MAC `24:97:ed:1b:d3:29`（台账 `is_authorized=False`、不在白名单、`mac_count=1`）。脚本 `test/2026-10-21-shutdown-first/trial_collect_driven.py`，留档 `trial_collect_results.json`；V7 §5.6.1 末新增「第二次：采集驱动的闭环」。
+  **为什么做这一轮**：上一次真机闭环（11 步）里「发现了一个未授权 MAC」是**合成事件**（演练口是空的，采集不产事件），**差的就是「发现」那一步**。这一次那个口上有真实设备，`unauthorized` 事件**由采集自己算出**。
+  **★ 同一轮采集在四种模式下各走一遍，事件类型一级一级变**（这是判定层与执行器的分界线）：
+  | 模式 | 事件 | 含义 |
+  |---|---|---|
+  | 无策略 | `no_policy` | 没有规则，只告警 |
+  | `off` | `enforce_held` | 判定完成、**未投递**（**一条 SSH 都没开**） |
+  | `dry_run` | `enforce_dry_run` | 读设备配置、返回「将下发什么」，**不写库、不发命令**（detail 明写 `interface GigabitEthernet0/0/9 | shutdown`） |
+  | `apply` | **`enforce_sent`** | 真下发、设备确认、落库（detail 写 `action=shutdown snapshot_id=119 block_record_id=81`） |
+  **`apply` 这一轮的完整证据**：设备侧配置里出现独立一行 ` shutdown`、**running-config 哈希已变**、SNMP `ifAdmin=2`/`ifOper=2`（**那台设备真的断了约 3 分 40 秒**）；库内 `block_records` 一行（`result=success`、`action=shutdown`、`cmd='interface GigabitEthernet0/0/9\nshutdown'`、`released=false`）+ `port_config_snapshots` 一行（`link_type=access`、`access_vlan=321`、`admin_status=up`）；解除走**两次**接口（第一次 `mark_released=false` / `sendable=true` / 给草稿 `undo shutdown`，照草稿下发后第二次 `mark_released=true` / `released=true` / `reason=config_match`）；复原后配置里没有 ` shutdown` 行、**哈希逐字节回基线**、SNMP 回到 `ifAdmin=1`/`ifOper=1`、台账仍 `online` 且 `miss_rounds=0`（**没被误判成离线**）。
+  **审计链完整**：`policy.create` → `collect.manual` → `block.release`（`config_differs`）→ `block.release`（`config_match`、`applied=true`）→ `policy.disable`。
+  **收尾**：策略 229 已停用（`scope_key` 置 NULL）、应用已切回 `ENFORCE_MODE=off`、端口 `oper=up` / `admin=up` / `mac_count=1`。
+  **★ 脚本自身的一个 bug（留痕）**：第一版把事件查询的时间下界写成「采集启动响应里的 `started_at`」——**那个字段在**状态**响应里，启动响应只有 `round_id` 与 `started`**，于是下界成了空串，事件查询恒为空，把「事件确实有」报成了 FAIL（第 2、2b 步）。**事件本身由直接查库确认无误**（`unauthorized` + `enforce_sent` 同在 07:45:06 那一轮）。已改为取本地 UTC 时刻减 1 分钟；**没有为这个脚本 bug 再跑一次设备**——再断一次设备换一份「脚本日志全绿」的留档不值当。
+
+- **2026-10-21 11:32:16** **`isolate_vlan` 代码退场（退场计划第 5 步落地）：阻断只剩 `alert` / `shutdown` 两条动作**。删除 `backend/netpulse/precheck_service.py`、`backend/netpulse/vlan_egress.py` 与 3 个测试文件（`test_precheck_service` / `test_precheck_dm` / `test_vlan_egress`），执行器与判定层去掉 isolate 分支，预检端点删除。单测 **512 项全绿**（净减 72 项：删掉的预检/位图用例 26 项 + 改造的 isolate 用例）。V7 §5.2 / §5.5 / §5.5.1 / §5.6 第 2 条 / §7.2 / §7.3 / §8.3 / §十八、`AGENTS.md`、`sql/dm8/001_schema.sql` 已同步。
+  **★ 口径改了一处，从「降级」改成「跳过」**：退场前 `isolate_vlan` 的固件未确认 / 预检不过，一律**降级成 `shutdown` 并显式留痕**；现在**一条命令都不发**（判定层 `action_disabled` 跳过，执行器 `action_disabled` 拒绝）。
+  **为什么改**：降级规则是为「这个动作**可用**但这台设备**不支持**」设计的；退场后它是「这个动作**停用**」。**停用的动作顶替成断链路的动作，正是 §5.2 第 6 条当年禁止的「静默替换」——只是方向反过来了。** 留痕照旧（`detection_events` 记 `action_disabled`，`block_records` 只留一条 `result='failed'` 且 `released=true` 的失败审计行，**不是**「已阻断未释放」的记录）。
+  **删掉的是代码，不是证据**：V7 §5.5、§5.6 第 2 条、§15.9.2 的**设计与实测留档全部保留**，并在三处标了「已退场 / 恢复落点」。恢复落点写进 V7 §5.2：固件白名单的 8 个串从 `test/2026-10-21-firmware-whitelist/results.json` 取（**与 `SHUTDOWN_TESTED_FIRMWARES` 固件串完全相同**）。
+  **数据库列保留不删**：`switch_ports.isolate_vlan_id` / `precheck_status` / `precheck_time` 与 `block_policies.isolate_vlan_id` **保留但不再写入**（库内仍有 2469 行 `precheck_status='unknown'`）——**不做带数据的 `DROP` 迁移**。
+  **连带改掉的接口语义**：预检端点 `POST /api/v1/switches/{id}/ports/{ifindex}/precheck` **已删除**（原先 410，现为 404/405）；策略接口收到 `isolate_vlan` / `isolate_vlan_id` 仍 `400 isolate_vlan_disabled`。
+  **历史记录怎么办**：`action_taken='isolate_vlan'` 的旧 `block_records`（当前 0 条）在 `load_block_effect` 里**按「仍在阻断」处理**——看不懂阻断效果时宁可多等一轮，也不要重复下发。
+  **★ `trunk_path.py` 变成「没有生产调用方」的模块**：它原来唯一的生产调用方就是预检服务（`precheck_service`），而它**属于 §二十一（上联 trunk 追加 VLAN，三期）**——那条路径要用同一套「等长最短路 + 每一跳查放行」的判据，所以**留着**。但放行判据模块 `vlan_egress` 已删，`uplink_plan` 的 `edge_verdicts` 现在只能由外部注入，不给时一律 `unknown / egress_unsampled`（**这个默认值不许改成 `pass`**）。已在模块头写明。
+  **★ 顺带修掉一个设计缺陷**：`enforce_draft.draft_block()` 原来把 `isolate_vlan` 降级成 `shutdown` 草稿，而**执行器只认 `shutdown`**——于是「固件在隔离清单但不在 shutdown 清单」这组组合根本走不通（3-5 扩充后 6 种固件都落在这组里）。降级路径本身就是错的，现在 `isolate_vlan` 与其它未知动作一样：`sendable=False`、**没有命令**。
+  **应用已重启加载新代码**（PID 41968），并做过接口冒烟：建 `isolate_vlan` 策略 → `400 isolate_vlan_disabled`；预检端点 → 404；建 `shutdown` 策略 → 200、`scope_key=port:319:5`，停用后 `scope_key` 置 NULL。
+
+- **2026-10-21 11:01:41** **真机闭环演练跑通一次：一条 `port` 级 `shutdown` 策略从建策略到解除走完 11 步，全过**（退场计划 `test/2026-10-21-shutdown-first/`；脚本 `trial_block_chain.py`，留档 `trial_results.json`）。V7 §5.6.1 末新增「真机闭环演练」小节，§十八同步。
+  **演练对象**：319 / `Ethernet0/0/1`（ifIndex 5）——3-5 与 shutdown 白名单扩充都在这个**空的 up access 口**上跑过。
+  **11 步**：建策略（`POST /api/v1/policies`，`scope_key=port:319:5`）→ 判定层入队 → **`dry_run` 投递（`('interface Ethernet0/0/1', 'shutdown')`，`block_records` 行数 2 → 2 不变）** → **`apply` 投递（`result=success reason=tested_shutdown`，设备已确认）** → 落库（`block_records` 1 行 `success/shutdown/released=false` + `port_config_snapshots` 1 行）→ 设备侧复核（配置里有独立一行 ` shutdown`、哈希已变）→ **解除接口第一次**（`mark_released=false`、`released=false`、**`sendable=true`**、`reason=config_differs`，**给草稿** `interface Ethernet0/0/1` + `undo shutdown`）→ 照草稿下发 → **解除接口第二次**（**`mark_released=true`、`released=true`**、`reason=config_match`）→ 端口复原（配置里没有 ` shutdown` 行、**哈希逐字节回基线**、SNMP `ifAdmin=1`/`ifOper=1`）→ 策略停用。
+  **★ 这次演练确认的三件事**：① **`dry_run` 真的只读**——读设备配置、返回「将下发什么」，不写库不发命令；② **解除接口不会替人下发恢复命令**（§5.6.2 的设计）：第一次点它给的是**草稿**（`sendable=true` 表示这条命令在已实测固件上可以照抄），人执行后再点一次、配置一致才 `released=true`——**「`released=true`」的前提是「设备配置已与快照一致」，不是「点一下就复原了」**；③ 端口名必须能进接口视图（全名一次通过，短名会报 `Wrong parameter`）。
+  **★ 演练的边界，不要夸大**：**判定层之前那一步——「采集发现了一个未授权 MAC」——是合成的**。演练用的口是空的（`mac_count=0`），采集不会产生 `unauthorized` 事件，**没有事件就没有阻断可投**。**采集驱动的闭环仍未验证**，差的就是发现那一步；而且现在 `ENFORCE_MODE=off` 下采集轮只判定不投递，**要靠采集真的触发阻断，前提是有一台口上真的有未授权 MAC 的设备**。
+  **收尾**：策略已停用（`scope_key` 置 NULL）——**留着 enabled 的 `shutdown` 策略，下一轮就可能再关这个口**；应用已切回 `ENFORCE_MODE=off`；库内留下 3 条 `released=true` 的 `block_records` 与 3 份快照作为演练留痕。
+
+- **2026-10-21 10:49:05** **`shutdown` 固件白名单从 2 条扩到 8 条，真实可阻断面 10 台 → 71 台**（退场计划 `test/2026-10-21-shutdown-first/` 第 1、2 步）。新增测试目录 `test/2026-10-21-shutdown-whitelist/`（`probe_shutdown.py` + `evidence/` + `results.json`）；`checks.SHUTDOWN_TESTED_FIRMWARES` 扩到 8 条；单测 **584 项全绿**（新增 1 项清单断言）。V7 §5.6 第 2 条、§15.9.2 ⑤、§十八 与 `AGENTS.md` 已回写。
+  **为什么先扩它**：`shutdown` 原来只有 2 种固件实测过（**10 台**），而 `isolate_vlan` 的固件清单有 8 条（71 台）——**删掉 `isolate_vlan` 本身不扩大可阻断面**，得先把 `shutdown` 扩到同样 8 种固件，减法才成立。
+  **实测做法**：每种固件只解一台，在**没有终端的 up access 口**上走「下发 `shutdown` → 读回 → `undo shutdown` → 读回 → **running-config 哈希逐字节回基线**」。**全程不下发 `save`。** **7/8 通过**（319 / 848 / 882 / 2873 / 2820 / 2815 / 2892）；**111 按硬条件跳过**——它的候选口 `mac_count=1`（口上有终端，动了就是真的踢人），而该固件 2026-10-17 已实测入册，**不影响覆盖**。
+  **四段判据全过才算通过**：① 回显无 `Error:`；② 读回配置里出现**独立一行 ` shutdown`**、SNMP `ifAdminStatus=2` 且 `ifOperStatus=2`、CLI PHY 列是 `*down`；③ `undo shutdown` 后配置里**没有** `shutdown` 行、`ifOperStatus` 回到 1、PHY 回到 up；④ **哈希逐字节回基线**。
+  **选口的硬前置写进了脚本**：`mac_count` 必须是 0，且 `switches.last_collect_time` **在 30 分钟内**——`mac_count` 用的是执行前**当场重跑的一轮采集**（2026-10-21 02:23 UTC，`task_runs#272`，**77/77 成功**），不是库里 2 小时前的旧值。**上一轮（00:06 UTC）那 17 台 `partial_walk` 失败本轮全部成功，是瞬时问题，不是设备缺陷。**
+  **★ 顺带发现一处产品问题（待处理）**：`switch_ports.port_name` **有时是 MAC 表 `Learned-From` 列的短名**（2815 那时是 `GE0/0/18`），而设备接口视图**只认全名**（`GigabitEthernet0/0/18`）——`interface GE0/0/18` 报 `Error: Wrong parameter found at '^' position.`，**进接口视图就失败、命令一条都没发出去**。采集刷新成全名后那台才通过。**阻断下发用的端口名必须能进接口视图**；407 那台 CE 的 24 个 `GE*` 口是短名，这条路上要单独处理。已记进 V7 §5.6 第 2 条与 §15.9.2 ⑤，**修复方案未定**。
+  **剩余 6 台（821 / 2876 / 851 / 853 / 881 / 407）仍然不可阻断**：up 的口全挂着真实终端，或不是 VRP。**「清单 8 条」不等于「全网 77 台都能阻断」。**
+
+- **2026-10-21 10:17:23** **`isolate_vlan` 暂停启用（退场计划第 3、4 步落地）**：`shutdown` 路径补上**端口类型**与 **voice VLAN** 两道闸 + **单台单轮上限**；策略接口与界面只开放 `alert` / `shutdown`；预检端点返回 `410`。单测 **583 项全绿**（新增 13 项）。V7 §5.1 / §5.2 / §5.5 / §5.6.1 / §8.3 / §十三 / §十八 与 `AGENTS.md` 已同步。
+  **为什么先补闸再收动作**：`shutdown` 路径原先只认 `role='user'`，而 `link_type` 与 voice VLAN 的检查**只存在于隔离 VLAN 的预检里**——隔离退场后这两道闸会跟着消失。先补闸，再收动作，顺序不能反。
+  **★ 三道新闸**：① **trunk / hybrid 不自动阻断**（`reason=skipped_not_access`），带 `port trunk allow-pass vlan` 的口同样排除。**判据是「没有 trunk 特征」而不是「`link_type == 'access'`」**——VRP 上 access 是默认值，`display current-configuration` 常常不打印 `port link-type access`，全库 917 个 `link_type IS NULL` 的口绝大多数就是这种默认 access 口；按「不是 access 就拒绝」会把它们全误伤。② **带 voice VLAN 的口不自动阻断**（`reason=voice_vlan_present`）：**库里的 `switch_ports.voice_vlan` 恒为空**（没有任何解析器写它，`parse_port_config` 也没有该字段），所以判据只能读**设备原文**——`undo voice-vlan` 这类撤销行不算。③ **单台单轮最多 5 个**（`checks.MAX_BLOCKS_PER_SWITCH_PER_ROUND`），超出的记 `skipped_quota`，只写 `detection_events`、不写 `block_records`、不下发命令，下一轮重新判定。**`isolate_vlan` 时代靠预检天然限流，`shutdown` 没有这道闸。**
+  **执行器要再判一遍**（`enforce_exec.live_refusal_reason`）：判定层读的是库里的 `link_type`（**人工配置备份**刷的，可能过期），执行层读的是**当前设备原文**——`display current-configuration interface <port>` 本来就在下发前读过一次，直接复用。两者不一致时**以设备为准**。**拒绝发生在写快照之前**：拒绝了就不该留下「已经准备阻断」的快照痕迹。
+  **动作收敛不静默**：策略接口收到 `action='isolate_vlan'` 或 `isolate_vlan_id` 一律 **`400 isolate_vlan_disabled`**——静默忽略会让调用方以为隔离策略建成了。`checks.BLOCK_ACTIONS` 收敛为 `("alert", "shutdown")`。界面动作下拉只剩「告警」「关闭端口」。**引擎仍能处理历史 `isolate_vlan` 策略**（当前 0 条），代码删除排在退场计划第 5 步。
+  **预检端点返回 `410 precheck_disabled`**（**鉴权保留**，未登录仍是 401）：让还在调用的脚本拿到明确原因，而不是 404 或「预检成功但永远没有 pass」。预检三列与 `precheck_service` / `vlan_egress` 代码**保留但停用**。
+  **这是暂停不是删除**：V7 §5.5 全文与 §5.6 第 2 条的实测留档**保留**——它们是这条路线的唯一依据，删干净就再也拼不回来。恢复条件写在 V7 §5.2。
+
+- **2026-10-21 09:58:48** **`isolate_vlan` 退场路线拍板：先扩 `shutdown` 实测，再删 `isolate_vlan`**；执行计划落盘 `test/2026-10-21-shutdown-first/`（计划 + `NOTES.md`）。**V7 与代码本轮均未改动**，`ENFORCE_MODE=off`，`block_policies` / `block_records` / `port_config_snapshots` 仍为 0 行。
+  **为什么不是立刻删**：`isolate_vlan` 当前**一台都执行不了**（`precheck_status` 2469/2469 全 `unknown`），而 `shutdown` 实测只有 **2 种固件 / 10 台**。立刻删不会扩大可阻断面，只是把「将来可能到 71 台」的路径砍掉；先把 `shutdown` 实测扩到同样 8 种固件（71 台），再做减法才成立。**6 台（821 / 2876 / 851 / 853 / 881 / 407）无论删不删都不可阻断**，因为没有空的 up access 口，或不是 VRP。
+  **★ 本轮核对出一个既有缺陷**：`enforce_draft.draft_block()` 把 `isolate_vlan` **无条件**降级成 `shutdown` 草稿并按 `SHUTDOWN_TESTED_FIRMWARES` 判 `sendable`，而 `enforce_exec.execute()` 在进入 `port default vlan` 分支之前就先看它。实测 `V200R021C10SPC600` / `V200R019C10SPC500` 的 isolate `sendable=False`——**3-5 新入册的 6 种固件即使预检 `pass` 也发不出隔离命令**，预检不过时也不会按 §5.5 降级下发 `shutdown`，而是直接 `failed / firmware_not_confirmed`。扩白名单后会变成「可降级下发 `shutdown`」；**第 5 步随 isolate 一起消失，若推迟则必须单独修判据**。
+  **★ 第二个洞**：`switch_ports.voice_vlan` **0 行非空**——`apply_link_fields` 从不写它、`parse_port_config` 没有该字段，所以「`voice_vlan` 非空才拒绝」这条护栏**当前恒不触发**。而 `shutdown` 路径现在只认 `role='user'`，比 `isolate_vlan` 少 `link_type='access'` 与 voice VLAN 两道闸（`role='user'` 2054 个，含 10-20 测试事故误标的 161 个；`link_type` 917 个 `NULL`）。计划要求第 3 步先补护栏：决策层判 `link_type`、执行层读设备原文判 `voice-vlan`、并加单台单轮阻断上限。
+  **顺序硬约束**：第 4 步「隐藏 isolate」必须早于第一条真实策略创建——否则扩完白名单后，一条 `isolate_vlan` 策略会按降级规则直接下发 `shutdown`。
+  **待拍板**：D1 单台上限（建议 5）、D2 voice VLAN 判法（建议执行层读原文）、D3 是否立即 `DROP` 列（建议不删）、D4 预检端点停用方式（建议先 `410`）。
+
 - **2026-10-21 09:13:25** **「预检不过降到哪」定案：降级 `shutdown`，不退回 `alert`**（2026-10-21 人工拍板），并补上降级留痕的缺口。V7 §5.5 执行规则、§6.2 时序图已改成与实现一致，并新增一张「降级去向一览」表。
   **背景**：§5.5 的字面写的是「任一不满足就拒绝并降级 `alert`」，而执行端（`enforce_exec.check_precheck_columns`）做的是**降级 `shutdown`**。上一轮接线时按「不满足就降级 shutdown」统一处理，**与规格字面不一致**。本轮由人拍板**保持 `shutdown`**，并把规格改成这样——**规格必须跟上**，否则下一个照字面改的人会把实现改回 `alert`。
   **为什么不退回 `alert`（写进 V7 的三条理由）**：① 动作是**策略给的**（人明确配了 `isolate_vlan`），预检只是「能不能用 isolate_vlan」的判据；退回 `alert` 等于**静默撤销人的策略意图**，而 §5.2 第 6 条明写**禁止静默替换**；② 预检不过时 `shutdown` 的破坏性**并不比 `isolate_vlan` 小**（一个断链路、一个把终端挪进不通的 VLAN），既然隔离不可用就退成更弱的 `alert`＝**放跑**，代价高于断链路（断链路有明确恢复路径、有 `block_records` 记录、有解除接口）；③ `isolate_vlan` 的前提是「把终端挪进一个**通的** VLAN」，预检不过说明这个前提不成立，此时任何端口动作都不该被解释成「做了隔离」。
