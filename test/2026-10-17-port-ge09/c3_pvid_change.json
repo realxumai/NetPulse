@@ -1,0 +1,105 @@
+{
+  "base_sha": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419",
+  "base_vlan": "321",
+  "test_vlan": "177",
+  "port": "GigabitEthernet0/0/9",
+  "steps": [
+    {
+      "step": "C3-0 前置哈希",
+      "ok": true,
+      "detail": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419",
+      "at": "2026-10-17T16:02:11"
+    },
+    {
+      "step": "C3-0b 前置 access_vlan",
+      "ok": true,
+      "detail": "access_vlan=321 link_type=access admin_shutdown=False",
+      "at": "2026-10-17T16:02:12"
+    },
+    {
+      "step": "C3-1 回显无 Error",
+      "ok": true,
+      "detail": "errors=无",
+      "at": "2026-10-17T16:02:23"
+    },
+    {
+      "step": "C3-2 access_vlan 已改",
+      "ok": true,
+      "detail": "access_vlan=177 admin_shutdown=False",
+      "at": "2026-10-17T16:02:23"
+    },
+    {
+      "step": "C3-3 ★ ifOper 仍为 up(1)",
+      "ok": true,
+      "detail": "ifOper=1 ifAdmin=1",
+      "at": "2026-10-17T16:02:24"
+    },
+    {
+      "step": "C3-3b PHY 仍为 up",
+      "ok": true,
+      "detail": "GigabitEthernet0/0/9        up    up           0%     0%          0          0",
+      "at": "2026-10-17T16:02:26"
+    },
+    {
+      "step": "C3-3c 配置里没有 shutdown",
+      "ok": true,
+      "detail": "isolated_by_pvid_only=True",
+      "at": "2026-10-17T16:02:26"
+    },
+    {
+      "step": "C3-4 目标 MAC 换到测试 VLAN",
+      "ok": true,
+      "detail": "vlan=177",
+      "at": "2026-10-17T16:02:27"
+    },
+    {
+      "step": "C3-5 哈希已变",
+      "ok": true,
+      "detail": "f45970ae854729f8（基线 5ee9137401ee58f9）",
+      "at": "2026-10-17T16:02:30"
+    },
+    {
+      "step": "C3-6 回显无 Error",
+      "ok": true,
+      "detail": "errors=无",
+      "at": "2026-10-17T16:02:39"
+    },
+    {
+      "step": "C3-7 access_vlan 已回",
+      "ok": true,
+      "detail": "access_vlan=321",
+      "at": "2026-10-17T16:02:40"
+    },
+    {
+      "step": "C3-8 哈希回到基线",
+      "ok": true,
+      "detail": "5ee9137401ee58f9",
+      "at": "2026-10-17T16:02:43"
+    },
+    {
+      "step": "C3-9 目标 MAC 回到基线 VLAN",
+      "ok": true,
+      "detail": "vlan=321",
+      "at": "2026-10-17T16:02:55"
+    },
+    {
+      "step": "C3-9b ifOper=up",
+      "ok": true,
+      "detail": "{\"sys_uptime\": 2635391, \"if_admin\": 1, \"if_oper\": 1}",
+      "at": "2026-10-17T16:02:55"
+    },
+    {
+      "step": "C3-10 流量已恢复",
+      "ok": true,
+      "detail": "Last 300 seconds input rate 1184 bits/sec, 1 packets/sec; Last 300 seconds output rate 1824 bits/sec, 1 packets/sec",
+      "at": "2026-10-17T16:02:56"
+    }
+  ],
+  "state": {
+    "state": "已改回基线 VLAN",
+    "final_access_vlan": 321,
+    "final_admin_shutdown": false,
+    "final_sha": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419",
+    "final_sha_matches_base": true
+  }
+}

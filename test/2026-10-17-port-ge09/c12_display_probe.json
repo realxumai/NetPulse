@@ -1,0 +1,29 @@
+{
+  "steps": [
+    {
+      "step": "前置哈希未变",
+      "ok": true,
+      "detail": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419"
+    },
+    {
+      "step": "display_port_isolate",
+      "ok": true,
+      "detail": "group  Port isolate group\n\n<241.26|4#3F_ICN>display port-isolate \n                                      ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "step": "display_isolate",
+      "ok": true,
+      "detail": "^\nError: Unrecognized command found at '^' position.\n<241.26|4#3F_ICN>display isolate \n                         ^\nError: Unrecognized command found at '^' position."
+    },
+    {
+      "step": "display_qos",
+      "ok": true,
+      "detail": "configuration               QoS Configuration\n  local-precedence-queue-map  The mapping of local precedence and queue index\n  lr                          Specify LR(Limit Rate) feature\n  map-table                   Map table\n  queue                       Queue \n  statistics                  Statistic\n\n<241.26|4#3F_ICN>display qos \n                             ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "step": "后置哈希未变",
+      "ok": true,
+      "detail": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419"
+    }
+  ]
+}

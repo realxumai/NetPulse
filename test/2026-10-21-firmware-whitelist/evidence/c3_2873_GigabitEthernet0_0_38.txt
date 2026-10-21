@@ -1,0 +1,72 @@
+# 3-5 PVID 变更实测  2026-10-21T08:20:15
+# 192.128.241.173  firmware=V200R021C00SPC100  port=GigabitEthernet0/0/38 (ifIndex 43)
+# 基线 VLAN=180 -> 测试 VLAN=178
+
+# sysname: sysname 241.173|XH304-TDM-C
+#
+interface GigabitEthernet0/0/38
+ port link-type access
+ port default vlan 180
+#
+return
+
+---- display vlan 178 ----
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+178  common  UT:GE0/0/1(D)      GE0/0/2(D)      GE0/0/3(D)      GE0/0/4(D)      
+                GE0/0/5(D)      GE0/0/6(U)      GE0/0/7(D)      GE0/0/8(U)      
+                GE0/0/9(D)      GE0/0/10(U)     GE0/0/11(U)     GE0/0/12(U)     
+                GE0/0/13(D)     GE0/0/14(D)     GE0/0/15(D)     GE0/0/16(D)     
+                GE0/0/17(U)     GE0/0/18(D)     GE0/0/19(D)     GE0/0/20(D)     
+                GE0/0/21(D)     GE0/0/22(D)     GE0/0/23(D)     GE0/0/24(D)     
+             TG:GE0/0/48(U)                                                     
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+178  enable  default       enable  disable    VLAN 0178                         
+
+---- display ip interface brief ----
+*down: administratively down
+^down: standby
+(l): loopback
+(s): spoofing
+(E): E-Trunk down
+The number of interface that is UP in Physical is 2
+The number of interface that is DOWN in Physical is 1
+The number of interface that is UP in Protocol is 2
+The number of interface that is DOWN in Protocol is 1
+
+Interface                         IP Address/Mask      Physical   Protocol  
+NULL0                             unassigned           up         up(s)     
+Vlanif1                           192.168.1.253/24     down       down      
+Vlanif241                         192.128.241.173/24   up         up        
+
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=1e64e7c0560e528bfacabab7f89686b7333910641690cc12a8f3c9502036e53f
+
+---- C3-1 下发：port default vlan 178 ----
+
+#
+interface GigabitEthernet0/0/38
+ port link-type access
+ port default vlan 178
+#
+return
+# 隔离态 SNMP: {'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/38       up    up           0%     0%          0          0
+
+---- C3-6 改回：port default vlan 180 ----
+
+#
+interface GigabitEthernet0/0/38
+ port link-type access
+ port default vlan 180
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}

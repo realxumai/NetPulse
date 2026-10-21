@@ -1,0 +1,46 @@
+{
+  "base_sha": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419",
+  "firmware": "V200R010C00SPC600",
+  "steps": [
+    {
+      "step": "C0 前置哈希",
+      "ok": true,
+      "detail": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419"
+    },
+    {
+      "step": "进 system-view",
+      "ok": true,
+      "detail": "Enter system view, return user view with Ctrl+Z."
+    },
+    {
+      "step": "进接口视图",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "探针 port",
+      "ok": true,
+      "detail": "bridge         Bridge\n  default        Specify current port's PVID VLAN characteristics\n  description    The description of port's connected type\n  discard        Discard\n  link-flap      Link flap\n  link-type      Switch port link type\n  mux-vlan       Multiplex vlan\n  negotiation    Link-type negotiation\n  priority       Specify current port's priority\n  vlan-mapping   VLAN Mapping\n  vlan-stacking  VLAN Stacking\n\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]port \n                                           ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "step": "探针 port 后哈希未变",
+      "ok": true,
+      "detail": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419"
+    },
+    {
+      "step": "最终哈希未变",
+      "ok": true,
+      "detail": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419"
+    },
+    {
+      "step": "cur_isolate",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "step": "cur_port_all",
+      "ok": true,
+      "detail": "port link-type access\n port default vlan 321\n port link-type access\n port default vlan 321\n port link-type access\n port default vlan 321\n port link-type access\n port default vlan 321\n port link-type access\n port default vlan 321\n port link-type access\n port default vlan 321\n port link-type access\n port default vlan 321\n port link-type trunk\n port trunk allow-pass vlan 93 177 179 189 to 193 195 241"
+    }
+  ]
+}

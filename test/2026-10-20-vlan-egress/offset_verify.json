@@ -1,0 +1,2641 @@
+[
+  {
+    "switch_id": 319,
+    "fw": "V100R006C05",
+    "vlan": 195,
+    "cli_ut": [
+      6,
+      10
+    ],
+    "cli_tg": [
+      17,
+      18
+    ],
+    "unconfigured_ports": [],
+    "cli_ports": [
+      "Eth0/0/10",
+      "Eth0/0/6",
+      "GE0/0/1",
+      "GE0/0/2"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          6,
+          10
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          7,
+          11
+        ],
+        "missing": [
+          6,
+          10
+        ],
+        "extra": [
+          7,
+          11
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          6,
+          10,
+          17,
+          18
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          7,
+          11,
+          18,
+          19
+        ],
+        "missing": [
+          6,
+          10,
+          17
+        ],
+        "extra": [
+          7,
+          11,
+          19
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 820,
+    "fw": "V100R006C05",
+    "vlan": 300,
+    "cli_ut": [
+      1,
+      2,
+      3,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "cli_tg": [
+      17
+    ],
+    "unconfigured_ports": [
+      16,
+      18
+    ],
+    "cli_ports": [
+      "Eth0/0/1",
+      "Eth0/0/10",
+      "Eth0/0/11",
+      "Eth0/0/12",
+      "Eth0/0/13",
+      "Eth0/0/14",
+      "Eth0/0/15",
+      "Eth0/0/2",
+      "Eth0/0/3",
+      "Eth0/0/5",
+      "Eth0/0/6",
+      "Eth0/0/7",
+      "Eth0/0/8",
+      "Eth0/0/9",
+      "GE0/0/1"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          1,
+          2,
+          3,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          2,
+          3,
+          4,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        "missing": [
+          1,
+          5
+        ],
+        "extra": [
+          4,
+          16
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          1,
+          2,
+          3,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          17
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          2,
+          3,
+          4,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          18
+        ],
+        "missing": [
+          1,
+          5,
+          17
+        ],
+        "extra": [
+          4,
+          16,
+          18
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 822,
+    "fw": "V100R006C05",
+    "vlan": 192,
+    "cli_ut": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8
+    ],
+    "cli_tg": [
+      9
+    ],
+    "unconfigured_ports": [],
+    "cli_ports": [
+      "Eth0/0/1",
+      "Eth0/0/2",
+      "Eth0/0/3",
+      "Eth0/0/4",
+      "Eth0/0/5",
+      "Eth0/0/6",
+      "Eth0/0/7",
+      "Eth0/0/8",
+      "GE0/0/1"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ],
+        "missing": [
+          1
+        ],
+        "extra": [
+          9
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10
+        ],
+        "missing": [
+          1
+        ],
+        "extra": [
+          10
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 821,
+    "fw": "V200R008C00SPC500",
+    "vlan": 121,
+    "cli_ut": [
+      3
+    ],
+    "cli_tg": [
+      28
+    ],
+    "unconfigured_ports": [
+      9,
+      10,
+      12,
+      16,
+      17,
+      18,
+      19,
+      22,
+      26
+    ],
+    "cli_ports": [
+      "GE0/0/28",
+      "GE0/0/3"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          3
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          4
+        ],
+        "missing": [
+          3
+        ],
+        "extra": [
+          4
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          2,
+          8,
+          9,
+          11,
+          15,
+          16,
+          17,
+          18,
+          21,
+          25,
+          27
+        ],
+        "missing": [
+          3,
+          28
+        ],
+        "extra": [
+          2,
+          8,
+          9,
+          11,
+          15,
+          16,
+          17,
+          18,
+          21,
+          25,
+          27
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          3,
+          9,
+          10,
+          12,
+          16,
+          17,
+          18,
+          19,
+          22,
+          26,
+          28
+        ],
+        "missing": [],
+        "extra": [
+          9,
+          10,
+          12,
+          16,
+          17,
+          18,
+          19,
+          22,
+          26
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 111,
+    "fw": "V200R010C00SPC600",
+    "vlan": 93,
+    "cli_ut": [
+      13,
+      14,
+      15,
+      16
+    ],
+    "cli_tg": [
+      8,
+      52
+    ],
+    "unconfigured_ports": [
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      49,
+      50,
+      51
+    ],
+    "cli_ports": [
+      "GE0/0/13",
+      "GE0/0/14",
+      "GE0/0/15",
+      "GE0/0/16",
+      "GE0/0/52",
+      "GE0/0/8"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          13,
+          14,
+          15,
+          16
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          14,
+          15,
+          16,
+          17
+        ],
+        "missing": [
+          13
+        ],
+        "extra": [
+          17
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          7,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          48,
+          49,
+          50,
+          51
+        ],
+        "missing": [
+          8,
+          52
+        ],
+        "extra": [
+          7,
+          12,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          48,
+          49,
+          50,
+          51
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          8,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          49,
+          50,
+          51,
+          52
+        ],
+        "missing": [],
+        "extra": [
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          49,
+          50,
+          51
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 111,
+    "fw": "V200R010C00SPC600",
+    "vlan": 321,
+    "cli_ut": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      9,
+      11,
+      12
+    ],
+    "cli_tg": [
+      8,
+      52
+    ],
+    "unconfigured_ports": [
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      49,
+      50,
+      51
+    ],
+    "cli_ports": [
+      "GE0/0/1",
+      "GE0/0/11",
+      "GE0/0/12",
+      "GE0/0/2",
+      "GE0/0/3",
+      "GE0/0/4",
+      "GE0/0/5",
+      "GE0/0/52",
+      "GE0/0/6",
+      "GE0/0/7",
+      "GE0/0/8",
+      "GE0/0/9"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          9,
+          11,
+          12
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          10,
+          12,
+          13
+        ],
+        "missing": [
+          1,
+          9,
+          11
+        ],
+        "extra": [
+          8,
+          10,
+          13
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          10,
+          11,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          48,
+          49,
+          50,
+          51
+        ],
+        "missing": [
+          9,
+          12,
+          52
+        ],
+        "extra": [
+          0,
+          10,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          48,
+          49,
+          50,
+          51
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          11,
+          12,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          49,
+          50,
+          51,
+          52
+        ],
+        "missing": [],
+        "extra": [
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          34,
+          35,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          47,
+          49,
+          50,
+          51
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 2876,
+    "fw": "V200R011C10SPC600",
+    "vlan": 241,
+    "cli_ut": [
+      1
+    ],
+    "cli_tg": [
+      23,
+      25
+    ],
+    "unconfigured_ports": [
+      24,
+      26,
+      27,
+      28
+    ],
+    "cli_ports": [
+      "GE0/0/1",
+      "GE0/0/23",
+      "GE0/0/25"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          1
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      },
+      "offset1": {
+        "ports": [
+          2
+        ],
+        "missing": [
+          1
+        ],
+        "extra": [
+          2
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27
+        ],
+        "missing": [
+          1
+        ],
+        "extra": [
+          0,
+          22,
+          24,
+          26,
+          27
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28
+        ],
+        "missing": [],
+        "extra": [
+          24,
+          26,
+          27,
+          28
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 851,
+    "fw": "V200R019C00SPC500",
+    "vlan": 189,
+    "cli_ut": [
+      1,
+      2,
+      3,
+      6,
+      7
+    ],
+    "cli_tg": [
+      21,
+      23,
+      24
+    ],
+    "unconfigured_ports": [
+      26,
+      27,
+      28
+    ],
+    "cli_ports": [
+      "GE0/0/1",
+      "GE0/0/2",
+      "GE0/0/21",
+      "GE0/0/23",
+      "GE0/0/24",
+      "GE0/0/3",
+      "GE0/0/6",
+      "GE0/0/7"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          5,
+          6
+        ],
+        "missing": [
+          3,
+          7
+        ],
+        "extra": [
+          0,
+          5
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          6,
+          7
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          5,
+          6,
+          20,
+          22,
+          23,
+          25,
+          26,
+          27
+        ],
+        "missing": [
+          3,
+          7,
+          21,
+          24
+        ],
+        "extra": [
+          0,
+          5,
+          20,
+          22,
+          25,
+          26,
+          27
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          6,
+          7,
+          21,
+          23,
+          24,
+          26,
+          27,
+          28
+        ],
+        "missing": [],
+        "extra": [
+          26,
+          27,
+          28
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 405,
+    "fw": "V200R019C10SPC500",
+    "vlan": 300,
+    "cli_ut": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22
+    ],
+    "cli_tg": [
+      23,
+      24,
+      28
+    ],
+    "unconfigured_ports": [
+      25,
+      26,
+      27
+    ],
+    "cli_ports": [
+      "GE0/0/1",
+      "GE0/0/10",
+      "GE0/0/11",
+      "GE0/0/12",
+      "GE0/0/13",
+      "GE0/0/14",
+      "GE0/0/15",
+      "GE0/0/16",
+      "GE0/0/17",
+      "GE0/0/18",
+      "GE0/0/19",
+      "GE0/0/2",
+      "GE0/0/20",
+      "GE0/0/21",
+      "GE0/0/22",
+      "GE0/0/23",
+      "GE0/0/24",
+      "GE0/0/28",
+      "GE0/0/3",
+      "GE0/0/4",
+      "GE0/0/5",
+      "GE0/0/6",
+      "GE0/0/7",
+      "GE0/0/8",
+      "GE0/0/9"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21
+        ],
+        "missing": [
+          22
+        ],
+        "extra": [
+          0
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27
+        ],
+        "missing": [
+          28
+        ],
+        "extra": [
+          0,
+          25,
+          26,
+          27
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28
+        ],
+        "missing": [],
+        "extra": [
+          25,
+          26,
+          27
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 340,
+    "fw": "V200R020C10SPC500",
+    "vlan": 190,
+    "cli_ut": [
+      2,
+      3,
+      5,
+      17,
+      18,
+      19,
+      20
+    ],
+    "cli_tg": [
+      28
+    ],
+    "unconfigured_ports": [
+      21,
+      22,
+      24,
+      25,
+      26,
+      27
+    ],
+    "cli_ports": [
+      "GE0/0/17",
+      "GE0/0/18",
+      "GE0/0/19",
+      "GE0/0/2",
+      "GE0/0/20",
+      "GE0/0/28",
+      "GE0/0/3",
+      "GE0/0/5"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          1,
+          2,
+          4,
+          16,
+          17,
+          18,
+          19
+        ],
+        "missing": [
+          3,
+          5,
+          20
+        ],
+        "extra": [
+          1,
+          4,
+          16
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          2,
+          3,
+          5,
+          17,
+          18,
+          19,
+          20
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          1,
+          2,
+          4,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          23,
+          24,
+          25,
+          26,
+          27
+        ],
+        "missing": [
+          3,
+          5,
+          28
+        ],
+        "extra": [
+          1,
+          4,
+          16,
+          21,
+          23,
+          24,
+          25,
+          26,
+          27
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          2,
+          3,
+          5,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          24,
+          25,
+          26,
+          27,
+          28
+        ],
+        "missing": [],
+        "extra": [
+          21,
+          22,
+          24,
+          25,
+          26,
+          27
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 362,
+    "fw": "V200R021C00SPC100",
+    "vlan": 7,
+    "cli_ut": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46
+    ],
+    "cli_tg": [
+      48
+    ],
+    "unconfigured_ports": [
+      49,
+      50,
+      51,
+      52
+    ],
+    "cli_ports": [
+      "GE0/0/1",
+      "GE0/0/10",
+      "GE0/0/11",
+      "GE0/0/12",
+      "GE0/0/13",
+      "GE0/0/14",
+      "GE0/0/15",
+      "GE0/0/16",
+      "GE0/0/17",
+      "GE0/0/18",
+      "GE0/0/19",
+      "GE0/0/2",
+      "GE0/0/20",
+      "GE0/0/21",
+      "GE0/0/22",
+      "GE0/0/23",
+      "GE0/0/24",
+      "GE0/0/25",
+      "GE0/0/26",
+      "GE0/0/27",
+      "GE0/0/28",
+      "GE0/0/29",
+      "GE0/0/3",
+      "GE0/0/30",
+      "GE0/0/31",
+      "GE0/0/32",
+      "GE0/0/33",
+      "GE0/0/37",
+      "GE0/0/38",
+      "GE0/0/39",
+      "GE0/0/4",
+      "GE0/0/40",
+      "GE0/0/41",
+      "GE0/0/42",
+      "GE0/0/43",
+      "GE0/0/44",
+      "GE0/0/45",
+      "GE0/0/46",
+      "GE0/0/48",
+      "GE0/0/5",
+      "GE0/0/6",
+      "GE0/0/7",
+      "GE0/0/8",
+      "GE0/0/9"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45
+        ],
+        "missing": [
+          33,
+          46
+        ],
+        "extra": [
+          0,
+          36
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          36,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          47,
+          48,
+          49,
+          50,
+          51
+        ],
+        "missing": [
+          33,
+          46
+        ],
+        "extra": [
+          0,
+          36,
+          47,
+          49,
+          50,
+          51
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          21,
+          22,
+          23,
+          24,
+          25,
+          26,
+          27,
+          28,
+          29,
+          30,
+          31,
+          32,
+          33,
+          37,
+          38,
+          39,
+          40,
+          41,
+          42,
+          43,
+          44,
+          45,
+          46,
+          48,
+          49,
+          50,
+          51,
+          52
+        ],
+        "missing": [],
+        "extra": [
+          49,
+          50,
+          51,
+          52
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 2820,
+    "fw": "V200R021C01SPC200",
+    "vlan": 191,
+    "cli_ut": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18
+    ],
+    "cli_tg": [
+      50,
+      52
+    ],
+    "unconfigured_ports": [
+      51
+    ],
+    "cli_ports": [
+      "GE0/0/1",
+      "GE0/0/10",
+      "GE0/0/11",
+      "GE0/0/12",
+      "GE0/0/13",
+      "GE0/0/14",
+      "GE0/0/15",
+      "GE0/0/16",
+      "GE0/0/17",
+      "GE0/0/18",
+      "GE0/0/2",
+      "GE0/0/3",
+      "GE0/0/4",
+      "GE0/0/5",
+      "GE0/0/50",
+      "GE0/0/52",
+      "GE0/0/6",
+      "GE0/0/7",
+      "GE0/0/8",
+      "GE0/0/9"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17
+        ],
+        "missing": [
+          18
+        ],
+        "extra": [
+          0
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          49,
+          50,
+          51
+        ],
+        "missing": [
+          18,
+          52
+        ],
+        "extra": [
+          0,
+          49,
+          51
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          50,
+          51,
+          52
+        ],
+        "missing": [],
+        "extra": [
+          51
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 3173,
+    "fw": "V200R021C10SPC600",
+    "vlan": 62,
+    "cli_ut": [
+      6,
+      31,
+      34
+    ],
+    "cli_tg": [
+      4,
+      8,
+      10,
+      32
+    ],
+    "unconfigured_ports": [
+      52
+    ],
+    "cli_ports": [
+      "GE0/0/1",
+      "GE0/0/28",
+      "GE0/0/29",
+      "GE0/0/3",
+      "GE0/0/31",
+      "GE0/0/5",
+      "GE0/0/7"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          5,
+          30,
+          33
+        ],
+        "missing": [
+          6,
+          31,
+          34
+        ],
+        "extra": [
+          5,
+          30,
+          33
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          6,
+          31,
+          34
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          3,
+          5,
+          7,
+          9,
+          30,
+          31,
+          33,
+          51
+        ],
+        "missing": [
+          4,
+          6,
+          8,
+          10,
+          32,
+          34
+        ],
+        "extra": [
+          0,
+          3,
+          5,
+          7,
+          9,
+          30,
+          33,
+          51
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          4,
+          6,
+          8,
+          10,
+          31,
+          32,
+          34,
+          52
+        ],
+        "missing": [],
+        "extra": [
+          1,
+          52
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 2825,
+    "fw": "V200R022C00SPC500",
+    "vlan": 192,
+    "cli_ut": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20
+    ],
+    "cli_tg": [
+      25
+    ],
+    "unconfigured_ports": [
+      26,
+      27,
+      28
+    ],
+    "cli_ports": [
+      "GE0/0/1",
+      "GE0/0/10",
+      "GE0/0/11",
+      "GE0/0/12",
+      "GE0/0/13",
+      "GE0/0/14",
+      "GE0/0/15",
+      "GE0/0/16",
+      "GE0/0/17",
+      "GE0/0/18",
+      "GE0/0/19",
+      "GE0/0/2",
+      "GE0/0/20",
+      "GE0/0/25",
+      "GE0/0/3",
+      "GE0/0/4",
+      "GE0/0/5",
+      "GE0/0/6",
+      "GE0/0/7",
+      "GE0/0/8",
+      "GE0/0/9"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19
+        ],
+        "missing": [
+          20
+        ],
+        "extra": [
+          0
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          24,
+          25,
+          26,
+          27
+        ],
+        "missing": [
+          20
+        ],
+        "extra": [
+          0,
+          24,
+          26,
+          27
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          17,
+          18,
+          19,
+          20,
+          25,
+          26,
+          27,
+          28
+        ],
+        "missing": [],
+        "extra": [
+          26,
+          27,
+          28
+        ],
+        "extra_is_unconfigured": true,
+        "exact": false
+      }
+    }
+  },
+  {
+    "switch_id": 407,
+    "fw": "V600R023C00SPC500",
+    "vlan": 179,
+    "cli_ut": [
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15
+    ],
+    "cli_tg": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      25
+    ],
+    "unconfigured_ports": [
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      26,
+      27,
+      28
+    ],
+    "cli_ports": [
+      "10GE1/0/1",
+      "GE1/0/1",
+      "GE1/0/10",
+      "GE1/0/11",
+      "GE1/0/12",
+      "GE1/0/13",
+      "GE1/0/14",
+      "GE1/0/15",
+      "GE1/0/2",
+      "GE1/0/3",
+      "GE1/0/4",
+      "GE1/0/5",
+      "GE1/0/6",
+      "GE1/0/7",
+      "GE1/0/8",
+      "GE1/0/9"
+    ],
+    "cli_unmapped": [],
+    "untagged": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14
+        ],
+        "missing": [
+          15
+        ],
+        "extra": [
+          7
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      }
+    },
+    "egress": {
+      "state": "value",
+      "offset0": {
+        "ports": [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          24
+        ],
+        "missing": [
+          15,
+          25
+        ],
+        "extra": [
+          0,
+          24
+        ],
+        "extra_is_unconfigured": false,
+        "exact": false
+      },
+      "offset1": {
+        "ports": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          25
+        ],
+        "missing": [],
+        "extra": [],
+        "extra_is_unconfigured": true,
+        "exact": true
+      }
+    }
+  }
+]

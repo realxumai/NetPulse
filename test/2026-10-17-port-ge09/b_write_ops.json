@@ -1,0 +1,120 @@
+{
+  "base_sha": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419",
+  "port": "GigabitEthernet0/0/9",
+  "steps": [
+    {
+      "step": "B0 前置哈希",
+      "ok": true,
+      "detail": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419",
+      "at": "2026-10-17T15:50:59"
+    },
+    {
+      "step": "B0b SNMP 前置",
+      "ok": true,
+      "detail": "ifAdmin=1 ifOper=1 ifLastChange=645589",
+      "at": "2026-10-17T15:51:00"
+    },
+    {
+      "step": "B1 回显无 Error",
+      "ok": true,
+      "detail": "errors=无 kind=<bound method CliFeedback.kind of CliFeedback(text='system-view\\nEnter system view, return user view with Ctrl+Z.\\n[241.26|4#3F_ICN]interface GigabitEthernet0/0/9\\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]shutdown\\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]return\\n<241.26|4#3F_ICN>', errors=(), error_lines=(), infos=(), already_shutdown_ports=(), entered_system_view=True, returned_to_user_view=True)>",
+      "at": "2026-10-17T15:51:09"
+    },
+    {
+      "step": "B2 配置含独立 shutdown 行",
+      "ok": true,
+      "detail": "admin_shutdown=True link_type=access access_vlan=321 port=GigabitEthernet0/0/9",
+      "at": "2026-10-17T15:51:10"
+    },
+    {
+      "step": "B3 PHY=*down",
+      "ok": true,
+      "detail": "GigabitEthernet0/0/9        *down down         0%     0%          0          0",
+      "at": "2026-10-17T15:51:11"
+    },
+    {
+      "step": "B4a LLDP 邻居消失",
+      "ok": true,
+      "detail": "仍含 GE0/0/9: False",
+      "at": "2026-10-17T15:51:14"
+    },
+    {
+      "step": "B4b FDB 该口无 MAC",
+      "ok": true,
+      "detail": "仍含目标 MAC:False",
+      "at": "2026-10-17T15:51:14"
+    },
+    {
+      "step": "B4c SNMP ifOper=down",
+      "ok": true,
+      "detail": "ifAdmin=2 ifOper=2 ifLastChange=2555373",
+      "at": "2026-10-17T15:51:14"
+    },
+    {
+      "step": "B5 幂等回显",
+      "ok": true,
+      "detail": "errors=无 duplicate=True 回显含 already=True",
+      "at": "2026-10-17T15:51:23"
+    },
+    {
+      "step": "B6 哈希已变",
+      "ok": true,
+      "detail": "eaf3c3dd16127307（基线 5ee9137401ee58f9）",
+      "at": "2026-10-17T15:51:25"
+    },
+    {
+      "step": "B7 回显无 Error",
+      "ok": true,
+      "detail": "errors=无 kind=<bound method CliFeedback.kind of CliFeedback(text='system-view\\nEnter system view, return user view with Ctrl+Z.\\n[241.26|4#3F_ICN]interface GigabitEthernet0/0/9\\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]undo shutdown\\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]return\\n<241.26|4#3F_ICN>', errors=(), error_lines=(), infos=(), already_shutdown_ports=(), entered_system_view=True, returned_to_user_view=True)>",
+      "at": "2026-10-17T15:51:35"
+    },
+    {
+      "step": "B7b 配置已无 shutdown",
+      "ok": true,
+      "detail": "admin_shutdown=False",
+      "at": "2026-10-17T15:51:35"
+    },
+    {
+      "step": "B8 phy",
+      "ok": true,
+      "detail": "{\"brief\": \"GigabitEthernet0/0/9        up    up           0%     0%          0          0\", \"snmp\": {\"sys_uptime\": 2568582, \"if_admin\": 1, \"if_oper\": 1, \"if_last_change\": 2558451}, \"fdb_has_mac\": true, \"lldp_has_neighbor\": true}",
+      "at": "2026-10-17T15:51:49"
+    },
+    {
+      "step": "B8 snmp",
+      "ok": true,
+      "detail": "{\"brief\": \"GigabitEthernet0/0/9        up    up           0%     0%          0          0\", \"snmp\": {\"sys_uptime\": 2568582, \"if_admin\": 1, \"if_oper\": 1, \"if_last_change\": 2558451}, \"fdb_has_mac\": true, \"lldp_has_neighbor\": true}",
+      "at": "2026-10-17T15:51:49"
+    },
+    {
+      "step": "B8 fdb",
+      "ok": true,
+      "detail": "{\"brief\": \"GigabitEthernet0/0/9        up    up           0%     0%          0          0\", \"snmp\": {\"sys_uptime\": 2568582, \"if_admin\": 1, \"if_oper\": 1, \"if_last_change\": 2558451}, \"fdb_has_mac\": true, \"lldp_has_neighbor\": true}",
+      "at": "2026-10-17T15:51:49"
+    },
+    {
+      "step": "B8 lldp",
+      "ok": true,
+      "detail": "{\"brief\": \"GigabitEthernet0/0/9        up    up           0%     0%          0          0\", \"snmp\": {\"sys_uptime\": 2568582, \"if_admin\": 1, \"if_oper\": 1, \"if_last_change\": 2558451}, \"fdb_has_mac\": true, \"lldp_has_neighbor\": true}",
+      "at": "2026-10-17T15:51:49"
+    },
+    {
+      "step": "B9 哈希回到基线",
+      "ok": true,
+      "detail": "5ee9137401ee58f9",
+      "at": "2026-10-17T15:51:53"
+    },
+    {
+      "step": "B9b 流量已恢复",
+      "ok": true,
+      "detail": "Last 300 seconds input rate 4496 bits/sec, 2 packets/sec; Last 300 seconds output rate 7352 bits/sec, 2 packets/sec",
+      "at": "2026-10-17T15:51:53"
+    }
+  ],
+  "recovered": {
+    "state": "哈希已回基线，四项全部恢复",
+    "final_admin_shutdown": false,
+    "final_sha": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419",
+    "final_sha_matches_base": true
+  }
+}

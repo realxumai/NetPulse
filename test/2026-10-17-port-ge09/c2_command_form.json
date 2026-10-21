@@ -1,0 +1,30 @@
+{
+  "base_sha": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419",
+  "steps": [
+    {
+      "step": "前置哈希未变",
+      "ok": true,
+      "detail": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419"
+    },
+    {
+      "step": "各 VLAN MAC 数",
+      "ok": true,
+      "detail": "{\"189\": 4, \"190\": 226, \"191\": 67, \"192\": 19, \"193\": 12, \"195\": 5, \"241\": 7, \"300\": 38, \"321\": 4}"
+    },
+    {
+      "step": "port_access",
+      "ok": true,
+      "detail": "^\nError: Unrecognized command found at '^' position.\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]port access \n                                           ^\nError: Unrecognized command found at '^' position."
+    },
+    {
+      "step": "port_default_vlan",
+      "ok": true,
+      "detail": "INTEGER<1-4094>  VLAN ID\n\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]port default vlan \n                                                        ^\nError:Incomplete command found at '^' position."
+    },
+    {
+      "step": "后置哈希未变",
+      "ok": true,
+      "detail": "5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419"
+    }
+  ]
+}

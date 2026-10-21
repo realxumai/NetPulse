@@ -1,0 +1,70 @@
+# 3-5 PVID 变更实测  2026-10-21T08:17:34
+# 192.127.241.26  firmware=V200R010C00SPC600  port=GigabitEthernet0/0/1 (ifIndex 5)
+# 基线 VLAN=321 -> 测试 VLAN=195
+
+# sysname: sysname 241.26|4#3F_ICN
+#
+interface GigabitEthernet0/0/1
+ description ChenNian
+ port link-type access
+ port default vlan 321
+#
+return
+
+---- display vlan 195 ----
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+195  common  UT:GE0/0/10(D)                                                     
+             TG:GE0/0/8(U)      GE0/0/52(U)                                     
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+195  enable  default       enable  disable    VLAN 0195                         
+
+---- display ip interface brief ----
+*down: administratively down
+^down: standby
+(l): loopback
+(s): spoofing
+(E): E-Trunk down
+The number of interface that is UP in Physical is 3
+The number of interface that is DOWN in Physical is 0
+The number of interface that is UP in Protocol is 3
+The number of interface that is DOWN in Protocol is 0
+
+Interface                         IP Address/Mask      Physical   Protocol  
+NULL0                             unassigned           up         up(s)     
+Vlanif241                         192.127.241.26/24    up         up        
+Vlanif300                         192.127.177.251/24   up         up        
+
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=ae6e9018bdf1f85b75de342a9af871872ef0d468a72a259757437e5d347eea39
+
+---- C3-1 下发：port default vlan 195 ----
+
+#
+interface GigabitEthernet0/0/1
+ description ChenNian
+ port link-type access
+ port default vlan 195
+#
+return
+# 隔离态 SNMP: {'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/1        up    up           0%  0.01%          0          0
+
+---- C3-6 改回：port default vlan 321 ----
+
+#
+interface GigabitEthernet0/0/1
+ description ChenNian
+ port link-type access
+ port default vlan 321
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}

@@ -1,0 +1,66 @@
+# 3-5 PVID 变更实测  2026-10-21T08:16:37
+# 192.127.241.21  firmware=V100R006C05  port=Ethernet0/0/1 (ifIndex 5)
+# 基线 VLAN=300 -> 测试 VLAN=195
+
+# sysname: sysname 241.21|4#1F_LT
+#
+interface Ethernet0/0/1
+ port link-type access
+ port default vlan 300
+#
+return
+
+---- display vlan 195 ----
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+195  common  UT:Eth0/0/6(D)     Eth0/0/10(D)                                    
+             TG:GE0/0/1(D)      GE0/0/2(U)                                      
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+195  enable  default       enable  disable    VLAN 0195                         
+
+---- display ip interface brief ----
+*down: administratively down
+(l): loopback
+(s): spoofing
+
+The number of interface that is UP in Physical is 4
+The number of interface that is DOWN in Physical is 0
+The number of interface that is UP in Protocol is 3
+The number of interface that is DOWN in Protocol is 1
+
+Interface                         IP Address/Mask      Physical   Protocol  
+NULL0                             unassigned           up         up(s)     
+Vlanif1                           unassigned           up         down      
+Vlanif241                         192.127.241.21/24    up         up        
+Vlanif300                         192.127.177.252/24   up         up        
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=48179d6bc29a62e0d497606baa2b39ad8ca4766ca38a21045c8214e521705797
+
+---- C3-1 下发：port default vlan 195 ----
+
+#
+interface Ethernet0/0/1
+ port link-type access
+ port default vlan 195
+#
+return
+# 隔离态 SNMP: {'if_admin': 1, 'if_oper': 1}
+Ethernet0/0/1               up    up          0%  0.01%          0          0
+
+---- C3-6 改回：port default vlan 300 ----
+
+#
+interface Ethernet0/0/1
+ port link-type access
+ port default vlan 300
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}

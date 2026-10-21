@@ -1,0 +1,42 @@
+# 档 C2 命令形态取证（只读）  2026-10-17T15:59:05
+# 192.127.241.26  firmware=V200R010C00SPC600  port=GigabitEthernet0/0/9
+
+# 前置哈希: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419  matches_base=True
+
+---- 各 VLAN 的 MAC 数 ----
+{
+  "189": 4,
+  "190": 226,
+  "191": 67,
+  "192": 19,
+  "193": 12,
+  "195": 5,
+  "241": 7,
+  "300": 38,
+  "321": 4
+}
+
+---- 本机 VLAN 清单 ----
+vlan batch 93 177 to 179 189 to 193 195 241 300 to 301 321
+
+---- 进接口视图 ----
+Enter system view, return user view with Ctrl+Z.
+
+
+---- port_access: 'port access ?' ----
+                                           ^
+Error: Unrecognized command found at '^' position.
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]port access 
+                                           ^
+Error: Unrecognized command found at '^' position.
+
+---- port_default_vlan: 'port default vlan ?' ----
+  INTEGER<1-4094>  VLAN ID
+
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]port default vlan 
+                                                        ^
+Error:Incomplete command found at '^' position.
+
+---- 回用户视图 ----
+
+# 后置哈希: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419  unchanged=True

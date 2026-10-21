@@ -1,0 +1,69 @@
+# 3-5 PVID 变更实测  2026-10-21T08:27:52
+# 192.127.241.63  firmware=V200R021C10SPC600  port=GigabitEthernet0/0/18 (ifIndex 23)
+# 基线 VLAN=300 -> 测试 VLAN=190
+
+# sysname: sysname 241.63|15-3#_DZJ
+#
+interface GigabitEthernet0/0/18
+ port link-type access
+ port default vlan 300
+#
+return
+
+---- display vlan 190 ----
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+190  common  UT:GE0/0/1(U)      GE0/0/2(U)      GE0/0/3(U)      GE0/0/4(U)      
+                GE0/0/5(U)      GE0/0/6(U)      GE0/0/7(U)      GE0/0/8(U)      
+                GE0/0/9(U)      GE0/0/10(U)     GE0/0/11(U)     GE0/0/12(U)     
+                GE0/0/13(U)                                                     
+             TG:GE0/0/23(U)     GE0/0/24(U)                                     
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+190  enable  default       enable  disable    VLAN 0190                         
+
+---- display ip interface brief ----
+*down: administratively down
+^down: standby
+(l): loopback
+(s): spoofing
+(E): E-Trunk down
+The number of interface that is UP in Physical is 2
+The number of interface that is DOWN in Physical is 0
+The number of interface that is UP in Protocol is 2
+The number of interface that is DOWN in Protocol is 0
+
+Interface                         IP Address/Mask      Physical   Protocol  
+NULL0                             unassigned           up         up(s)     
+Vlanif241                         192.127.241.63/24    up         up        
+
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=2f72922b983846d777a4a462254d41ef59da97f3868b7c51118d75ccc0352747
+
+---- C3-1 下发：port default vlan 190 ----
+
+#
+interface GigabitEthernet0/0/18
+ port link-type access
+ port default vlan 190
+#
+return
+# 隔离态 SNMP: {'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/18       up    up           0%     0%          0          0
+
+---- C3-6 改回：port default vlan 300 ----
+
+#
+interface GigabitEthernet0/0/18
+ port link-type access
+ port default vlan 300
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}

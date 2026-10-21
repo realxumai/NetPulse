@@ -1,0 +1,258 @@
+!Software Version V200R010C00SPC600
+#
+sysname 241.26|4#3F_ICN
+#
+info-center source default channel 2 log level warning
+info-center loghost source Vlanif241
+info-center loghost 192.127.6.3
+info-center loghost 192.127.7.10
+info-center loghost 192.127.7.13
+#
+vlan batch 93 177 to 179 189 to 193 195 241 300 to 301 321
+#
+undo authentication unified-mode
+#
+lldp enable
+#
+clock timezone Beijing,Chongqing,Hongkon,Urumqi add 08:00:00
+#
+radius-server template default
+radius-server template qwer
+ radius-server shared-key cipher <redacted>
+ radius-server authentication 192.127.7.11 1812 weight 80
+ radius-server accounting 192.127.7.11 1813 weight 80
+#
+rsa peer-public-key 192.127.241.22
+ public-key-code begin
+  30820109
+    02820100
+      B93F25C4 E3234BCD 60FC8714 2E5EC259 DDA7BC0F 147F86FA E546EB8A C9F22E63
+      4B1F085C 431798CA 0BE042F1 F538E9EE 329111A2 3FC87777 F5E8E661 CC90CBC9
+      3784F628 4377D984 977DF450 75E1EFE9 EB62ADA4 2568B1D7 9B63103B 14C4100C
+      9498FA9E 07B5AAB4 5F8AB5C4 60A5B4C1 83593AD8 F1077760 701351E5 867A675F
+      214D63A2 8DE42EBD E293744E 0C187E5E 9734DBB1 7C643828 9A735E06 F5CF8712
+      C987CEB6 C13325BB ADD4E911 54B11C81 8EE3D930 BF0A2FD1 CE820B6F 10300B04
+      0D9400D4 EB10BC78 BD996C56 2293BEF0 4B91D812 8237909B EEE31BBD DCADED1E
+      BCB9A35F FA134025 BCECE1EE 40128F48 84715BF8 BE5355CD FCF3B183 40547F5D
+    0203
+      010001
+ public-key-code end
+peer-public-key end
+#
+aaa
+ authentication-scheme default
+ authentication-scheme radius
+ authentication-scheme qwer
+  authentication-mode radius
+ authorization-scheme default
+ accounting-scheme default
+ accounting-scheme qwer
+  accounting-mode radius
+ local-aaa-user password policy administrator 
+  password expire 0
+ domain default
+  authentication-scheme radius
+  radius-server default
+ domain default_admin
+  authentication-scheme default
+ domain qwer
+  authentication-scheme qwer
+  accounting-scheme qwer
+  radius-server qwer
+ local-user admin password irreversible-cipher <redacted>
+ local-user admin privilege level 15
+ local-user admin service-type telnet terminal ssh http
+#
+ntp-service ipv6 server disable
+ntp-service unicast-server 192.127.8.2
+#
+interface Vlanif241
+ ip address 192.127.241.26 255.255.255.0
+#
+interface Vlanif300
+ ip address 192.127.177.251 255.255.255.0
+#
+interface GigabitEthernet0/0/1
+ description ChenNian
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/2
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/3
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/4
+ description chennian
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/5
+ description weijing
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/6
+ description songchaoyang
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/7
+ description scy_SXF-BOX
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/8
+ description -------------------->xumai-use-for-test
+ port link-type trunk
+ undo port trunk allow-pass vlan 1
+ port trunk allow-pass vlan 93 177 179 189 to 193 195 241 300 to 301 321
+#
+interface GigabitEthernet0/0/9
+ description ----------------------> xumai-SXF-box
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/10
+ description ----------------------> liusheng
+ port link-type access
+ port default vlan 195
+#
+interface GigabitEthernet0/0/11
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/12
+ description --------------------> xumai
+ port link-type access
+ port default vlan 321
+#
+interface GigabitEthernet0/0/13
+ port link-type access
+ port default vlan 93
+#
+interface GigabitEthernet0/0/14
+ port link-type access
+ port default vlan 93
+#
+interface GigabitEthernet0/0/15
+ port link-type access
+ port default vlan 93
+#
+interface GigabitEthernet0/0/16
+ port link-type access
+ port default vlan 93
+#
+interface GigabitEthernet0/0/17
+#
+interface GigabitEthernet0/0/18
+#
+interface GigabitEthernet0/0/19
+#
+interface GigabitEthernet0/0/20
+#
+interface GigabitEthernet0/0/21
+#
+interface GigabitEthernet0/0/22
+#
+interface GigabitEthernet0/0/23
+#
+interface GigabitEthernet0/0/24
+#
+interface GigabitEthernet0/0/25
+#
+interface GigabitEthernet0/0/26
+#
+interface GigabitEthernet0/0/27
+#
+interface GigabitEthernet0/0/28
+#
+interface GigabitEthernet0/0/29
+#
+interface GigabitEthernet0/0/30
+#
+interface GigabitEthernet0/0/31
+#
+interface GigabitEthernet0/0/32
+#
+interface GigabitEthernet0/0/33
+#
+interface GigabitEthernet0/0/34
+#
+interface GigabitEthernet0/0/35
+#
+interface GigabitEthernet0/0/36
+#
+interface GigabitEthernet0/0/37
+#
+interface GigabitEthernet0/0/38
+#
+interface GigabitEthernet0/0/39
+#
+interface GigabitEthernet0/0/40
+#
+interface GigabitEthernet0/0/41
+#
+interface GigabitEthernet0/0/42
+#
+interface GigabitEthernet0/0/43
+#
+interface GigabitEthernet0/0/44
+#
+interface GigabitEthernet0/0/45
+#
+interface GigabitEthernet0/0/46
+#
+interface GigabitEthernet0/0/47
+#
+interface GigabitEthernet0/0/48
+ description weixiujian_JK
+ port link-type access
+ port default vlan 190
+#
+interface GigabitEthernet0/0/49
+#
+interface GigabitEthernet0/0/50
+#
+interface GigabitEthernet0/0/51
+#
+interface GigabitEthernet0/0/52
+ port link-type trunk
+ undo port trunk allow-pass vlan 1
+ port trunk allow-pass vlan 93 177 179 189 to 193 195 241 300 to 301 321
+#
+interface NULL0
+#
+ip route-static 0.0.0.0 0.0.0.0 192.127.241.254
+#
+snmp-agent
+snmp-agent local-engineid 800007DB03C4B8B4546770
+snmp-agent sys-info version v3
+snmp-agent group v3 nms01 privacy read-view HWview
+snmp-agent mib-view included HWview internet
+snmp-agent mib-view included HWview lldpRemEntry
+snmp-agent usm-user v3 u1
+snmp-agent usm-user v3 u1 group nms01
+snmp-agent usm-user v3 u1 authentication-mode sha cipher <redacted>
+snmp-agent usm-user v3 u1 privacy-mode aes128 cipher <redacted>
+snmp-agent trap disable
+#
+stelnet server enable
+ssh user admin
+ssh user admin authentication-type password
+ssh user admin service-type all
+ssh client first-time enable
+ssh client 192.127.241.22 assign rsa-key 192.127.241.22
+#
+user-interface con 0
+ authentication-mode aaa
+user-interface vty 0 4
+ authentication-mode aaa
+ user privilege level 15
+ protocol inbound all
+user-interface vty 16 20
+#
+return

@@ -1,0 +1,32 @@
+# 档 C1.2 display 侧只读探针  2026-10-17T15:58:08
+# 192.127.241.26  firmware=V200R010C00SPC600
+
+# 前置哈希: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419  matches_base=True
+
+---- display_port_isolate: 'display port-isolate ?' ----
+  group  Port isolate group
+
+<241.26|4#3F_ICN>display port-isolate 
+                                      ^
+Error:Incomplete command found at '^' position.
+
+---- display_isolate: 'display isolate ?' ----
+                         ^
+Error: Unrecognized command found at '^' position.
+<241.26|4#3F_ICN>display isolate 
+                         ^
+Error: Unrecognized command found at '^' position.
+
+---- display_qos: 'display qos ?' ----
+  configuration               QoS Configuration
+  local-precedence-queue-map  The mapping of local precedence and queue index
+  lr                          Specify LR(Limit Rate) feature
+  map-table                   Map table
+  queue                       Queue 
+  statistics                  Statistic
+
+<241.26|4#3F_ICN>display qos 
+                             ^
+Error:Incomplete command found at '^' position.
+
+# 后置哈希: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419  unchanged=True

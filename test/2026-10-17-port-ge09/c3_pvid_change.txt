@@ -1,0 +1,106 @@
+# 档 C3 PVID 变更实测  2026-10-17T16:02:05
+# 192.127.241.26  firmware=V200R010C00SPC600  port=GigabitEthernet0/0/9
+# 基线 sha256=5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419   基线 VLAN=321 -> 测试 VLAN=177
+
+#
+interface GigabitEthernet0/0/9
+ description ----------------------> xumai-SXF-box
+ port link-type access
+ port default vlan 321
+#
+return
+# 前置 SNMP: {'sys_uptime': 2631074, 'if_admin': 1, 'if_oper': 1}  FDB_VLAN=321
+
+---- C3-1 下发：port default vlan 177 ----
+system-view
+Enter system view, return user view with Ctrl+Z.
+[241.26|4#3F_ICN]interface GigabitEthernet0/0/9
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]port default vlan 177
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]return
+<241.26|4#3F_ICN>
+#
+interface GigabitEthernet0/0/9
+ description ----------------------> xumai-SXF-box
+ port link-type access
+ port default vlan 177
+#
+return
+# 隔离态 SNMP: {'sys_uptime': 2632232, 'if_admin': 1, 'if_oper': 1}
+PHY: Physical
+*down: administratively down
+#down: LBDT down
+(l): loopback
+(s): spoofing
+(b): BFD down
+(e): ETHOAM down
+(dl): DLDP down
+(lb): LBDT block
+InUti/OutUti: input utility/output utility
+Interface                   PHY   Protocol  InUti OutUti   inErrors  outErrors
+GigabitEthernet0/0/9        up    up           0%     0%          0          0
+# 隔离态目标 MAC 所在 VLAN: 177
+
+======== 隔离态确认完成，开始改回 ========
+
+---- C3-6 改回：port default vlan 321 ----
+system-view
+Enter system view, return user view with Ctrl+Z.
+[241.26|4#3F_ICN]interface GigabitEthernet0/0/9
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]port default vlan 321
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]return
+<241.26|4#3F_ICN>
+#
+interface GigabitEthernet0/0/9
+ description ----------------------> xumai-SXF-box
+ port link-type access
+ port default vlan 321
+#
+return
+# 恢复轮询: vlan=321 snmp={'sys_uptime': 2635391, 'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/9 current state : UP
+Line protocol current state : UP 
+Description:----------------------> xumai-SXF-box
+Switch Port, Link-type : access(configured), 
+PVID :  321, TPID : 8100(Hex), The Maximum Frame Length is 9216
+IP Sending Frames' Format is PKTFMT_ETHNT_2, Hardware address is c4b8-b454-6770
+Last physical up time   : 2026-10-17 15:51:35 UTC+08:00
+Last physical down time : 2026-10-17 15:51:05 UTC+08:00
+Current system time: 2026-10-17 16:02:56+08:00
+Port Mode: COMMON COPPER
+Speed : 1000,   Loopback: NONE
+Duplex: FULL,   Negotiation: ENABLE
+Mdi   : AUTO,   Flow-control: DISABLE
+Last 300 seconds input rate 1184 bits/sec, 1 packets/sec
+Last 300 seconds output rate 1824 bits/sec, 1 packets/sec
+Input peak rate 549839968 bits/sec, Record time: 2026-10-17 10:54:26
+Output peak rate 42100544 bits/sec, Record time: 2026-10-17 14:06:15
+
+Input:  13222871 packets, 19521437755 bytes
+  Unicast:                   13222334,  Multicast:                         401
+  Broadcast:                      136,  Jumbo:                               0
+  Discard:                          0,  Pause:                               0
+  Frames:                           0
+
+  Total Error:                      0
+  CRC:                              0,  Giants:                              0
+  Runts:                            0,  DropEvents:                          0
+  Alignments:                       0,  Symbols:                             0
+  Ignoreds:                         0
+
+Output:  6640355 packets, 888331758 bytes
+  Unicast:                    6623204,  Multicast:                       12079
+  Broadcast:                     5072,  Jumbo:                               0
+  Discard:                          0,  Pause:                               0
+
+  Total Error:                      0
+  Collisions:                       0,  Late Collisions:                     0
+  Deferreds:                        0  
+
+    Input bandwidth utilization threshold : 80.00%
+    Output bandwidth utilization threshold: 80.00%
+    Input bandwidth utilization  :    0%
+    Output bandwidth utilization :    0%
+
+# 恢复后速率: ['Last 300 seconds input rate 1184 bits/sec, 1 packets/sec', 'Last 300 seconds output rate 1824 bits/sec, 1 packets/sec']
+
+# 兜底检查: access_vlan=321 sha=5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419 matches_base=True

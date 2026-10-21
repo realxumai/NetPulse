@@ -1,0 +1,158 @@
+# 档 B 写入类实测  2026-10-17T15:50:54
+# 192.127.241.26  sysname=241.26|4#3F_ICN  firmware=V200R010C00SPC600  port=GigabitEthernet0/0/9
+# 基线 sha256=5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419
+
+sysname 241.26|4#3F_ICN
+# SNMP 前置: {'sys_uptime': 2563843, 'if_admin': 1, 'if_oper': 1, 'if_last_change': 645589}
+
+---- B1 下发：interface + shutdown ----
+system-view
+Enter system view, return user view with Ctrl+Z.
+[241.26|4#3F_ICN]interface GigabitEthernet0/0/9
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]shutdown
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]return
+<241.26|4#3F_ICN>
+
+---- B2 读回端口配置 ----
+#
+interface GigabitEthernet0/0/9
+ description ----------------------> xumai-SXF-box
+ shutdown
+ port link-type access
+ port default vlan 321
+#
+return
+
+---- B3 interface brief（全名匹配） ----
+PHY: Physical
+*down: administratively down
+#down: LBDT down
+(l): loopback
+(s): spoofing
+(b): BFD down
+(e): ETHOAM down
+(dl): DLDP down
+(lb): LBDT block
+InUti/OutUti: input utility/output utility
+Interface                   PHY   Protocol  InUti OutUti   inErrors  outErrors
+GigabitEthernet0/0/9        *down down         0%     0%          0          0
+
+---- B4 LLDP + FDB（FDB 必须用短名匹配） ----
+Local Intf    Neighbor Dev             Neighbor Intf             Exptime(s)
+GE0/0/8       test                     GE0/0/48                  116    
+GE0/0/12      -                        60cf-8483-086a            2701   
+GE0/0/52      241.254|10-1#HJ          XGE0/0/3                  95     
+-------------------------------------------------------------------------------
+MAC Address    VLAN/VSI                          Learned-From        Type      
+-------------------------------------------------------------------------------
+
+-------------------------------------------------------------------------------
+Total items displayed = 377 
+
+# SNMP 阻断中: {'sys_uptime': 2565267, 'if_admin': 2, 'if_oper': 2, 'if_last_change': 2555373}
+
+---- B5 重发同一命令（幂等） ----
+system-view
+Enter system view, return user view with Ctrl+Z.
+[241.26|4#3F_ICN]interface GigabitEthernet0/0/9
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]shutdown
+Info: Interface GigabitEthernet0/0/9 has already been shutdown.
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]return
+<241.26|4#3F_ICN>
+
+---- B6 哈希 ----
+
+======== 阻断态确认完成，开始解除 ========
+
+---- B7 解除：interface + undo shutdown ----
+system-view
+Enter system view, return user view with Ctrl+Z.
+[241.26|4#3F_ICN]interface GigabitEthernet0/0/9
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]undo shutdown
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]return
+<241.26|4#3F_ICN>
+#
+interface GigabitEthernet0/0/9
+ description ----------------------> xumai-SXF-box
+ port link-type access
+ port default vlan 321
+#
+return
+
+---- B8 恢复验证（最多等 180 秒） ----
+PHY: Physical
+*down: administratively down
+#down: LBDT down
+(l): loopback
+(s): spoofing
+(b): BFD down
+(e): ETHOAM down
+(dl): DLDP down
+(lb): LBDT block
+InUti/OutUti: input utility/output utility
+Interface                   PHY   Protocol  InUti OutUti   inErrors  outErrors
+GigabitEthernet0/0/9        up    up           0%     0%          0          0
+-------------------------------------------------------------------------------
+MAC Address    VLAN/VSI                          Learned-From        Type      
+-------------------------------------------------------------------------------
+002b-67cf-2452 321/-                             GE0/0/9             dynamic   
+
+-------------------------------------------------------------------------------
+Total items displayed = 378 
+
+Local Intf    Neighbor Dev             Neighbor Intf             Exptime(s)
+GE0/0/8       test                     GE0/0/48                  109    
+GE0/0/9       -                        002b-67cf-2452            3588   
+GE0/0/12      -                        60cf-8483-086a            2664   
+GE0/0/52      241.254|10-1#HJ          XGE0/0/3                  118    
+# 轮询: {'phy': True, 'snmp': True, 'fdb': True, 'lldp': True} {'brief': 'GigabitEthernet0/0/9        up    up           0%     0%          0          0', 'snmp': {'sys_uptime': 2568582, 'if_admin': 1, 'if_oper': 1, 'if_last_change': 2558451}, 'fdb_has_mac': True, 'lldp_has_neighbor': True}
+# 最终: {'phy': True, 'snmp': True, 'fdb': True, 'lldp': True} {'brief': 'GigabitEthernet0/0/9        up    up           0%     0%          0          0', 'snmp': {'sys_uptime': 2568582, 'if_admin': 1, 'if_oper': 1, 'if_last_change': 2558451}, 'fdb_has_mac': True, 'lldp_has_neighbor': True}
+
+---- B9 哈希 ----
+GigabitEthernet0/0/9 current state : UP
+Line protocol current state : UP 
+Description:----------------------> xumai-SXF-box
+Switch Port, Link-type : access(configured), 
+PVID :  321, TPID : 8100(Hex), The Maximum Frame Length is 9216
+IP Sending Frames' Format is PKTFMT_ETHNT_2, Hardware address is c4b8-b454-6770
+Last physical up time   : 2026-10-17 15:51:35 UTC+08:00
+Last physical down time : 2026-10-17 15:51:05 UTC+08:00
+Current system time: 2026-10-17 15:51:54+08:00
+Port Mode: COMMON COPPER
+Speed : 1000,   Loopback: NONE
+Duplex: FULL,   Negotiation: ENABLE
+Mdi   : AUTO,   Flow-control: DISABLE
+Last 300 seconds input rate 4496 bits/sec, 2 packets/sec
+Last 300 seconds output rate 7352 bits/sec, 2 packets/sec
+Input peak rate 549839968 bits/sec, Record time: 2026-10-17 10:54:26
+Output peak rate 42100544 bits/sec, Record time: 2026-10-17 14:06:15
+
+Input:  13221937 packets, 19521327453 bytes
+  Unicast:                   13221409,  Multicast:                         394
+  Broadcast:                      134,  Jumbo:                               0
+  Discard:                          0,  Pause:                               0
+  Frames:                           0
+
+  Total Error:                      0
+  CRC:                              0,  Giants:                              0
+  Runts:                            0,  DropEvents:                          0
+  Alignments:                       0,  Symbols:                             0
+  Ignoreds:                         0
+
+Output:  6639211 packets, 888166436 bytes
+  Unicast:                    6622588,  Multicast:                       11715
+  Broadcast:                     4908,  Jumbo:                               0
+  Discard:                          0,  Pause:                               0
+
+  Total Error:                      0
+  Collisions:                       0,  Late Collisions:                     0
+  Deferreds:                        0  
+
+    Input bandwidth utilization threshold : 80.00%
+    Output bandwidth utilization threshold: 80.00%
+    Input bandwidth utilization  :    0%
+    Output bandwidth utilization :    0%
+
+# 恢复后速率: ['Last 300 seconds input rate 4496 bits/sec, 2 packets/sec', 'Last 300 seconds output rate 7352 bits/sec, 2 packets/sec']
+
+# 兜底检查: admin_shutdown=False sha=5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419 matches_base=True

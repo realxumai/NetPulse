@@ -1,0 +1,28 @@
+﻿证据: D:\test\NetPulse\test\2026-10-17-port-ge09\c_isolate_probe.txt | 汇总: D:\test\NetPulse\test\2026-10-17-port-ge09\c_isolate_probe.json
+python.exe : Traceback (most recent call last):
+所在位置 行:1 字符: 1
++ & backend\.venv\Scripts\python.exe test\2026-10-17-port-ge09\c_isolat ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : NotSpecified: (Traceback (most recent call last)::String) [], RemoteException
+    + FullyQualifiedErrorId : NativeCommandError
+ 
+  File "D:\test\NetPulse\test\2026-10-17-port-ge09\c_isolate_probe.py", line 183, in <module>
+    sys.exit(main())
+             ~~~~^^
+  File "D:\test\NetPulse\test\2026-10-17-port-ge09\c_isolate_probe.py", line 136, in main
+    raw(str(dev.send_command("system-view")))
+            ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^
+  File "D:\test\NetPulse\backend\.venv\Lib\site-packages\netmiko\utilities.py", line 653, in wrapper_decorator
+    return func(self, *args, **kwargs)
+  File "D:\test\NetPulse\backend\.venv\Lib\site-packages\netmiko\base_connection.py", line 1846, in send_command
+    raise ReadTimeout(msg)
+netmiko.exceptions.ReadTimeout: 
+Pattern not detected: '<241\\.26\\|4\\#3F_ICN>' in output.
+
+Things you might try to fix this:
+1. Explicitly set your pattern using the expect_string argument.
+2. Increase the read_timeout to a larger value.
+
+You can also look at the Netmiko session_log or debug log for more information.
+
+

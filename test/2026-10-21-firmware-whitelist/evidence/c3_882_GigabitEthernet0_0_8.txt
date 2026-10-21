@@ -1,0 +1,68 @@
+# 3-5 PVID 变更实测  2026-10-21T08:19:13
+# 192.127.241.40  firmware=V200R020C10SPC500  port=GigabitEthernet0/0/8 (ifIndex 13)
+# 基线 VLAN=195 -> 测试 VLAN=190
+
+# sysname: sysname 241.40|ky4F
+#
+interface GigabitEthernet0/0/8
+ description to_tengyue_302MES
+ port link-type access
+ port default vlan 195
+#
+return
+
+---- display vlan 190 ----
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+190  common  TG:GE0/0/27(U)     GE0/0/28(U)                                     
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+190  enable  default       enable  disable    VLAN 0190                         
+
+---- display ip interface brief ----
+*down: administratively down
+^down: standby
+(l): loopback
+(s): spoofing
+(E): E-Trunk down
+The number of interface that is UP in Physical is 2
+The number of interface that is DOWN in Physical is 0
+The number of interface that is UP in Protocol is 2
+The number of interface that is DOWN in Protocol is 0
+
+Interface                         IP Address/Mask      Physical   Protocol  
+NULL0                             unassigned           up         up(s)     
+Vlanif241                         192.127.241.40/24    up         up        
+
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=0ade58b777a6bb7b6ceb1b98a150ad98c32e78082d7cf737d3d88799250a9142
+
+---- C3-1 下发：port default vlan 190 ----
+
+#
+interface GigabitEthernet0/0/8
+ description to_tengyue_302MES
+ port link-type access
+ port default vlan 190
+#
+return
+# 隔离态 SNMP: {'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/8        up    up           0%     0%          0          0
+
+---- C3-6 改回：port default vlan 195 ----
+
+#
+interface GigabitEthernet0/0/8
+ description to_tengyue_302MES
+ port link-type access
+ port default vlan 195
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}

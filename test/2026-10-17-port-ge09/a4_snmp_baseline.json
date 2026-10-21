@@ -1,0 +1,37 @@
+{
+  "ip": "192.127.241.26",
+  "snmp_version": "v3",
+  "v3_user": "u1",
+  "port": "GigabitEthernet0/0/9",
+  "ifdescr_report": {
+    "rows": 57,
+    "completed": true,
+    "stop_reason": "end_of_column"
+  },
+  "ifindex": "13",
+  "matched_full_oid": "1.3.6.1.2.1.2.2.1.2.13",
+  "scalars": {
+    "1.3.6.1.2.1.1.3.0": {
+      "raw": "SNMPv2-MIB::sysUpTime.0 = 2557010",
+      "int": 2557010
+    },
+    "1.3.6.1.2.1.2.2.1.8.13": {
+      "raw": "SNMPv2-SMI::mib-2.2.2.1.8.13 = 1",
+      "int": 1
+    },
+    "1.3.6.1.2.1.2.2.1.9.13": {
+      "raw": "SNMPv2-SMI::mib-2.2.2.1.9.13 = 645589",
+      "int": 645589
+    },
+    "1.3.6.1.2.1.2.2.1.7.13": {
+      "raw": "SNMPv2-SMI::mib-2.2.2.1.7.13 = 1",
+      "int": 1
+    }
+  },
+  "sys_uptime_ticks": 2557010,
+  "if_last_change_ticks": 645589,
+  "if_oper_status": 1,
+  "if_admin_status": 1,
+  "if_last_change_is_zero": false,
+  "last_change_seconds_ago": 19114.2
+}

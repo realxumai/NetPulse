@@ -1,0 +1,1201 @@
+[
+  {
+    "switch_id": 111,
+    "name": "241.26|4#3F_ICN",
+    "stored": true,
+    "checksum": "198e9dd98bc473eead6be5a8ddc27d6b9ab0216a692534006b8a2a11e1c4f25e",
+    "size_bytes": 6422,
+    "ports_updated": 52,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 16,
+      "hybrid": 0,
+      "unspecified": 34
+    },
+    "seconds": 10.23
+  },
+  {
+    "switch_id": 319,
+    "error": "no_sysname",
+    "seconds": 10.48
+  },
+  {
+    "switch_id": 320,
+    "name": "241.12|17#_SBJ_HJ",
+    "stored": true,
+    "checksum": "4c4bac6f1c3380e77ba7e43ccc429aadf359b2a69ac045216d9491afcd016418",
+    "size_bytes": 5839,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 5,
+      "access": 22,
+      "hybrid": 0,
+      "unspecified": 1
+    },
+    "seconds": 19.29
+  },
+  {
+    "switch_id": 340,
+    "name": "241.42|8#_PenQi",
+    "stored": true,
+    "checksum": "52e782ace11b03dfa540c26557d4b99c8767df7db95c5b42cdfa2018f1eb9d18",
+    "size_bytes": 5213,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 21,
+      "hybrid": 0,
+      "unspecified": 6
+    },
+    "seconds": 26.85
+  },
+  {
+    "switch_id": 362,
+    "name": "8.10|Security",
+    "stored": true,
+    "checksum": "eb5311fb5805e37cbe5b37b9f12567c1afd621d713e955d2204f741d66816ca9",
+    "size_bytes": 7011,
+    "ports_updated": 52,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 47,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 32.8
+  },
+  {
+    "switch_id": 405,
+    "name": "241.38|15-3#_ZL",
+    "stored": true,
+    "checksum": "376326e717f4c697eb95bda6ae13f529c62f3ed78bcec31e795023e7182aed1c",
+    "size_bytes": 5081,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 3,
+      "access": 22,
+      "hybrid": 0,
+      "unspecified": 3
+    },
+    "seconds": 29.07
+  },
+  {
+    "switch_id": 406,
+    "name": "241.254|10-1#HJ",
+    "stored": true,
+    "checksum": "887e7bfa5d3055391b8696cca44826be42cfa21dc45d79fa9808c9745b6832fd",
+    "size_bytes": 10493,
+    "ports_updated": 55,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 9,
+      "access": 1,
+      "hybrid": 0,
+      "unspecified": 45
+    },
+    "seconds": 8.29
+  },
+  {
+    "switch_id": 407,
+    "name": "241.187|XH303#ZL",
+    "stored": true,
+    "checksum": "b0ae2d57605fe6bbdfb5a85d0dec5686514967cdee8d838207328da4567a3b2c",
+    "size_bytes": 7274,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 8,
+      "access": 0,
+      "hybrid": 0,
+      "unspecified": 20
+    },
+    "seconds": 6.21
+  },
+  {
+    "switch_id": 818,
+    "name": "8.2|Router",
+    "stored": true,
+    "checksum": "c8cd0463195b6831a54c7e4866888e60ed7202ee7a2b9d92ede1c08a4089fdd7",
+    "size_bytes": 11082,
+    "ports_updated": 97,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 10,
+      "hybrid": 0,
+      "unspecified": 86
+    },
+    "seconds": 7.63
+  },
+  {
+    "switch_id": 819,
+    "name": "8.26|DataCenter",
+    "stored": true,
+    "checksum": "493c55a185b2247a9ac1333dfaa204ddd1b366ba7d0cb217f67d6250c4f96566",
+    "size_bytes": 7978,
+    "ports_updated": 55,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 11,
+      "access": 2,
+      "hybrid": 0,
+      "unspecified": 42
+    },
+    "seconds": 7.81
+  },
+  {
+    "switch_id": 820,
+    "error": "no_sysname",
+    "seconds": 9.51
+  },
+  {
+    "switch_id": 821,
+    "name": "241.23|4#2F_SBJ",
+    "stored": true,
+    "checksum": "56fa2bf98030c997d4a46140b87181fc8d6968428c7c2a7c7e240ca91ca38726",
+    "size_bytes": 4870,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 3,
+      "access": 16,
+      "hybrid": 0,
+      "unspecified": 9
+    },
+    "seconds": 9.46
+  },
+  {
+    "switch_id": 822,
+    "error": "no_sysname",
+    "seconds": 8.27
+  },
+  {
+    "switch_id": 848,
+    "name": "241.32|15-3#_SMT",
+    "stored": true,
+    "checksum": "893bab98308111328efbc373c119df1f3b6e90072553e4048595aa9fc6316ac6",
+    "size_bytes": 4483,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 10,
+      "hybrid": 0,
+      "unspecified": 17
+    },
+    "seconds": 25.61
+  },
+  {
+    "switch_id": 849,
+    "name": "241.33|17#HJ_SBJ",
+    "stored": true,
+    "checksum": "c5c14156a1c5ba94e71a3836a63de8ecd520268b7c02892891f8e15b82e0d126",
+    "size_bytes": 4864,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 22,
+      "hybrid": 0,
+      "unspecified": 5
+    },
+    "seconds": 26.37
+  },
+  {
+    "switch_id": 850,
+    "name": "241.34|17-1#_ZL",
+    "stored": true,
+    "checksum": "f7baeae0d63c20ab0201c8e92307b5825453d26d28c853a052d3e40a5bca6135",
+    "size_bytes": 5169,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 3,
+      "access": 22,
+      "hybrid": 0,
+      "unspecified": 3
+    },
+    "seconds": 25.35
+  },
+  {
+    "switch_id": 851,
+    "name": "241.35|17-1#_ZL",
+    "stored": true,
+    "checksum": "541aba33320eb84366649aec4bb55f3ecf13be7bcc92b01f25ad96b9046270d1",
+    "size_bytes": 5132,
+    "ports_updated": 29,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 4,
+      "access": 21,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 11.14
+  },
+  {
+    "switch_id": 852,
+    "name": "241.36|17-2#_ZL",
+    "stored": true,
+    "checksum": "41a35f75fec7cd01ef78ed21978d5c76f953632edfa5f1aa02a257dece5496db",
+    "size_bytes": 4901,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 20,
+      "hybrid": 0,
+      "unspecified": 6
+    },
+    "seconds": 25.52
+  },
+  {
+    "switch_id": 853,
+    "name": "241.37|17-2#_ZL",
+    "stored": true,
+    "checksum": "43d2c4802f79870d1510bec7ecbc4062fb52dcacff111c20cf79b42c4c39f90e",
+    "size_bytes": 5415,
+    "ports_updated": 29,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 8,
+      "access": 15,
+      "hybrid": 0,
+      "unspecified": 6
+    },
+    "seconds": 11.09
+  },
+  {
+    "switch_id": 881,
+    "name": "241.39|15-3#_ZL",
+    "stored": true,
+    "checksum": "fa3a05dd1343aa2f31ead25cd0e5d69f8bd2bd41a4ff910892f3347f067c6ec1",
+    "size_bytes": 5098,
+    "ports_updated": 29,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 3,
+      "access": 21,
+      "hybrid": 0,
+      "unspecified": 5
+    },
+    "seconds": 11.37
+  },
+  {
+    "switch_id": 882,
+    "name": "241.40|ky4F",
+    "stored": true,
+    "checksum": "0ade58b777a6bb7b6ceb1b98a150ad98c32e78082d7cf737d3d88799250a9142",
+    "size_bytes": 5203,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 11,
+      "hybrid": 0,
+      "unspecified": 15
+    },
+    "seconds": 28.33
+  },
+  {
+    "switch_id": 2612,
+    "name": "241.50|17-2#BZJ2",
+    "stored": true,
+    "checksum": "e40247e4ee9a58ff0a7572a34d46c0c02d3cafb8695da5746346c9b7651f6f1c",
+    "size_bytes": 4663,
+    "ports_updated": 0,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 0,
+      "access": 0,
+      "hybrid": 0,
+      "unspecified": 0
+    },
+    "seconds": 22.69
+  },
+  {
+    "switch_id": 2797,
+    "name": "241.51|17-2#_BZJ3",
+    "stored": true,
+    "checksum": "95480fc6cca3e49c14edd4dd007b8349c6621f14579921ebe2c517143e9574b7",
+    "size_bytes": 4619,
+    "ports_updated": 0,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 0,
+      "access": 0,
+      "hybrid": 0,
+      "unspecified": 0
+    },
+    "seconds": 22.7
+  },
+  {
+    "switch_id": 2798,
+    "name": "241.52|17-2#_BZJ5",
+    "stored": true,
+    "checksum": "1e24863682e8dc36593bf1f6082f84958268d93e704489acc7ace225887995c1",
+    "size_bytes": 4581,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 9,
+      "hybrid": 0,
+      "unspecified": 18
+    },
+    "seconds": 23.21
+  },
+  {
+    "switch_id": 2799,
+    "name": "241.53|17-2#_BZJ5",
+    "stored": true,
+    "checksum": "40969bccb67b83281648956890128b788d60af543305996fe0c2be27264e01c7",
+    "size_bytes": 4683,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 12,
+      "hybrid": 0,
+      "unspecified": 15
+    },
+    "seconds": 23.04
+  },
+  {
+    "switch_id": 2800,
+    "name": "241.54|17-2#_ZZJ",
+    "stored": true,
+    "checksum": "f215c2d4f29f7bf8a58dd76471f288a6a123782e8bf1b64ab404da1c44db331a",
+    "size_bytes": 4786,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 13,
+      "hybrid": 0,
+      "unspecified": 13
+    },
+    "seconds": 23.54
+  },
+  {
+    "switch_id": 2801,
+    "name": "241.55|17-2#_ZZJ",
+    "stored": true,
+    "checksum": "1e072817f7996476e07162b26aa4ab24745d9ca21868d639a79ebd65cb93b549",
+    "size_bytes": 4548,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 10,
+      "hybrid": 0,
+      "unspecified": 17
+    },
+    "seconds": 22.02
+  },
+  {
+    "switch_id": 2802,
+    "name": "241.56|17-2#_CSJ1",
+    "stored": true,
+    "checksum": "0ba243d0c8ec022a04bd76847d4e5979c504835f6c9eeeb1c42954dd431ff7ac",
+    "size_bytes": 4882,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 15,
+      "hybrid": 0,
+      "unspecified": 12
+    },
+    "seconds": 22.65
+  },
+  {
+    "switch_id": 2803,
+    "name": "241.58|17-2#_BZJ1",
+    "stored": true,
+    "checksum": "0a510e9617342bc0d018f4c49629c6c5d1544c26f3d192e4c54dd55b9e8c8a0f",
+    "size_bytes": 4810,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 13,
+      "hybrid": 0,
+      "unspecified": 14
+    },
+    "seconds": 22.71
+  },
+  {
+    "switch_id": 2804,
+    "name": "241.59|17-2#BZJ1",
+    "stored": true,
+    "checksum": "48f30d0f4ce4892d457a5034afc6d2719a3bcfec889c34086f8d8e4ed848f182",
+    "size_bytes": 4862,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 11,
+      "hybrid": 0,
+      "unspecified": 15
+    },
+    "seconds": 22.39
+  },
+  {
+    "switch_id": 2805,
+    "name": "241.60|17-2#_BZJ",
+    "stored": true,
+    "checksum": "ebc5e1b4dc38b1f990628e91b83c1539380283def6c3327b4118d59e2c109c04",
+    "size_bytes": 4466,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 8,
+      "hybrid": 0,
+      "unspecified": 19
+    },
+    "seconds": 23.49
+  },
+  {
+    "switch_id": 2806,
+    "name": "241.41|8#",
+    "stored": true,
+    "checksum": "ca75814e71ae0cc5c0ff537b41bd6aa72f6e5c5fb1c7a73db7a78bd0e3dd9d68",
+    "size_bytes": 5332,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 21,
+      "hybrid": 0,
+      "unspecified": 5
+    },
+    "seconds": 29.46
+  },
+  {
+    "switch_id": 2807,
+    "name": "241.43|10#_ReChuLi",
+    "stored": true,
+    "checksum": "1287d387fde706307432d53a435c1b90199dad07b32504c3a7459819725cc182",
+    "size_bytes": 5221,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 21,
+      "hybrid": 0,
+      "unspecified": 6
+    },
+    "seconds": 28.8
+  },
+  {
+    "switch_id": 2808,
+    "name": "241.44|17-1#_ZL",
+    "stored": true,
+    "checksum": "04175940589f93199ddf03df535c5b1a034eda9151230d2d98c0dde9c7d01e70",
+    "size_bytes": 5425,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 3,
+      "access": 21,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 22.85
+  },
+  {
+    "switch_id": 2809,
+    "name": "241.45|17-1#_CSJ3",
+    "stored": true,
+    "checksum": "7f860e37f65170fc2e6b36a30396392bc85d80ed574153f88bed98e856c4971c",
+    "size_bytes": 4734,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 12,
+      "hybrid": 0,
+      "unspecified": 15
+    },
+    "seconds": 23.94
+  },
+  {
+    "switch_id": 2810,
+    "name": "241.46|17-1#_CSJ3",
+    "stored": true,
+    "checksum": "3f835987e9f66daa438777f08e912af1eb72521a51c6a3b3e4255a32f18b7758",
+    "size_bytes": 4607,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 12,
+      "hybrid": 0,
+      "unspecified": 15
+    },
+    "seconds": 22.77
+  },
+  {
+    "switch_id": 2811,
+    "name": "241.47|17-1#_HYS",
+    "stored": true,
+    "checksum": "51a2d62f3546acc75b26111ab5bf30869856c56bf069e5a636e67ffdf1075b98",
+    "size_bytes": 4859,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 15,
+      "hybrid": 0,
+      "unspecified": 12
+    },
+    "seconds": 18.72
+  },
+  {
+    "switch_id": 2812,
+    "name": "241.49|17-2#_ZL",
+    "stored": true,
+    "checksum": "b4bcb326faa77eccaeacbdc7b48105b45b97cea50474632f765c01d4e5e15305",
+    "size_bytes": 5654,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 5,
+      "access": 19,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 23.1
+  },
+  {
+    "switch_id": 2813,
+    "name": "241.61|17-2#_BZJ",
+    "stored": true,
+    "checksum": "bb1895562899a9b20e1ffc11e0a99397af31dc1e915663203f455554706f884c",
+    "size_bytes": 4604,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 11,
+      "hybrid": 0,
+      "unspecified": 16
+    },
+    "seconds": 23.66
+  },
+  {
+    "switch_id": 2814,
+    "name": "241.62|15-3#_ZL",
+    "stored": true,
+    "checksum": "8c5e2383a5c15371f9c21c130205c6cadaae60c668bbcbc96c8dc44c1429677e",
+    "size_bytes": 4790,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 3,
+      "access": 9,
+      "hybrid": 0,
+      "unspecified": 16
+    },
+    "seconds": 21.11
+  },
+  {
+    "switch_id": 2815,
+    "name": "241.63|15-3#_DZJ",
+    "stored": true,
+    "checksum": "2f72922b983846d777a4a462254d41ef59da97f3868b7c51118d75ccc0352747",
+    "size_bytes": 4959,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 16,
+      "hybrid": 0,
+      "unspecified": 10
+    },
+    "seconds": 24.03
+  },
+  {
+    "switch_id": 2816,
+    "name": "241.64|15-3#_DZJ",
+    "stored": true,
+    "checksum": "9b22337f53233e0a4339b5bc39050c68c3706b9b9d99b09b3e2c00ebdd275661",
+    "size_bytes": 4618,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 11,
+      "hybrid": 0,
+      "unspecified": 16
+    },
+    "seconds": 23.86
+  },
+  {
+    "switch_id": 2817,
+    "name": "241.65|15-3#_DZJ",
+    "stored": true,
+    "checksum": "913f9573f4d08c7ead16239501507788be5342e2ca5613a202674636c7fd5fdf",
+    "size_bytes": 4775,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 12,
+      "hybrid": 0,
+      "unspecified": 14
+    },
+    "seconds": 21.91
+  },
+  {
+    "switch_id": 2818,
+    "name": "241.66|15-3#_DZJ",
+    "stored": true,
+    "checksum": "42c76491a207ce54bfef22eaab98413b0e6ba474dd30a2b0db85baec743c9330",
+    "size_bytes": 4618,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 11,
+      "hybrid": 0,
+      "unspecified": 16
+    },
+    "seconds": 21.64
+  },
+  {
+    "switch_id": 2819,
+    "name": "241.67|4#1F_LT",
+    "stored": true,
+    "checksum": "49a5f47ca65434180a7624e85f7f16325d66743e17f7ab50ca71ff9469e0108c",
+    "size_bytes": 7723,
+    "ports_updated": 52,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 3,
+      "access": 48,
+      "hybrid": 0,
+      "unspecified": 1
+    },
+    "seconds": 35.28
+  },
+  {
+    "switch_id": 2820,
+    "name": "241.68|4#1F_GJK",
+    "stored": true,
+    "checksum": "e9e776938c363ff0b8c3cbb5e2301d568d32d96ba26600b03099a98dbf7db33f",
+    "size_bytes": 7610,
+    "ports_updated": 52,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 49,
+      "hybrid": 0,
+      "unspecified": 1
+    },
+    "seconds": 37.98
+  },
+  {
+    "switch_id": 2821,
+    "name": "241.69|4#1F_GZK",
+    "stored": true,
+    "checksum": "0ca44f8fac5dd5de6bc3bd9c01062853b724162da75e1d75f8f702f71cc965b3",
+    "size_bytes": 6807,
+    "ports_updated": 52,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 30,
+      "hybrid": 0,
+      "unspecified": 20
+    },
+    "seconds": 34.18
+  },
+  {
+    "switch_id": 2822,
+    "name": "241.70|4#1F_ZJ",
+    "stored": true,
+    "checksum": "4203ad5a2f963cef0eee374f6c496b033eb73fa9da879cf3be199cd3a639625b",
+    "size_bytes": 7512,
+    "ports_updated": 52,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 48,
+      "hybrid": 0,
+      "unspecified": 3
+    },
+    "seconds": 36.24
+  },
+  {
+    "switch_id": 2823,
+    "name": "241.71|CD",
+    "stored": true,
+    "checksum": "14e6a79bae57f20d29fa0a9902ffccf4e6313496fd72a5122136b1b0b6f1536f",
+    "size_bytes": 5104,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 16,
+      "hybrid": 0,
+      "unspecified": 10
+    },
+    "seconds": 23.21
+  },
+  {
+    "switch_id": 2824,
+    "name": "241.73|10-1#2F_SBJ",
+    "stored": true,
+    "checksum": "084c4273909e297e62d6244b0e616992d7061c6ba1de78718019cdc6e02412be",
+    "size_bytes": 5621,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 23,
+      "hybrid": 0,
+      "unspecified": 3
+    },
+    "seconds": 22.28
+  },
+  {
+    "switch_id": 2825,
+    "name": "241.74|17-1#_TDM",
+    "stored": true,
+    "checksum": "16cb4b69ea4be79a23737dc729772bfbb65c565da5b50d42ccf4dc9219e5975c",
+    "size_bytes": 5542,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 24,
+      "hybrid": 0,
+      "unspecified": 3
+    },
+    "seconds": 23.9
+  },
+  {
+    "switch_id": 2826,
+    "name": "241.75|JY",
+    "stored": true,
+    "checksum": "5701278009b09b26051f68539b0a57911dda5b4de5204b8ef6a95ded7af6b1e5",
+    "size_bytes": 4909,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 13,
+      "hybrid": 0,
+      "unspecified": 14
+    },
+    "seconds": 21.96
+  },
+  {
+    "switch_id": 2873,
+    "name": "241.173|XH304-TDM-C",
+    "stored": true,
+    "checksum": "1e64e7c0560e528bfacabab7f89686b7333910641690cc12a8f3c9502036e53f",
+    "size_bytes": 7236,
+    "ports_updated": 52,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 47,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 30.76
+  },
+  {
+    "switch_id": 2874,
+    "name": "241.174|XH304-TDM-A",
+    "stored": true,
+    "checksum": "1a0dfb3e02a6f8805b7fb19f8eca99ce161bd5015e39122e71472b81f7c97ff6",
+    "size_bytes": 6033,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 3,
+      "access": 23,
+      "hybrid": 0,
+      "unspecified": 2
+    },
+    "seconds": 23.42
+  },
+  {
+    "switch_id": 2875,
+    "name": "241.175|XH304-TDM-B",
+    "stored": true,
+    "checksum": "d61c6903040dfd2b146caf629784167650b1c96422d464ca959d464f3bec6f02",
+    "size_bytes": 5702,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 24,
+      "hybrid": 0,
+      "unspecified": 3
+    },
+    "seconds": 22.93
+  },
+  {
+    "switch_id": 2876,
+    "name": "241.176|XH201",
+    "stored": true,
+    "checksum": "efe7897f091c40826587c14e1df89611ef21bda8af3c95ee0ffbf6e29a5037d4",
+    "size_bytes": 5332,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 22,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 13.5
+  },
+  {
+    "switch_id": 2877,
+    "name": "241.177|XH102",
+    "stored": true,
+    "checksum": "76592346944a2cc4131e664865d5e77719149d47c4d752d17c3794ea43dc3470",
+    "size_bytes": 5226,
+    "ports_updated": 0,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 0,
+      "access": 0,
+      "hybrid": 0,
+      "unspecified": 0
+    },
+    "seconds": 20.65
+  },
+  {
+    "switch_id": 2878,
+    "name": "241.179|XH212",
+    "stored": true,
+    "checksum": "28fe43cfd34f0570c0eaf193e7860656f1a34832ff885efd5ac88ba6de3928d6",
+    "size_bytes": 5228,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 24,
+      "hybrid": 0,
+      "unspecified": 3
+    },
+    "seconds": 21.24
+  },
+  {
+    "switch_id": 2879,
+    "name": "241.180|XH303-1",
+    "stored": true,
+    "checksum": "5642dc042d264412e1cead953cd0f9c122b911107d931b1b2aa7dafca1888c63",
+    "size_bytes": 4419,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 20,
+      "hybrid": 0,
+      "unspecified": 7
+    },
+    "seconds": 20.76
+  },
+  {
+    "switch_id": 2880,
+    "name": "241.181|XH303-2",
+    "stored": true,
+    "checksum": "e3c175f2c7657b6965e3c794a1735001b64bfba64984baef4b19d46d0d36a7df",
+    "size_bytes": 5115,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 23,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 21.51
+  },
+  {
+    "switch_id": 2881,
+    "name": "241.182|XH303-3",
+    "stored": true,
+    "checksum": "25a0eed8a676c8d4910f1440c8d36c01bc377355b11685233837c0d3f79e5f5e",
+    "size_bytes": 5115,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 23,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 21.1
+  },
+  {
+    "switch_id": 2882,
+    "name": "241.183|XH303-4",
+    "stored": true,
+    "checksum": "3222d68418df49f5d1942b154535dd2c50bfb283b8deadeca69fcfa07b4b8251",
+    "size_bytes": 5213,
+    "ports_updated": 0,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 0,
+      "access": 0,
+      "hybrid": 0,
+      "unspecified": 0
+    },
+    "seconds": 20.89
+  },
+  {
+    "switch_id": 2883,
+    "name": "241.184|XH303-5",
+    "stored": true,
+    "checksum": "e7db30349ad49123a293b1a5327953c94f35d4ec5f304be61e543ebbf8c5ea28",
+    "size_bytes": 5178,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 23,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 20.72
+  },
+  {
+    "switch_id": 2884,
+    "name": "241.185|XH303-6",
+    "stored": true,
+    "checksum": "3580b140b5eed43c5f4c5b071569400fbde5bc969e3479e1b986216db7e5e05f",
+    "size_bytes": 5214,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 23,
+      "hybrid": 0,
+      "unspecified": 4
+    },
+    "seconds": 21.14
+  },
+  {
+    "switch_id": 2885,
+    "name": "241.186|XH303-7",
+    "stored": true,
+    "checksum": "52fad0499c5f6425dc84b2420349259ca6edaf72fe4f11f7e3a7737bdf5155b8",
+    "size_bytes": 5343,
+    "ports_updated": 0,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 0,
+      "access": 0,
+      "hybrid": 0,
+      "unspecified": 0
+    },
+    "seconds": 21.32
+  },
+  {
+    "switch_id": 2886,
+    "name": "241.188|XH201#",
+    "stored": true,
+    "checksum": "a9e7e62f3090c88ce424ceff0e7b8370bbbe84f169a5d6533e180221b8b41b30",
+    "size_bytes": 4572,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 11,
+      "hybrid": 0,
+      "unspecified": 16
+    },
+    "seconds": 22.57
+  },
+  {
+    "switch_id": 2887,
+    "name": "241.189|XH208#",
+    "stored": true,
+    "checksum": "2edbec8ddccf3fd72a53eab5510474667af9e11fdf73c6b99a0936857ef2dd07",
+    "size_bytes": 4376,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 7,
+      "hybrid": 0,
+      "unspecified": 20
+    },
+    "seconds": 20.48
+  },
+  {
+    "switch_id": 2888,
+    "name": "241.190|XH312#",
+    "stored": true,
+    "checksum": "9a28e8b4e6652bda20d442b2fa302708e1028b7b1df244f6efedc9ff8012677b",
+    "size_bytes": 5143,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 24,
+      "hybrid": 0,
+      "unspecified": 3
+    },
+    "seconds": 18.44
+  },
+  {
+    "switch_id": 2889,
+    "name": "241.191|XH310#",
+    "stored": true,
+    "checksum": "7d69048a878cf1298f390f2ab4e13cc982c8f6c1464dca3bcdf37a988dfdc77d",
+    "size_bytes": 4190,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 3,
+      "hybrid": 0,
+      "unspecified": 24
+    },
+    "seconds": 20.19
+  },
+  {
+    "switch_id": 2890,
+    "name": "241.192|XH307#",
+    "stored": true,
+    "checksum": "4701c06d590bcf136d9bc75eca1eca14e8458b627f65e02985d98c142c6ec02e",
+    "size_bytes": 4710,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 14,
+      "hybrid": 0,
+      "unspecified": 13
+    },
+    "seconds": 21.5
+  },
+  {
+    "switch_id": 2891,
+    "name": "241.193_XH306#KZJ",
+    "stored": true,
+    "checksum": "1891a4ed377af358154b12dcc8ab0330c7d5b2b6033ac1b322b11c5da189b90c",
+    "size_bytes": 4816,
+    "ports_updated": 0,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 0,
+      "access": 0,
+      "hybrid": 0,
+      "unspecified": 0
+    },
+    "seconds": 19.24
+  },
+  {
+    "switch_id": 2892,
+    "name": "241.194_XH306_ZWJ",
+    "stored": true,
+    "checksum": "d47050f3a68c95a006a5d7c50928fd3d3b88cf285cc686e40360c3fcf515512d",
+    "size_bytes": 4811,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 13,
+      "hybrid": 0,
+      "unspecified": 14
+    },
+    "seconds": 22.24
+  },
+  {
+    "switch_id": 2893,
+    "name": "241.219|XH-ZHK",
+    "stored": true,
+    "checksum": "4904ebbcf432c423c49ebab6466eb371409475e4096f6a509007226274d3bc89",
+    "size_bytes": 4640,
+    "ports_updated": 28,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 1,
+      "access": 15,
+      "hybrid": 0,
+      "unspecified": 12
+    },
+    "seconds": 32.4
+  },
+  {
+    "switch_id": 2894,
+    "name": "241.253|XH-HJ|301#",
+    "stored": true,
+    "checksum": "45c5d880ca2816631cb262378f4aca3a5f9e7b72948117a011d58ce1349f085a",
+    "size_bytes": 6157,
+    "ports_updated": 36,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 15,
+      "access": 5,
+      "hybrid": 0,
+      "unspecified": 16
+    },
+    "seconds": 19.68
+  },
+  {
+    "switch_id": 2895,
+    "name": "241.254|XH-HX|KeBao",
+    "stored": true,
+    "checksum": "cf10fba1c9729b960dbcd0019797dcfd8073271c8bfdd926cd3df0c4e5e8d59f",
+    "size_bytes": 8285,
+    "ports_updated": 29,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 20,
+      "hybrid": 0,
+      "unspecified": 7
+    },
+    "seconds": 8.1
+  },
+  {
+    "switch_id": 3172,
+    "name": "test",
+    "stored": true,
+    "checksum": "dc87191d01820d7e9bd3aaf366e56a0e39ae87a0b6fe801f0a65226396a082ff",
+    "size_bytes": 5782,
+    "ports_updated": 53,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 2,
+      "access": 6,
+      "hybrid": 0,
+      "unspecified": 45
+    },
+    "seconds": 11.02
+  },
+  {
+    "switch_id": 3173,
+    "name": "6.62|10-1#APP",
+    "stored": true,
+    "checksum": "aa5371756256a4f70a458801b42259bde3d828b4f9fd88ae25442298d2e77e65",
+    "size_bytes": 9083,
+    "ports_updated": 52,
+    "ports_unmatched": 0,
+    "link_counts": {
+      "trunk": 12,
+      "access": 32,
+      "hybrid": 0,
+      "unspecified": 8
+    },
+    "seconds": 44.2
+  }
+]

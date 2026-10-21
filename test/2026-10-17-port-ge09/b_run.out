@@ -1,0 +1,23 @@
+﻿[OK ] B0 前置哈希: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419
+[OK ] B0b SNMP 前置: ifAdmin=1 ifOper=1 ifLastChange=645589
+[OK ] B1 回显无 Error: errors=无 kind=<bound method CliFeedback.kind of CliFeedback(text='system-view\nEnter system view, return user view with Ctrl+Z.\n[241.26|4#3F_ICN]interface GigabitEthernet0/0/9\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]shutdown\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]return\n<241.26|4#3F_ICN>', errors=(), error_lines=(), infos=(), already_shutdown_ports=(), entered_system_view=True, returned_to_user_view=True)>
+[OK ] B2 配置含独立 shutdown 行: admin_shutdown=True link_type=access access_vlan=321 port=GigabitEthernet0/0/9
+[OK ] B3 PHY=*down: GigabitEthernet0/0/9        *down down         0%     0%          0          0
+[OK ] B4a LLDP 邻居消失: 仍含 GE0/0/9: False
+[OK ] B4b FDB 该口无 MAC: 仍含目标 MAC:False
+[OK ] B4c SNMP ifOper=down: ifAdmin=2 ifOper=2 ifLastChange=2555373
+[OK ] B5 幂等回显: errors=无 duplicate=True 回显含 already=True
+[OK ] B6 哈希已变: eaf3c3dd16127307（基线 5ee9137401ee58f9）
+[OK ] B7 回显无 Error: errors=无 kind=<bound method CliFeedback.kind of CliFeedback(text='system-view\nEnter system view, return user view with Ctrl+Z.\n[241.26|4#3F_ICN]interface GigabitEthernet0/0/9\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]undo shutdown\n[241.26|4#3F_ICN-GigabitEthernet0/0/9]return\n<241.26|4#3F_ICN>', errors=(), error_lines=(), infos=(), already_shutdown_ports=(), entered_system_view=True, returned_to_user_view=True)>
+[OK ] B7b 配置已无 shutdown: admin_shutdown=False
+    恢复中: {'phy': True, 'snmp': True, 'fdb': True, 'lldp': True}
+[OK ] B8 phy: {"brief": "GigabitEthernet0/0/9        up    up           0%     0%          0          0", "snmp": {"sys_uptime": 2568582, "if_admin": 1, "if_oper": 1, "if_last_change": 2558451}, "fdb_has_mac": true, "lldp_has_neighbor": true}
+[OK ] B8 snmp: {"brief": "GigabitEthernet0/0/9        up    up           0%     0%          0          0", "snmp": {"sys_uptime": 2568582, "if_admin": 1, "if_oper": 1, "if_last_change": 2558451}, "fdb_has_mac": true, "lldp_has_neighbor": true}
+[OK ] B8 fdb: {"brief": "GigabitEthernet0/0/9        up    up           0%     0%          0          0", "snmp": {"sys_uptime": 2568582, "if_admin": 1, "if_oper": 1, "if_last_change": 2558451}, "fdb_has_mac": true, "lldp_has_neighbor": true}
+[OK ] B8 lldp: {"brief": "GigabitEthernet0/0/9        up    up           0%     0%          0          0", "snmp": {"sys_uptime": 2568582, "if_admin": 1, "if_oper": 1, "if_last_change": 2558451}, "fdb_has_mac": true, "lldp_has_neighbor": true}
+[OK ] B9 哈希回到基线: 5ee9137401ee58f9
+[OK ] B9b 流量已恢复: Last 300 seconds input rate 4496 bits/sec, 2 packets/sec; Last 300 seconds output rate 7352 bits/sec, 2 packets/sec
+
+==== 设备最终状态: 哈希已回基线，四项全部恢复 ====
+==== 兜底：admin_shutdown = False | 哈希回基线 = True ====
+证据: D:\test\NetPulse\test\2026-10-17-port-ge09\b_evidence.txt | 汇总: D:\test\NetPulse\test\2026-10-17-port-ge09\b_write_ops.json

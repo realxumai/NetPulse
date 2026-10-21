@@ -1,0 +1,18 @@
+{
+  "ip": "192.127.241.26",
+  "expect_sysname": "241.26|4#3F_ICN",
+  "sysname_on_device": "241.26|4#3F_ICN",
+  "running_config_sha256": "0b634be863bf754673c5df90990292abad7247e1f8b18ad32d03a6dd6f58c5ab",
+  "running_config_lines": 257,
+  "outputs": {
+    "version": "Huawei Versatile Routing Platform Software\nVRP (R) software, Version 5.170 (S5720 V200R010C00SPC600)\nCopyright (C) 2000-2016 HUAWEI TECH CO., LTD\nHUAWEI S5720-52P-LI-AC Routing Switch uptime is 0 week, 0 day, 6 hours, 41 minutes\n\nES5D2T52S006 0(Master)  : uptime is 0 week, 0 day, 6 hours, 40 minutes\nDDR    Memory Size      : 512        M bytes\nFLASH  Memory Size      : 238        M bytes\nPcb           Version   : VER.B\nBootROM       Version   : 020a.0001\nBootLoad      Version   : 020a.0001\nCPLD          Version   : 0106 \nSoftware      Version   : VRP (R) Software, Version 5.170 (V200R010C00SPC600)",
+    "interface_brief": "PHY: Physical\n*down: administratively down\n#down: LBDT down\n(l): loopback\n(s): spoofing\n(b): BFD down\n(e): ETHOAM down\n(dl): DLDP down\n(lb): LBDT block\nInUti/OutUti: input utility/output utility\nInterface                   PHY   Protocol  InUti OutUti   inErrors  outErrors\nGigabitEthernet0/0/9        up    up           0%     0%          0          0",
+    "port_config": "#\ninterface GigabitEthernet0/0/9\n description ----------------------> xumai-SXF-box\n port link-type access\n port default vlan 321\n#\nreturn",
+    "mac_on_port": "                                     ^\nError: Wrong parameter found at '^' position.",
+    "lldp_on_port": "GigabitEthernet0/0/9 has 1 neighbor(s):\n\nNeighbor index :1\nChassis type   :Locally assigned \nChassis ID     :LAPTOP-TP \nPort ID type   :MAC address \nPort ID        :002b-67cf-2452\nExpired time   :3068s\n\n\nAuto-negotiation supported    :Yes \nAuto-negotiation enabled      :Yes\nOperMau   :speed(Unknown)/duplex(Unknown)\n\nMED Device information             \nDevice class   :EndPoint Class I",
+    "all_descriptions": "PHY: Physical\n*down: administratively down\n#down: LBDT down\n(l): loopback\n(s): spoofing\n(b): BFD down\n(e): ETHOAM down\n(dl): DLDP down\n(lb): LBDT block\nInUti/OutUti: input utility/output utility\nInterface                   PHY   Protocol  InUti OutUti   inErrors  outErrors",
+    "port_trunk_info": "                              ^\nError: Unrecognized command found at '^' position.",
+    "arp_entry_count": "IP ADDRESS      MAC ADDRESS     EXPIRE(M) TYPE INTERFACE      VPN-INSTANCE      \n                                          VLAN \n------------------------------------------------------------------------------\n------------------------------------------------------------------------------\nTotal:20        Dynamic:18      Static:0     Interface:2    "
+  },
+  "ok": true
+}

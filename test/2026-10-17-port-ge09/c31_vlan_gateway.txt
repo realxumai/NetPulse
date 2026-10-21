@@ -1,0 +1,41 @@
+# 档 C3.1 隔离 VLAN 网关核查  2026-10-17T16:04:09
+# 目标：确认 VLAN 177 没有三层网关
+
+
+---- ip_interface_brief: display ip interface brief ----
+*down: administratively down
+^down: standby
+(l): loopback
+(s): spoofing
+(E): E-Trunk down
+The number of interface that is UP in Physical is 3
+The number of interface that is DOWN in Physical is 0
+The number of interface that is UP in Protocol is 3
+The number of interface that is DOWN in Protocol is 0
+
+Interface                         IP Address/Mask      Physical   Protocol  
+NULL0                             unassigned           up         up(s)     
+Vlanif241                         192.127.241.26/24    up         up        
+Vlanif300                         192.127.177.251/24   up         up        
+
+
+---- vlan_177: display vlan 177 ----
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+177  common  TG:GE0/0/8(U)      GE0/0/52(U)                                     
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+177  enable  default       enable  disable    VLAN 0177                         
+
+---- vlanif_list: display current-configuration | include ^interface Vlanif ----
+interface Vlanif241
+interface Vlanif300
+
+# 后置哈希: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419  matches_base=True

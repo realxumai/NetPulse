@@ -1,0 +1,65 @@
+# 3-5 PVID 变更实测  2026-10-21T08:26:43
+# 192.127.241.32  firmware=V200R019C10SPC500  port=GigabitEthernet0/0/9 (ifIndex 14)
+# 基线 VLAN=300 -> 测试 VLAN=189
+
+# sysname: sysname 241.32|15-3#_SMT
+#
+interface GigabitEthernet0/0/9
+ port link-type access
+ port default vlan 300
+#
+return
+
+---- display vlan 189 ----
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+189  common  TG:GE0/0/24(U)                                                     
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+189  enable  default       enable  disable    VLAN 0189                         
+
+---- display ip interface brief ----
+*down: administratively down
+^down: standby
+(l): loopback
+(s): spoofing
+(E): E-Trunk down
+The number of interface that is UP in Physical is 2
+The number of interface that is DOWN in Physical is 0
+The number of interface that is UP in Protocol is 2
+The number of interface that is DOWN in Protocol is 0
+
+Interface                         IP Address/Mask      Physical   Protocol  
+NULL0                             unassigned           up         up(s)     
+Vlanif241                         192.127.241.32/24    up         up        
+
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=7207770ed9398f88fe268cce16d6d906bfa40f28431bc67ee105137dfbe951c8
+
+---- C3-1 下发：port default vlan 189 ----
+
+#
+interface GigabitEthernet0/0/9
+ port link-type access
+ port default vlan 189
+#
+return
+# 隔离态 SNMP: {'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/9        up    up           0%  0.03%          0          0
+
+---- C3-6 改回：port default vlan 300 ----
+
+#
+interface GigabitEthernet0/0/9
+ port link-type access
+ port default vlan 300
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}

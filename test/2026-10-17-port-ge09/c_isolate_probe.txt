@@ -1,0 +1,68 @@
+# 档 C isolate 探针  2026-10-17T15:57:06
+# 192.127.241.26  firmware=V200R010C00SPC600  port=GigabitEthernet0/0/9
+# 基线 sha256=5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419
+
+# C0 前置哈希: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419  matches_base=True
+---- 进入接口视图 ----
+Enter system view, return user view with Ctrl+Z.
+
+
+---- 探针 port: 'port ?' ----
+  bridge         Bridge
+  default        Specify current port's PVID VLAN characteristics
+  description    The description of port's connected type
+  discard        Discard
+  link-flap      Link flap
+  link-type      Switch port link type
+  mux-vlan       Multiplex vlan
+  negotiation    Link-type negotiation
+  priority       Specify current port's priority
+  vlan-mapping   VLAN Mapping
+  vlan-stacking  VLAN Stacking
+
+[241.26|4#3F_ICN-GigabitEthernet0/0/9]port 
+                                           ^
+Error:Incomplete command found at '^' position.
+# 探针 port 后哈希: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419  unchanged=True
+# 最终哈希: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419  unchanged=True
+
+---- 只读补充 ----
+# cur_isolate:
+
+# cur_port_all:
+ port link-type access
+ port default vlan 321
+ port link-type access
+ port default vlan 321
+ port link-type access
+ port default vlan 321
+ port link-type access
+ port default vlan 321
+ port link-type access
+ port default vlan 321
+ port link-type access
+ port default vlan 321
+ port link-type access
+ port default vlan 321
+ port link-type trunk
+ port trunk allow-pass vlan 93 177 179 189 to 193 195 241 300 to 301 321
+ port link-type access
+ port default vlan 321
+ port link-type access
+ port default vlan 195
+ port link-type access
+ port default vlan 321
+ port link-type access
+ port default vlan 321
+ port link-type access
+ port default vlan 93
+ port link-type access
+ port default vlan 93
+ port link-type access
+ port default vlan 93
+ port link-type access
+ port default vlan 93
+ port link-type access
+ port default vlan 190
+ port link-type trunk
+ port trunk allow-pass vlan 93 177 179 189 to 193 195 241 300 to 301 321

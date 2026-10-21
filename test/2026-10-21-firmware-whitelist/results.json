@@ -1,0 +1,332 @@
+[
+  {
+    "switch_id": 848,
+    "firmware": "V200R019C10SPC500",
+    "ip": "192.127.241.32",
+    "port": "GigabitEthernet0/0/9",
+    "ifindex": 14,
+    "base_vlan": 300,
+    "test_vlan": 189,
+    "steps": [
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.32|15-3#_SMT",
+        "at": "2026-10-21T08:26:50"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=300 admin_shutdown=False",
+        "at": "2026-10-21T08:26:50"
+      },
+      {
+        "step": "前置 原 PVID",
+        "ok": true,
+        "detail": "300",
+        "at": "2026-10-21T08:26:50"
+      },
+      {
+        "step": "只读 目标 VLAN 存在",
+        "ok": true,
+        "detail": "display vlan 189",
+        "at": "2026-10-21T08:26:52"
+      },
+      {
+        "step": "只读 目标 VLAN 无网关",
+        "ok": true,
+        "detail": "Vlanif189 不存在",
+        "at": "2026-10-21T08:26:52"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T08:26:52"
+      },
+      {
+        "step": "C3-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T08:27:09"
+      },
+      {
+        "step": "C3-2 access_vlan 已改",
+        "ok": true,
+        "detail": "access_vlan=189 admin_shutdown=False",
+        "at": "2026-10-21T08:27:10"
+      },
+      {
+        "step": "C3-3 ★ ifOper 仍为 up(1)",
+        "ok": true,
+        "detail": "ifOper=1 ifAdmin=1",
+        "at": "2026-10-21T08:27:10"
+      },
+      {
+        "step": "C3-3b PHY 仍为 up",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/9        up    up           0%  0.03%          0          0",
+        "at": "2026-10-21T08:27:12"
+      },
+      {
+        "step": "C3-3c 配置里没有 shutdown",
+        "ok": true,
+        "detail": "isolated_by_pvid_only",
+        "at": "2026-10-21T08:27:12"
+      },
+      {
+        "step": "C3-5 哈希已变",
+        "ok": true,
+        "detail": "267813ad4d15de46（基线 7207770ed9398f88）",
+        "at": "2026-10-21T08:27:19"
+      },
+      {
+        "step": "C3-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T08:27:30"
+      },
+      {
+        "step": "C3-7 access_vlan 已回",
+        "ok": true,
+        "detail": "access_vlan=300",
+        "at": "2026-10-21T08:27:31"
+      },
+      {
+        "step": "C3-8 哈希回到基线",
+        "ok": true,
+        "detail": "7207770ed9398f88（基线 7207770ed9398f88）",
+        "at": "2026-10-21T08:27:37"
+      },
+      {
+        "step": "C3-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T08:27:37"
+      }
+    ],
+    "ok": true,
+    "final_sha": "7207770ed9398f88fe268cce16d6d906bfa40f28431bc67ee105137dfbe951c8",
+    "baseline_sha": "7207770ed9398f88fe268cce16d6d906bfa40f28431bc67ee105137dfbe951c8"
+  },
+  {
+    "switch_id": 2815,
+    "firmware": "V200R021C10SPC600",
+    "ip": "192.127.241.63",
+    "port": "GigabitEthernet0/0/18",
+    "ifindex": 23,
+    "base_vlan": 300,
+    "test_vlan": 190,
+    "steps": [
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.63|15-3#_DZJ",
+        "at": "2026-10-21T08:27:57"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=300 admin_shutdown=False",
+        "at": "2026-10-21T08:27:58"
+      },
+      {
+        "step": "前置 原 PVID",
+        "ok": true,
+        "detail": "300",
+        "at": "2026-10-21T08:27:58"
+      },
+      {
+        "step": "只读 目标 VLAN 存在",
+        "ok": true,
+        "detail": "display vlan 190",
+        "at": "2026-10-21T08:28:00"
+      },
+      {
+        "step": "只读 目标 VLAN 无网关",
+        "ok": true,
+        "detail": "Vlanif190 不存在",
+        "at": "2026-10-21T08:28:00"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T08:28:00"
+      },
+      {
+        "step": "C3-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T08:28:14"
+      },
+      {
+        "step": "C3-2 access_vlan 已改",
+        "ok": true,
+        "detail": "access_vlan=190 admin_shutdown=False",
+        "at": "2026-10-21T08:28:15"
+      },
+      {
+        "step": "C3-3 ★ ifOper 仍为 up(1)",
+        "ok": true,
+        "detail": "ifOper=1 ifAdmin=1",
+        "at": "2026-10-21T08:28:15"
+      },
+      {
+        "step": "C3-3b PHY 仍为 up",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/18       up    up           0%     0%          0          0",
+        "at": "2026-10-21T08:28:17"
+      },
+      {
+        "step": "C3-3c 配置里没有 shutdown",
+        "ok": true,
+        "detail": "isolated_by_pvid_only",
+        "at": "2026-10-21T08:28:17"
+      },
+      {
+        "step": "C3-5 哈希已变",
+        "ok": true,
+        "detail": "541ef5e11236a12b（基线 2f72922b983846d7）",
+        "at": "2026-10-21T08:28:20"
+      },
+      {
+        "step": "C3-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T08:28:31"
+      },
+      {
+        "step": "C3-7 access_vlan 已回",
+        "ok": true,
+        "detail": "access_vlan=300",
+        "at": "2026-10-21T08:28:32"
+      },
+      {
+        "step": "C3-8 哈希回到基线",
+        "ok": true,
+        "detail": "2f72922b983846d7（基线 2f72922b983846d7）",
+        "at": "2026-10-21T08:28:35"
+      },
+      {
+        "step": "C3-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T08:28:35"
+      }
+    ],
+    "ok": true,
+    "final_sha": "2f72922b983846d777a4a462254d41ef59da97f3868b7c51118d75ccc0352747",
+    "baseline_sha": "2f72922b983846d777a4a462254d41ef59da97f3868b7c51118d75ccc0352747"
+  },
+  {
+    "switch_id": 2892,
+    "firmware": "V200R022C00SPC500",
+    "ip": "192.128.241.194",
+    "port": "GigabitEthernet0/0/10",
+    "ifindex": 15,
+    "base_vlan": 180,
+    "test_vlan": 179,
+    "steps": [
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.194_XH306_ZWJ",
+        "at": "2026-10-21T08:28:52"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=180 admin_shutdown=False",
+        "at": "2026-10-21T08:28:53"
+      },
+      {
+        "step": "前置 原 PVID",
+        "ok": true,
+        "detail": "180",
+        "at": "2026-10-21T08:28:53"
+      },
+      {
+        "step": "只读 目标 VLAN 存在",
+        "ok": true,
+        "detail": "display vlan 179",
+        "at": "2026-10-21T08:28:55"
+      },
+      {
+        "step": "只读 目标 VLAN 无网关",
+        "ok": true,
+        "detail": "Vlanif179 不存在",
+        "at": "2026-10-21T08:28:55"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T08:28:55"
+      },
+      {
+        "step": "C3-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T08:29:11"
+      },
+      {
+        "step": "C3-2 access_vlan 已改",
+        "ok": true,
+        "detail": "access_vlan=179 admin_shutdown=False",
+        "at": "2026-10-21T08:29:12"
+      },
+      {
+        "step": "C3-3 ★ ifOper 仍为 up(1)",
+        "ok": true,
+        "detail": "ifOper=1 ifAdmin=1",
+        "at": "2026-10-21T08:29:12"
+      },
+      {
+        "step": "C3-3b PHY 仍为 up",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/10       up    up           0%     0%          0          0",
+        "at": "2026-10-21T08:29:14"
+      },
+      {
+        "step": "C3-3c 配置里没有 shutdown",
+        "ok": true,
+        "detail": "isolated_by_pvid_only",
+        "at": "2026-10-21T08:29:14"
+      },
+      {
+        "step": "C3-5 哈希已变",
+        "ok": true,
+        "detail": "c297cd2042f7a217（基线 d47050f3a68c95a0）",
+        "at": "2026-10-21T08:29:17"
+      },
+      {
+        "step": "C3-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T08:29:28"
+      },
+      {
+        "step": "C3-7 access_vlan 已回",
+        "ok": true,
+        "detail": "access_vlan=180",
+        "at": "2026-10-21T08:29:29"
+      },
+      {
+        "step": "C3-8 哈希回到基线",
+        "ok": true,
+        "detail": "d47050f3a68c95a0（基线 d47050f3a68c95a0）",
+        "at": "2026-10-21T08:29:32"
+      },
+      {
+        "step": "C3-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T08:29:32"
+      }
+    ],
+    "ok": true,
+    "final_sha": "d47050f3a68c95a006a5d7c50928fd3d3b88cf285cc686e40360c3fcf515512d",
+    "baseline_sha": "d47050f3a68c95a006a5d7c50928fd3d3b88cf285cc686e40360c3fcf515512d"
+  }
+]

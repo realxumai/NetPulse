@@ -1,0 +1,19 @@
+﻿[OK ] C3-0 鍓嶇疆鍝堝笇: 5ee9137401ee58f9769859e92c31d15b9260b2cd11b902e04be0b94b0324c419
+[OK ] C3-0b 鍓嶇疆 access_vlan: access_vlan=321 link_type=access admin_shutdown=False
+[OK ] C3-1 鍥炴樉鏃?Error: errors=鏃?
+[OK ] C3-2 access_vlan 宸叉敼: access_vlan=177 admin_shutdown=False
+[OK ] C3-3 鈽?ifOper 浠嶄负 up(1): ifOper=1 ifAdmin=1
+[OK ] C3-3b PHY 浠嶄负 up: GigabitEthernet0/0/9        up    up           0%     0%          0          0
+[OK ] C3-3c 閰嶇疆閲屾病鏈?shutdown: isolated_by_pvid_only=True
+[OK ] C3-4 鐩爣 MAC 鎹㈠埌娴嬭瘯 VLAN: vlan=177
+[OK ] C3-5 鍝堝笇宸插彉: f45970ae854729f8锛堝熀绾?5ee9137401ee58f9锛?
+[OK ] C3-6 鍥炴樉鏃?Error: errors=鏃?
+[OK ] C3-7 access_vlan 宸插洖: access_vlan=321
+[OK ] C3-8 鍝堝笇鍥炲埌鍩虹嚎: 5ee9137401ee58f9
+[OK ] C3-9 鐩爣 MAC 鍥炲埌鍩虹嚎 VLAN: vlan=321
+[OK ] C3-9b ifOper=up: {"sys_uptime": 2635391, "if_admin": 1, "if_oper": 1}
+[OK ] C3-10 娴侀噺宸叉仮澶? Last 300 seconds input rate 1184 bits/sec, 1 packets/sec; Last 300 seconds output rate 1824 bits/sec, 1 packets/sec
+
+==== 璁惧鏈€缁堢姸鎬? 宸叉敼鍥炲熀绾?VLAN ====
+==== 鍏滃簳锛歛ccess_vlan = 321 | admin_shutdown = False | 鍝堝笇鍥炲熀绾?= True ====
+璇佹嵁: D:\test\NetPulse\test\2026-10-17-port-ge09\c3_pvid_change.txt | 姹囨€? D:\test\NetPulse\test\2026-10-17-port-ge09\c3_pvid_change.json
