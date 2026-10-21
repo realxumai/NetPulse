@@ -1,0 +1,39 @@
+# shutdown 白名单实测  2026-10-21T10:39:47
+# 192.127.241.40  firmware=V200R020C10SPC500  port=GigabitEthernet0/0/8 (ifIndex 13)
+# 序列：shutdown -> 读回(down) -> undo shutdown -> 读回(up) -> 哈希回基线
+
+# sysname: sysname 241.40|ky4F
+#
+interface GigabitEthernet0/0/8
+ description to_tengyue_302MES
+ port link-type access
+ port default vlan 195
+#
+return
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=0ade58b777a6bb7b6ceb1b98a150ad98c32e78082d7cf737d3d88799250a9142
+
+---- S-1 下发：shutdown ----
+
+#
+interface GigabitEthernet0/0/8
+ description to_tengyue_302MES
+ shutdown
+ port link-type access
+ port default vlan 195
+#
+return
+# 关闭态 SNMP: {'if_admin': 2, 'if_oper': 2}
+GigabitEthernet0/0/8        *down down         0%     0%          0          0
+
+---- S-6 恢复：undo shutdown ----
+
+#
+interface GigabitEthernet0/0/8
+ description to_tengyue_302MES
+ port link-type access
+ port default vlan 195
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/8        up    up           0%     0%          0          0

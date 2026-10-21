@@ -1,0 +1,36 @@
+# shutdown 白名单实测  2026-10-21T10:38:35
+# 192.127.241.32  firmware=V200R019C10SPC500  port=GigabitEthernet0/0/9 (ifIndex 14)
+# 序列：shutdown -> 读回(down) -> undo shutdown -> 读回(up) -> 哈希回基线
+
+# sysname: sysname 241.32|15-3#_SMT
+#
+interface GigabitEthernet0/0/9
+ port link-type access
+ port default vlan 300
+#
+return
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=7207770ed9398f88fe268cce16d6d906bfa40f28431bc67ee105137dfbe951c8
+
+---- S-1 下发：shutdown ----
+
+#
+interface GigabitEthernet0/0/9
+ shutdown
+ port link-type access
+ port default vlan 300
+#
+return
+# 关闭态 SNMP: {'if_admin': 2, 'if_oper': 2}
+GigabitEthernet0/0/9        *down down         0%     0%          0          0
+
+---- S-6 恢复：undo shutdown ----
+
+#
+interface GigabitEthernet0/0/9
+ port link-type access
+ port default vlan 300
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/9        up    up           0%  0.10%          0          0

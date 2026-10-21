@@ -1,0 +1,816 @@
+[
+  {
+    "switch_id": 319,
+    "firmware": "V100R006C05",
+    "ip": "192.127.241.21",
+    "port": "Ethernet0/0/1",
+    "ifindex": 5,
+    "steps": [
+      {
+        "step": "前置 库内口径",
+        "ok": true,
+        "detail": "role=user link_type='access' oper=up mac_count=0 last_collect=2026-10-21T02:23:38.475752",
+        "at": "2026-10-21T10:37:12"
+      },
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.21|4#1F_LT",
+        "at": "2026-10-21T10:37:19"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=300 admin_shutdown=False",
+        "at": "2026-10-21T10:37:20"
+      },
+      {
+        "step": "前置 无 voice-vlan",
+        "ok": true,
+        "detail": "voice_vlan_present=False",
+        "at": "2026-10-21T10:37:20"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:37:21"
+      },
+      {
+        "step": "S-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:37:42"
+      },
+      {
+        "step": "S-2 配置里出现 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=True",
+        "at": "2026-10-21T10:37:44"
+      },
+      {
+        "step": "S-3 ifAdmin=down(2)",
+        "ok": true,
+        "detail": "ifAdmin=2",
+        "at": "2026-10-21T10:37:44"
+      },
+      {
+        "step": "S-3 ifOper=down(2)",
+        "ok": true,
+        "detail": "ifOper=2",
+        "at": "2026-10-21T10:37:44"
+      },
+      {
+        "step": "S-4 PHY 为 *down",
+        "ok": true,
+        "detail": "Ethernet0/0/1               *down down        0%  0.01%          0          0",
+        "at": "2026-10-21T10:37:47"
+      },
+      {
+        "step": "S-5 哈希已变",
+        "ok": true,
+        "detail": "bbeae28c440407df（基线 48179d6bc29a62e0）",
+        "at": "2026-10-21T10:37:50"
+      },
+      {
+        "step": "S-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:38:04"
+      },
+      {
+        "step": "S-7 配置里已无 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=False",
+        "at": "2026-10-21T10:38:08"
+      },
+      {
+        "step": "S-8 哈希回到基线",
+        "ok": true,
+        "detail": "48179d6bc29a62e0（基线 48179d6bc29a62e0）",
+        "at": "2026-10-21T10:38:13"
+      },
+      {
+        "step": "S-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:38:13"
+      },
+      {
+        "step": "S-10 ifAdmin 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:38:13"
+      },
+      {
+        "step": "S-10 PHY 回到 up",
+        "ok": true,
+        "detail": "Ethernet0/0/1               up    up          0%  0.01%          0          0",
+        "at": "2026-10-21T10:38:14"
+      }
+    ],
+    "ok": true,
+    "final_sha": "48179d6bc29a62e0d497606baa2b39ad8ca4766ca38a21045c8214e521705797",
+    "baseline_sha": "48179d6bc29a62e0d497606baa2b39ad8ca4766ca38a21045c8214e521705797"
+  },
+  {
+    "switch_id": 111,
+    "firmware": "V200R010C00SPC600",
+    "ip": "192.127.241.26",
+    "port": "GigabitEthernet0/0/1",
+    "ifindex": 5,
+    "steps": [
+      {
+        "step": "前置 库内口径",
+        "ok": false,
+        "detail": "mac_count=1，口上有终端，不能踢",
+        "at": "2026-10-21T10:38:19"
+      }
+    ],
+    "ok": false
+  },
+  {
+    "switch_id": 848,
+    "firmware": "V200R019C10SPC500",
+    "ip": "192.127.241.32",
+    "port": "GigabitEthernet0/0/9",
+    "ifindex": 14,
+    "steps": [
+      {
+        "step": "前置 库内口径",
+        "ok": true,
+        "detail": "role=user link_type='access' oper=up mac_count=0 last_collect=2026-10-21T02:23:38.475752",
+        "at": "2026-10-21T10:38:19"
+      },
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.32|15-3#_SMT",
+        "at": "2026-10-21T10:38:40"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=300 admin_shutdown=False",
+        "at": "2026-10-21T10:38:40"
+      },
+      {
+        "step": "前置 无 voice-vlan",
+        "ok": true,
+        "detail": "voice_vlan_present=False",
+        "at": "2026-10-21T10:38:40"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:38:41"
+      },
+      {
+        "step": "S-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:38:59"
+      },
+      {
+        "step": "S-2 配置里出现 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=True",
+        "at": "2026-10-21T10:39:00"
+      },
+      {
+        "step": "S-3 ifAdmin=down(2)",
+        "ok": true,
+        "detail": "ifAdmin=2",
+        "at": "2026-10-21T10:39:00"
+      },
+      {
+        "step": "S-3 ifOper=down(2)",
+        "ok": true,
+        "detail": "ifOper=2",
+        "at": "2026-10-21T10:39:00"
+      },
+      {
+        "step": "S-4 PHY 为 *down",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/9        *down down         0%     0%          0          0",
+        "at": "2026-10-21T10:39:01"
+      },
+      {
+        "step": "S-5 哈希已变",
+        "ok": true,
+        "detail": "75fc1272d60f70d9（基线 7207770ed9398f88）",
+        "at": "2026-10-21T10:39:08"
+      },
+      {
+        "step": "S-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:39:19"
+      },
+      {
+        "step": "S-7 配置里已无 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=False",
+        "at": "2026-10-21T10:39:23"
+      },
+      {
+        "step": "S-8 哈希回到基线",
+        "ok": true,
+        "detail": "7207770ed9398f88（基线 7207770ed9398f88）",
+        "at": "2026-10-21T10:39:29"
+      },
+      {
+        "step": "S-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:39:29"
+      },
+      {
+        "step": "S-10 ifAdmin 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:39:29"
+      },
+      {
+        "step": "S-10 PHY 回到 up",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/9        up    up           0%  0.10%          0          0",
+        "at": "2026-10-21T10:39:30"
+      }
+    ],
+    "ok": true,
+    "final_sha": "7207770ed9398f88fe268cce16d6d906bfa40f28431bc67ee105137dfbe951c8",
+    "baseline_sha": "7207770ed9398f88fe268cce16d6d906bfa40f28431bc67ee105137dfbe951c8"
+  },
+  {
+    "switch_id": 882,
+    "firmware": "V200R020C10SPC500",
+    "ip": "192.127.241.40",
+    "port": "GigabitEthernet0/0/8",
+    "ifindex": 13,
+    "steps": [
+      {
+        "step": "前置 库内口径",
+        "ok": true,
+        "detail": "role=user link_type='access' oper=up mac_count=0 last_collect=2026-10-21T02:23:38.475752",
+        "at": "2026-10-21T10:39:33"
+      },
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.40|ky4F",
+        "at": "2026-10-21T10:39:49"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=195 admin_shutdown=False",
+        "at": "2026-10-21T10:39:50"
+      },
+      {
+        "step": "前置 无 voice-vlan",
+        "ok": true,
+        "detail": "voice_vlan_present=False",
+        "at": "2026-10-21T10:39:50"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:39:50"
+      },
+      {
+        "step": "S-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:40:08"
+      },
+      {
+        "step": "S-2 配置里出现 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=True",
+        "at": "2026-10-21T10:40:08"
+      },
+      {
+        "step": "S-3 ifAdmin=down(2)",
+        "ok": true,
+        "detail": "ifAdmin=2",
+        "at": "2026-10-21T10:40:08"
+      },
+      {
+        "step": "S-3 ifOper=down(2)",
+        "ok": true,
+        "detail": "ifOper=2",
+        "at": "2026-10-21T10:40:08"
+      },
+      {
+        "step": "S-4 PHY 为 *down",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/8        *down down         0%     0%          0          0",
+        "at": "2026-10-21T10:40:10"
+      },
+      {
+        "step": "S-5 哈希已变",
+        "ok": true,
+        "detail": "3cedbcb1a5a770ee（基线 0ade58b777a6bb7b）",
+        "at": "2026-10-21T10:40:14"
+      },
+      {
+        "step": "S-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:40:25"
+      },
+      {
+        "step": "S-7 配置里已无 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=False",
+        "at": "2026-10-21T10:40:29"
+      },
+      {
+        "step": "S-8 哈希回到基线",
+        "ok": true,
+        "detail": "0ade58b777a6bb7b（基线 0ade58b777a6bb7b）",
+        "at": "2026-10-21T10:40:33"
+      },
+      {
+        "step": "S-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:40:33"
+      },
+      {
+        "step": "S-10 ifAdmin 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:40:33"
+      },
+      {
+        "step": "S-10 PHY 回到 up",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/8        up    up           0%     0%          0          0",
+        "at": "2026-10-21T10:40:35"
+      }
+    ],
+    "ok": true,
+    "final_sha": "0ade58b777a6bb7b6ceb1b98a150ad98c32e78082d7cf737d3d88799250a9142",
+    "baseline_sha": "0ade58b777a6bb7b6ceb1b98a150ad98c32e78082d7cf737d3d88799250a9142"
+  },
+  {
+    "switch_id": 2873,
+    "firmware": "V200R021C00SPC100",
+    "ip": "192.128.241.173",
+    "port": "GigabitEthernet0/0/38",
+    "ifindex": 43,
+    "steps": [
+      {
+        "step": "前置 库内口径",
+        "ok": true,
+        "detail": "role=user link_type='access' oper=up mac_count=0 last_collect=2026-10-21T02:23:38.475752",
+        "at": "2026-10-21T10:40:38"
+      },
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.173|XH304-TDM-C",
+        "at": "2026-10-21T10:40:54"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=180 admin_shutdown=False",
+        "at": "2026-10-21T10:40:55"
+      },
+      {
+        "step": "前置 无 voice-vlan",
+        "ok": true,
+        "detail": "voice_vlan_present=False",
+        "at": "2026-10-21T10:40:55"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:40:55"
+      },
+      {
+        "step": "S-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:41:13"
+      },
+      {
+        "step": "S-2 配置里出现 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=True",
+        "at": "2026-10-21T10:41:14"
+      },
+      {
+        "step": "S-3 ifAdmin=down(2)",
+        "ok": true,
+        "detail": "ifAdmin=2",
+        "at": "2026-10-21T10:41:14"
+      },
+      {
+        "step": "S-3 ifOper=down(2)",
+        "ok": true,
+        "detail": "ifOper=2",
+        "at": "2026-10-21T10:41:14"
+      },
+      {
+        "step": "S-4 PHY 为 *down",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/38       *down down         0%     0%          0          0",
+        "at": "2026-10-21T10:41:17"
+      },
+      {
+        "step": "S-5 哈希已变",
+        "ok": true,
+        "detail": "6f053b63eb45f516（基线 1e64e7c0560e528b）",
+        "at": "2026-10-21T10:41:23"
+      },
+      {
+        "step": "S-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:41:35"
+      },
+      {
+        "step": "S-7 配置里已无 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=False",
+        "at": "2026-10-21T10:41:38"
+      },
+      {
+        "step": "S-8 哈希回到基线",
+        "ok": true,
+        "detail": "1e64e7c0560e528b（基线 1e64e7c0560e528b）",
+        "at": "2026-10-21T10:41:46"
+      },
+      {
+        "step": "S-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:41:46"
+      },
+      {
+        "step": "S-10 ifAdmin 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:41:46"
+      },
+      {
+        "step": "S-10 PHY 回到 up",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/38       up    up           0%     0%          0          0",
+        "at": "2026-10-21T10:41:49"
+      }
+    ],
+    "ok": true,
+    "final_sha": "1e64e7c0560e528bfacabab7f89686b7333910641690cc12a8f3c9502036e53f",
+    "baseline_sha": "1e64e7c0560e528bfacabab7f89686b7333910641690cc12a8f3c9502036e53f"
+  },
+  {
+    "switch_id": 2820,
+    "firmware": "V200R021C01SPC200",
+    "ip": "192.127.241.68",
+    "port": "GigabitEthernet0/0/22",
+    "ifindex": 27,
+    "steps": [
+      {
+        "step": "前置 库内口径",
+        "ok": true,
+        "detail": "role=user link_type='access' oper=up mac_count=0 last_collect=2026-10-21T02:23:38.475752",
+        "at": "2026-10-21T10:41:52"
+      },
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.68|4#1F_GJK",
+        "at": "2026-10-21T10:42:12"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=195 admin_shutdown=False",
+        "at": "2026-10-21T10:42:13"
+      },
+      {
+        "step": "前置 无 voice-vlan",
+        "ok": true,
+        "detail": "voice_vlan_present=False",
+        "at": "2026-10-21T10:42:13"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:42:14"
+      },
+      {
+        "step": "S-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:42:31"
+      },
+      {
+        "step": "S-2 配置里出现 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=True",
+        "at": "2026-10-21T10:42:32"
+      },
+      {
+        "step": "S-3 ifAdmin=down(2)",
+        "ok": true,
+        "detail": "ifAdmin=2",
+        "at": "2026-10-21T10:42:32"
+      },
+      {
+        "step": "S-3 ifOper=down(2)",
+        "ok": true,
+        "detail": "ifOper=2",
+        "at": "2026-10-21T10:42:32"
+      },
+      {
+        "step": "S-4 PHY 为 *down",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/22       *down down         0%     0%          5          0",
+        "at": "2026-10-21T10:42:35"
+      },
+      {
+        "step": "S-5 哈希已变",
+        "ok": true,
+        "detail": "16aa2f6629290882（基线 e9e776938c363ff0）",
+        "at": "2026-10-21T10:42:43"
+      },
+      {
+        "step": "S-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:42:56"
+      },
+      {
+        "step": "S-7 配置里已无 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=False",
+        "at": "2026-10-21T10:43:00"
+      },
+      {
+        "step": "S-8 哈希回到基线",
+        "ok": true,
+        "detail": "e9e776938c363ff0（基线 e9e776938c363ff0）",
+        "at": "2026-10-21T10:43:07"
+      },
+      {
+        "step": "S-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:43:07"
+      },
+      {
+        "step": "S-10 ifAdmin 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:43:07"
+      },
+      {
+        "step": "S-10 PHY 回到 up",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/22       up    up           0%     0%          5          0",
+        "at": "2026-10-21T10:43:10"
+      }
+    ],
+    "ok": true,
+    "final_sha": "e9e776938c363ff0b8c3cbb5e2301d568d32d96ba26600b03099a98dbf7db33f",
+    "baseline_sha": "e9e776938c363ff0b8c3cbb5e2301d568d32d96ba26600b03099a98dbf7db33f"
+  },
+  {
+    "switch_id": 2815,
+    "firmware": "V200R021C10SPC600",
+    "ip": "192.127.241.63",
+    "port": "GigabitEthernet0/0/18",
+    "ifindex": 23,
+    "steps": [
+      {
+        "step": "前置 库内口径",
+        "ok": true,
+        "detail": "role=user link_type='access' oper=up mac_count=0 last_collect=2026-10-21T02:23:38.475752",
+        "at": "2026-10-21T10:43:14"
+      },
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.63|15-3#_DZJ",
+        "at": "2026-10-21T10:43:29"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=300 admin_shutdown=False",
+        "at": "2026-10-21T10:43:30"
+      },
+      {
+        "step": "前置 无 voice-vlan",
+        "ok": true,
+        "detail": "voice_vlan_present=False",
+        "at": "2026-10-21T10:43:30"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:43:30"
+      },
+      {
+        "step": "S-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:43:44"
+      },
+      {
+        "step": "S-2 配置里出现 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=True",
+        "at": "2026-10-21T10:43:45"
+      },
+      {
+        "step": "S-3 ifAdmin=down(2)",
+        "ok": true,
+        "detail": "ifAdmin=2",
+        "at": "2026-10-21T10:43:45"
+      },
+      {
+        "step": "S-3 ifOper=down(2)",
+        "ok": true,
+        "detail": "ifOper=2",
+        "at": "2026-10-21T10:43:45"
+      },
+      {
+        "step": "S-4 PHY 为 *down",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/18       *down down         0%     0%          0          0",
+        "at": "2026-10-21T10:43:47"
+      },
+      {
+        "step": "S-5 哈希已变",
+        "ok": true,
+        "detail": "76328674ff5d0cde（基线 2f72922b983846d7）",
+        "at": "2026-10-21T10:43:50"
+      },
+      {
+        "step": "S-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:44:01"
+      },
+      {
+        "step": "S-7 配置里已无 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=False",
+        "at": "2026-10-21T10:44:05"
+      },
+      {
+        "step": "S-8 哈希回到基线",
+        "ok": true,
+        "detail": "2f72922b983846d7（基线 2f72922b983846d7）",
+        "at": "2026-10-21T10:44:09"
+      },
+      {
+        "step": "S-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:44:09"
+      },
+      {
+        "step": "S-10 ifAdmin 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:44:09"
+      },
+      {
+        "step": "S-10 PHY 回到 up",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/18       up    up           0%  0.01%          0          0",
+        "at": "2026-10-21T10:44:11"
+      }
+    ],
+    "ok": true,
+    "final_sha": "2f72922b983846d777a4a462254d41ef59da97f3868b7c51118d75ccc0352747",
+    "baseline_sha": "2f72922b983846d777a4a462254d41ef59da97f3868b7c51118d75ccc0352747"
+  },
+  {
+    "switch_id": 2892,
+    "firmware": "V200R022C00SPC500",
+    "ip": "192.128.241.194",
+    "port": "GigabitEthernet0/0/10",
+    "ifindex": 15,
+    "steps": [
+      {
+        "step": "前置 库内口径",
+        "ok": true,
+        "detail": "role=user link_type='access' oper=up mac_count=0 last_collect=2026-10-21T02:23:38.475752",
+        "at": "2026-10-21T10:44:14"
+      },
+      {
+        "step": "前置 sysname",
+        "ok": true,
+        "detail": "241.194_XH306_ZWJ",
+        "at": "2026-10-21T10:44:31"
+      },
+      {
+        "step": "前置 access 口",
+        "ok": true,
+        "detail": "link_type=access access_vlan=180 admin_shutdown=False",
+        "at": "2026-10-21T10:44:32"
+      },
+      {
+        "step": "前置 无 voice-vlan",
+        "ok": true,
+        "detail": "voice_vlan_present=False",
+        "at": "2026-10-21T10:44:32"
+      },
+      {
+        "step": "前置 ifOper=up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:44:32"
+      },
+      {
+        "step": "S-1 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:44:48"
+      },
+      {
+        "step": "S-2 配置里出现 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=True",
+        "at": "2026-10-21T10:44:49"
+      },
+      {
+        "step": "S-3 ifAdmin=down(2)",
+        "ok": true,
+        "detail": "ifAdmin=2",
+        "at": "2026-10-21T10:44:49"
+      },
+      {
+        "step": "S-3 ifOper=down(2)",
+        "ok": true,
+        "detail": "ifOper=2",
+        "at": "2026-10-21T10:44:49"
+      },
+      {
+        "step": "S-4 PHY 为 *down",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/10       *down down         0%     0%          0          0",
+        "at": "2026-10-21T10:44:51"
+      },
+      {
+        "step": "S-5 哈希已变",
+        "ok": true,
+        "detail": "493b2e2d2707483b（基线 d47050f3a68c95a0）",
+        "at": "2026-10-21T10:44:55"
+      },
+      {
+        "step": "S-6 回显无 Error",
+        "ok": true,
+        "detail": "errors=无",
+        "at": "2026-10-21T10:45:08"
+      },
+      {
+        "step": "S-7 配置里已无 shutdown 行",
+        "ok": true,
+        "detail": "admin_shutdown=False",
+        "at": "2026-10-21T10:45:13"
+      },
+      {
+        "step": "S-8 哈希回到基线",
+        "ok": true,
+        "detail": "d47050f3a68c95a0（基线 d47050f3a68c95a0）",
+        "at": "2026-10-21T10:45:17"
+      },
+      {
+        "step": "S-10 ifOper 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:45:18"
+      },
+      {
+        "step": "S-10 ifAdmin 回到 up",
+        "ok": true,
+        "detail": "{'if_admin': 1, 'if_oper': 1}",
+        "at": "2026-10-21T10:45:18"
+      },
+      {
+        "step": "S-10 PHY 回到 up",
+        "ok": true,
+        "detail": "GigabitEthernet0/0/10       up    up           0%     0%          0          0",
+        "at": "2026-10-21T10:45:19"
+      }
+    ],
+    "ok": true,
+    "final_sha": "d47050f3a68c95a006a5d7c50928fd3d3b88cf285cc686e40360c3fcf515512d",
+    "baseline_sha": "d47050f3a68c95a006a5d7c50928fd3d3b88cf285cc686e40360c3fcf515512d"
+  }
+]

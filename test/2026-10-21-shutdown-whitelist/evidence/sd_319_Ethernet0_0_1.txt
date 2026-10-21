@@ -1,0 +1,36 @@
+# shutdown 白名单实测  2026-10-21T10:37:17
+# 192.127.241.21  firmware=V100R006C05  port=Ethernet0/0/1 (ifIndex 5)
+# 序列：shutdown -> 读回(down) -> undo shutdown -> 读回(up) -> 哈希回基线
+
+# sysname: sysname 241.21|4#1F_LT
+#
+interface Ethernet0/0/1
+ port link-type access
+ port default vlan 300
+#
+return
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=48179d6bc29a62e0d497606baa2b39ad8ca4766ca38a21045c8214e521705797
+
+---- S-1 下发：shutdown ----
+
+#
+interface Ethernet0/0/1
+ shutdown
+ port link-type access
+ port default vlan 300
+#
+return
+# 关闭态 SNMP: {'if_admin': 2, 'if_oper': 2}
+Ethernet0/0/1               *down down        0%  0.01%          0          0
+
+---- S-6 恢复：undo shutdown ----
+
+#
+interface Ethernet0/0/1
+ port link-type access
+ port default vlan 300
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}
+Ethernet0/0/1               up    up          0%  0.01%          0          0

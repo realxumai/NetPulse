@@ -1,0 +1,36 @@
+# shutdown 白名单实测  2026-10-21T10:44:29
+# 192.128.241.194  firmware=V200R022C00SPC500  port=GigabitEthernet0/0/10 (ifIndex 15)
+# 序列：shutdown -> 读回(down) -> undo shutdown -> 读回(up) -> 哈希回基线
+
+# sysname: sysname 241.194_XH306_ZWJ
+#
+interface GigabitEthernet0/0/10
+ port link-type access
+ port default vlan 180
+#
+return
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=d47050f3a68c95a006a5d7c50928fd3d3b88cf285cc686e40360c3fcf515512d
+
+---- S-1 下发：shutdown ----
+
+#
+interface GigabitEthernet0/0/10
+ shutdown
+ port link-type access
+ port default vlan 180
+#
+return
+# 关闭态 SNMP: {'if_admin': 2, 'if_oper': 2}
+GigabitEthernet0/0/10       *down down         0%     0%          0          0
+
+---- S-6 恢复：undo shutdown ----
+
+#
+interface GigabitEthernet0/0/10
+ port link-type access
+ port default vlan 180
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/10       up    up           0%     0%          0          0

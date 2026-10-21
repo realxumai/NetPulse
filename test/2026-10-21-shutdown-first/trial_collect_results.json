@@ -1,0 +1,204 @@
+{
+  "switch_id": 111,
+  "ifindex": 13,
+  "port": "GigabitEthernet0/0/9",
+  "mac": "24:97:ed:1b:d3:29",
+  "steps": [
+    {
+      "step": "前置 端口与 MAC 口径",
+      "ok": true,
+      "detail": "role=user link_type=access oper=up voice_vlan=None cascade=False fw=V200R010C00SPC600 台账行=1",
+      "at": "2026-10-21T15:45:00"
+    },
+    {
+      "step": "前置 读设备原文",
+      "ok": true,
+      "detail": "sha256=5f98ee4ba9cdb12c",
+      "at": "2026-10-21T15:45:05"
+    },
+    {
+      "step": "1 触发采集轮",
+      "ok": true,
+      "detail": "manual-20261021T074506005570",
+      "at": "2026-10-21T15:45:06"
+    },
+    {
+      "step": "1b 采集轮结束",
+      "ok": true,
+      "detail": "{\"success\": 76, \"failure\": 1}",
+      "at": "2026-10-21T15:48:21"
+    },
+    {
+      "step": "2 采集产出 unauthorized 事件",
+      "ok": false,
+      "detail": "[]",
+      "at": "2026-10-21T15:48:21"
+    },
+    {
+      "step": "2b 判定为已投递",
+      "ok": false,
+      "detail": "[]",
+      "at": "2026-10-21T15:48:21"
+    },
+    {
+      "step": "3 设备上已 shutdown",
+      "ok": true,
+      "detail": "配置里有 shutdown 行=True",
+      "at": "2026-10-21T15:48:22"
+    },
+    {
+      "step": "3b 哈希已变",
+      "ok": true,
+      "detail": "c059817fcf64d409（基线 5f98ee4ba9cdb12c）",
+      "at": "2026-10-21T15:48:22"
+    },
+    {
+      "step": "4 block_records 落库",
+      "ok": true,
+      "detail": "id=81 result=success action=shutdown released=False",
+      "at": "2026-10-21T15:48:22"
+    },
+    {
+      "step": "4b port_config_snapshots 落库",
+      "ok": true,
+      "detail": "id=119 link_type=access admin_status=up",
+      "at": "2026-10-21T15:48:22"
+    },
+    {
+      "step": "5 SNMP ifAdmin=down(2)",
+      "ok": true,
+      "detail": "{'if_admin': 2, 'if_oper': 2}",
+      "at": "2026-10-21T15:48:22"
+    },
+    {
+      "step": "6 解除接口（第一次）",
+      "ok": true,
+      "detail": "mark_released=False released=False sendable=True reason=config_differs steps=[{'commands': ['interface GigabitEthernet0/0/9', 'undo shutdown'], 'read_back': 'display current-configuration interface GigabitEthernet0/0/9'}]",
+      "at": "2026-10-21T15:48:30"
+    },
+    {
+      "step": "7 草稿里有 undo shutdown",
+      "ok": true,
+      "detail": "undo shutdown",
+      "at": "2026-10-21T15:48:30"
+    },
+    {
+      "step": "7b 草稿命令已下发",
+      "ok": true,
+      "detail": "",
+      "at": "2026-10-21T15:48:41"
+    },
+    {
+      "step": "8 解除接口（第二次）",
+      "ok": true,
+      "detail": "mark_released=True released=True reason=config_match",
+      "at": "2026-10-21T15:48:53"
+    },
+    {
+      "step": "9 端口已复原",
+      "ok": true,
+      "detail": "配置里有 shutdown 行=False",
+      "at": "2026-10-21T15:48:59"
+    },
+    {
+      "step": "9b 哈希回基线",
+      "ok": true,
+      "detail": "5f98ee4ba9cdb12c（基线 5f98ee4ba9cdb12c）",
+      "at": "2026-10-21T15:48:59"
+    },
+    {
+      "step": "9c SNMP 回到 up",
+      "ok": true,
+      "detail": "{'if_admin': 1, 'if_oper': 1}",
+      "at": "2026-10-21T15:48:59"
+    },
+    {
+      "step": "10 策略已停用",
+      "ok": true,
+      "detail": "id=229",
+      "at": "2026-10-21T15:49:02"
+    }
+  ],
+  "ok": false,
+  "firmware": "V200R010C00SPC600",
+  "baseline_sha": "5f98ee4ba9cdb12ccec34f290f2b5a837dd65f840a1ffce9c62b87d231e0b45b",
+  "round_id": "manual-20261021T074506005570",
+  "blocked_sha": "c059817fcf64d409b0dc8744fa5d941ee90f3c7cd95da4f9d92abcbfc93bf826",
+  "block_record_id": 81,
+  "snapshot_id": 119,
+  "snmp_blocked": {
+    "if_admin": 2,
+    "if_oper": 2
+  },
+  "release_first": {
+    "action": "restore",
+    "sends": false,
+    "saves": false,
+    "sendable": true,
+    "mark_released": false,
+    "reason": "config_differs",
+    "first_success": null,
+    "untested": [],
+    "firmware": [
+      "V100R006C05",
+      "V200R010C00SPC600",
+      "V200R019C10SPC500",
+      "V200R020C10SPC500",
+      "V200R021C00SPC100",
+      "V200R021C01SPC200",
+      "V200R021C10SPC600",
+      "V200R022C00SPC500"
+    ],
+    "steps": [
+      {
+        "commands": [
+          "interface GigabitEthernet0/0/9",
+          "undo shutdown"
+        ],
+        "read_back": "display current-configuration interface GigabitEthernet0/0/9"
+      }
+    ],
+    "record_id": 81,
+    "switch_id": 111,
+    "port_ifindex": 13,
+    "port_name": "GigabitEthernet0/0/9",
+    "action_taken": "shutdown",
+    "mode": "apply",
+    "source": "device",
+    "released": false
+  },
+  "release_second": {
+    "action": "release",
+    "sends": false,
+    "saves": false,
+    "sendable": false,
+    "mark_released": true,
+    "reason": "config_match",
+    "first_success": null,
+    "untested": [],
+    "firmware": [
+      "V100R006C05",
+      "V200R010C00SPC600",
+      "V200R019C10SPC500",
+      "V200R020C10SPC500",
+      "V200R021C00SPC100",
+      "V200R021C01SPC200",
+      "V200R021C10SPC600",
+      "V200R022C00SPC500"
+    ],
+    "steps": [],
+    "record_id": 81,
+    "switch_id": 111,
+    "port_ifindex": 13,
+    "port_name": "GigabitEthernet0/0/9",
+    "action_taken": "shutdown",
+    "mode": "apply",
+    "source": "device",
+    "released": true
+  },
+  "final_sha": "5f98ee4ba9cdb12ccec34f290f2b5a837dd65f840a1ffce9c62b87d231e0b45b",
+  "snmp_restored": {
+    "if_admin": 1,
+    "if_oper": 1
+  }
+}

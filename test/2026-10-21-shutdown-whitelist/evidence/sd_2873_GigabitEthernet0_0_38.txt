@@ -1,0 +1,36 @@
+# shutdown 白名单实测  2026-10-21T10:40:52
+# 192.128.241.173  firmware=V200R021C00SPC100  port=GigabitEthernet0/0/38 (ifIndex 43)
+# 序列：shutdown -> 读回(down) -> undo shutdown -> 读回(up) -> 哈希回基线
+
+# sysname: sysname 241.173|XH304-TDM-C
+#
+interface GigabitEthernet0/0/38
+ port link-type access
+ port default vlan 180
+#
+return
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1}
+# 基线 sha256=1e64e7c0560e528bfacabab7f89686b7333910641690cc12a8f3c9502036e53f
+
+---- S-1 下发：shutdown ----
+
+#
+interface GigabitEthernet0/0/38
+ shutdown
+ port link-type access
+ port default vlan 180
+#
+return
+# 关闭态 SNMP: {'if_admin': 2, 'if_oper': 2}
+GigabitEthernet0/0/38       *down down         0%     0%          0          0
+
+---- S-6 恢复：undo shutdown ----
+
+#
+interface GigabitEthernet0/0/38
+ port link-type access
+ port default vlan 180
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}
+GigabitEthernet0/0/38       up    up           0%     0%          0          0

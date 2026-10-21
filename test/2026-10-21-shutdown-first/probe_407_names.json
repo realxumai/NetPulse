@@ -1,0 +1,50 @@
+{
+  "switch_id": 407,
+  "short": "GE1/0/1",
+  "full": "GigabitEthernet1/0/1",
+  "steps": [
+    {
+      "step": "display current-configuration interface GE1/0/1",
+      "ok": true,
+      "detail": "bad=False 行数=9 首行=#"
+    },
+    {
+      "step": "display current-configuration interface GigabitEthernet1/0/1",
+      "ok": false,
+      "detail": "bad=True 行数=2 首行=                                                          ^"
+    },
+    {
+      "step": "display current-configuration interface GE1/0/10",
+      "ok": true,
+      "detail": "bad=False 行数=5 首行=#"
+    },
+    {
+      "step": "库里 ifIndex=1 的 port_name",
+      "ok": true,
+      "detail": "'GE1/0/1'（设备 brief 里 ifIndex 1 的行见上）"
+    }
+  ],
+  "firmware": "V600R023C00SPC500",
+  "cfg_short": "#\ninterface GE1/0/1\n description to_XH303-6\n port link-type trunk\n undo port trunk allow-pass vlan 1\n port trunk allow-pass vlan 179 to 180 189 to 191 241 300 to 301\n stp edged-port enable\n#\nreturn",
+  "cfg_full": "                                                          ^\nError: Wrong parameter found at '^' position.",
+  "cfg_short2": "#\ninterface GE1/0/10\n port default vlan 179\n#\nreturn",
+  "brief_len": 2903,
+  "brief_head": [
+    "PHY: Physical",
+    "*down: administratively down",
+    "^down: standby",
+    "(l): loopback",
+    "(s): spoofing",
+    "(b): BFD down"
+  ],
+  "brief_hits": [
+    "10GE1/0/1                  up       up        0.20%  6.76%          0          0",
+    "GE1/0/1                    up       up        8.60%  0.24%          0          0",
+    "GE1/0/10                   up       up        6.52%  0.18%          0          0",
+    "GE1/0/11                   up       up        6.50%  0.18%          0          0",
+    "GE1/0/12                   up       up        6.51%  0.17%          0          0",
+    "GE1/0/13                   up       up        6.51%  0.17%          0          0",
+    "GE1/0/14                   up       up        6.50%  0.18%          0          0",
+    "GE1/0/15                   up       up        6.50%  0.17%          0          0"
+  ]
+}
