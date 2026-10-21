@@ -1,4 +1,13 @@
-"""上联路径与预检合成。放行判据在 `vlan_egress`，这里只做图与三态合并。"""
+"""上联路径与预检合成。放行判据在 `vlan_egress`，这里只做图与三态合并。
+
+★ **2026-10-21：放行判据模块 `vlan_egress` 已随 `isolate_vlan` 退场删掉**，
+而这个模块**原来唯一的生产调用方就是隔离 VLAN 的预检服务**（`precheck_service`）。
+所以它现在是**没有生产调用方**的模块——**留着是因为它属于 §二十一（上联 trunk 追加 VLAN）**，
+那条路径（三期）要用同一套「等长最短路 + 每一跳查放行」的判据。
+**现在它的 `edge_verdicts` 只能由外部注入**（`vlan_egress` 没了就没有默认来源了），
+所以 `uplink_plan` 不给 `edge_verdicts` 时一律返回 `unknown / egress_unsampled`——
+**这个默认值不要改成 `pass`**（见下面 `uplink_plan` 的说明）。
+"""
 
 from __future__ import annotations
 

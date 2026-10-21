@@ -876,7 +876,6 @@
                     <el-form-item label="动作">
                       <el-select v-model="policyForm.action">
                         <el-option label="告警" value="alert"></el-option>
-                        <el-option label="隔离 VLAN（未投递）" value="isolate_vlan"></el-option>
                         <el-option label="关闭端口（未投递）" value="shutdown"></el-option>
                       </el-select>
                     </el-form-item>
@@ -900,7 +899,6 @@
                       @change="(value) => changePolicyAction(scope.row, value)"
                     >
                       <el-option label="告警" value="alert"></el-option>
-                      <el-option label="隔离 VLAN" value="isolate_vlan"></el-option>
                       <el-option label="关闭端口" value="shutdown"></el-option>
                     </el-select>
                   </template>

@@ -98,8 +98,13 @@ class PortView:
     suspect_cascade: bool = False
     #: 旁路列回写的运行态，**只用于判断阻断效果是否还在**（§5.2 第 5 条）。
     admin_status: str | None = None
-    #: 链路列，来自人工配置备份 / 配置解析，不由采集回写（§5.2 第 5 条的 isolate 判定）。
+    #: 链路列，来自人工配置备份 / 配置解析，不由采集回写（§5.1 的端口类型护栏靠它）。
     access_vlan: int | None = None
+    #: 链路类型与 trunk 放行集合。判定层用它们**排除被误标成 `user` 的 trunk**
+    #: （`enforce_plan._is_access_port`）。**`None` 不等于 trunk**——VRP 上没写
+    #: `port link-type` 的口就是 access，把它一律拒绝会误伤 917 个 NULL 端口。
+    link_type: str | None = None
+    allowed_vlans: str | None = None
 
 
 @dataclass
@@ -138,7 +143,9 @@ def load_ports(session: Session, switch_ids: list[int]) -> list[PortView]:
                      enforce_suppressed=bool(row.enforce_suppressed),
                      suspect_cascade=bool(row.suspect_cascade),
                      admin_status=row.admin_status,
-                     access_vlan=row.access_vlan)
+                     access_vlan=row.access_vlan,
+                     link_type=row.link_type,
+                     allowed_vlans=row.allowed_vlans)
             for row in session.scalars(
                 select(SwitchPort).where(SwitchPort.switch_id.in_(switch_ids))
                 .order_by(SwitchPort.switch_id, SwitchPort.port_ifindex))]

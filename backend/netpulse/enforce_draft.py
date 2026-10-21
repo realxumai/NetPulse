@@ -1,8 +1,12 @@
 """阻断命令草稿与解除判定。本模块不连接设备，也不调用 Netmiko。
 
-命令只冻结 V200R022C00SPC500 上已经下发过、回显对得上的形态。
-`isolate_vlan` 在这台固件上没有对应命令，草稿降级成 `shutdown` 并写明原因。
+命令只冻结**已实测下发过、回显对得上**的形态（`checks.SHUTDOWN_TESTED_FIRMWARES`，
+2026-10-21 扩到 8 条，见 V7 §15.9.2 ⑤）。
 `port-isolate enable` 是隔离组，不放进草稿。
+
+★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2）：它原来在这里被降级成
+`shutdown` 草稿，而**降级路径本身是错的**——停用的动作一条都不该执行。
+现在它与其它未知动作一样落在 `action_unknown` 分支：`sendable=False`、**无命令**。
 
 解除时用快照字段对当前配置原文。一致就只把记录标成 `released`。
 不一致就给出补偿命令，记录保持未释放。`port default vlan` 的下发没有实测过，
@@ -91,18 +95,15 @@ def draft_shutdown(port: str, firmware: str | None = None) -> CommandDraft:
 
 
 def draft_block(port: str, action: str, firmware: str | None) -> CommandDraft:
-    """告警不产生命令。未实测的 `isolate_vlan` 降级为 `shutdown` 草稿。"""
+    """告警不产生命令；`shutdown` 走 `draft_shutdown`；**别的动作一律不可发送**。
+
+    ★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2）：它原来在这里被降级成
+    `shutdown` 草稿，而**降级路径本身是错的**——执行器只认 `shutdown`，
+    停用的动作一条都不该执行。现在它落在最后的 `action_unknown` 分支上，
+    `sendable=False`、**不产生任何命令**。
+    """
     if action == "alert":
         return CommandDraft("alert", (), False, False, "action_alert")
-    if action == "isolate_vlan":
-        base = draft_shutdown(port, firmware)
-        return CommandDraft(
-            action="shutdown",
-            steps=base.steps,
-            sendable=base.sendable,
-            saves=False,
-            reason="firmware_not_confirmed",
-        )
     if action == "shutdown":
         return draft_shutdown(port, firmware)
     return CommandDraft(action, (), False, False, "action_unknown")

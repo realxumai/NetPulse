@@ -49,27 +49,46 @@ class DraftTests(unittest.TestCase):
         self.assertFalse(failed.first_success)
         self.assertIn("wrong_parameter", failed.reason)
 
-    def test_isolate_vlan_degrades_and_does_not_use_the_isolate_group(self):
+    def test_the_shipped_shutdown_list_is_the_eight_tested_firmware_strings(self):
+        """**清单是集合，不是单值**（2026-10-21 扩充到 8 条）。
+
+        每条都有「下发 → 读回 `*down` → `undo shutdown` → 读回 up → **哈希逐字节回基线**」
+        的真机留档（`test/2026-10-21-shutdown-whitelist/`）。**键是精确串**，不做前缀/通配。
+        """
+        from netpulse.checks import SHUTDOWN_TESTED_FIRMWARES
+
+        self.assertEqual(set(SHUTDOWN_TESTED_FIRMWARES), {
+            "V100R006C05",
+            "V200R010C00SPC600",
+            "V200R019C10SPC500",
+            "V200R020C10SPC500",
+            "V200R021C00SPC100",
+            "V200R021C01SPC200",
+            "V200R021C10SPC600",
+            "V200R022C00SPC500",
+        })
+        # 测不了的四种：up 的口全挂着真实终端（动了就是真的踢人），或根本不是 VRP
+        for firmware in ("V200R008C00SPC500", "V200R011C10SPC600",
+                         "V200R019C00SPC500", "V600R023C00SPC500"):
+            with self.subTest(firmware=firmware):
+                self.assertNotIn(firmware, SHUTDOWN_TESTED_FIRMWARES)
+                self.assertFalse(draft_shutdown(PORT, firmware).sendable)
+
+    def test_isolate_vlan_produces_no_command_at_all(self):
+        """★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2）。
+
+        退场前它在这里被**降级成 `shutdown` 草稿**——**那条降级路径本身就是错的**：
+        停用的动作一条都不该执行。现在它与其它未知动作一样：`sendable=False`、
+        **没有命令**，更不会落到 `port-isolate enable`（那是二层隔离组，不涉及 VLAN）。
+        """
         draft = draft_block(PORT, "isolate_vlan", sorted(TESTED_FIRMWARES)[0])
-        self.assertEqual(draft.action, "shutdown")
-        self.assertEqual(draft.reason, "firmware_not_confirmed")
-        self.assertEqual(_flat(draft), (f"interface {PORT}", "shutdown"))
+        self.assertFalse(draft.sendable)
+        self.assertEqual(draft.action, "isolate_vlan")
+        self.assertEqual(draft.reason, "action_unknown")
+        self.assertEqual(_flat(draft), ())
         self.assertNotIn("port-isolate enable", _flat(draft))
         other = draft_shutdown(PORT, "V600R023C00SPC500")
         self.assertFalse(other.sendable)
-
-    def test_isolate_confirmed_firmware_still_degrades_in_the_draft(self):
-        """**入册隔离清单 ≠ 草稿改发隔离命令。**
-        `draft_block` 的职责只是命令形态与可发送性；真正走改 PVID 的分支在
-        `enforce_exec.execute`，因为它还要过两条预检。"""
-        from netpulse.checks import ISOLATE_VLAN_CONFIRMED_FIRMWARES
-
-        confirmed = sorted(ISOLATE_VLAN_CONFIRMED_FIRMWARES)
-        self.assertTrue(confirmed, "2026-10-17 实测后清单不应再为空")
-        draft = draft_block(PORT, "isolate_vlan", confirmed[0])
-        self.assertEqual(draft.action, "shutdown")
-        self.assertEqual(draft.reason, "firmware_not_confirmed")
-        self.assertEqual(_flat(draft), (f"interface {PORT}", "shutdown"))
 
     def test_null0_match_releases_without_a_command(self):
         text = _read("port_NULL0.txt")

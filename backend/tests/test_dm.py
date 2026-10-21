@@ -540,6 +540,41 @@ class DmTests(DmFixture, unittest.TestCase):
             log = session.scalars(select(SwitchDeleted).where(SwitchDeleted.switch_id == row.id)).one()
             self.assertEqual(log.operator, USER)
 
+    def test_port_role_does_not_overwrite_a_collected_name(self):
+        """**登记端口只改角色，不改名字**（2026-10-21，§5.6 第 2 条「端口名自检」）。
+
+        `switch_ports.port_name` 的真相是 SNMP `ifName`，由采集轮询回写。
+        人工填的名字覆盖它，正是 2815 那次 `interface GE0/0/18` 报
+        `Error: Wrong parameter` 的成因——名字一错，**快照、下发、解除整条链
+        在那台上一条命令都发不出去**，而且 407 那台反而要短名，「填成全名」也修不好。
+        """
+        with Session(self.engine) as session:
+            switch = self._switch(session, model="S5735")
+            created = set_port_role(
+                session, operator=USER, switch_id=switch["id"],
+                port_ifindex=9, port_name="GE0/0/9", role="unknown", now=NOW,
+            )
+            self.assertTrue(created["port_name_changed"], "新建行应当写入名字")
+            self.assertEqual(created["port_name"], "GE0/0/9")
+
+            updated = set_port_role(
+                session, operator=USER, switch_id=switch["id"],
+                port_ifindex=9, port_name="GigabitEthernet0/0/9", role="user", now=NOW,
+            )
+            self.assertFalse(updated["port_name_changed"])
+            self.assertEqual(updated["port_name"], "GE0/0/9", "名字被人工覆盖了")
+            self.assertEqual(updated["role"], "user", "角色必须照常更新")
+            session.commit()
+        with Session(self.engine) as session:
+            row = session.scalars(
+                select(SwitchPort).where(
+                    SwitchPort.switch_id == switch["id"],
+                    SwitchPort.port_ifindex == 9)).one()
+            self.assertEqual(row.port_name, "GE0/0/9")
+            self.assertEqual(row.role, "user")
+            details = [item.detail for item in self._audits(session, "port.role")]
+            self.assertTrue(any("port_name_changed" in (text or "") for text in details))
+
     def test_whitelist_idempotency(self):
         path = "/api/v1/external/whitelists"
         body = {
@@ -2275,6 +2310,31 @@ class PolicyAndRoleDmTests(DmFixture, unittest.TestCase):
             self.assertEqual(detail["after"], {"action": "shutdown"})
             self.assertFalse(detail["sends"])
 
+    def test_create_rejects_isolate_vlan(self):
+        """2026-10-21：`isolate_vlan` 暂停启用，**建策略时就要拒绝**。
+
+        不静默忽略的理由：调用方以为隔离策略建成了，实际执行的是别的东西——
+        而策略是「什么时候转阻断」的唯一凭据。
+        """
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            for body, message in (
+                ({"action": "isolate_vlan"}, "isolate_vlan_disabled"),
+                ({"action": "shutdown", "isolate_vlan_id": 177}, "isolate_vlan_disabled"),
+            ):
+                with self.subTest(body=body):
+                    with self.assertRaises(ApiError) as caught:
+                        create_policy(
+                            session, operator=USER,
+                            body={"name": "隔离策略", "scope_type": "switch",
+                                  "switch_id": switch["id"], **body},
+                            now=NOW,
+                        )
+                    self.assertEqual(caught.exception.status, 400)
+                    self.assertEqual(caught.exception.message, message)
+            session.rollback()
+
     def test_update_rejects_scope_and_enabled(self):
         with Session(self.engine) as session:
             switch = self._switch(session)
@@ -2300,8 +2360,10 @@ class PolicyAndRoleDmTests(DmFixture, unittest.TestCase):
             session.commit()
             cases = (
                 ({"action": "block"}, "action"),
-                ({"isolate_vlan_id": 0}, "isolate_vlan_id"),
-                ({"isolate_vlan_id": "v177"}, "isolate_vlan_id"),
+                # 2026-10-21：`isolate_vlan` 暂停启用，收到就 400，**不静默忽略**。
+                ({"action": "isolate_vlan"}, "isolate_vlan_disabled"),
+                ({"isolate_vlan_id": 0}, "isolate_vlan_disabled"),
+                ({"isolate_vlan_id": "v177"}, "isolate_vlan_disabled"),
                 ({"max_consecutive_false": 0}, "max_consecutive_false"),
                 ({"max_consecutive_false": "x"}, "max_consecutive_false"),
             )

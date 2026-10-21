@@ -30,34 +30,30 @@ V7 §5.6 第 3 条加上 2026-10-17 的真机实测共同定死了这条链：
 
 `Channel` 协议定义了本模块需要的**全部**设备读取与下发动作。
 默认实现 `NetmikoChannel` 用 Netmiko，**在函数内 import**——
-这样离线单测可以传一个假通道，把整条链（含降级、预检不通过、回显失败、读回不一致）
+这样离线单测可以传一个假通道，把整条链（含设备侧护栏、回显失败、读回不一致）
 跑一遍而不碰任何设备。
 
 ## 硬约束（不要在本模块放宽）
 
 - **不 `save`、不 `write memory`、不调 `save_config()`。** 设备重启后端口必须自动恢复。
-- `isolate_vlan` 只在**已实测固件**上执行；未确认固件降级为 `shutdown`
-  并在 `action_taken` 与 `detail` 里写明，**禁止静默替换**。
+- **只有 `shutdown` 一个动作**（`isolate_vlan` 已于 2026-10-21 退场，V7 §5.2）。
+  别的动作一律 `action_disabled`、**一条命令都不发**——不静默降级。
 - 默认动作仍是 `alert`；`alert` **不产生任何命令**，也不写 `block_records`。
 - 纯告警、`skipped_*` 与 `block_drift` 不写 `block_records`（`enforce_plan` 已分流，本模块不接它们）。
 """
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
 from netpulse import enforce_draft
-from netpulse.checks import FIRMWARE_NOT_CONFIRMED
 from netpulse.cli_feedback import PortConfig, parse_cli_feedback, parse_port_config
-from netpulse.enforce_plan import firmware_supports_isolate
 
 # 结果分类。**只有 `success` 会写 `result='success' 且 released=false` 的记录。**
 RESULT_SUCCESS = "success"
 RESULT_FAILED = "failed"
-RESULT_DEGRADED = "degraded"        # 固件未确认，isolate_vlan -> shutdown，命令已下发且成功
 RESULT_DRY_RUN = "dry_run"
 
 
@@ -83,130 +79,11 @@ class Channel(Protocol):
 # ---------------------------------------------------------------- 预检
 
 
-def vlan_has_gateway(ip_interface_brief: str, vlan_id: int) -> bool:
-    """该 VLAN 有没有 SVI（有网关）。
-
-    **只匹配 `^Vlanif<vlan-id>` 开头的行。**
-    2026-10-17 实测踩过：用 `"177" in 输出` 判，结果被 `192.127.177.251/24` 里的
-    "177" 命中，得出「VLAN 177 有网关」——**而它其实没有**。
-    **子串匹配 IP 会拿到一个看起来合理的错误结论。**
-    """
-    target = f"Vlanif{vlan_id}"
-    for line in ip_interface_brief.splitlines():
-        head = line.strip().split()
-        if head and head[0] == target:
-            return True
-    return False
-
-
-# 端口名的形状：`GE0/0/9` / `XGE0/0/3` / `MEth0/0/1` / `NULL0` / `LoopBack0`
-_PORT_NAME_RE = re.compile(r"^(?:[A-Za-z][A-Za-z-]*)?\d+(?:/\d+)*$")
-
-
-def vlan_tagged_ports(vlan_output: str, vlan_id: int) -> list[str]:
-    """`display vlan <id>` 的 Ports 列里所有 **TG:（tagged）** 端口。
-
-    **两个格式细节，少认一个就会得出「这个 VLAN 没有业务」的错结论**：
-
-    1. **同组的后续端口不带前缀。** VRP 只在每个分组（`UT:` / `TG:`）的**第一个**端口前打前缀，
-       同组其余端口直接续排。实测 VLAN 177 的输出是 `TG:GE0/0/8(U)      GE0/0/52(U)`，
-       **两个都是 tagged**，而只看前缀就只认得出一个。
-    2. **数据行开头有 `VID` 与 `Type` 两列**，不跳过去就会把 `177` 和 `common` 当成端口名。
-
-    **反例就在 2026-10-17 这一轮**：VLAN 177 的 FDB 是 0 条，看着像空 VLAN，
-    实际被 GE0/0/8（`.27` 接入口）与 GE0/0/52（上联）两个 trunk 口 TG 承载——
-    它当时为空只是因为 `.27` 自己没在下挂终端。
-    **「当前没有 MAC」与「没有业务」是两回事**，所以判据不能只看成表 MAC 数。
-    """
-    ports: list[str] = []
-    current: str | None = None          # 当前分组：'ut' / 'tg'
-    capturing = False
-    for line in vlan_output.splitlines():
-        stripped = line.strip()
-        if not stripped:
-            continue
-        # 分隔线（`-----`）不是端口文本。**漏掉它会让解析在第一行分隔线就提前收工，
-        # 返回空列表** —— 而「空列表」会被读成「这个 VLAN 没有任何 tagged 口」，
-        # 于是预检通过、一个实际承载着上联的业务 VLAN 被当成隔离 VLAN。
-        if set(stripped) <= set("-= "):
-            continue
-        if stripped.startswith("VID") and "Type" in stripped:
-            capturing = True
-            continue
-        if stripped.startswith("VID") and "Status" in stripped:
-            break                       # 进属性表了，端口列表结束
-        if not capturing:
-            continue
-        tokens = stripped.split()
-        if tokens[0].isdigit():
-            tokens = tokens[2:]          # 跳过 `VID` 与 `Type` 两列
-        for token in tokens:
-            if token.startswith("UT:"):
-                current, name = "ut", token[3:]
-            elif token.startswith("TG:"):
-                current, name = "tg", token[3:]
-            else:
-                name = token            # 同组后续口：无前缀，继承 current
-            base = name.split("(")[0]
-            if not base:
-                continue
-            if not _PORT_NAME_RE.match(base):
-                return ports             # 走到非端口文本（属性行），收工
-            if current == "tg":
-                ports.append(base)
-    return ports
-
-
-def check_precheck_columns(precheck: dict | None, isolate_vlan_id: int | None,
-                           now: datetime) -> tuple[bool, str]:
-    """`isolate_vlan` 之前的**库内**预检：端口三列（§5.5「执行规则」）。
-
-    三列是 `switch_ports.precheck_status` / `precheck_time` / `isolate_vlan_id`，
-    由 `precheck_service` 写入。执行端认这三条，**任一不满足就降级 `shutdown`**：
-
-    1. `precheck_status = 'pass'`；
-    2. **未过期**（`now - precheck_time <= PRECHECK_TTL`）——
-       §5.5 明写「执行端认时间，不认过期的 `pass`」；
-    3. 预检的 VLAN 与策略 VLAN **一致**——预检 177、策略 241 是两回事。
-
-    **缺三列也降级。** 端口行没有预检记录 = 从没预检过 = 没有依据，
-    不能当成「默认通过」。
-
-    `precheck` 形如 `{"status": "pass", "time": datetime, "vlan_id": 177}`。
-    """
-    if not precheck:
-        return False, "precheck_missing"
-    status = precheck.get("status")
-    if status != "pass":
-        return False, f"precheck_not_pass:{status}"
-    moment = precheck.get("time")
-    if moment is None:
-        return False, "precheck_no_time"
-    from netpulse.checks import PRECHECK_TTL
-
-    current = now
-    if moment.tzinfo is None and current.tzinfo is not None:
-        current = current.replace(tzinfo=None)
-    if current - moment > PRECHECK_TTL:
-        return False, "precheck_expired"
-    if isolate_vlan_id is None:
-        return False, "isolate_vlan_not_configured"
-    if precheck.get("vlan_id") != isolate_vlan_id:
-        return False, f"precheck_vlan_mismatch:{precheck.get('vlan_id')}"
-    return True, "precheck_pass"
-
-
-def check_isolate_preconditions(channel: Channel, isolate_vlan_id: int | None) -> tuple[bool, str]:
-    """`isolate_vlan` 的两条预检。**任一不过即降级为 `shutdown`。**"""
-    if not isolate_vlan_id:
-        return False, "isolate_vlan_not_configured"
-    if vlan_has_gateway(channel.read_ip_interface_brief(), isolate_vlan_id):
-        # 有网关的话终端换过去照样出网，「隔离」是假的。
-        return False, f"isolate_vlan_has_gateway:{isolate_vlan_id}"
-    tagged = vlan_tagged_ports(channel.read_vlan(isolate_vlan_id), isolate_vlan_id)
-    if tagged:
-        return False, f"isolate_vlan_is_trunk_carried:{isolate_vlan_id}:{','.join(tagged)}"
-    return True, "precheck_pass"
+# ★ 以下两个解析器随 `isolate_vlan` 一起退场（2026-10-21，退场计划第 5 步）：
+#   `vlan_has_gateway`（目标 VLAN 有没有 SVI）与 `vlan_tagged_ports`
+#   （`display vlan` 的 Ports 列里哪些口 tagged 承载）**只服务于隔离 VLAN 的两条预检**。
+#   它们各自的实测陷阱（子串匹配 IP 会误判、`TG:` 只打在前缀口上）记在 V7 §15.9.2，
+#   **恢复时照着那两条写**——别凭印象重写。
 
 
 # ---------------------------------------------------------------- 快照
@@ -246,24 +123,13 @@ def shutdown_applied(before: PortConfig, after: PortConfig) -> bool:
     return (not before.admin_shutdown) and after.admin_shutdown
 
 
-def isolate_applied(before: PortConfig, after: PortConfig, isolate_vlan_id: int) -> bool:
-    """改 PVID 是否生效：读回的 `access_vlan` 等于目标隔离 VLAN。"""
-    return after.access_vlan == isolate_vlan_id and after.access_vlan != before.access_vlan
-
-
-def link_still_up(oper_line: str) -> bool:
-    """端口是否仍处于链路 up。
-
-    判「数据行里没有 `down`」而不是「有 `up`」——表格列宽随型号变，
-    固定宽度的字符串匹配会假阴性。
-
-    **为什么隔离必须保持链路 up**（2026-10-17 实测，V7 §15.9.2）：
-    `shutdown` 是**链路断**（`ifOper=2`、PHY `*down`、终端彻底失联）；
-    改 PVID 是链路保持 up 而终端被挪进没有网关的 VLAN。
-    **若改完 PVID 端口也 down 了，它就等价于 `shutdown`，`isolate_vlan` 没有独立价值。**
-    """
-    data = [ln.strip() for ln in oper_line.splitlines()[1:] if ln.strip()]
-    return bool(data) and "down" not in data[-1]
+# ★ `isolate_applied`（改 PVID 是否生效）与 `link_still_up`（链路是否仍 up）
+#   **随 `isolate_vlan` 一起退场（2026-10-21，退场计划第 5 步）**——它们只服务于隔离动作。
+#   两条判据本身记在 V7 §15.9.2 与 `test/2026-10-21-firmware-whitelist/`：
+#   ① 改 PVID 是否生效 = 读回的 `access_vlan` 等于目标 VLAN **且**与原值不同；
+#   ② 链路是否仍 up = 判「数据行里没有 `down`」而不是「有 `up`」（列宽随型号变），
+#      而 `shutdown` 是**链路断**（`ifOper=2`、PHY `*down`）、改 PVID 是链路保持 up。
+#   **要恢复隔离动作时照着这两条写，不要凭印象重写。**
 
 
 # ---------------------------------------------------------------- 结果
@@ -280,9 +146,6 @@ class ExecutionResult:
     result: str = RESULT_DRY_RUN
     reason: str = ""
     detail: str = ""
-    degraded: bool = False
-    #: 解除阻断要用到的「原始 VLAN」。只在 isolate 路径上有意义。
-    original_vlan: int | None = None
     extras: dict = field(default_factory=dict)
 
     @property
@@ -290,10 +153,42 @@ class ExecutionResult:
         return self.block_record_id is not None
 
 
+def live_refusal_reason(before_text: str | None, before: PortConfig) -> str:
+    """**设备侧**复核：这个端口允许自动阻断吗？返回空串表示通过。
+
+    为什么判定层判过一遍，执行层还要再判：判定层读的是库里的 `link_type`
+    （配置备份刷新，可能过期或为空），执行层读的是**当前设备原文**。
+    两者不一致时以设备为准——执行层是最后一层，它不判就等于没有闸门。
+
+    三条判据（2026-10-21 新增，计划 `2026-10-21-shutdown-first` 第 3 步）：
+
+    - `port link-type trunk` / `hybrid`：不自动阻断。被误标成 `user` 的下联 trunk
+      一关就是整段下游断网。
+    - 出现 `port trunk allow-pass vlan`：同上，即使 link-type 那行没打印出来。
+    - 配置里出现 `voice-vlan`：PC + 话机共口，`shutdown` 会把话机一起踢下线。
+      **库里的 `switch_ports.voice_vlan` 目前恒为空**（没有任何解析器写它），
+      所以只能读原文——按库列判这条护栏等于没判。
+
+    `link_type is None` **按 access 放行**：VRP 没写 `port link-type` 时默认就是 access，
+    拒绝它会把大批正常端口误伤（见 `enforce_plan.is_access_port`）。
+    """
+    link_type = (before.link_type or "").strip().lower()
+    if link_type in ("trunk", "hybrid"):
+        return f"port_not_access:{link_type}"
+    if before.allowed_vlans:
+        return "port_not_access:allowed_vlans"
+    for raw in (before_text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or line.lower().startswith("undo "):
+            continue
+        if "voice-vlan" in line.lower():
+            return "voice_vlan_present"
+    return ""
+
+
 def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None = None,
-            now: datetime, persist=None, isolate_vlan_id: int | None = None,
+            now: datetime, persist=None,
             firmware: str | None = None, port_role: str | None = None,
-            precheck: dict | None = None, confirmed_firmwares=None,
             dry_run: bool = True) -> ExecutionResult:
     """执行一条投递决策。
 
@@ -304,16 +199,11 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
     `kind` 取 `'snapshot'` 或 `'block_record'`，返回落库后的主键。
     **传 `None` 就是纯 dry-run：不写任何一行。** 这是本模块的默认值。
 
-    `precheck` —— 端口的预检三列（`precheck_status` / `precheck_time` /
-    `isolate_vlan_id`），形如 `{"status": "pass", "time": datetime, "vlan_id": 177}`。
-    **只在 `isolate_vlan` 路径上起作用**，不通过就降级 `shutdown`（§5.5）。
-
-    `confirmed_firmwares` —— **判据用的注入口**，与 `enforce_plan.plan_round` 同款。
-    不传就读 `checks.ISOLATE_VLAN_CONFIRMED_FIRMWARES`（生产路径）。
-    **生产代码不许传**：它存在的唯一理由是让判据能造出「固件未确认、但 shutdown 可发」
-    这组组合——2026-10-21 白名单扩充后，两份清单的交集变大，真实固件串已经造不出这组了。
-
     `dry_run=True` 时**不下发任何命令**，只返回将要下发的内容与将要写的字段。
+
+    **只有 `shutdown` 一个动作**（`isolate_vlan` 已于 2026-10-21 退场，见 V7 §5.2）。
+    动作白名单在判定层（`enforce_plan`）与策略接口两处把关；执行器只认 `shutdown`，
+    收到别的动作一律拒绝——**执行器是最后一层，它不判就等于没有闸门**。
     """
     if decision.kind != "enqueue":
         return ExecutionResult(
@@ -327,68 +217,47 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
                                result=RESULT_FAILED, reason="no_port_name",
                                detail="决策没有端口名，拒绝下发")
 
-    # ---- 固件能力判定排在最前：动作都不可用时先降级（§5.2 第 6 条 / §5.6 第 2 条）
     requested = decision.requested_action or "shutdown"
-    degraded = False
-    degrade_reason = ""
-    isolate_vlan: int | None = None
-
-    if requested == "isolate_vlan":
-        # **固件清单判定必须在这里也做一遍。**
-        # 第一版只做了两条预检就放行，于是「`enforce_plan` 按清单判成已确认」与
-        # 「`enforce_exec` 实际会执行的路径」可能不一致——而执行器是最后一层，
-        # 它不判就等于没有闸门。判定函数与 `enforce_plan` 同源（同一个常量），
-        # 不在这里另抄一份集合，避免两处漂移。
-        if not firmware_supports_isolate(firmware, confirmed=confirmed_firmwares):
-            degraded = True
-            degrade_reason = FIRMWARE_NOT_CONFIRMED
-        else:
-            isolate_vlan = isolate_vlan_id
-            # 库内预检三列先判（§5.5「执行规则」）：没过就没有isolate_vlan 的依据，
-            # 连设备的网关检查都不必做。
-            ok, why = check_precheck_columns(precheck, isolate_vlan, now)
-            if not ok:
-                degraded = True
-                degrade_reason = why
-            else:
-                ok, why = check_isolate_preconditions(channel, isolate_vlan)
-                if not ok:
-                    degraded = True
-                    degrade_reason = why
-
-    draft = enforce_draft.draft_block(port, requested, firmware)
-    if not draft.sendable:
-        # 草稿已把未实测固件的 isolate_vlan 降级成 shutdown。
-        # 但 **shutdown 本身不可发送** 时（固件完全未测）不能硬发。
+    if requested != "shutdown":
+        # **停用的动作一条都不执行**（`isolate_vlan` 已退场）。不静默降级成 `shutdown`：
+        # 降级等于「温和的动作被悄悄换成断链路的动作」，而它现在是**停用**不是「不可用」。
         return ExecutionResult(
-            requested_action=requested, action_taken=draft.action or "shutdown",
+            requested_action=requested, action_taken="",
+            result=RESULT_FAILED, reason="action_disabled",
+            detail=f"动作 {requested!r} 已停用（V7 §5.2），未下发任何命令")
+
+    draft = enforce_draft.draft_shutdown(port, firmware)
+    if not draft.sendable:
+        # **固件没实测过就不能发**：命令形态对不对没有依据，发出去就是拿生产端口试命令。
+        return ExecutionResult(
+            requested_action=requested, action_taken="shutdown",
             result=RESULT_FAILED, reason=draft.reason,
             detail=f"命令不可发送（{draft.reason}），未下发任何命令")
 
     commands = draft.command_text()
     effective = "shutdown"
-    if requested == "isolate_vlan" and not degraded:
-        # 固件已实测 + 两条预检通过 -> 真正走改 PVID
-        # （§九 已订正：`port access vlan` 是思科语法，华为 VRP 的是 `port default vlan`）
-        effective = "isolate_vlan"
-        commands = (f"interface {port}", f"port default vlan {isolate_vlan}")
-    elif requested == "isolate_vlan":
-        commands = enforce_draft.draft_shutdown(port, firmware).command_text()
 
     # ---- 1. 先读设备侧原文（快照的真相在这里，不在库里）
     before_text = channel.read_port_config(port)
     before = parse_port_config(before_text)
+
+    # ---- 1b. 设备侧护栏：trunk / hybrid / voice VLAN 一律不下发（2026-10-21）
+    #     放在写快照之前：拒绝了就不该留下「已经准备阻断」的快照痕迹。
+    refused = live_refusal_reason(before_text, before)
+    if refused:
+        return ExecutionResult(
+            requested_action=requested, action_taken="",
+            result=RESULT_FAILED, reason=refused,
+            detail=f"设备侧复核未通过（{refused}），未下发任何命令")
+
     snapshot = build_snapshot(before, port_role, draft.reason)
 
     if dry_run or persist is None:
         return ExecutionResult(
             requested_action=requested, action_taken=effective, commands=commands,
             snapshot=snapshot, result=RESULT_DRY_RUN,
-            reason=draft.reason if not degraded else degrade_reason,
-            degraded=degraded,
-            detail=("dry-run：未下发、未写库" if dry_run else "未提供落库回调，按 dry-run 处理")
-            + (f" | 降级原因={degrade_reason}" if degraded else ""),
-            original_vlan=before.access_vlan)
+            reason=draft.reason,
+            detail=("dry-run：未下发、未写库" if dry_run else "未提供落库回调，按 dry-run 处理"))
 
     # ---- 2. 落快照（必须在下发之前）
     snapshot_id = persist("snapshot", snapshot)
@@ -406,36 +275,22 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
         return ExecutionResult(
             requested_action=requested, action_taken=effective, commands=commands,
             snapshot=snapshot, snapshot_id=snapshot_id, result=RESULT_FAILED,
-            reason=f"cli_{fb.kind()}", degraded=degraded,
-            detail=f"回显含 Error（{fb.kind()}）：{fb.error_lines}",
-            original_vlan=before.access_vlan)
+            reason=f"cli_{fb.kind()}",
+            detail=f"回显含 Error（{fb.kind()}）：{fb.error_lines}")
 
     # ---- 4b. 读回判据（第二道，独立于回显）
     after = parse_port_config(channel.read_port_config(port))
-    if effective == "isolate_vlan":
-        applied = isolate_applied(before, after, isolate_vlan)
-        if applied and not link_still_up(channel.read_port_oper_line(port)):
-            # 改 PVID 却把链路弄 down 了 -> 这个动作退化成 shutdown，必须记下来
-            return ExecutionResult(
-                requested_action=requested, action_taken=effective, commands=commands,
-                snapshot=snapshot, snapshot_id=snapshot_id, result=RESULT_FAILED,
-                reason="isolate_link_down", degraded=False,
-                detail=f"access_vlan 已改为 {isolate_vlan}，但链路同时 down —— "
-                       f"该动作退化为 shutdown，不记成功",
-                original_vlan=before.access_vlan)
-    else:
-        applied = shutdown_applied(before, after)
+    applied = shutdown_applied(before, after)
 
     if not applied:
         # 回显没报错、配置却没变。§15.9 第 2 条的失败模式，**必须判失败**。
         return ExecutionResult(
             requested_action=requested, action_taken=effective, commands=commands,
             snapshot=snapshot, snapshot_id=snapshot_id, result=RESULT_FAILED,
-            reason="readback_unchanged", degraded=degraded,
+            reason="readback_unchanged",
             detail=f"回显无 Error 但读回配置未生效（before access_vlan="
                    f"{before.access_vlan} shutdown={before.admin_shutdown} / "
-                   f"after access_vlan={after.access_vlan} shutdown={after.admin_shutdown}）",
-            original_vlan=before.access_vlan)
+                   f"after access_vlan={after.access_vlan} shutdown={after.admin_shutdown}）")
 
     # ---- 5. 设备确认成功，才插 block_records
     record_id = persist("block_record", {
@@ -446,7 +301,7 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
         "port_name": port,
         "action_taken": effective,
         "cmd_sent": "\n".join(commands),
-        "original_vlan": before.access_vlan if effective == "isolate_vlan" else None,
+        "original_vlan": None,
         "snapshot_id": snapshot_id,
         "result": RESULT_SUCCESS,
         "operator": operator,
@@ -456,11 +311,8 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
     return ExecutionResult(
         requested_action=requested, action_taken=effective, commands=commands,
         snapshot=snapshot, snapshot_id=snapshot_id, block_record_id=record_id,
-        result=RESULT_DEGRADED if degraded else RESULT_SUCCESS,
-        reason=degrade_reason if degraded else draft.reason, degraded=degraded,
-        detail=(f"requested={requested} executed={effective}" if degraded else "设备已确认")
-        + (f" | 降级原因={degrade_reason}" if degraded else ""),
-        original_vlan=before.access_vlan if effective == "isolate_vlan" else None)
+        result=RESULT_SUCCESS, reason=draft.reason,
+        detail="设备已确认")
 
 
 class NetmikoChannel:

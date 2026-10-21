@@ -11,8 +11,9 @@ enforce 这条链最容易出的错是**静默放过**而不是误阻断：漏�
 | 策略查不到端口时 `role` 记 `unknown` | 「库里查不到端口」被当成 `user` |
 | 端口行缺失不放过 | 同上 |
 | `suspect_cascade` / `enforce_suppressed` / `mac_flap` 分别跳过 | 级联误伤、抖动期误阻断 |
-| 护栏在策略之前 | `isolate_vlan` 的 global 策略先把 `uplink` 排进队列 |
-| 固件未实测 → `shutdown` + **两列都写** | 静默把隔离换成断链路 |
+| 端口名与该台配置块名都不互认时跳过 | 名字进不了接口视图还去下发（`Wrong parameter`，一条命令都发不出去） |
+| 护栏在策略之前 | `global` 策略先把 `uplink` 排进队列 |
+| 停用的动作（`isolate_vlan`）**不下发任何命令** | 把「停用」悄悄执行成断链路 |
 | 已有未释放成功记录且仍有效 | 重复下发 |
 | 同一记录但运行态已回启动配置 | 漂移被当成「已阻断」而不写 `block_drift` |
 | 全部 uplink / 同台多口 | 被当成「位置不明就不管」 |
@@ -27,12 +28,10 @@ enforce 这条链最容易出的错是**静默放过**而不是误阻断：漏�
 
 import unittest
 
-from netpulse.checks import FIRMWARE_NOT_CONFIRMED
 from netpulse.enforce_plan import (
     BLOCKABLE_ROLE,
     Decision,
     EnforcePlan,
-    firmware_supports_isolate,
     plan_round,
     resolve_policy,
 )
@@ -61,10 +60,11 @@ class Policy:
 
 
 def port(switch_id=1, ifindex=7, role="user", *, cascade=False, suppressed=False,
-         threshold=5):
+         threshold=5, link_type=None, allowed_vlans=None):
     return PortState(switch_id=switch_id, port_ifindex=ifindex, role=role,
                      mac_count_threshold=threshold, suspect_cascade=cascade,
-                     enforce_suppressed=suppressed)
+                     enforce_suppressed=suppressed,
+                     link_type=link_type, allowed_vlans=allowed_vlans)
 
 
 def plan(events, **kwargs):
@@ -186,88 +186,215 @@ class PolicySelectionTests(unittest.TestCase):
         self.assertEqual(decision.reason, "no_policy")
 
 
-class IsolateFirmwareTests(unittest.TestCase):
-    """V7 §5.6 第 2 条方向②：固件未实测一律降级 `shutdown`，且**禁止静默替换**。"""
+class DisabledActionTests(unittest.TestCase):
+    """★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2，退场计划第 5 步）。
 
-    def test_confirmed_list_holds_only_measured_firmware(self):
-        """清单**只装实测过的固件**，而且装进去的是「改 PVID 这条路径验过了」而不是「设备有隔离命令」。
+    退场前的口径是「固件未实测 → 降级 `shutdown` 并留痕」。**现在改成「不下发任何命令」**：
+    停用的动作**一条都不该执行**——降级等于「温和的动作被悄悄换成断链路的动作」。
+    库里可能还留着**手工插进去**的历史行（当前 0 条），它们按 `action_disabled` 跳过。
+    """
 
-        2026-10-14 时它是空集（`.27` 只测出隔离组，与 `isolate_vlan` 语义不同）；
-        2026-10-17 在 `.26` 上把 `port default vlan` 的下发/读回/恢复跑通后入册**一个**；
-        2026-10-21（3-5）又逐固件实测入册 7 条，**每条都有命令原文与回显留档**
-        （`test/2026-10-21-firmware-whitelist/`）。
-        """
-        from netpulse.checks import ISOLATE_VLAN_CONFIRMED_FIRMWARES
-
-        self.assertEqual(set(ISOLATE_VLAN_CONFIRMED_FIRMWARES), {
-            "V100R006C05",
-            "V200R010C00SPC600",
-            "V200R019C10SPC500",
-            "V200R020C10SPC500",
-            "V200R021C00SPC100",
-            "V200R021C01SPC200",
-            "V200R021C10SPC600",
-            "V200R022C00SPC500",
-        })
-        # 已入册的：精确串匹配
-        self.assertTrue(firmware_supports_isolate("V200R010C00SPC600"))
-        self.assertTrue(firmware_supports_isolate("V100R006C05"))
-        # 未入册的：**实测受阻**的三种（每个 up 的口都挂着真实终端，动了就是踢人）
-        # 与 **CE 固件**（YunShan OS，不是 VRP，且设备上一个 access 口都没有）
-        for firmware in ("V200R008C00SPC500", "V200R011C10SPC600",
-                         "V200R019C00SPC500", "V600R023C00SPC500"):
-            self.assertFalse(firmware_supports_isolate(firmware), firmware)
-        # 认不出 / 为空 / 只同前缀 —— **不做前缀/通配**
-        self.assertFalse(firmware_supports_isolate("V200R010"))
-        self.assertFalse(firmware_supports_isolate(None))
-        self.assertFalse(firmware_supports_isolate(""))
-
-    def test_isolate_is_downgraded_to_shutdown_with_both_columns_written(self):
+    def test_isolate_policy_is_skipped_and_nothing_is_enqueued(self):
         decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
-                        policies=[Policy("global", "isolate_vlan")],
-                        firmware_by_switch={1: "V200R019C00SPC500"}).for_mac(
+                        policies=[Policy("global", "isolate_vlan")]).for_mac(
                             "aa:bb:cc:dd:ee:01")
-        self.assertTrue(decision.enqueues)
-        self.assertEqual(decision.requested_action, "isolate_vlan")
-        self.assertEqual(decision.action_taken, "shutdown")
-        self.assertEqual(decision.reason, FIRMWARE_NOT_CONFIRMED)
-        self.assertIn("requested=isolate_vlan", decision.detail)
-        self.assertIn("executed=shutdown", decision.detail)
-        self.assertIn("firmware_not_confirmed", decision.detail)
+        self.assertFalse(decision.enqueues)
+        self.assertEqual(decision.kind, "skip")
+        self.assertEqual(decision.reason, "action_disabled")
+        self.assertIsNone(decision.action_taken)
+        self.assertIn("isolate_vlan", decision.detail)
 
-    def test_shutdown_needs_no_firmware_confirmation(self):
-        """`shutdown` 不依赖固件能力判定，清单为空也照发。"""
+    def test_any_unknown_action_is_skipped_the_same_way(self):
+        for action in ("isolate_vlan", "reboot", "erase"):
+            with self.subTest(action=action):
+                decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
+                                policies=[Policy("global", action)]).for_mac(
+                                    "aa:bb:cc:dd:ee:01")
+                self.assertFalse(decision.enqueues)
+                self.assertEqual(decision.reason, "action_disabled")
+
+    def test_shutdown_is_still_queued(self):
         decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
-                        policies=[Policy("global", "shutdown")],
-                        firmware_by_switch={1: None}).for_mac("aa:bb:cc:dd:ee:01")
+                        policies=[Policy("global", "shutdown")]).for_mac(
+                            "aa:bb:cc:dd:ee:01")
         self.assertTrue(decision.enqueues)
         self.assertEqual(decision.action_taken, "shutdown")
         self.assertEqual(decision.requested_action, "shutdown")
 
-    def test_matching_is_exact_never_a_prefix(self):
-        """**通配会把一份实测结论扩到没测过的固件上**——那正是这条保守口径要防的事。
+    def test_the_action_whitelist_holds_only_alert_and_shutdown(self):
+        from netpulse.checks import BLOCK_ACTIONS
 
-        用 `confirmed=` 注入口而不是去改 `checks` 的模块常量：
-        本模块是 `from ... import`，名字**在导入时就绑定**，
-        改 `checks.ISOLATE_VLAN_CONFIRMED_FIRMWARES` 对被测函数**毫无作用**——
-        早先那版判据就这么写的，断言恒成立，等于什么都没验。
+        self.assertEqual(set(BLOCK_ACTIONS), {"alert", "shutdown"})
+
+
+class PortTypeGuardTests(unittest.TestCase):
+    """2026-10-21：**trunk / hybrid 端口不自动阻断**（计划 `2026-10-21-shutdown-first` 第 3 步）。
+
+    起因：`shutdown` 路径原先只认 `role='user'`，而 `isolate_vlan` 的预检里
+    才查 `link_type='access'`。一条 `global` 的 shutdown 策略遇上**被误标成
+    `user` 的下联 trunk**，后果是整段下游断网。
+    """
+
+    def test_trunk_and_hybrid_never_reach_the_queue(self):
+        for link_type in ("trunk", "hybrid"):
+            with self.subTest(link_type=link_type):
+                decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
+                                ports=[port(link_type=link_type)]).for_mac(
+                                    "aa:bb:cc:dd:ee:01")
+                self.assertFalse(decision.enqueues)
+                self.assertEqual(decision.reason, "skipped_not_access")
+
+    def test_trunk_allow_pass_also_holds_it_back(self):
+        """`port trunk allow-pass vlan` 出现就说明是 trunk，即使 link-type 那行没打印。"""
+        decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
+                        ports=[port(allowed_vlans="177 241")]).for_mac(
+                            "aa:bb:cc:dd:ee:01")
+        self.assertFalse(decision.enqueues)
+        self.assertEqual(decision.reason, "skipped_not_access")
+
+    def test_missing_link_type_is_treated_as_access(self):
+        """VRP 上**没写 `port link-type` 就是 access**，不能要求显式 `access`。
+
+        全库 917 个 `link_type IS NULL`，绝大多数就是这种默认 access 口；
+        按「不是 access 就拒绝」会把它们全误伤。
         """
-        listed = {"V200R022"}
-        self.assertTrue(firmware_supports_isolate("V200R022", confirmed=listed))
-        self.assertFalse(firmware_supports_isolate("V200R022C00SPC500", confirmed=listed))
-        self.assertFalse(firmware_supports_isolate("V200R022C00", confirmed=listed))
-        # 入参优先于模块常量
-        self.assertFalse(firmware_supports_isolate("V200R022", confirmed=set()))
+        decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
+                        ports=[port(link_type=None)]).for_mac("aa:bb:cc:dd:ee:01")
+        self.assertTrue(decision.enqueues)
 
-    def test_the_shipped_list_still_gates_a_call_without_the_override(self):
-        """不传 `confirmed` 时**仍然读模块常量**，注入口不会绕开保守默认。"""
-        from netpulse.checks import ISOLATE_VLAN_CONFIRMED_FIRMWARES
+    def test_the_guard_runs_before_policy_selection(self):
+        """护栏在策略之前：**现场事实优先于策略配置**。"""
+        decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
+                        ports=[port(link_type="trunk")],
+                        policies=[Policy("global", "shutdown")]).for_mac(
+                            "aa:bb:cc:dd:ee:01")
+        self.assertEqual(decision.reason, "skipped_not_access")
 
-        self.assertEqual(
-            firmware_supports_isolate("V200R022C00SPC500"),
-            "V200R022C00SPC500" in ISOLATE_VLAN_CONFIRMED_FIRMWARES)
-        # 未入册的固件：常量怎么说就是怎么说
-        self.assertFalse(firmware_supports_isolate("V200R019C00SPC500"))
+    def test_a_port_row_that_is_missing_is_never_blocked(self):
+        """端口行缺失 = 没纳管，**没有阻断资格**。"""
+        decision = plan([unauthorized("aa:bb:cc:dd:ee:01")], ports=[]).for_mac(
+            "aa:bb:cc:dd:ee:01")
+        self.assertFalse(decision.enqueues)
+        self.assertEqual(decision.reason, "skipped_protected")
+
+
+class PortNameGuardTests(unittest.TestCase):
+    """2026-10-21：**下发用的端口名必须进得了这台设备的接口视图**（§5.1 端口名自检）。
+
+    起因是两台真机实测方向**相反**：
+
+    - 2815（`V200R021C10SPC600`）：`interface GE0/0/18` → `Wrong parameter`，**要全名**；
+    - 407（`V600R023C00SPC500`）：`interface GigabitEthernet1/0/1` → `Wrong parameter`，**要短名**。
+
+    所以判据是**设备配置原文里的块名**（`display current-configuration` 下那行 `interface X`），
+    **不是「全名」**——把任一方归一化成全名都会把另一方改坏。
+    名字匹配用 `name_keys` 长短互认，这样「设备改名、备份还没刷新」能放行，
+    而人工填的无关名字才拦得住。
+    """
+
+    def _plan(self, port_name, config_names, **kwargs):
+        kwargs.setdefault("ports", [port()])
+        kwargs.setdefault("policies", [Policy("global", "shutdown")])
+        plan = plan_round(
+            [unauthorized("aa:bb:cc:dd:ee:01", **({"port_name": port_name}
+                                                  if port_name is not None else {}))],
+            config_names=config_names, **kwargs)
+        return plan.for_mac("aa:bb:cc:dd:ee:01")
+
+    def test_no_block_names_at_all_means_no_check(self):
+        """**没传块名就不校验**（缺数据不判）。
+
+        本函数不碰库，数据由有 session 的调用方给；离线单测、离线重放、
+        还没做过配置备份的台都落在这一支。**宁可少拦一层**：名字真错时执行器
+        会响亮失败（回显解析记 `result=failed`），而误拒的代价是**本该阻断的口没被阻断**。
+        """
+        self.assertTrue(self._plan("GE0/0/5", None).enqueues)
+        self.assertTrue(self._plan("GE0/0/5", {}).enqueues)
+
+    def test_a_switch_without_a_backup_is_not_checked(self):
+        """这台没有备份（块名集合缺项）= 不校验，别拿别的台的备份顶。"""
+        decision = self._plan("GE0/0/5", {99: frozenset(["GigabitEthernet0/0/5"])})
+        self.assertTrue(decision.enqueues)
+
+    def test_an_exact_match_reaches_the_queue(self):
+        """名字与块名逐字相等 → 放行（全库体检 2469/2469 就是这一支）。"""
+        decision = self._plan("GigabitEthernet0/0/5",
+                              {1: frozenset(["GigabitEthernet0/0/5"])})
+        self.assertTrue(decision.enqueues)
+
+    def test_a_short_name_matching_its_long_form_is_accepted(self):
+        """**库里是全名、备份块名是短名** → 放行（设备改名、备份还没刷新的那一轮）。"""
+        decision = self._plan("GigabitEthernet0/0/5", {1: frozenset(["GE0/0/5"])})
+        self.assertTrue(decision.enqueues)
+
+    def test_a_long_name_matching_its_short_form_is_accepted(self):
+        """**库里是短名、备份块名是全名** → 同样放行（判据是互认，不是方向）。"""
+        decision = self._plan("GE0/0/5", {1: frozenset(["GigabitEthernet0/0/5"])})
+        self.assertTrue(decision.enqueues)
+
+    def test_the_407_shape_is_accepted_because_short_is_correct_there(self):
+        """**407（V600R023）上短名才是对的**——真机实测：短名读回 9 行配置，
+        全名报 `Wrong parameter`。这条用例防的是「按 2815 的经验把 407 改成全名」。"""
+        decision = self._plan("GE1/0/1",
+                              {407: frozenset(["Vlanif1", "GE1/0/1", "GE1/0/24"])})
+        self.assertTrue(decision.enqueues)
+
+    def test_a_name_that_matches_no_block_is_held_back(self):
+        """与所有块名都不互认（比如登记时手滑填的名字）→ 拦住，不投递。"""
+        decision = self._plan("port_five",
+                              {1: frozenset(["GigabitEthernet0/0/5", "Vlanif1"])})
+        self.assertFalse(decision.enqueues)
+        self.assertEqual(decision.reason, "skipped_port_name_mismatch")
+        self.assertIsNone(decision.policy_id, "被名字校验拦下却已经选好了策略")
+        self.assertIn("port_five", decision.detail)
+
+    def test_an_empty_port_name_is_left_to_the_executor(self):
+        """名字为空**不在这里判**：执行器有专门的 `no_port_name`，
+        在两处各判一次会让「谁负责」变模糊。"""
+        decision = self._plan("", {1: frozenset(["GigabitEthernet0/0/5"])})
+        self.assertTrue(decision.enqueues)
+
+    def test_the_guard_runs_before_policy_selection(self):
+        """校验在策略之前：名字都用不了，就不该选好策略再作废。"""
+        decision = self._plan("port_five", {1: frozenset(["GigabitEthernet0/0/5"])})
+        self.assertEqual(decision.reason, "skipped_port_name_mismatch")
+        self.assertIsNone(decision.policy_id)
+
+
+class QuotaTests(unittest.TestCase):
+    """单台单轮上限：超出部分**只记告警，不投递**（2026-10-21 新增）。"""
+
+    def _events(self, count, switch_id=1):
+        return [unauthorized(f"aa:bb:cc:dd:ee:{i:02x}", switch_id=switch_id,
+                             ifindex=7 + i) for i in range(count)]
+
+    def _ports(self, count, switch_id=1):
+        return [port(switch_id=switch_id, ifindex=7 + i) for i in range(count)]
+
+    def test_the_sixth_port_on_one_switch_is_held_back(self):
+        result = plan_round(self._events(6), ports=self._ports(6),
+                            policies=[Policy("global", "shutdown")])
+        self.assertEqual(len(result.enqueue), 5)
+        held = [d for d in result.decisions if d.reason == "skipped_quota"]
+        self.assertEqual(len(held), 1)
+        self.assertEqual(held[0].kind, "skip")
+        self.assertIsNone(held[0].action_taken)
+
+    def test_the_quota_is_counted_per_switch(self):
+        result = plan_round(self._events(6, 1) + self._events(6, 2),
+                            ports=self._ports(6, 1) + self._ports(6, 2),
+                            policies=[Policy("global", "shutdown")])
+        self.assertEqual(len(result.enqueue), 10)
+
+    def test_the_quota_does_not_swallow_the_alert(self):
+        """超限的端口**仍要出现在告警里**——`decision_events` 不看 kind。"""
+        from netpulse.collect_worker import decision_events
+
+        result = plan_round(self._events(6), ports=self._ports(6),
+                            policies=[Policy("global", "shutdown")])
+        rows = decision_events(result)
+        self.assertEqual(len(rows), 6)
+        self.assertTrue(any(row["event_type"] == "skipped_quota" for row in rows))
 
 
 class AlreadyBlockedTests(unittest.TestCase):

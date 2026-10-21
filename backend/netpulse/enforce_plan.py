@@ -6,7 +6,7 @@ V7 §5.6 第 3 条写明「**设备确认成功后才插入 `block_records`**」
 快照的字段来源是**设备侧的 `display current-configuration interface`**。
 所以这里**只做到「投递决策」为止**：
 
-    结算事件 -> 护栏 -> 策略选择 -> 固件降级 -> EnforcePlan
+    结算事件 -> 护栏 -> 策略选择 -> 动作白名单 -> EnforcePlan
 
 **不做的三件事，写在这里免得被当成漏做**：
 
@@ -17,7 +17,7 @@ V7 §5.6 第 3 条写明「**设备确认成功后才插入 `block_records`**」
    `switch_ports` 副本冒充会把端口恢复到一个**过期但看起来合法**的配置上——
    那比不快照更糟：不快照是「解除不了」，冒充是「解除成另一个错配置」。
    下发前读设备再写快照是执行器的职责。
-3. **不发任何命令。** `shutdown` / `isolate_vlan` 的下发与回显解析见 §5.6 第 2 条；
+3. **不发任何命令。** `shutdown` 的下发与回显解析见 §5.6 第 2 条；
    判定层只产出 `enqueue`，真正的连接、下发与落库在 `enforce_service`（§5.6.1），
    且默认 `ENFORCE_MODE=off`——**判定与执行是两个开关**，不要在这里合并。
 
@@ -28,7 +28,7 @@ V7 §5.6 第 3 条写明「**设备确认成功后才插入 `block_records`**」
 降级为 `alert`。整台标记 `admission_exempt` 的交换机，端口角色即使是 `user` 也不投递。
 
 **为什么护栏必须第一**：它是「允许什么」的清单，不是「禁止什么」的清单。
-先查策略再查角色的话，一个 `isolate_vlan` 的 global 策略会在角色检查之前
+先查策略再查角色的话，一个 `global` 的阻断策略会在角色检查之前
 就把 `uplink` 端口排进队列——而策略是配置，角色是现场事实，现场事实优先。
 
 ## 逐条对应 V7 §5.2
@@ -36,22 +36,28 @@ V7 §5.6 第 3 条写明「**设备确认成功后才插入 `block_records`**」
 | 顺序 | 判定 | 出口 |
 |---|---|---|
 | 1 | 端口角色不是 `user`，或整台交换机 `admission_exempt` | `skipped_protected` |
-| 2 | `suspect_cascade` | `skipped_cascade` |
-| 3 | `enforce_suppressed`（人工设的，§5.7） | `skipped_cascade` |
-| 4 | 本轮该 MAC 有 `mac_flap` | `skipped_flap` |
+| 2 | 端口类型是 trunk / hybrid（§5.1 端口类型护栏；设备侧复核见 §5.6.1 第 9 条） | `skipped_not_access` |
+| 3 | **端口名进不了这台设备的接口视图**（§5.1 端口名自检，2026-10-21） | `skipped_port_name_mismatch` |
+| 4 | `suspect_cascade` | `skipped_cascade` |
+| 5 | `enforce_suppressed`（人工设的，§5.7） | `skipped_cascade` |
+| 6 | 本轮该 MAC 有 `mac_flap` | `skipped_flap` |
 | 5 | 策略选择 `port` > `switch` > `global`；无候选 | `alert` |
 | 6 | 动作是 `alert` | `alert` |
 | 7 | 已有未释放成功记录且仍看到阻断效果 | `already_blocked` |
 | 8 | 已有未释放成功记录、运行态已回启动配置、**本轮是首次发现** | `block_drift` |
 | 8b | 同 8，但漂移**已公告过**（`drift_announced`） | 重新入队（§5.2 第 5 条「下一轮允许再入队」） |
-| 9 | `isolate_vlan` 且固件未实测 | 降级 `shutdown` + `firmware_not_confirmed` |
+| 9 | 动作不在 `checks.BLOCK_ACTIONS` 里（`isolate_vlan` 已退场，历史行） | `action_disabled`，**不下发任何命令** |
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from netpulse.checks import FIRMWARE_NOT_CONFIRMED, ISOLATE_VLAN_CONFIRMED_FIRMWARES
+from netpulse.checks import (
+    BLOCK_ACTIONS,
+    MAX_BLOCKS_PER_SWITCH_PER_ROUND,
+)
+from netpulse.running_config import name_keys
 
 # 唯一可能被阻断的端口角色。白名单式护栏，**不在这里加第二个**。
 BLOCKABLE_ROLE = "user"
@@ -102,6 +108,30 @@ class EnforcePlan:
         return next((d for d in self.decisions if d.mac == mac), None)
 
 
+def is_access_port(port) -> bool:
+    """这个端口能不能被自动阻断：**排除 trunk / hybrid**。
+
+    判据不是「`link_type == 'access'`」，而是「**没有 trunk 特征**」，原因有两个：
+
+    1. VRP 上 access 是默认值，`display current-configuration` **常常不打印
+       `port link-type access`**。全仓 917 个 `link_type IS NULL` 的口里，绝大多数
+       就是这种默认 access 口；要求显式 `access` 会把它们全部误伤。
+    2. trunk 一定带 `port link-type trunk` 或 `port trunk allow-pass vlan`，
+       两者中任一出现就能认出来。**误标成 `user` 的 trunk 正是要防的那一类**
+       （10-20 测试事故把 161 个 `unknown` 标成了 `user`）。
+
+    `port` 为 `None`（端口行缺失）时返回 `False`——没确认的口不给阻断资格。
+    """
+    if port is None:
+        return False
+    link_type = (getattr(port, "link_type", None) or "").strip().lower()
+    if link_type in ("trunk", "hybrid"):
+        return False
+    if getattr(port, "allowed_vlans", None):
+        return False
+    return True
+
+
 def resolve_policy(policies, switch_id: int | None, port_ifindex: int | None):
     """策略选择：`port` > `switch` > `global`。**无候选就是没有策略。**
 
@@ -121,35 +151,16 @@ def resolve_policy(policies, switch_id: int | None, port_ifindex: int | None):
     return None
 
 
-def firmware_supports_isolate(firmware_version: str | None, *,
-                              confirmed=None) -> bool:
-    """固件是否**已实测**支持与 `isolate_vlan` 对应的命令。
-
-    - **认不出、为空、或不在清单里，一律按「不支持」处理**（V7 §5.6 第 2 条）。
-    - 判定**按固件串精确匹配**，不做前缀/通配：同型号不同固件行为可能不同，
-      而通配会把一份实测结论扩到没测过的固件上——那正是这条保守口径要防的事。
-    - `confirmed` 是给判据用的注入口。**清单当前是空集，没有它就没法验「精确匹配」**；
-      而唯一能造出非空清单的办法就是往这个参数里塞集合。
-      （早先的判据去改 `checks.ISOLATE_VLAN_CONFIRMED_FIRMWARES`，可本模块是
-      `from ... import`，名字在导入时就绑定了——**改常量根本没作用，判据是空的**。）
-    """
-    if not firmware_version:
-        return False
-    listed = ISOLATE_VLAN_CONFIRMED_FIRMWARES if confirmed is None else confirmed
-    return firmware_version in listed
-
-
 def plan_round(
     events,
     *,
     ports=None,
     policies=(),
     open_blocks=None,
-    firmware_by_switch=None,
     block_effect=None,
-    confirmed_firmwares=None,
     admission_exempt=None,
     drift_announced=None,
+    config_names=None,
 ) -> EnforcePlan:
     """把一轮结算的 `unauthorized` / `mac_flap` 事件算成投递决策。
 
@@ -160,33 +171,50 @@ def plan_round(
     值可以是记录对象或 True（只关心「有没有」）。
     `block_effect` —— `{key: bool}`，**设备上是否仍看得到阻断效果**（§5.2 第 5 条）；
     缺项按「仍在阻断」处理，见 `_decide` 里的说明。
-    `firmware_by_switch` —— `{switch_id: firmware_version | None}`。
-    `confirmed_firmwares` —— 覆盖 `checks.ISOLATE_VLAN_CONFIRMED_FIRMWARES`，
-    **只给判据用**：清单当前是空集，没有注入口就验不了「精确匹配」。
     `admission_exempt` —— 整台不做准入的 `switch_id` 集合。这些台上的口即使 `role=user` 也不投递。
     `drift_announced` —— 漂移**已经公告过**的 `(switch_id, port_ifindex)` 集合。
     §5.2 第 5 条要求漂移「下一轮允许再入队」，所以这一轮不再报 `block_drift`，而是重新入队。
     **不传就是每轮都报漂移、永不重投**——那是错的，调用方必须给。
+    `config_names` —— `{switch_id: frozenset[该台配置原文的接口块名]}`，由**有 session 的调用方**
+    从 `config_backups` 取（`services.latest_config_block_names`）。判定层不碰库，所以只能传进来。
+    **缺项 = 这台不校验端口名**：宁可少拦一层（名字真错时下发会响亮失败、回显解析记
+    `result=failed`），也不拿过期的备份去误拒一个本该阻断的端口。见 §5.1 端口名自检。
     """
     ports = _port_index(ports)
     open_blocks = open_blocks or {}
     block_effect = block_effect or {}
     drift_announced = set(drift_announced or ())
-    firmware_by_switch = firmware_by_switch or {}
     admission_exempt = set(admission_exempt or ())
+    config_names = dict(config_names or {})
     flapped = {event["mac"] for event in events
                if event.get("event_type") == "mac_flap"}
 
     result = EnforcePlan()
+    queued_per_switch: dict[int | None, int] = {}
     for event in events:
         if event.get("event_type") != "unauthorized":
             continue                      # mac_flap 本身不产生投递决策，只作护栏输入
-        result.decisions.append(
-            _decide(event, ports=ports, policies=policies, open_blocks=open_blocks,
-                    block_effect=block_effect, firmware_by_switch=firmware_by_switch,
-                    confirmed_firmwares=confirmed_firmwares, flapped=flapped,
-                    admission_exempt=admission_exempt,
-                    drift_announced=drift_announced))
+        decision = _decide(
+            event, ports=ports, policies=policies, open_blocks=open_blocks,
+            block_effect=block_effect,
+            flapped=flapped,
+            admission_exempt=admission_exempt,
+            drift_announced=drift_announced,
+            config_names=config_names)
+        if decision.enqueues:
+            used = queued_per_switch.get(decision.switch_id, 0)
+            if used >= MAX_BLOCKS_PER_SWITCH_PER_ROUND:
+                # **超出上限只降级成告警，不丢事件**：`skipped_quota` 仍会写
+                # `detection_events`（`decision_events` 不看 kind），运维看得到，
+                # 只是这一轮不往设备上打。下一轮重新判定，不会永久丢失。
+                decision = replace(
+                    decision, kind=KIND_SKIP, reason="skipped_quota",
+                    action_taken=None,
+                    detail=(f"单台单轮上限 {MAX_BLOCKS_PER_SWITCH_PER_ROUND}，"
+                            f"本轮已投递 {used} 个端口"))
+            else:
+                queued_per_switch[decision.switch_id] = used + 1
+        result.decisions.append(decision)
     return result
 
 
@@ -211,8 +239,9 @@ def _port_index(ports):
 
 
 def _decide(event, *, ports, policies, open_blocks, block_effect,
-            firmware_by_switch, confirmed_firmwares, flapped, admission_exempt,
-            drift_announced=frozenset()) -> Decision:
+            flapped, admission_exempt,
+            drift_announced=frozenset(),
+            config_names=None) -> Decision:
     mac = event["mac"]
     switch_id = event.get("switch_id")
     port_ifindex = event.get("port_ifindex")
@@ -241,6 +270,31 @@ def _decide(event, *, ports, policies, open_blocks, block_effect,
     # ② 白名单式护栏：**只有 role='user' 的端口才可能被阻断**。
     if role != BLOCKABLE_ROLE:
         return Decision(**base, kind=KIND_SKIP, reason="skipped_protected")
+
+    # ②b 端口类型护栏：trunk / hybrid 不做自动阻断（2026-10-21 新增）。
+    #     为什么放在策略之前：与角色护栏同理，**现场事实优先于策略配置**；
+    #     一条 `global` 的 shutdown 策略不该把被误标成 `user` 的下联 trunk 关掉。
+    if not is_access_port(port):
+        return Decision(**base, kind=KIND_SKIP, reason="skipped_not_access",
+                        detail=f"link_type={getattr(port, 'link_type', None)!r}")
+
+    # ②c 端口名自检（2026-10-21）：**下发用的名字必须进得了这台设备的接口视图**。
+    #     判据是**设备自己配置原文里的块名**（`display current-configuration` 下那行
+    #     `interface X`），不是「全名」——两台真机实测方向相反：
+    #       · 2815（V200R021C10SPC600）：`interface GE0/0/18` → `Wrong parameter`，要全名；
+    #       · 407 （V600R023C00SPC500）：`interface GigabitEthernet1/0/1` → `Wrong parameter`，要短名。
+    #     **设备只认块名那一种写法**，把任一方「归一化成全名」都会把另一方改坏。
+    #     名字匹配用 `name_keys` 长短互认：设备改名后备份过期时能放行（互认得了），
+    #     人工填的无关名字才拦（互认不了）。
+    #     **拿不到该台备份就不判**：名字真错时下发会响亮失败（回显解析记 `result=failed`），
+    #     而误拒的代价是**本该阻断的口没被阻断**，方向上更糟。
+    known = config_names.get(switch_id) if config_names else None
+    port_name = event.get("port_name") or ""
+    if known and port_name and not any(
+            name_keys(port_name) & name_keys(block) for block in known):
+        return Decision(**base, kind=KIND_SKIP, reason="skipped_port_name_mismatch",
+                        detail=(f"port_name={port_name!r} 与本台 {len(known)} 个配置块名"
+                                f"都不互认，`interface` 会报 Wrong parameter"))
 
     # ③ 端口级抑制
     if port is not None and port.suspect_cascade:
@@ -282,18 +336,15 @@ def _decide(event, *, ports, policies, open_blocks, block_effect,
                             policy_id=policy.id, requested_action=requested,
                             detail="运行态已回到启动配置，记录保持未释放")
 
-    # ⑦ 固件能力判定**排在预检之前**（V7 §5.6 第 2 条）：动作都不可用时先降级。
-    if requested == "isolate_vlan":
-        firmware = firmware_by_switch.get(switch_id)
-        if not firmware_supports_isolate(firmware, confirmed=confirmed_firmwares):
-            # **禁止静默替换**：requested 与 action_taken 分开存，
-            # detail 里写明降级理由，运维才知道执行的是断链路而不是隔离。
-            return Decision(**base, kind=KIND_ENQUEUE, reason=FIRMWARE_NOT_CONFIRMED,
-                            policy_id=policy.id, requested_action=requested,
-                            action_taken="shutdown",
-                            detail=f"requested=isolate_vlan executed=shutdown "
-                                   f"reason={FIRMWARE_NOT_CONFIRMED} "
-                                   f"firmware={firmware!r}")
+    # ⑦ 动作白名单。**`isolate_vlan` 已退场（2026-10-21）**：策略接口拒绝它，
+    #    但库里可能还留着**手工插进去**的历史行（当前 0 条）。
+    #    **不静默降级成 `shutdown`**——降级意味着「温和的动作被悄悄换成断链路的动作」，
+    #    而这个动作现在是**停用**、不是「不可用」：停用的动作一条都不该执行。
+    #    也不退回 `alert`：那样等于让策略静默失效。**跳过 + 留痕**才是诚实的口径。
+    if requested not in BLOCK_ACTIONS:
+        return Decision(**base, kind=KIND_SKIP, reason="action_disabled",
+                        policy_id=policy.id, requested_action=requested,
+                        detail=f"动作 {requested!r} 已停用（V7 §5.2），不下发任何命令")
     return Decision(**base, kind=KIND_ENQUEUE, reason="queued",
                     policy_id=policy.id, requested_action=requested,
                     action_taken=requested)

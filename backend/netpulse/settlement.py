@@ -43,6 +43,10 @@ class PortState:
     # **`settle` 不看它**，它只给阻断判定层用；放在这里是因为它本来就是端口状态，
     # 另造一个端口 dataclass 会让两处对同一个端口的口径迟早走散。
     enforce_suppressed: bool = False
+    #: 阻断护栏用：`trunk` / `hybrid` 或带 trunk 放行集合的口一律不自动阻断。
+    #: `None` 按 access 处理（VRP 默认），理由见 `enforce_plan._is_access_port`。
+    link_type: str | None = None
+    allowed_vlans: str | None = None
 
 
 @dataclass

@@ -748,7 +748,7 @@ def create_switch(
         vendor="huawei",
         model=resolved_model,
         # 固件版本同样「认不出就留空，不用 None 覆盖」——新建的行本来就是空，
-        # 这里写的是探测当场读到的值。它现在是 isolate_vlan 固件白名单的键（§5.2 第 6 条）
+        # 这里写的是探测当场读到的值。它现在是 **shutdown 固件实测白名单**的键（checks.SHUTDOWN_TESTED_FIRMWARES）
         firmware_version=(found or {}).get("firmware"),
         snmp_profile_id=profile.id,
         ssh_profile_id=ssh_profile.id if ssh_profile else None,
@@ -797,7 +797,7 @@ def create_switch(
             "ssh_profile_id": int(ssh_profile.id) if ssh_profile else None,
             "name_from": name_from, "name_truncated": truncated, "mac_source": source_value,
             # 固件版本既留在审计里，也落 switches.firmware_version（§7.3）。
-            # 后者是 isolate_vlan 固件白名单的键，见 §5.2 第 6 条与 006_firmware_version.sql
+            # 后者是 **shutdown 固件实测白名单**的键，见 checks.SHUTDOWN_TESTED_FIRMWARES 与 006_firmware_version.sql
             "firmware": (found or {}).get("firmware")},
            now, ip_source)
     return {"id": int(saved.id), "name": saved.name, "name_from": name_from,
@@ -842,9 +842,10 @@ def _apply_identity(switch: Switch, found: dict) -> tuple[dict, bool, bool]:
         summary["model"] = model
         summary["model_changed"] = True
 
-    # 固件版本同样「认不出就不动」。它现在不只是备查：§5.2 第 6 条的 isolate_vlan
-    # 固件白名单拿这一列当键，每次阻断都要直接读这一行，审计日志是留痕不是查询接口，
-    # 替代不了。「只留在审计里备查」是 2026-10-14 定案前的旧理由，已随定案撤销。
+    # 固件版本同样「认不出就不动」。它现在不只是备查：**`shutdown` 固件实测白名单**
+    # （`checks.SHUTDOWN_TESTED_FIRMWARES`）拿这一列当键，每次阻断都要直接读这一行，
+    # 审计日志是留痕不是查询接口，替代不了。「只留在审计里备查」是 2026-10-14 定案前的
+    # 旧理由，已随定案撤销。
     firmware = found.get("firmware")
     if firmware and firmware != (switch.firmware_version or "").strip():
         switch.firmware_version = firmware
@@ -1406,6 +1407,12 @@ def set_port_role(
     now: datetime,
     ip_source: str | None = None,
 ) -> dict:
+    """登记端口角色。**只改 `role`，不改 `port_name`**（2026-10-21 起，V7 §5.6 第 2 条「端口名自检」）。
+
+    名字的真相是 SNMP `ifName`，由采集轮询回写；这个 ifIndex 还没采到时才用登记值建行，
+    下一轮采集即被 `ifName` 覆盖。响应里的 `port_name` 是**库里的值**，`port_name_changed`
+    告知调用方名字有没有被写入。
+    """
     if role not in PORT_ROLES:
         raise ApiError(400, "role")
     require_chars("port_name", port_name)
@@ -1416,23 +1423,35 @@ def set_port_role(
         select(SwitchPort).where(SwitchPort.switch_id == switch_id, SwitchPort.port_ifindex == port_ifindex)
     ).one_or_none()
     if port is None:
+        # 这个 ifIndex 还没被采到，行必须有个名字（`port_name` 非空），先用登记值建行。
+        # **下一轮采集就会用 `ifName` 覆盖它**（`collect_worker._update_ports`）——
+        # 登记值只活到那一轮，不能拿它当这台设备认得的接口视图名。
         port = SwitchPort(switch_id=switch_id, port_ifindex=port_ifindex, port_name=port_name, role=role)
         session.add(port)
         session.flush()
+        name_changed = True
     else:
         port.role = role
-        port.port_name = port_name
+        # **名字不由人工改（2026-10-21，单一真相）**：`switch_ports.port_name` 的真相来源是
+        # SNMP `ifName`，由采集轮询回写（与「端口下发的变更不回写 `switch_ports`，一律由
+        # 采集回写」同一条原则）。人工填的名字覆盖它，正是 2815 那次
+        # `interface GE0/0/18` 报 `Error: Wrong parameter` 的成因——名字一旦与设备认的写法
+        # 不符，**快照、下发、解除整条链在那台上一条命令都发不出去**。
+        name_changed = False
     _audit(
         session,
         operator,
         "port.role",
         "switch_port",
         f"{switch_id}:{port_ifindex}",
-        {"role": role, "port_ifindex": port_ifindex},
+        {"role": role, "port_ifindex": port_ifindex, "port_name_changed": name_changed},
         now,
         ip_source,
     )
-    return {"switch_id": switch_id, "port_ifindex": port_ifindex, "port_name": port_name, "role": role}
+    # 返回**库里的名字**，不是传进来的那个：调用方看到的必须是将被下发用的值。
+    return {"switch_id": switch_id, "port_ifindex": port_ifindex,
+            "port_name": port.port_name, "role": role,
+            "port_name_changed": name_changed}
 
 
 _ORIENT_ROLES = frozenset({"unknown", "uplink", "downlink"})
@@ -1797,6 +1816,38 @@ def get_config_backup(session: Session, backup_id: int) -> dict:
     data = _backup_public(row)
     data["content"] = row.content
     return data
+
+
+def latest_config_block_names(session: Session, switch_ids) -> dict[int, frozenset[str]]:
+    """每台**最新一份**配置备份里的接口块名集合，键 `switch_id`。
+
+    判定层用它校验「下发用的端口名进不进得了这台设备的接口视图」（V7 §5.1 端口名自检）。
+    **判定层不碰库，所以数据只能由有 session 的这一层算好传进去。**
+
+    **没有备份、或解析不出接口块的台，不进返回值** —— 调用方按「缺项就不校验」处理。
+    宁可少拦一层（名字真错时执行器会响亮失败，回显解析记 `result=failed`），
+    也不拿一份过期的备份去误拒一个本该阻断的端口：**漏拦截比多一次失败更糟**。
+
+    判据是**块名**而不是「全名」：2815（V200R021）只认全名、407（V600R023）只认短名，
+    两台方向相反，设备只认 `display current-configuration` 里那行 `interface X` 的写法。
+    """
+    wanted = {int(sid) for sid in switch_ids}
+    if not wanted:
+        return {}
+    out: dict[int, frozenset[str]] = {}
+    rows = session.scalars(
+        select(ConfigBackup)
+        .where(ConfigBackup.switch_id.in_(wanted))
+        .order_by(ConfigBackup.id.desc())
+    ).all()
+    for row in rows:
+        if row.switch_id in out:
+            continue                       # id desc，第一条就是这台最新的
+        text = row.content or ""
+        names = frozenset(name for name, _ in interface_blocks(text))
+        if names:
+            out[int(row.switch_id)] = names
+    return out
 
 
 def _backup_public(row: ConfigBackup) -> dict:

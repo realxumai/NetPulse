@@ -119,7 +119,8 @@ class Switch(Base):
     mac_source = Column(String(10), default="unknown")
     mac_source_checked_at = Column(DateTime(timezone=True))
     # 固件版本，探测顺带从 sysDescr 按 V<三位>R<三位> 抽出后落库（§4.3.1）。
-    # 用途一：§5.2 第 6 条判 isolate_vlan 的固件白名单——键是它，不是型号。
+    # 用途一：**`shutdown` 的固件实测白名单**（`checks.SHUTDOWN_TESTED_FIRMWARES`）——
+    # 键是它，不是型号。
     # 用途二：§十八「固件升级后不会自动重探」的比对基线。
     # 认不出时保持原值不动，不用 None 覆盖——与 model 同一条纪律。
     firmware_version = Column(String(32))
@@ -154,6 +155,10 @@ class SwitchPort(Base):
     suspect_cascade = Column(Boolean, default=False)
     enforce_suppressed = Column(Boolean, default=False)
     mac_count_threshold = Column(Integer, default=5)
+    # ★ 以下三列随 `isolate_vlan` 一起退场（2026-10-21），**保留但已无代码写入**：
+    #   `isolate_vlan_id` / `precheck_status` / `precheck_time`。
+    #   **不 `DROP`**：库里还有历史值（2469 行 `precheck_status='unknown'`），
+    #   带数据的迁移不值得做。恢复条件写在 V7 §5.2。
     isolate_vlan_id = Column(Integer)
     precheck_status = Column(String(10), default="unknown")
     precheck_time = Column(DateTime(timezone=True))
@@ -348,6 +353,8 @@ class BlockPolicy(Base):
     switch_id = Column(Integer)
     port_ifindex = Column(Integer)
     action = Column(String(20), default="alert")
+    # ★ 随 `isolate_vlan` 一起退场（2026-10-21）：保留但**不再写入**（建策略时恒为 NULL），
+    #   接口收到它一律 `400 isolate_vlan_disabled`。不 `DROP`：见 V7 §5.2 与 §7.3。
     isolate_vlan_id = Column(Integer)
     enabled = Column(Boolean, default=True)
     scope_key = Column(String(80))

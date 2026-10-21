@@ -448,11 +448,15 @@ def refresh_lldp_neighbors(session, switch_id: int, credentials: dict, now) -> d
 def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: CollectRuntime,
                    now: datetime, period_sec: int = 60, policies=(), firmware_by_switch=None,
                    round_id: str | None = None, workers: int = 1,
-                   open_blocks=None, block_effect=None, drift_announced=None):
+                   open_blocks=None, block_effect=None, drift_announced=None,
+                   config_names=None):
     """不碰数据库的一轮。`fetch(switch)` 抛 `FetchNotReady` / `CollectionFailed`。
 
     `workers` 是**同时取数的设备数**（§2.5 的 `W`）。默认 1 = 原来的串行语义，
     离线单测不因为并发变得不确定。
+    `config_names` —— `{switch_id: 配置原文的接口块名集合}`，由有 session 的调用方从
+    `config_backups` 取（`services.latest_config_block_names`）。**本函数不碰库**，所以只透传。
+    它决定判定层要不要校验「端口名进不进得了接口视图」（§5.1 端口名自检）。
     """
     if runtime.gate.current is not None and not runtime.gate.current.ready():
         return {"dispatched": False, "reason": "round_busy",
@@ -495,6 +499,8 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
                     getattr(port, "suspect_cascade", False),
                 ),
                 enforce_suppressed=getattr(port, "enforce_suppressed", False),
+                link_type=getattr(port, "link_type", None),
+                allowed_vlans=getattr(port, "allowed_vlans", None),
             )
             keyed[(port.switch_id, port.port_ifindex)] = state
         plan = plan_round(
@@ -504,10 +510,10 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
             open_blocks=open_blocks or {},
             block_effect=block_effect or {},
             drift_announced=drift_announced or (),
-            firmware_by_switch=firmware_by_switch or {},
             admission_exempt={
                 switch.id for switch in targets if getattr(switch, "admission_exempt", False)
             },
+            config_names=config_names,
         )
     return {
         "dispatched": True,
@@ -576,15 +582,12 @@ def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks
     if not decisions:
         return {"mode": mode, "results": [], "sent": 0, "dry_run": 0,
                 "failed": 0, "skipped": 0}
-    isolate_by_policy = {policy.id: getattr(policy, "isolate_vlan_id", None)
-                         for policy in policies}
     if mode == "apply" and os.environ.get("ENFORCE_DISPATCH", "inline") == "celery":
         from netpulse.celery_app import enforce_round_task
 
         payloads = [
             enforce_service.decision_payload(
                 decision,
-                isolate_vlan_id=isolate_by_policy.get(decision.policy_id),
                 firmware=firmware.get(decision.switch_id),
             )
             for decision in decisions
@@ -604,9 +607,6 @@ def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks
         session=session,
         open_blocks=open_blocks,
         firmware_by_switch=firmware,
-        isolate_vlan_by_policy=isolate_by_policy,
-        precheck_by_port=enforce_service.load_precheck(
-            session, [decision.switch_id for decision in decisions]),
         operator="system:collect",
         now=now,
         dry_run=(mode == "dry_run"),
@@ -662,7 +662,7 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
     execute_mode = enforce_service.mode()
     mac_seconds: dict[int, float] = {}
     side_seconds: dict[int, float] = {}
-    from netpulse.services import _probe_credentials
+    from netpulse.services import _probe_credentials, latest_config_block_names
 
     def fetch(switch):
         started = time.monotonic()
@@ -692,12 +692,16 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
                 on_progress({"switch_id": switch.id, "phase": "mac_done"})
 
     firmware = {switch.id: switch.firmware_version for switch in targets}
+    # 端口名自检的数据（§5.1 端口名自检）：判定层不碰库，取块名这一步只能在这一层做。
+    # 只读 `config_backups`，不连设备。
+    config_names = latest_config_block_names(session, firmware)
     result = assemble_round(
         targets, ports=loaded.ports, ledger=loaded.ledger, authorized=loaded.authorized,
         fetch=fetch, runtime=runtime, now=moment, policies=policies,
         firmware_by_switch=firmware, round_id=round_id, workers=workers,
         open_blocks=open_blocks, block_effect=block_effect,
         drift_announced=drift_announced,
+        config_names=config_names,
     )
     outcome = result.get("outcome")
     if outcome is not None and outcome.settled is not None:

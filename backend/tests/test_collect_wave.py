@@ -75,7 +75,13 @@ class TickRoundTests(unittest.TestCase):
         self.assertEqual(result["reason"], "round_busy")
         self.assertEqual(calls, [])
 
-    def test_isolate_vlan_is_judged_and_not_sent(self):
+    def test_a_disabled_action_is_judged_and_not_sent(self):
+        """* isolate_vlan 已于 2026-10-21 退场（V7 §5.2）。
+
+        退场前：固件未实测 → 降级 shutdown 并留痕（enforce_held）。
+        **现在：停用的动作一条命令都不发**，判定层直接跳过并留痕
+        （ction_disabled）——不静默降级成断链路。
+        """
         mac = "00:16:31:d9:64:ee"
         ports = [PortView(7, 6, "GE0/0/6", "user")]
 
@@ -90,10 +96,9 @@ class TickRoundTests(unittest.TestCase):
         self.assertEqual(result["reason"], "dispatched")
         self.assertEqual(len(result["events"]), 1)
         event = result["events"][0]
-        self.assertEqual(event["event_type"], "enforce_held")
-        self.assertIn("firmware_not_confirmed", event["detail"])
-        self.assertIn("已判定、未投递", event["detail"])
-        self.assertEqual(result["plan"].enqueue[0].action_taken, "shutdown")
+        self.assertEqual(event["event_type"], "action_disabled")
+        self.assertIn("isolate_vlan", event["detail"])
+        self.assertEqual(result["plan"].enqueue, [])
 
     def test_five_failures_open_the_circuit_without_a_sixth_fetch(self):
         runtime = CollectRuntime()

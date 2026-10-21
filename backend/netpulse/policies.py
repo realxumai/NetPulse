@@ -9,11 +9,24 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from netpulse.checks import BLOCK_ACTIONS
 from netpulse.errors import ApiError
 from netpulse.models import BlockPolicy, ConfigBackup, Switch
 
-ACTIONS = frozenset({"alert", "isolate_vlan", "shutdown"})
+ACTIONS = frozenset(BLOCK_ACTIONS)
 SCOPES = frozenset({"global", "switch", "port"})
+
+
+def _reject_isolate(body: dict) -> None:
+    """`isolate_vlan` **已退场**（2026-10-21，退场计划 `2026-10-21-shutdown-first` 第 5 步）。
+
+    **不静默忽略**：收到就 `400`，否则调用方会以为隔离策略建成了，实际执行的是别的东西。
+    引擎与判定层同样不认它（库里手工插进来的历史行按 `action_disabled` 跳过，**一条命令都不发**）。
+    """
+    if body.get("action") == "isolate_vlan":
+        raise ApiError(400, "isolate_vlan_disabled")
+    if body.get("isolate_vlan_id") is not None:
+        raise ApiError(400, "isolate_vlan_disabled")
 
 
 def scope_key_for(scope_type: str, switch_id: int | None, port_ifindex: int | None, enabled: bool) -> str | None:
@@ -58,6 +71,7 @@ def create_policy(session: Session, *, operator: str, body: dict, now: datetime,
     if not name:
         raise ApiError(400, "name")
     action = body.get("action") or "alert"
+    _reject_isolate(body)
     if action not in ACTIONS:
         raise ApiError(400, "action")
     scope_type = body.get("scope_type") or "global"
@@ -71,7 +85,7 @@ def create_policy(session: Session, *, operator: str, body: dict, now: datetime,
         switch_id=switch_id,
         port_ifindex=port_ifindex,
         action=action,
-        isolate_vlan_id=body.get("isolate_vlan_id"),
+        isolate_vlan_id=None,
         enabled=enabled,
         scope_key=scope_key_for(scope_type, switch_id, port_ifindex, enabled),
         max_consecutive_false=int(body.get("max_consecutive_false") or 3),
@@ -91,7 +105,7 @@ def create_policy(session: Session, *, operator: str, body: dict, now: datetime,
     return _policy_view(row)
 
 
-UPDATABLE_FIELDS = ("action", "isolate_vlan_id", "max_consecutive_false")
+UPDATABLE_FIELDS = ("action", "max_consecutive_false")
 
 
 def update_policy(session: Session, policy_id: int, *, operator: str, body: dict,
@@ -111,6 +125,7 @@ def update_policy(session: Session, policy_id: int, *, operator: str, body: dict
     row = session.get(BlockPolicy, policy_id)
     if row is None:
         raise ApiError(404, "policy")
+    _reject_isolate(body)
     for key in body:
         if key not in UPDATABLE_FIELDS:
             raise ApiError(400, key)
@@ -122,19 +137,6 @@ def update_policy(session: Session, policy_id: int, *, operator: str, body: dict
             raise ApiError(400, "action")
         if action != row.action:
             pending["action"] = action
-    if "isolate_vlan_id" in body:
-        raw = body.get("isolate_vlan_id")
-        if raw is None:
-            value = None
-        else:
-            try:
-                value = int(raw)
-            except (TypeError, ValueError) as exc:
-                raise ApiError(400, "isolate_vlan_id") from exc
-            if not 1 <= value <= 4094:
-                raise ApiError(400, "isolate_vlan_id")
-        if value != row.isolate_vlan_id:
-            pending["isolate_vlan_id"] = value
     if "max_consecutive_false" in body:
         try:
             value = int(body.get("max_consecutive_false"))

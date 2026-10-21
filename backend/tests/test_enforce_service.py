@@ -129,15 +129,9 @@ def decision(action="shutdown", **kw):
 
 def context(**kw):
     data = dict(session=FakeSession(), open_blocks={}, firmware_by_switch={3172: FW_26},
-                isolate_vlan_by_policy={1: 177}, operator="test",
-                now=NOW, dry_run=False)
+                operator="test", now=NOW, dry_run=False)
     data.update(kw)
     return EnforceContext(**data)
-
-
-def precheck_ok(vlan_id=177, *, now=NOW):
-    """一份「预检通过且没过期的」三列。§5.5：isolate_vlan 之前必须齐。"""
-    return {"status": "pass", "time": now, "vlan_id": vlan_id}
 
 
 class BlockEffectTests(unittest.TestCase):
@@ -155,16 +149,14 @@ class BlockEffectTests(unittest.TestCase):
         ports = {(1, 7): self.Port(admin_status="up")}
         self.assertEqual(load_block_effect({(1, 7): record}, ports), {(1, 7): False})
 
-    def test_isolate_reads_the_target_vlan_from_the_sent_command(self):
+    def test_a_legacy_isolate_record_counts_as_still_blocked(self):
+        """★ `isolate_vlan` 已退场（2026-10-21）。**历史记录**（`action_taken='isolate_vlan'`）
+        按「仍在阻断」处理——看不懂阻断效果时宁可多等一轮，也不要重复下发。"""
         record = BlockRecord(action_taken="isolate_vlan", result="success", released=False,
                              original_vlan=321, cmd_sent="port default vlan 177")
         self.assertEqual(
-            load_block_effect({(1, 7): record}, {(1, 7): self.Port(access_vlan=177)}),
-            {(1, 7): True})
-        # 回到原 VLAN = 漂移
-        self.assertEqual(
             load_block_effect({(1, 7): record}, {(1, 7): self.Port(access_vlan=321)}),
-            {(1, 7): False})
+            {(1, 7): True})
 
     def test_missing_port_or_column_counts_as_still_blocked(self):
         """看不到就按「仍在阻断」。**反过来会每轮重复下发同一条命令。**"""
@@ -296,32 +288,25 @@ class OutcomeEventTests(unittest.TestCase):
              "mac": MAC, "switch_id": 1, "port_ifindex": 7, "port_name": PORT}]})
         self.assertEqual([item["event_type"] for item in events], ["enforce_failed"])
 
-    def test_degraded_event_says_why_it_degraded(self):
-        """**降级必须留痕**：§5.2 第 6 条要求 `detail` 写明
-        `requested=… executed=… reason=…`。
+    def test_a_refused_action_is_recorded_as_failed_with_the_reason(self):
+        """**停用的动作也要留痕**：它不写 `block_records`，但要有一条 `enforce_failed`。
 
-        只写 `action=shutdown` 的话，事后只看告警行分不出
-        「按策略就该 shutdown」和「本来要隔离、预检没过才降级」。
+        事后只看告警行要能看出「这条策略配的动作已经被停用」，
+        而不是「设备没理我们」。
         """
         events = outcome_events({"results": [
-            {"result": "degraded", "reason": "precheck_expired",
-             "detail": "requested=isolate_vlan executed=shutdown | 降级原因=precheck_expired",
-             "action_taken": "shutdown", "requested_action": "isolate_vlan",
-             "snapshot_id": 7, "block_record_id": 9,
+            {"result": "failed", "reason": "action_disabled",
+             "detail": "动作 'isolate_vlan' 已停用（V7 §5.2），未下发任何命令",
+             "action_taken": "", "requested_action": "isolate_vlan",
+             "snapshot_id": None, "block_record_id": None,
              "mac": MAC, "switch_id": 1, "port_ifindex": 7, "port_name": PORT}]})
-        self.assertEqual(len(events), 1)
-        detail = events[0]["detail"]
-        self.assertIn("requested=isolate_vlan", detail)
-        self.assertIn("reason=precheck_expired", detail)
-        self.assertIn("action=shutdown", detail)
-        # 结构化的两列也在，事后可以按列筛
-        self.assertEqual(events[0]["requested_action"], "isolate_vlan")
-        self.assertEqual(events[0]["action_taken"], "shutdown")
+        self.assertEqual([item["event_type"] for item in events], ["enforce_failed"])
+        self.assertIn("action_disabled", events[0]["detail"])
 
 
 class PayloadTests(unittest.TestCase):
     def test_round_trip_keeps_the_fields_the_executor_needs(self):
-        payload = decision_payload(decision(), isolate_vlan_id=177, firmware=FW_26)
+        payload = decision_payload(decision(), firmware=FW_26)
         restored = decision_from_payload(payload)
         self.assertEqual(restored.mac, MAC)
         self.assertEqual(restored.switch_id, 3172)
@@ -329,31 +314,33 @@ class PayloadTests(unittest.TestCase):
         self.assertEqual(restored.port_name, PORT)
         self.assertEqual(restored.kind, "enqueue")
         self.assertEqual(restored.requested_action, "shutdown")
-        self.assertEqual(payload["isolate_vlan_id"], 177)
+        self.assertEqual(payload["firmware"], FW_26)
+        # ★ 隔离 VLAN 不再进 payload（`isolate_vlan` 已退场，2026-10-21）
+        self.assertNotIn("isolate_vlan_id", payload)
 
 
-class IsolateCommandTests(unittest.TestCase):
-    def test_isolate_apply_uses_target_vlan_from_context(self):
-        """执行器拿到的隔离 VLAN 来自策略，**不来自决策对象**。"""
-        session = FakeSession()
-        ch = FakeChannel([CFG_BEFORE, CFG_AFTER_ISOLATE], feedback="")
-        out = run_enforce([decision("isolate_vlan")], channel_for=lambda _sid: ch,
-                          context=context(session=session,
-                                          precheck_by_port={(3172, 13): precheck_ok(177)}))
-        self.assertEqual(out["results"][0]["action_taken"], "isolate_vlan")
-        self.assertIn("port default vlan 177", ch.sent)
-        row = session.added[-1]
-        self.assertEqual(row.original_vlan, 321)
+class DisabledActionTests(unittest.TestCase):
+    """★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2）。
 
-    def test_isolate_degrades_when_the_precheck_columns_are_missing(self):
-        """没有预检三列 = 从没预检过 = 没有依据，**不许当成默认通过**。"""
+    执行器是最后一层：收到停用的动作，**一条命令都不发**，
+    也不写 `block_records`。
+    """
+
+    def test_isolate_sends_nothing_and_writes_no_block_record(self):
         session = FakeSession()
         ch = FakeChannel([CFG_BEFORE, CFG_AFTER_SHUTDOWN], feedback="")
         out = run_enforce([decision("isolate_vlan")], channel_for=lambda _sid: ch,
                           context=context(session=session))
         item = out["results"][0]
-        self.assertEqual(item["action_taken"], "shutdown")
-        self.assertEqual(item["reason"], "precheck_missing")
+        self.assertEqual(item["result"], "failed")
+        self.assertEqual(item["reason"], "action_disabled")
+        self.assertEqual(ch.sent, [])
+        # 只留一条**失败审计行**（`result='failed'` 且 `released=true`），
+        # **不是**一条「已阻断但未释放」的记录——后者会出现在「待解除」列表里。
+        self.assertEqual(len(session.added), 1)
+        row = session.added[0]
+        self.assertEqual(row.result, "failed")
+        self.assertTrue(row.released)
 
 
 if __name__ == "__main__":

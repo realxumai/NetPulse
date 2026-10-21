@@ -106,12 +106,6 @@ def enforce_round_task(payloads):
                 session=session,
                 open_blocks=enforce_service.load_open_blocks(session),
                 firmware_by_switch={switch.id: switch.firmware_version for switch in switches},
-                isolate_vlan_by_policy={
-                    item.get("policy_id"): item.get("isolate_vlan_id")
-                    for item in items if item.get("policy_id") is not None
-                },
-                precheck_by_port=enforce_service.load_precheck(
-                    session, switch_ids),
                 operator="system:celery",
                 now=now,
                 dry_run=False,

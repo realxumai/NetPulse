@@ -123,9 +123,9 @@ CREATE TABLE switch_ports (
     suspect_cascade       TINYINT DEFAULT 0,
     enforce_suppressed    TINYINT DEFAULT 0,
     mac_count_threshold   INTEGER DEFAULT 5,
-    isolate_vlan_id       INTEGER,          -- 仅 precheck_status='pass' 且未过期时有效
-    precheck_status       VARCHAR(10) DEFAULT 'unknown',   -- pass/fail/unknown
-    precheck_time         TIMESTAMP,
+    isolate_vlan_id       INTEGER,          -- ★ 已退场（2026-10-21）：保留但不再写入
+    precheck_status       VARCHAR(10) DEFAULT 'unknown',   -- ★ 同上
+    precheck_time         TIMESTAMP,        -- ★ 同上
     last_poll_time        TIMESTAMP,
     CONSTRAINT uq_port_ifindex UNIQUE (switch_id, port_ifindex)
 );
@@ -268,7 +268,7 @@ CREATE TABLE block_policies (
     switch_id               BIGINT REFERENCES switches(id) ON DELETE CASCADE,
     port_ifindex            INTEGER,
     action                  VARCHAR(20) DEFAULT 'alert',
-    isolate_vlan_id         INTEGER,
+    isolate_vlan_id         INTEGER,          -- ★ 已退场（2026-10-21）：建策略时恒为 NULL
     enabled                 TINYINT DEFAULT 1,
     scope_key               VARCHAR(80),
     max_consecutive_false   INTEGER DEFAULT 3,

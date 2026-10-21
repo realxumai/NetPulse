@@ -23,7 +23,6 @@ from netpulse.errors import ApiError, StoreDown
 from netpulse.false_positive import mark_false_positive
 from netpulse.manual_collect import ManualCollector
 from netpulse.policies import create_policy, disable_policy, list_policies, update_policy
-from netpulse.precheck_service import run_precheck
 from netpulse.release_service import run_release
 from netpulse.task_runs import recent_runs
 from netpulse.services import (
@@ -514,36 +513,6 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                 ip_source=request.client.host if request.client else None,
             )
             session.commit()
-        return {"code": 0, "message": "ok", "data": data}
-
-    @app.post("/api/v1/switches/{switch_id}/ports/{port_ifindex}/precheck")
-    async def precheck_port(switch_id: int, port_ifindex: int, request: Request):
-        """隔离 VLAN 预检（V7 §5.5）。**只读设备**，只写端口的三列。
-
-        **整个预检放线程池**：要对**每一台在用华为**各做一次 VLAN 表定点 GET
-        （远端终点就靠它找），慢的那台还会等满 SNMP 超时；跑在事件循环上会把
-        整个服务卡住。而且内部用 `asyncio.run` 驱动 PySNMP，在事件循环里调用
-        会直接抛 `RuntimeError`——和 `probe-mac-source` 同一条理由。
-        """
-        body = parse_json(await request.body())
-        with Session(engine) as session:
-            user = user_from_session(session, bearer(request.headers), master_raw, clock())
-            try:
-                data = await run_in_threadpool(
-                    run_precheck,
-                    session,
-                    operator=user.username,
-                    switch_id=switch_id,
-                    port_ifindex=port_ifindex,
-                    vlan_id=body.get("vlan_id"),
-                    keys=master_keys,
-                    now=clock(),
-                    ip_source=request.client.host if request.client else None,
-                )
-                session.commit()
-            except Exception:
-                session.rollback()
-                raise
         return {"code": 0, "message": "ok", "data": data}
 
     @app.post("/api/v1/switches/{switch_id}/deactivate")

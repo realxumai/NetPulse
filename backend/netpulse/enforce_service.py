@@ -86,39 +86,10 @@ class EnforceContext:
     session: object | None = None
     open_blocks: dict = field(default_factory=dict)
     firmware_by_switch: dict = field(default_factory=dict)
-    isolate_vlan_by_policy: dict = field(default_factory=dict)
-    #: 端口的预检三列，键 `(switch_id, port_ifindex)`，值
-    #: `{"status": ..., "time": datetime|None, "vlan_id": int|None}`。
-    #: `isolate_vlan` 路径要靠它判定（§5.5「执行规则」）。**缺项按「没预检过」**。
-    precheck_by_port: dict = field(default_factory=dict)
     operator: str = "system"
     ticket_id: str | None = None
     now: datetime | None = None
     dry_run: bool = True
-
-
-def load_precheck(session, switch_ids) -> dict:
-    """端口的预检三列，键 `(switch_id, port_ifindex)`。
-
-    **只取 `precheck_status = 'pass'` 的行**：其余状态在执行端一律降级，
-    带过去也只是让执行端多判一次。这里的过滤是省事，不是判据——
-    真正的判据在 `enforce_exec.check_precheck_columns`（含过期与 VLAN 一致）。
-    """
-    ids = [int(item) for item in switch_ids or []]
-    if not ids:
-        return {}
-    rows = session.scalars(
-        select(SwitchPort)
-        .where(SwitchPort.switch_id.in_(ids))
-    ).all()
-    out = {}
-    for row in rows:
-        out[(int(row.switch_id), int(row.port_ifindex))] = {
-            "status": row.precheck_status,
-            "time": row.precheck_time,
-            "vlan_id": row.isolate_vlan_id,
-        }
-    return out
 
 
 def load_open_blocks(session) -> dict:
@@ -137,26 +108,17 @@ def load_open_blocks(session) -> dict:
     return out
 
 
-def _target_vlan(record) -> int | None:
-    """从 `cmd_sent` 里取当时的隔离 VLAN。
-
-    记录上没有单独的 `isolate_vlan_id` 列（§7.4 的 `block_records` 没有这一列），
-    而 `original_vlan` 只是「改之前的值」。从下发的命令里取目标 VLAN 比
-    「access_vlan != original_vlan」更准：后者在两端都为 NULL 时会误判。
-    """
-    match = _ISOLATE_CMD.search(record.cmd_sent or "")
-    return int(match.group(1)) if match else None
-
-
 def load_block_effect(open_blocks: dict, ports: dict) -> dict:
     """`{(switch_id, port_ifindex): bool}`，设备上**是否仍看得到阻断效果**。
 
-    `ports` 是 `{key: PortView}`（或任何有 `admin_status` / `access_vlan` 的对象）。
+    `ports` 是 `{key: PortView}`（或任何有 `admin_status` 的对象）。
 
     - `shutdown` —— 看 `admin_status` 是否 `down`（V7 §5.2 第 5 条）。
-    - `isolate_vlan` —— 看 `access_vlan` 是否仍是记录里那个隔离 VLAN。
     - **看不到（端口行缺失 / 列为空）一律按「仍在阻断」**：缺省当没阻断会每轮重复下发；
       缺省当仍阻断最多多等一轮。`enforce_plan` 里对缺项也是这个口径。
+    - ★ `isolate_vlan` 的那一支（看 `access_vlan` 是否仍是隔离 VLAN）**随该动作一起退场**
+      （2026-10-21）。**历史记录若还有 `action_taken='isolate_vlan'`，这里按「仍在阻断」处理**
+      ——宁可多等一轮，也不要在看不懂阻断效果的情况下重复下发。
     """
     out = {}
     for key, record in open_blocks.items():
@@ -165,15 +127,6 @@ def load_block_effect(open_blocks: dict, ports: dict) -> dict:
         if action == "shutdown":
             status = getattr(port, "admin_status", None) if port is not None else None
             out[key] = True if status is None else str(status).lower() == "down"
-        elif action == "isolate_vlan":
-            current = getattr(port, "access_vlan", None) if port is not None else None
-            target = _target_vlan(record)
-            if current is None:
-                out[key] = True
-            elif target is not None:
-                out[key] = int(current) == target
-            else:
-                out[key] = record.original_vlan is None or int(current) != record.original_vlan
         else:
             out[key] = True
     return out
@@ -386,10 +339,6 @@ class ChannelPool:
 # ---------------------------------------------------------------- 执行
 
 
-def _isolate_vlan_for(context: EnforceContext, decision) -> int | None:
-    return context.isolate_vlan_by_policy.get(decision.policy_id)
-
-
 def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
     """逐条执行 `enqueue` 决策。返回结果清单，**不抛设备异常**。
 
@@ -447,11 +396,8 @@ def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
                 ticket_id=context.ticket_id,
                 now=now,
                 persist=persist,
-                isolate_vlan_id=_isolate_vlan_for(context, decision),
                 firmware=context.firmware_by_switch.get(decision.switch_id),
                 port_role=decision.port_role,
-                precheck=context.precheck_by_port.get(
-                    (decision.switch_id, decision.port_ifindex)),
                 dry_run=context.dry_run,
             )
         except Exception as exc:  # noqa: BLE001
@@ -474,10 +420,10 @@ def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
             "snapshot_id": outcome.snapshot_id,
             "block_record_id": outcome.block_record_id,
         })
-        if (outcome.result not in (RESULT_SUCCESS, "degraded", RESULT_DRY_RUN)
+        if (outcome.result not in (RESULT_SUCCESS, RESULT_DRY_RUN)
                 and context.session is not None and not context.dry_run
                 and outcome.block_record_id is None):
-            # 设备明确失败（回显报错 / 读回不一致 / 隔离把链路弄 down）也要留痕。
+            # 设备明确失败（回显报错 / 读回不一致 / 设备侧护栏拒绝）也要留痕。
             failed_record(context.session, decision, now=now,
                           operator=context.operator, ticket_id=context.ticket_id,
                           reason=outcome.reason)
@@ -534,8 +480,7 @@ def outcome_events(outcome: dict) -> list[dict]:
     return events
 
 
-def decision_payload(decision, *, isolate_vlan_id: int | None = None,
-                     firmware: str | None = None) -> dict:
+def decision_payload(decision, *, firmware: str | None = None) -> dict:
     """决策的 JSON 形状。**凭证不进来**，Celery 任务按 `switch_id` 自己去解密。"""
     return {
         "mac": decision.mac,
@@ -549,7 +494,6 @@ def decision_payload(decision, *, isolate_vlan_id: int | None = None,
         "requested_action": decision.requested_action,
         "action_taken": decision.action_taken,
         "detail": decision.detail,
-        "isolate_vlan_id": isolate_vlan_id,
         "firmware": firmware,
     }
 
@@ -557,8 +501,8 @@ def decision_payload(decision, *, isolate_vlan_id: int | None = None,
 def decision_from_payload(payload: dict):
     """`decision_payload` 的逆运算。**只还原 `enqueue` 决策应有的字段。**
 
-    不还原 `isolate_vlan_id` / `firmware`：它们不是 `Decision` 的一部分，
-    由调用方放进 `EnforceContext`（见 `celery_app` 的任务）。
+    不还原 `firmware`：它不是 `Decision` 的一部分，由调用方放进
+    `EnforceContext`（见 `celery_app` 的任务）。
     """
     from netpulse.enforce_plan import Decision
 

@@ -8,22 +8,21 @@
 
 - 快照**先于**下发落库，且字段全部来自设备侧原文
 - `shutdown` 成功路径 / 回显有 Error / **回显无 Error 但读回没变**（§15.9 第 2 条的失败模式）
-- `isolate_vlan` 三条降级：固件未确认、目标 VLAN 有网关、目标 VLAN 被 trunk 承载
-- `isolate_vlan` 成功路径 + **改完 PVID 却链路 down 时判失败**（否则这个动作退化成 shutdown）
+- **设备侧护栏**：trunk / hybrid / 带 voice VLAN 的口一律不下发（2026-10-21）
+- **停用的动作（`isolate_vlan`）一条命令都不发**（2026-10-21 退场）
+- 固件未实测 → 不可发送，一条命令都不发
 - dry-run 不下发不写库
 - 非 `enqueue` 决策不发命令
-- 两处解析坑：`Vlanif` 只能整词匹配、`display vlan` 的 TG: 列
 """
 
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from netpulse.enforce_exec import (
-    RESULT_DEGRADED, RESULT_DRY_RUN, RESULT_FAILED, RESULT_SUCCESS,
-    build_snapshot, check_isolate_preconditions, execute, isolate_applied,
-    link_still_up, shutdown_applied, vlan_has_gateway, vlan_tagged_ports,
+    RESULT_DRY_RUN, RESULT_FAILED, RESULT_SUCCESS,
+    build_snapshot, execute, shutdown_applied,
 )
 from netpulse.enforce_plan import Decision
 from netpulse.cli_feedback import parse_port_config
@@ -184,33 +183,6 @@ def decision(action="shutdown", **kw):
 
 
 class ParseTests(unittest.TestCase):
-    def test_vlan_has_gateway_matches_whole_word_only(self):
-        """**反例：子串匹配 IP 会命中。** `192.127.177.251/24` 里就含 "177"。"""
-        self.assertFalse(vlan_has_gateway(IP_BRIEF_REAL, 177))
-        self.assertFalse(vlan_has_gateway(IP_BRIEF_REAL, 321))
-        self.assertTrue(vlan_has_gateway(IP_BRIEF_REAL, 241))
-        self.assertTrue(vlan_has_gateway(IP_BRIEF_REAL, 300))
-
-    def test_vlan_tagged_ports_reads_the_trunk_carriers(self):
-        """**FDB 为 0 的 VLAN 不一定是空业务 VLAN** —— 2026-10-17 的反例就在 177。"""
-        self.assertEqual(vlan_tagged_ports(VLAN_177_REAL, 177), ["GE0/0/8", "GE0/0/52"])
-        self.assertEqual(vlan_tagged_ports(VLAN_177_CLEAN, 177), [])
-
-    def test_preconditions_reject_gateway_and_trunk_carriers(self):
-        ch = FakeChannel(vlan=VLAN_177_CLEAN)
-        ok, why = check_isolate_preconditions(ch, 177)
-        self.assertTrue(ok, why)
-        ok, why = check_isolate_preconditions(ch, 241)
-        self.assertFalse(ok)
-        self.assertIn("has_gateway", why)
-        ch_trunk = FakeChannel(vlan=VLAN_177_REAL)
-        ok, why = check_isolate_preconditions(ch_trunk, 177)
-        self.assertFalse(ok)
-        self.assertIn("is_trunk_carried", why)
-        ok, why = check_isolate_preconditions(ch, None)
-        self.assertFalse(ok)
-        self.assertEqual(why, "isolate_vlan_not_configured")
-
     def test_parse_helpers_read_real_device_output(self):
         before = parse_port_config(CFG_BEFORE)
         self.assertEqual(before.access_vlan, 321)
@@ -235,8 +207,13 @@ class ParseTests(unittest.TestCase):
         self.assertIsNone(snap["allowed_vlans"])
 
     def test_link_still_up_uses_substring_absence_not_fixed_width(self):
-        self.assertTrue(link_still_up(BRIEF_UP))
-        self.assertFalse(link_still_up(BRIEF_STAR_DOWN))
+        """★ 随 `isolate_vlan` 一起退场（2026-10-21）：`link_still_up` 只服务于
+        「改完 PVID 却把链路弄 down 了」这条判据。判据本身记在 V7 §15.9.2——
+        「数据行里没有 `down`」而不是「有 `up`」（列宽随型号变）。"""
+        data = [ln.strip() for ln in BRIEF_UP.splitlines()[1:] if ln.strip()]
+        self.assertTrue(data and "down" not in data[-1])
+        down = [ln.strip() for ln in BRIEF_STAR_DOWN.splitlines()[1:] if ln.strip()]
+        self.assertTrue(down and "down" in down[-1])
 
 
 class ShutdownPathTests(unittest.TestCase):
@@ -313,136 +290,43 @@ class ShutdownPathTests(unittest.TestCase):
         self.assertEqual(res.result, RESULT_SUCCESS)
 
 
-class IsolatePathTests(unittest.TestCase):
-    def _precheck(self, vlan_id=177, *, status="pass", now=NOW):
-        """一份预检三列。§5.5：isolate_vlan 之前必须齐（pass / 未过期 / VLAN 一致）。"""
-        return {"status": status, "time": now, "vlan_id": vlan_id}
+class DisabledActionTests(unittest.TestCase):
+    """★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2，退场计划第 5 步）。
 
-    def test_confirmed_firmware_uses_port_default_vlan(self):
-        """§九 已订正：华为 VRP 是 `port default vlan`，**不是思科的 `port access vlan`**。"""
-        ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_ISOLATE], feedback="",
-                         vlan=VLAN_177_CLEAN)
-        rec = Recorder()
-        res = execute(decision("isolate_vlan"), channel=ch, operator="api:probe",
-                      now=NOW, persist=rec, firmware=FW_26, isolate_vlan_id=177,
-                      precheck=self._precheck(177), dry_run=False)
-        self.assertEqual(res.result, RESULT_SUCCESS)
-        self.assertEqual(res.action_taken, "isolate_vlan")
-        self.assertFalse(res.degraded)
-        self.assertEqual(ch.sent, ["port default vlan 177"])
-        self.assertNotIn("port access vlan", " ".join(ch.sent))
-        self.assertEqual(res.original_vlan, 321)
-        self.assertEqual(rec.payloads[1]["original_vlan"], 321)
-        self.assertEqual(rec.payloads[1]["action_taken"], "isolate_vlan")
+    退场前：固件未确认 → 降级 `shutdown` 并留痕；预检不过 → 降级 `shutdown`。
+    **现在：停用的动作一条命令都不发。** 降级等于「温和的动作被悄悄换成断链路的动作」，
+    而它是**停用**不是「不可用」——停用的动作连 `shutdown` 都不该顶替。
+    """
 
-    def test_unconfirmed_firmware_degrades_to_shutdown_and_says_so(self):
-        """固件没实测过 `port default vlan`，所以不入隔离清单 → 降级且显式留痕。
-
-        **用注入口造这组组合**：2026-10-21 白名单扩充后，「在 `shutdown` 实测清单里
-        但不在 `isolate_vlan` 清单里」的固件串已经不存在了（两份清单有交集），
-        而这条判据要验的正是「固件未确认时**降级成 shutdown 并留痕**」这条路径。
-        固件本身取 `FW_26`（`shutdown` 确实实测过，命令可发送）。
-        """
-        ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_SHUTDOWN], feedback=ECHO_FIRST,
-                         vlan=VLAN_177_CLEAN)
-        rec = Recorder()
-        res = execute(decision("isolate_vlan"), channel=ch, operator="api:probe",
-                      now=NOW, persist=rec, firmware=FW_26, isolate_vlan_id=177,
-                      confirmed_firmwares=set(), dry_run=False)
-        self.assertTrue(res.degraded)
-        self.assertEqual(res.requested_action, "isolate_vlan")
-        self.assertEqual(res.action_taken, "shutdown", "降级必须是显式的，不能静默替换")
-        self.assertEqual(res.result, RESULT_DEGRADED)
-        self.assertEqual(ch.sent, ["shutdown"])
-        self.assertEqual(rec.payloads[1]["action_taken"], "shutdown")
-        self.assertIn("firmware_not_confirmed", res.detail)
-
-    def test_isolate_vlan_with_gateway_degrades(self):
-        ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_SHUTDOWN], feedback=ECHO_FIRST,
-                         ip_brief=IP_BRIEF_REAL)
-        res = execute(decision("isolate_vlan"), channel=ch, operator="api:probe",
-                      now=NOW, persist=Recorder(), firmware=FW_26, isolate_vlan_id=241,
-                      precheck=self._precheck(241), dry_run=False)
-        self.assertTrue(res.degraded)
-        self.assertIn("has_gateway", res.reason)
-        self.assertEqual(ch.sent, ["shutdown"])
-
-    def test_isolate_vlan_carried_by_trunk_degrades(self):
-        ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_SHUTDOWN], feedback=ECHO_FIRST,
-                         vlan=VLAN_177_REAL)
-        res = execute(decision("isolate_vlan"), channel=ch, operator="api:probe",
-                      now=NOW, persist=Recorder(), firmware=FW_26, isolate_vlan_id=177,
-                      precheck=self._precheck(177), dry_run=False)
-        self.assertTrue(res.degraded)
-        self.assertIn("is_trunk_carried", res.reason)
-        self.assertEqual(ch.sent, ["shutdown"])
-
-    def test_isolate_that_also_drops_the_link_is_not_a_success(self):
-        """改 PVID 却把链路弄 down -> 这个动作退化成 shutdown，**不能记成功**。"""
-        ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_ISOLATE], feedback="",
-                         oper_line=BRIEF_STAR_DOWN, vlan=VLAN_177_CLEAN)
-        rec = Recorder()
-        res = execute(decision("isolate_vlan"), channel=ch, operator="api:probe",
-                      now=NOW, persist=rec, firmware=FW_26, isolate_vlan_id=177,
-                      precheck=self._precheck(177), dry_run=False)
-        self.assertEqual(res.result, RESULT_FAILED)
-        self.assertEqual(res.reason, "isolate_link_down")
-        self.assertEqual(rec.kinds, ["snapshot"], "失败不插 block_records")
-
-    def test_isolate_without_configured_vlan_degrades(self):
+    def test_isolate_sends_nothing_at_all(self):
         ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_SHUTDOWN], feedback=ECHO_FIRST)
+        rec = Recorder()
         res = execute(decision("isolate_vlan"), channel=ch, operator="api:probe",
-                      now=NOW, persist=Recorder(), firmware=FW_26, isolate_vlan_id=None,
-                      precheck=self._precheck(None), dry_run=False)
-        self.assertTrue(res.degraded)
-        self.assertEqual(res.reason, "isolate_vlan_not_configured")
+                      now=NOW, persist=rec, firmware=FW_26, dry_run=False)
+        self.assertEqual(res.result, RESULT_FAILED)
+        self.assertEqual(res.reason, "action_disabled")
+        self.assertEqual(ch.sent, [])
+        self.assertEqual(rec.kinds, [], "拒绝下发就不该留下快照")
+        self.assertFalse(res.wrote_block_record)
 
+    def test_any_other_action_is_refused_the_same_way(self):
+        for action in ("isolate_vlan", "reboot", "erase"):
+            with self.subTest(action=action):
+                ch = FakeChannel(configs=[CFG_BEFORE], feedback=ECHO_FIRST)
+                res = execute(decision(action), channel=ch, operator="api:probe",
+                              now=NOW, persist=Recorder(), firmware=FW_26, dry_run=False)
+                self.assertEqual(res.result, RESULT_FAILED)
+                self.assertEqual(res.reason, "action_disabled")
+                self.assertEqual(ch.sent, [])
 
-class PrecheckGateTests(unittest.TestCase):
-    """§5.5「执行规则」：预检三列不过，isolate_vlan 一律降级 shutdown。"""
-
-    def _run(self, precheck, *, vlan_id=177):
-        ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_SHUTDOWN], feedback=ECHO_FIRST,
-                         vlan=VLAN_177_CLEAN)
-        return execute(decision("isolate_vlan"), channel=ch, operator="api:probe",
-                       now=NOW, persist=Recorder(), firmware=FW_26,
-                       isolate_vlan_id=vlan_id, precheck=precheck, dry_run=False), ch
-
-    def test_missing_precheck_degrades(self):
-        res, ch = self._run(None)
-        self.assertTrue(res.degraded)
-        self.assertEqual(res.reason, "precheck_missing")
-        self.assertEqual(res.action_taken, "shutdown")
-        self.assertEqual(ch.sent, ["shutdown"])
-
-    def test_failed_precheck_degrades(self):
-        res, _ = self._run({"status": "fail", "time": NOW, "vlan_id": 177})
-        self.assertTrue(res.degraded)
-        self.assertEqual(res.reason, "precheck_not_pass:fail")
-
-    def test_unknown_precheck_degrades(self):
-        """`unknown` 同样不许当通过——§5.5：拿不到就是拿不到。"""
-        res, _ = self._run({"status": "unknown", "time": NOW, "vlan_id": 177})
-        self.assertTrue(res.degraded)
-        self.assertEqual(res.reason, "precheck_not_pass:unknown")
-
-    def test_expired_precheck_degrades(self):
-        """超过 `PRECHECK_TTL` 的 `pass` 不算数：§5.5「执行端认时间，不认过期的 pass」。"""
-        res, _ = self._run({"status": "pass", "time": NOW - timedelta(hours=2),
-                            "vlan_id": 177})
-        self.assertTrue(res.degraded)
-        self.assertEqual(res.reason, "precheck_expired")
-
-    def test_vlan_mismatch_degrades(self):
-        """预检 177、策略 241 是两回事，不许互相顶替。"""
-        res, _ = self._run({"status": "pass", "time": NOW, "vlan_id": 241}, vlan_id=177)
-        self.assertTrue(res.degraded)
-        self.assertEqual(res.reason, "precheck_vlan_mismatch:241")
-
-    def test_precheck_without_time_degrades(self):
-        res, _ = self._run({"status": "pass", "time": None, "vlan_id": 177})
-        self.assertTrue(res.degraded)
-        self.assertEqual(res.reason, "precheck_no_time")
+    def test_untested_firmware_is_not_sendable(self):
+        """固件没实测过就**不能发**：命令形态对不对没有依据。"""
+        ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_SHUTDOWN], feedback=ECHO_FIRST)
+        res = execute(decision(), channel=ch, operator="api:probe", now=NOW,
+                      persist=Recorder(), firmware=FW_UNTESTED, dry_run=False)
+        self.assertEqual(res.result, RESULT_FAILED)
+        self.assertEqual(res.reason, "firmware_not_tested")
+        self.assertEqual(ch.sent, [])
 
 
 class GuardTests(unittest.TestCase):
@@ -472,15 +356,94 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(ch.sent, [])
 
 
+class DeviceSideGuardTests(unittest.TestCase):
+    """2026-10-21：**设备侧复核**（计划 `2026-10-21-shutdown-first` 第 3 步）。
+
+    判定层读的是库里的 `link_type`（配置备份刷新，可能过期），执行层读的是
+    **当前设备原文**——两者不一致时以设备为准。执行器是最后一层，它不判就没有闸门。
+    """
+
+    CFG_TRUNK = """#
+interface GigabitEthernet0/0/9
+ description ----------------------> uplink
+ port link-type trunk
+ port trunk allow-pass vlan 177 241
+#
+return"""
+
+    CFG_VOICE = """#
+interface GigabitEthernet0/0/9
+ description ----------------------> pc+phone
+ port link-type access
+ port default vlan 321
+ voice-vlan 100 enable
+#
+return"""
+
+    # **没写 `port link-type`** —— VRP 上这就是默认 access
+    CFG_DEFAULT_ACCESS = """#
+interface GigabitEthernet0/0/9
+ description ----------------------> xumai-SXF-box
+ port default vlan 321
+#
+return"""
+
+    CFG_DEFAULT_ACCESS_AFTER = """#
+interface GigabitEthernet0/0/9
+ description ----------------------> xumai-SXF-box
+ shutdown
+ port default vlan 321
+#
+return"""
+
+    def test_trunk_port_is_refused_and_nothing_is_sent(self):
+        ch = FakeChannel(configs=[self.CFG_TRUNK], feedback=ECHO_FIRST)
+        rec = Recorder()
+        res = execute(decision(), channel=ch, operator="api:probe", now=NOW,
+                      persist=rec, firmware=FW_26, dry_run=False)
+        self.assertEqual(res.result, RESULT_FAILED)
+        self.assertEqual(res.reason, "port_not_access:trunk")
+        self.assertEqual(ch.sent, [])
+        # **连快照都不写**：拒绝了就不该留下「已经准备阻断」的痕迹
+        self.assertEqual(rec.kinds, [])
+
+    def test_voice_vlan_port_is_refused(self):
+        """PC + 话机共口：`shutdown` 会把话机一起踢下线。"""
+        ch = FakeChannel(configs=[self.CFG_VOICE], feedback=ECHO_FIRST)
+        rec = Recorder()
+        res = execute(decision(), channel=ch, operator="api:probe", now=NOW,
+                      persist=rec, firmware=FW_26, dry_run=False)
+        self.assertEqual(res.result, RESULT_FAILED)
+        self.assertEqual(res.reason, "voice_vlan_present")
+        self.assertEqual(ch.sent, [])
+        self.assertEqual(rec.kinds, [])
+
+    def test_undo_voice_vlan_line_does_not_trip_the_guard(self):
+        """`undo voice-vlan` 是撤销行，**不表示端口有话机 VLAN**。"""
+        cfg = self.CFG_VOICE.replace(" voice-vlan 100 enable", " undo voice-vlan 100")
+        ch = FakeChannel(configs=[cfg], feedback=ECHO_FIRST)
+        res = execute(decision(), channel=ch, operator="api:probe", now=NOW,
+                      persist=Recorder(), firmware=FW_26, dry_run=False)
+        self.assertNotEqual(res.reason, "voice_vlan_present")
+
+    def test_default_access_port_without_link_type_line_still_works(self):
+        """没写 `port link-type` 就是 access——**不能把它当成 trunk 拒掉**。"""
+        ch = FakeChannel(configs=[self.CFG_DEFAULT_ACCESS, self.CFG_DEFAULT_ACCESS_AFTER],
+                         feedback=ECHO_FIRST)
+        rec = Recorder()
+        res = execute(decision(), channel=ch, operator="api:probe", now=NOW,
+                      persist=rec, firmware=FW_26, dry_run=False)
+        self.assertEqual(res.result, RESULT_SUCCESS)
+        self.assertEqual(ch.sent, ["shutdown"])
+
+
 class PureHelperTests(unittest.TestCase):
-    def test_shutdown_and_isolate_applied_predicates(self):
+    def test_shutdown_applied_predicate(self):
         before = parse_port_config(CFG_BEFORE)
         self.assertTrue(shutdown_applied(before, parse_port_config(CFG_AFTER_SHUTDOWN)))
         self.assertFalse(shutdown_applied(before, before))
         self.assertFalse(shutdown_applied(
             parse_port_config(CFG_AFTER_SHUTDOWN), parse_port_config(CFG_AFTER_SHUTDOWN)))
-        self.assertTrue(isolate_applied(before, parse_port_config(CFG_AFTER_ISOLATE), 177))
-        self.assertFalse(isolate_applied(before, before, 177))
 
 
 class OperLineTests(unittest.TestCase):

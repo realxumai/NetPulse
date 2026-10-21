@@ -102,7 +102,8 @@ async def get_instance(credentials, userdata, oid: str, *, port: int = 161,
 
     **`absent` 与 `timeout` 必须分开**：前者是设备明确说「没有这个实例」，
     后者是「没问到」。把没问到当成没有，会把一台暂时不响的设备判成
-    「VLAN 不存在」，而结论会被写进 `precheck_status` 一小时后还有人看。
+    「VLAN 不存在」——**这类结论一旦写进库就会留很久还有人看**
+    （隔离 VLAN 预检退役前写的是 `precheck_status`，那一列已停用）。
 
     值**不做 `str()`**：`PortList` 是 OCTET STRING 位图，`str()` 会把它
     变成一串控制字符（现场 raw 里那些 ``\\x00`` 就是这么来的），位序再也复原不了。
