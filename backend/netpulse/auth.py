@@ -45,6 +45,39 @@ def token_hash(raw: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+# 外部 Token 能申请的 scope。**清单外一律 400，不静默丢弃**——
+# 丢掉一个写权限名字，调用方会以为申请到了，实际每次 403。
+ALLOWED_SCOPES = frozenset({
+    "whitelist:write",     # 开通 / 停用白名单（§8.5）
+    "device:read",         # 按 MAC 查台账（§8.3）
+    "block:write",         # 解除阻断（§8.6；接口尚未实现）
+    "ops:trunk-vlan",      # §二十一 的上联 trunk 追加
+    "policy:write",        # 高风险写（§8.1）
+    "credential:write",    # 高风险写，范围见 §7.6.8
+})
+
+
+def parse_scopes(raw) -> list[str]:
+    """接受 list 或逗号串，返回去重排序后的列表。未知值抛 `400 scopes`。"""
+    if raw is None:
+        return []
+    if isinstance(raw, str):
+        items = [part.strip() for part in raw.split(",") if part.strip()]
+    elif isinstance(raw, (list, tuple)):
+        items = [str(part).strip() for part in raw if str(part).strip()]
+    else:
+        raise ApiError(400, "scopes")
+    unknown = {item for item in items if item not in ALLOWED_SCOPES}
+    if unknown:
+        raise ApiError(400, "scopes")
+    return sorted(set(items))
+
+
+def require_scope(scopes, scope: str) -> None:
+    if scope not in scopes:
+        raise ApiError(403, "scope")
+
+
 def issue_session(username: str, master: bytes, now: datetime, ttl_sec: int = 3600) -> str:
     exp = epoch(now) + ttl_sec
     user_b64 = base64.urlsafe_b64encode(username.encode("utf-8")).decode("ascii").rstrip("=")
@@ -116,6 +149,10 @@ def user_from_session(session: Session, token: str, master: bytes, now: datetime
 
 
 def principal_from_token(session: Session, raw_token: str, keys, now: datetime):
+    """返回 `(client, hmac_secret, scopes)`。
+
+    **scopes 与 Token 一起从库里取**，不接受请求体自报（§8.1「身份不可自报」）。
+    """
     row = session.scalars(select(ApiToken).where(ApiToken.token_hash == token_hash(raw_token))).one_or_none()
     if row is None or not row.is_active:
         raise ApiError(401, "token")
@@ -125,7 +162,8 @@ def principal_from_token(session: Session, raw_token: str, keys, now: datetime):
     if client is None:
         raise ApiError(401, "token")
     secret = decrypt(keys, row.hmac_secret_encrypted).encode("utf-8")
-    return client, secret
+    scopes = frozenset(part.strip() for part in (row.scopes or "").split(",") if part.strip())
+    return client, secret, scopes
 
 
 def bearer(headers: dict) -> str:

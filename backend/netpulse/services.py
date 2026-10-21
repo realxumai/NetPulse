@@ -1,8 +1,9 @@
 """一期业务。不写阻断，不改 trunk，不把采集失败记进 miss_rounds。"""
 
 import json
+import secrets
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
@@ -36,19 +37,39 @@ from netpulse.snmp_source import CollectionNotReady, probe
 from netpulse.mac_probe import probe_fast
 from netpulse.mac import normalize_mac
 from netpulse.models import (
+    ApiClient,
     ApiIdempotency,
+    ApiToken,
     AuditLog,
+    ConfigBackup,
     CredentialProfile,
     DetectionEvent,
     DeviceLedger,
+    LldpNeighbor,
     Switch,
     SwitchDeleted,
     SwitchPort,
     Whitelist,
 )
-from netpulse.wizard import w_init
+from netpulse.cli_feedback import parse_port_config
+from netpulse.collect_columns import port_comment
+from netpulse.running_config import (
+    ConfigReadError,
+    block_for,
+    checksum_of,
+    fetch_running_config,
+    interface_blocks,
+    is_access_user_port,
+    is_management_port,
+    orient_from_roots,
+    reverse_observations,
+    suggest_role,
+)
+from netpulse.wizard import capacity_advice, w_init
 
-PORT_ROLES = frozenset({"user", "uplink", "trusted", "phone", "ap", "unknown"})
+PORT_ROLES = frozenset({
+    "user", "uplink", "downlink", "trusted", "phone", "ap", "unknown", "management",
+})
 WHITELIST_STATUS = frozenset({"active", "disabled"})
 
 # 批量登记时同时探测几台。
@@ -1414,6 +1435,447 @@ def set_port_role(
     return {"switch_id": switch_id, "port_ifindex": port_ifindex, "port_name": port_name, "role": role}
 
 
+_ORIENT_ROLES = frozenset({"unknown", "uplink", "downlink"})
+
+
+def mark_clear_link_roles(
+    session: Session,
+    *,
+    operator: str,
+    now: datetime,
+    ip_source: str | None = None,
+) -> dict:
+    """从已标记的顶层交换机沿 LLDP 标上联和下联。没有顶层就拒绝，不猜。"""
+    roots = {
+        int(row)
+        for row in session.scalars(
+            select(Switch.id).where(
+                Switch.is_active == True,  # noqa: E712
+                Switch.vendor == "huawei",
+                Switch.is_top == True,  # noqa: E712
+            )
+        )
+    }
+    if not roots:
+        raise ApiError(409, "no_top")
+    neighbors = session.scalars(
+        select(LldpNeighbor).where(
+            LldpNeighbor.matched_switch_id != None,  # noqa: E711
+            LldpNeighbor.local_port_ifindex != None,  # noqa: E711
+        )
+    ).all()
+    ports = {
+        (row.switch_id, row.port_ifindex): row
+        for row in session.scalars(select(SwitchPort)).all()
+    }
+    grouped: dict[tuple[int, int], set[int]] = {}
+    for neighbor in neighbors:
+        port = ports.get((neighbor.switch_id, neighbor.local_port_ifindex))
+        if port is None or port.link_type not in ("trunk", "hybrid"):
+            continue
+        if is_management_port(port.port_name):
+            continue
+        grouped.setdefault(
+            (neighbor.switch_id, int(neighbor.local_port_ifindex)), set(),
+        ).add(int(neighbor.matched_switch_id))
+    observations = [
+        (switch_id, ifindex, next(iter(peer_ids)))
+        for (switch_id, ifindex), peer_ids in grouped.items()
+        if len(peer_ids) == 1
+    ]
+    known = {(switch_id, ifindex) for switch_id, ifindex, _peer in observations}
+    ports_by_switch: dict[int, list[tuple[int, str]]] = {}
+    for (switch_id, ifindex), port in ports.items():
+        if port.link_type not in ("trunk", "hybrid") or is_management_port(port.port_name):
+            continue
+        ports_by_switch.setdefault(switch_id, []).append((ifindex, port.port_name))
+    reverse_links = []
+    for neighbor in neighbors:
+        if neighbor.matched_switch_id is None or not neighbor.remote_port_id:
+            continue
+        reverse_links.append((
+            int(neighbor.switch_id),
+            int(neighbor.matched_switch_id),
+            neighbor.remote_port_id,
+        ))
+    pending: dict[tuple[int, int], set[int]] = {}
+    for switch_id, ifindex, peer_id in reverse_observations(reverse_links, ports_by_switch):
+        if (switch_id, ifindex) in known:
+            continue
+        pending.setdefault((switch_id, ifindex), set()).add(peer_id)
+    for (switch_id, ifindex), peer_ids in pending.items():
+        if len(peer_ids) != 1:
+            continue
+        observations.append((switch_id, ifindex, next(iter(peer_ids))))
+    oriented = orient_from_roots(observations, roots)
+    uplink = downlink = unchanged = kept = 0
+    for (switch_id, ifindex), role in oriented.items():
+        port = ports[(switch_id, ifindex)]
+        if port.role not in _ORIENT_ROLES:
+            kept += 1
+            continue
+        if port.role == role:
+            unchanged += 1
+            continue
+        port.role = role
+        _audit(
+            session, operator, "port.role", "switch_port", f"{switch_id}:{ifindex}",
+            {"role": role, "port_ifindex": ifindex, "source": "lldp"},
+            now, ip_source,
+        )
+        if role == "uplink":
+            uplink += 1
+        else:
+            downlink += 1
+    return {
+        "uplink": uplink,
+        "downlink": downlink,
+        "unchanged": unchanged,
+        "ambiguous": len(observations) - len(oriented),
+        "kept_role": kept,
+    }
+
+
+def _target_switch_ids(switch_id, switch_ids) -> list[int] | None:
+    """把「点名的交换机」收敛成一个去重后的 id 列表；没点名时返回 `None`。
+
+    `switch_ids` 只接受列表。传字符串会被逐字符迭代，最后得到一堆单字符 id、
+    查不到任何交换机却**不报错**——静默把「限定一台」变成「一台都没有」。
+    """
+    if switch_ids is not None and not isinstance(switch_ids, (list, tuple)):
+        raise ApiError(400, "switches")
+    raw: list = []
+    if switch_id is not None:
+        raw.append(switch_id)
+    if switch_ids:
+        raw.extend(switch_ids)
+    if not raw:
+        return None
+    if len(raw) > 200:
+        raise ApiError(400, "switches")
+    out: list[int] = []
+    for item in raw:
+        try:
+            value = int(item)
+        except (TypeError, ValueError) as exc:
+            raise ApiError(400, "switch") from exc
+        if value not in out:
+            out.append(value)
+    return out
+
+
+def mark_access_ports_user(
+    session: Session,
+    *,
+    operator: str,
+    now: datetime,
+    ip_source: str | None = None,
+    switch_id: int | None = None,
+    switch_ids: list | None = None,
+) -> dict:
+    """在册华为的物理口：access 或没写 link type 的标成 user。管理口与整台豁免的不动。
+
+    `switch_id` / `switch_ids` 给了就**只动点名的交换机**——逐台开启准入要用它
+    （V7 §5.2.1 第 1 条的「角色要人工确认过的」），不传则保持原来的全网行为。
+    点名的交换机必须存在、`is_active` 且 `vendor='huawei'`，否则**整单拒绝**：
+    静默跳过会让操作者以为「这台已经标过了」。
+    """
+    wanted = _target_switch_ids(switch_id, switch_ids)
+    if wanted is not None:
+        for value in wanted:
+            switch = session.get(Switch, value)
+            if switch is None or not switch.is_active or switch.vendor != "huawei":
+                raise ApiError(404, "switch")
+    stmt = (
+        select(SwitchPort, Switch)
+        .join(Switch, Switch.id == SwitchPort.switch_id)
+        .where(Switch.is_active == True, Switch.vendor == "huawei")  # noqa: E712
+    )
+    if wanted is not None:
+        stmt = stmt.where(Switch.id.in_(wanted))
+    rows = session.execute(stmt).all()
+    updated = skipped_management = skipped_exempt = 0
+    for port, switch in rows:
+        if getattr(switch, "admission_exempt", False):
+            if is_access_user_port(port.port_name, port.link_type):
+                skipped_exempt += 1
+            continue
+        if is_management_port(port.port_name) and port.link_type in (None, "access"):
+            skipped_management += 1
+        if not is_access_user_port(port.port_name, port.link_type):
+            continue
+        if port.role == "user":
+            continue
+        port.role = "user"
+        updated += 1
+    _audit(
+        session, operator, "port.role", "switch_port",
+        "access-user" if wanted is None else f"access-user:{','.join(str(x) for x in wanted)}",
+        {
+            "role": "user",
+            "updated": updated,
+            "source": "access-or-unspecified",
+            "switch_ids": wanted if wanted is not None else "all",
+        },
+        now, ip_source,
+    )
+    return {
+        "updated": updated,
+        "skipped_management": skipped_management,
+        "skipped_admission_exempt": skipped_exempt,
+        "switch_ids": wanted,
+    }
+
+
+def set_port_roles(
+    session: Session,
+    *,
+    operator: str,
+    switch_id: int,
+    items: list[dict],
+    now: datetime,
+    ip_source: str | None = None,
+) -> dict:
+    """按 ifIndex 改角色。不改端口名，也不新建端口。"""
+    if not items or len(items) > 128:
+        raise ApiError(400, "ports")
+    switch = session.get(Switch, switch_id)
+    if switch is None or not switch.is_active or switch.vendor != "huawei":
+        raise ApiError(404, "switch")
+    updated = []
+    for item in items:
+        role = item.get("role") or ""
+        if role not in PORT_ROLES:
+            raise ApiError(400, "role")
+        try:
+            ifindex = int(item.get("port_ifindex"))
+        except (TypeError, ValueError) as exc:
+            raise ApiError(400, "port") from exc
+        port = session.scalars(
+            select(SwitchPort).where(
+                SwitchPort.switch_id == switch_id,
+                SwitchPort.port_ifindex == ifindex,
+            )
+        ).one_or_none()
+        if port is None:
+            raise ApiError(404, "port")
+        if port.role == role:
+            continue
+        port.role = role
+        _audit(
+            session, operator, "port.role", "switch_port", f"{switch_id}:{ifindex}",
+            {"role": role, "port_ifindex": ifindex}, now, ip_source,
+        )
+        updated.append({"port_ifindex": ifindex, "role": role})
+    return {"switch_id": switch_id, "updated": len(updated), "ports": updated}
+
+
+def apply_link_fields(session: Session, switch_id: int, text: str) -> dict:
+    """用一份完整配置改已有端口的链路列。对不上的端口保持原样。"""
+    from netpulse.running_config import config_problem
+    problem = config_problem(text)
+    if problem:
+        raise ConfigReadError(problem)
+    blocks = interface_blocks(text)
+    ports = session.scalars(
+        select(SwitchPort).where(SwitchPort.switch_id == switch_id)
+    ).all()
+    updated = 0
+    unmatched = []
+    counts = {"trunk": 0, "access": 0, "hybrid": 0, "unspecified": 0}
+    for port in ports:
+        body = block_for(port.port_name, blocks)
+        if body is None:
+            unmatched.append(port.port_name)
+            continue
+        parsed = parse_port_config(body)
+        port.link_type = parsed.link_type
+        port.access_vlan = parsed.access_vlan
+        port.native_vlan = parsed.native_vlan
+        port.allowed_vlans = parsed.allowed_vlans
+        key = parsed.link_type or "unspecified"
+        counts[key] = counts.get(key, 0) + 1
+        updated += 1
+    return {
+        "ports_updated": updated,
+        "ports_unmatched": len(unmatched),
+        "link_counts": counts,
+    }
+
+
+def store_config_backup(session: Session, switch_id: int, text: str, now: datetime) -> dict:
+    """checksum 与上一份相同就不再插一行。Oxidized 也是配置变了才留新版本。"""
+    digest = checksum_of(text)
+    latest = session.scalars(
+        select(ConfigBackup)
+        .where(ConfigBackup.switch_id == switch_id)
+        .order_by(ConfigBackup.id.desc())
+    ).first()
+    if latest is not None and latest.checksum == digest:
+        return {
+            "stored": False,
+            "id": int(latest.id),
+            "checksum": digest,
+            "size_bytes": latest.size_bytes,
+        }
+    row = ConfigBackup(
+        switch_id=switch_id,
+        content=text,
+        size_bytes=len(text.encode("utf-8")),
+        checksum=digest,
+        created_at=now,
+    )
+    session.add(row)
+    session.flush()
+    return {
+        "stored": True,
+        "id": int(row.id),
+        "checksum": digest,
+        "size_bytes": row.size_bytes,
+    }
+
+
+def backup_switch_config(
+    session: Session,
+    *,
+    operator: str,
+    switch_id: int,
+    keys,
+    now: datetime,
+    ip_source: str | None = None,
+) -> dict:
+    """读一台的当前配置，存备份，并修正该台已有端口的链路字段。不改 role。"""
+    switch = session.get(Switch, switch_id)
+    if switch is None or not switch.is_active or switch.vendor != "huawei":
+        raise ApiError(404, "switch")
+    credentials = _probe_credentials(keys, switch)
+    try:
+        text = fetch_running_config(credentials, switch.name)
+    except ConfigReadError as exc:
+        raise ApiError(409, exc.reason, exc.data) from exc
+    saved = store_config_backup(session, switch_id, text, now)
+    applied = apply_link_fields(session, switch_id, text)
+    switch.last_backup_time = now
+    _audit(
+        session, operator, "config.backup", "switch", switch_id,
+        {
+            "checksum": saved["checksum"],
+            "stored": saved["stored"],
+            "ports_updated": applied["ports_updated"],
+            "ports_unmatched": applied["ports_unmatched"],
+        },
+        now, ip_source,
+    )
+    return {
+        "switch_id": switch_id,
+        "name": switch.name,
+        "stored": saved["stored"],
+        "backup_id": saved["id"],
+        "checksum": saved["checksum"],
+        "size_bytes": saved["size_bytes"],
+        **applied,
+    }
+
+
+def list_config_backups(session: Session, switch_id: int | None = None, limit: int = 50) -> list[dict]:
+    query = select(ConfigBackup).order_by(ConfigBackup.id.desc()).limit(limit)
+    if switch_id is not None:
+        query = (
+            select(ConfigBackup)
+            .where(ConfigBackup.switch_id == switch_id)
+            .order_by(ConfigBackup.id.desc())
+            .limit(limit)
+        )
+    rows = session.scalars(query).all()
+    return [_backup_public(row) for row in rows]
+
+
+def get_config_backup(session: Session, backup_id: int) -> dict:
+    row = session.get(ConfigBackup, backup_id)
+    if row is None:
+        raise ApiError(404, "backup")
+    data = _backup_public(row)
+    data["content"] = row.content
+    return data
+
+
+def _backup_public(row: ConfigBackup) -> dict:
+    created = row.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if row.created_at else None
+    return {
+        "id": int(row.id),
+        "switch_id": int(row.switch_id),
+        "size_bytes": row.size_bytes,
+        "checksum": row.checksum,
+        "created_at": created,
+    }
+
+
+def set_topology_tops(
+    session: Session,
+    *,
+    operator: str,
+    switch_ids: list,
+    is_top: bool,
+    now: datetime,
+    ip_source: str | None = None,
+) -> dict:
+    """标记或取消顶层交换机。允许多台。不从 LLDP 推断。"""
+    if not switch_ids or len(switch_ids) > 200:
+        raise ApiError(400, "switches")
+    flag = bool(is_top)
+    updated = []
+    for raw in switch_ids:
+        try:
+            switch_id = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise ApiError(400, "switch") from exc
+        switch = session.get(Switch, switch_id)
+        if switch is None or not switch.is_active or switch.vendor != "huawei":
+            raise ApiError(404, "switch")
+        if bool(switch.is_top) == flag:
+            continue
+        switch.is_top = flag
+        _audit(
+            session, operator, "switch.top", "switch", switch_id,
+            {"is_top": flag}, now, ip_source,
+        )
+        updated.append(switch_id)
+    return {"is_top": flag, "updated": updated}
+
+
+def set_admission_exempt(
+    session: Session,
+    *,
+    operator: str,
+    switch_ids: list,
+    admission_exempt: bool,
+    now: datetime,
+    ip_source: str | None = None,
+) -> dict:
+    """标记或取消整台不做准入。不从名称推断。采集和 LLDP 仍包括这些交换机。"""
+    if not switch_ids or len(switch_ids) > 200:
+        raise ApiError(400, "switches")
+    flag = bool(admission_exempt)
+    updated = []
+    for raw in switch_ids:
+        try:
+            switch_id = int(raw)
+        except (TypeError, ValueError) as exc:
+            raise ApiError(400, "switch") from exc
+        switch = session.get(Switch, switch_id)
+        if switch is None or not switch.is_active or switch.vendor != "huawei":
+            raise ApiError(404, "switch")
+        if bool(switch.admission_exempt) == flag:
+            continue
+        switch.admission_exempt = flag
+        _audit(
+            session, operator, "switch.admission_exempt", "switch", switch_id,
+            {"admission_exempt": flag}, now, ip_source,
+        )
+        updated.append(switch_id)
+    return {"admission_exempt": flag, "updated": updated}
+
+
 def deactivate_switch(session: Session, *, operator: str, switch_id: int, reason: str, now: datetime, ip_source: str | None = None) -> dict:
     switch = session.get(Switch, switch_id)
     if switch is None or not switch.is_active:
@@ -1437,6 +1899,106 @@ def _whitelist_payload(row: Whitelist) -> dict:
             "created_at": created,
         },
     }
+
+
+API_TOKEN_DAYS = 30
+API_TOKEN_MAX_DAYS = 365
+
+
+def create_api_client(session: Session, *, operator: str, body: dict, now: datetime,
+                      ip_source: str | None = None) -> dict:
+    """登记一个外部调用方。见 V7 §8.1 / §8.2。
+
+    `client_name` 唯一：幂等的归属是 `client_id`，两个系统共用一个名字会让
+    「这是谁写的」永远分不清（§8.2 第 2 条）。重名返回 `409`。
+    """
+    name = (body.get("client_name") or "").strip()
+    if not name or len(name) > 64:
+        raise ApiError(400, "client_name")
+    row = ApiClient(client_name=name, created_at=now)
+    session.add(row)
+    try:
+        session.flush()
+    except IntegrityError as exc:
+        session.rollback()
+        raise ApiError(409, "client_name") from exc
+    _audit(session, operator, "api_client.create", "api_client", row.id,
+           {"client_name": name}, now, ip_source)
+    return {"id": row.id, "client_name": name, "created_at": row.created_at}
+
+
+def issue_api_token(session: Session, client_id: int, *, operator: str, body: dict,
+                    now: datetime, keys, ip_source: str | None = None) -> dict:
+    """签发一个外部 Token。**明文只在这里出现一次。**
+
+    - `token` 入库只存 SHA-256；`hmac_secret` 用 `credential_profiles` 同一套
+      Fernet 密钥加密（`APP_MASTER_KEY`），列表接口永不回显。
+    - **空 scope 直接 `400`**：发一个什么都干不了的 Token，只会被当成「权限没生效」
+      来排查，比不发更糟。清单外的值同样 `400`，不静默丢弃。
+    - 过期时间默认 `API_TOKEN_DAYS`（30 天），范围 1–365 天。**不设为永不过期**——
+      外部系统没有人会回来续期，永不过期等于把泄露变成永久。
+    """
+    from netpulse.auth import parse_scopes, token_hash
+
+    client = session.get(ApiClient, client_id)
+    if client is None:
+        raise ApiError(404, "client")
+    scopes = parse_scopes(body.get("scopes"))
+    if not scopes:
+        raise ApiError(400, "scopes")
+    try:
+        days = int(body.get("expires_days", API_TOKEN_DAYS))
+    except (TypeError, ValueError) as exc:
+        raise ApiError(400, "expires_days") from exc
+    if days < 1 or days > API_TOKEN_MAX_DAYS:
+        raise ApiError(400, "expires_days")
+    raw = "npt_" + secrets.token_urlsafe(32)
+    secret = secrets.token_hex(32)
+    expires_at = now + timedelta(days=days)
+    row = ApiToken(
+        token_hash=token_hash(raw),
+        client_id=client_id,
+        scopes=",".join(scopes),
+        hmac_secret_encrypted=encrypt(keys, secret),
+        expires_at=expires_at,
+        is_active=True,
+        created_at=now,
+    )
+    session.add(row)
+    session.flush()
+    # 审计里**只记作用域与到期**，不记 token / secret。审计表不是密钥仓库。
+    _audit(session, operator, "api_token.issue", "api_token", row.id,
+           {"client_id": client_id, "scopes": scopes,
+            "expires_at": expires_at.isoformat()}, now, ip_source)
+    return {
+        "id": row.id,
+        "client_id": client_id,
+        "client_name": client.client_name,
+        "token": raw,
+        "hmac_secret": secret,
+        "scopes": scopes,
+        "expires_at": expires_at,
+        "notice": "token 与 hmac_secret 只在本次响应里出现，请立刻保存",
+    }
+
+
+def list_api_clients(session: Session) -> list[dict]:
+    """调用方列表。**永不返回 token 或 secret**，只给数量。"""
+    clients = session.scalars(select(ApiClient).order_by(ApiClient.id)).all()
+    if not clients:
+        return []
+    counts = dict(session.execute(
+        select(ApiToken.client_id, func.count()).group_by(ApiToken.client_id)
+    ).all())
+    return [
+        {
+            "id": row.id,
+            "client_name": row.client_name,
+            "created_at": row.created_at,
+            "token_count": int(counts.get(row.id, 0) or 0),
+        }
+        for row in clients
+    ]
 
 
 def _mac(value: str) -> str:
@@ -1534,7 +2096,16 @@ def device_view(session: Session, mac: str) -> dict:
 
 
 def preview_replicas(n: int, period_sec: int) -> dict:
-    return {"w_init": w_init(n, period_sec), "t_onboard_sec": 15, "writes_collect_replicas": False}
+    """`w_init` 是 15 秒占位。`capacity` 是已测批次，不足 3 批不出建议副本数。
+
+    两条都不写 `COLLECT_REPLICAS`。确认仍要人勾选。
+    """
+    return {
+        "w_init": w_init(n, period_sec),
+        "t_onboard_sec": 15,
+        "writes_collect_replicas": False,
+        "capacity": capacity_advice(),
+    }
 
 
 def confirm_replicas(session: Session, store, *, operator: str, value: int, confirm: bool, n: int, period_sec: int, now: datetime, ip_source: str | None = None) -> dict:
@@ -1589,6 +2160,8 @@ def switch_public(row: Switch, profiles: dict[int, CredentialProfile] | None = N
         "model": row.model,
         "firmware_version": row.firmware_version,
         "is_active": bool(row.is_active),
+        "is_top": bool(row.is_top),
+        "admission_exempt": bool(row.admission_exempt),
         "status": row.status,
         "snmp_profile_id": int(row.snmp_profile_id) if row.snmp_profile_id else None,
         "snmp_profile_name": snmp_profile.name if snmp_profile else None,
@@ -1616,18 +2189,38 @@ def list_ports(session: Session, switch_id: int) -> list[dict]:
     rows = session.scalars(
         select(SwitchPort).where(SwitchPort.switch_id == switch_id).order_by(SwitchPort.port_ifindex)
     ).all()
-    return [
-        {
+    peers: dict[int, list[dict]] = {}
+    neighbors = session.scalars(
+        select(LldpNeighbor).where(LldpNeighbor.switch_id == switch_id)
+    ).all()
+    for neighbor in neighbors:
+        if neighbor.local_port_ifindex is None:
+            continue
+        peers.setdefault(int(neighbor.local_port_ifindex), []).append({
+            "remote_sys_name": neighbor.remote_sys_name,
+            "matched_switch_id": neighbor.matched_switch_id,
+        })
+    out = []
+    for row in rows:
+        mac_count = row.mac_count or 0
+        port_peers = peers.get(int(row.port_ifindex), [])
+        suggestion = suggest_role(
+            row.port_name, row.link_type, mac_count, bool(row.suspect_cascade), port_peers,
+        )
+        out.append({
             "port_ifindex": row.port_ifindex,
             "port_name": row.port_name,
+            "description": port_comment(row.port_name, row.description),
             "role": row.role,
-            "mac_count": row.mac_count or 0,
+            "mac_count": mac_count,
             "suspect_cascade": bool(row.suspect_cascade),
             "link_type": row.link_type,
             "access_vlan": row.access_vlan,
-        }
-        for row in rows
-    ]
+            "allowed_vlans": row.allowed_vlans,
+            "neighbors": port_peers,
+            "suggestion": suggestion,
+        })
+    return out
 
 
 def list_whitelists(session: Session, limit: int = 200) -> list[dict]:

@@ -1,0 +1,802 @@
+"""把一轮采集收口。默认不从 `tick` 进来：周期采集开关关着时根本不会调用这里。
+
+barrier 在同一次调用里收齐。拆成每台一个 Celery 任务要有结果后端才能等齐再结算；
+当前只有 broker，没有 result backend。半轮先结算会把没回来的设备写成失败。
+所以本波不按 IP 分队列，也不在 tick 里把每台 `delay` 出去。
+
+熔断计数和 per-host 锁在这次进程里。库表没有失败计数字段，不为此改表。
+多进程各自计数，重启即清零。这是本波的边界，不是全网熔断的最终形态。
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FuturesTimeout
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+
+from netpulse.barrier import RoundGate
+from netpulse.circuit import circuit_open, next_fail_count
+from netpulse.collect_columns import (
+    ColumnIncomplete,
+    parse_arp,
+    parse_if_table,
+    parse_lldp,
+    port_comment,
+    port_kind,
+    side_column_walker,
+    svi_vlan_id,
+)
+from netpulse.collect_round import FetchNotReady, run_round, start_round
+from netpulse.collect_store import (
+    bind_sightings,
+    collect_targets,
+    load_inputs,
+    persist_decision_events,
+    persist_round,
+)
+from netpulse.enforce_plan import (
+    KIND_DRIFT,
+    KIND_ENQUEUE,
+    EnforcePlan,
+    plan_round,
+)
+from netpulse.models import (
+    DetectionEvent,
+    DeviceLedger,
+    LldpNeighbor,
+    Switch,
+    SwitchPort,
+    SwitchSvi,
+)
+from netpulse.settlement import PortState
+from netpulse.snmp_source import (
+    CollectionFailed,
+    CollectionNotReady,
+    MacSource,
+)
+
+COLLECT_TIMEOUT_SEC = 60
+
+
+class MemoryHostLock:
+    """同一进程里一台交换机同时只跑一轮。锁不到记 drop，不当成采集失败。
+
+    3-1 之后 `fetch` 从工人池进来，`try_acquire` 的「查-加」两步要在同一把锁里。
+    只加进程内的锁：**跨进程仍靠部署侧保证只有一轮在跑**（§2.4 的 Redis per-host
+    锁与续租没做，见 V7 §2.4 与本轮 CHANGELOG）。
+    """
+
+    def __init__(self):
+        self._held: set[int] = set()
+        self._lock = threading.Lock()
+
+    def try_acquire(self, switch_id: int) -> bool:
+        with self._lock:
+            if switch_id in self._held:
+                return False
+            self._held.add(switch_id)
+            return True
+
+    def release(self, switch_id: int) -> None:
+        with self._lock:
+            self._held.discard(switch_id)
+
+
+@dataclass
+class CollectRuntime:
+    gate: RoundGate = field(default_factory=RoundGate)
+    lock: MemoryHostLock = field(default_factory=MemoryHostLock)
+    fail_counts: dict[int, int] = field(default_factory=dict)
+    timeout_sec: float = COLLECT_TIMEOUT_SEC
+
+
+def decision_events(plan: EnforcePlan, *, hold_enqueue: bool = True) -> list[dict]:
+    """判定层的出口变成告警行。
+
+    - **`block_drift` 不在这里出**：它要按快照轮次去重，由
+      `enforce_service.drift_events` 生成（格式带 `snapshot_id`）。
+      这里再出一条会变成每轮重复的噪声。
+    - **`already_blocked` 不出**：阻断仍在生效、本轮什么都没发生，
+      每轮写一行会把 `detection_events` 灌满，真变化反而看不见。
+    - `hold_enqueue=True` 时 `enqueue` 记成 `enforce_held`（判定完成、未投递）；
+      真正投递时传 `False`，由执行结果写 `enforce_sent` / `enforce_failed`。
+    """
+    events = []
+    for decision in plan.decisions:
+        if decision.kind == KIND_DRIFT or decision.reason == "already_blocked":
+            continue
+        detail = decision.detail or decision.reason
+        event_type = decision.reason
+        if decision.kind == KIND_ENQUEUE:
+            if not hold_enqueue:
+                continue
+            event_type = "enforce_held"
+            detail = f"{detail} 已判定、未投递".strip()
+        events.append({
+            "event_type": event_type[:30],
+            "mac": decision.mac,
+            "switch_id": decision.switch_id,
+            "port_ifindex": decision.port_ifindex,
+            "port_name": decision.port_name,
+            "port_role": decision.port_role,
+            "severity": "warning",
+            "detail": detail,
+            "requested_action": decision.requested_action,
+            "action_taken": decision.action_taken,
+        })
+    return events
+
+
+def _run_with_timeout(fn, timeout_sec: float, what: str):
+    """在一个一次性线程里跑 `fn`，超时抛 `CollectionFailed('timeout', what)`。
+
+    为什么每次新建一个 `max_workers=1` 的池子：`fn` 是同步的 PySNMP / Netmiko 调用，
+    塞进外层工人池也没法从外面打断它；只能等它自己返回，这边先放行等待者。
+    **超时后那个线程仍会跑到它自己的单包超时才退出**（`shutdown(wait=False)`），
+    所以超时长度要按「单包超时 × 列数」估，不能拿它当资源回收手段。
+    """
+    if timeout_sec <= 0:
+        raise CollectionFailed("timeout", what)
+    pool = ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(fn)
+    try:
+        return future.result(timeout=timeout_sec)
+    except FuturesTimeout as exc:
+        raise CollectionFailed("timeout", what) from exc
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+
+
+def _walk_mac(source: MacSource, switch, credentials: dict, walk_fn, timeout_sec: float):
+    return _run_with_timeout(
+        lambda: source.walk(
+            switch.id,
+            credentials=credentials,
+            mac_source=switch.mac_source,
+            walk_fn=walk_fn,
+        ),
+        timeout_sec,
+        "COLLECT_TIMEOUT_SEC",
+    )
+
+
+def fetch_switch(switch, *, source, credentials, walk_fn, port_views, lock, timeout_sec,
+                 cli_text=None):
+    """单台取数。锁、未探测、CLI 门槛都在进 `walk` 之前处理。"""
+    if not lock.try_acquire(switch.id):
+        raise FetchNotReady("per-host lock busy")
+    try:
+        if switch.mac_source == "cli":
+            from netpulse.snmp_source import cli_fallback
+
+            if not cli_text:
+                raise FetchNotReady("CLI 原文未提供，本波不开 SSH")
+            try:
+                parsed = cli_fallback(cli_text, switch.firmware_version)
+            except CollectionNotReady as exc:
+                raise FetchNotReady(str(exc)) from exc
+            return _sightings_from_names(switch.id, parsed, port_views)
+        if switch.mac_source not in ("snmp", "snmp_l2mam"):
+            raise FetchNotReady(f"mac_source={switch.mac_source}")
+        try:
+            result = _walk_mac(source, switch, credentials, walk_fn, timeout_sec)
+        except CollectionNotReady as exc:
+            raise FetchNotReady(str(exc)) from exc
+        rows = [{"switch_id": switch.id, "port_ifindex": item["port_ifindex"], "mac": item["mac"]}
+                for item in result.rows]
+        sightings, _unknown = bind_sightings(rows, port_views)
+        return sightings
+    finally:
+        lock.release(switch.id)
+
+
+def _sightings_from_names(switch_id: int, parsed: list[dict], port_views):
+    by_name = {}
+    for view in port_views:
+        if view.switch_id == switch_id and view.port_name:
+            by_name[view.port_name] = view
+    from netpulse.settlement import Sighting
+
+    out = []
+    for row in parsed:
+        view = by_name.get(row["port_name"])
+        if view is None:
+            continue
+        out.append(Sighting(
+            switch_id=switch_id,
+            port_ifindex=view.port_ifindex,
+            port_name=view.port_name,
+            role=view.role,
+            mac=row["mac"],
+        ))
+    return out
+
+
+def collect_side_blobs(switches, *, walker, credentials_for, timeout_sec: float,
+                       workers: int = 1, on_progress=None):
+    """旁路列的取数段：**只走网络，不碰 Session**，返回
+    `[(switch_id, blob, error, seconds)]`，顺序由 `switch_id` 决定。
+
+    抽出来是为了能离线验两件事：① 多台并发时墙钟接近 `ΣT/W`；
+    ② 一台读不回（16 列各等单包超时，真机实测 4 分钟）**只把这一台记成
+    `side_walk` 跳过**，不拖住整轮、也不让 MAC 结算失败——旁路列不是结算输入。
+    """
+    def one(switch):
+        if on_progress is not None:
+            on_progress({"switch_id": switch.id, "phase": "side"})
+        started = time.monotonic()
+        try:
+            blob = _run_with_timeout(
+                lambda: walker(switch, credentials_for(switch)),
+                timeout_sec, "SIDE_TIMEOUT_SEC",
+            )
+            return switch.id, blob, None, time.monotonic() - started
+        except Exception as exc:                       # noqa: BLE001
+            return switch.id, None, f"{type(exc).__name__}: {exc}", time.monotonic() - started
+
+    size = max(1, int(workers))
+    if size == 1 or len(switches) <= 1:
+        return [one(switch) for switch in switches]
+    with ThreadPoolExecutor(max_workers=min(size, len(switches)),
+                            thread_name_prefix="collect-side") as pool:
+        return sorted(pool.map(one, switches), key=lambda item: item[0])
+
+
+def apply_side_columns(session, switch_id: int, blob: dict | None, *, now: datetime) -> dict:
+    """接口、SVI、ARP、LLDP。某一列残了就跳过这一列，不把 MAC 轮打成失败。"""
+    report = {
+        "if_rows": 0, "svi_rows": 0, "arp_conflicts": 0, "arp_filled": 0,
+        "lldp_rows": 0, "lldp_unrecognized": 0, "skipped": [],
+    }
+    if not blob:
+        return report
+    try:
+        interfaces = parse_if_table(blob)
+    except ColumnIncomplete as exc:
+        report["skipped"].append(exc.name)
+        interfaces = []
+    report["if_rows"] = _update_ports(session, switch_id, interfaces, blob, now)
+    report["svi_rows"] = _replace_svis(session, switch_id, interfaces, now)
+    try:
+        arp_rows, conflicts = parse_arp(blob)
+        report["arp_conflicts"] = len(conflicts)
+        report["arp_filled"] = _fill_arp_ips(session, switch_id, arp_rows, conflicts, now)
+        for conflict in conflicts:
+            session.add(DetectionEvent(
+                event_type="ip_mac_conflict",
+                ip_address=conflict["ip"],
+                switch_id=switch_id,
+                source_channel="collect",
+                severity="warning",
+                detail="arp_table macs=" + ",".join(conflict["macs"]),
+                created_at=now,
+            ))
+    except ColumnIncomplete as exc:
+        report["skipped"].append(exc.name)
+    try:
+        neighbors = parse_lldp(blob)
+    except ColumnIncomplete as exc:
+        report["skipped"].append(exc.name)
+        neighbors = None
+    if neighbors is not None:
+        report["lldp_unrecognized"] = sum(1 for item in neighbors if item.get("remote_port_unrecognized"))
+        report["lldp_rows"] = _replace_lldp(session, switch_id, neighbors, now)
+    return report
+
+
+def _update_ports(session, switch_id: int, interfaces: list[dict], blob: dict, now) -> int:
+    """新建或刷新端口。不从 `blob` 里的 PVID 写 `access_vlan` / `native_vlan`。
+
+    `link_type` 还没从 `port link-type` 读到。按列上已有的 `access` 决定写哪一列，
+    会把没采到的链路类型说成 access，再把 trunk 的 PVID 写进 `access_vlan`。
+    """
+    del blob
+    if session is None or not interfaces:
+        return 0
+    touched = 0
+    for row in interfaces:
+        if port_kind(row["port_name"]) != "port":
+            continue
+        port = session.scalars(
+            select(SwitchPort).where(
+                SwitchPort.switch_id == switch_id,
+                SwitchPort.port_ifindex == row["port_ifindex"],
+            )
+        ).one_or_none()
+        comment = (row.get("description") or "").strip() or None
+        if port is None:
+            port = SwitchPort(
+                switch_id=switch_id,
+                port_ifindex=row["port_ifindex"],
+                port_name=row["port_name"],
+                role="unknown",
+                link_type=None,
+                description=comment,
+                admin_status=row["admin_status"],
+                oper_status=row["oper_status"],
+                last_poll_time=now,
+            )
+            session.add(port)
+        else:
+            port.port_name = row["port_name"] or port.port_name
+            # 别名列没走完时，不清掉已经记下的真注释。只把「注释其实是端口名」清掉。
+            if row.get("alias_known") or comment:
+                port.description = comment
+            elif port_comment(port.port_name, port.description) is None:
+                port.description = None
+            port.admin_status = row["admin_status"]
+            port.oper_status = row["oper_status"]
+            port.last_poll_time = now
+        touched += 1
+    return touched
+
+
+def _replace_svis(session, switch_id: int, interfaces: list[dict], now) -> int:
+    """只从 Vlanif 接口名写 VLAN 号。静态 VLAN 名不进这张表。"""
+    if session is None:
+        return 0
+    want = {vid for row in interfaces if (vid := svi_vlan_id(row["port_name"])) is not None}
+    if not interfaces:
+        return 0
+    existing = list(session.scalars(select(SwitchSvi).where(SwitchSvi.switch_id == switch_id)))
+    have = {row.vlan_id: row for row in existing}
+    for vlan_id, row in have.items():
+        if vlan_id not in want:
+            session.delete(row)
+    for vlan_id in want:
+        if vlan_id in have:
+            have[vlan_id].collected_at = now
+        else:
+            session.add(SwitchSvi(switch_id=switch_id, vlan_id=vlan_id, collected_at=now))
+    return len(want)
+
+
+def _fill_arp_ips(session, switch_id: int, rows: list[dict], conflicts: list[dict], now) -> int:
+    """同一 MAC 在这张 ARP 里只有一个 IP 才回填。冲突 IP 不选边。"""
+    if session is None:
+        return 0
+    blocked = {item["ip"] for item in conflicts}
+    by_mac: dict[str, set[str]] = {}
+    for row in rows:
+        if row["ip"] in blocked:
+            continue
+        by_mac.setdefault(row["mac"], set()).add(row["ip"])
+    filled = 0
+    for mac, ips in by_mac.items():
+        if len(ips) != 1:
+            continue
+        ip = next(iter(ips))
+        ledger = session.scalars(
+            select(DeviceLedger).where(DeviceLedger.mac_address == mac)
+        ).one_or_none()
+        if ledger is None:
+            continue
+        if ledger.ip_address not in (None, "", ip) and ledger.current_switch_id != switch_id:
+            continue
+        ledger.ip_address = ip
+        ledger.ip_source = "snmp" if ledger.current_switch_id == switch_id else "l3_reverse"
+        ledger.ip_observed_at = now
+        filled += 1
+    return filled
+
+
+def _match_neighbor(session, switch_id: int, sys_name: str | None) -> int | None:
+    """sysName 与在册交换机名称精确对齐。重名或空名不猜。"""
+    name = (sys_name or "").strip()
+    if session is None or not name:
+        return None
+    rows = session.execute(select(Switch.id, Switch.name).where(Switch.name == name)).all()
+    ids = [row[0] for row in rows if row[0] != switch_id]
+    if len(ids) != 1:
+        return None
+    return int(ids[0])
+
+
+def _replace_lldp(session, switch_id: int, neighbors: list[dict], now) -> int:
+    if session is None:
+        return len(neighbors)
+    existing = list(session.scalars(select(LldpNeighbor).where(LldpNeighbor.switch_id == switch_id)))
+    for row in existing:
+        session.delete(row)
+    # 先落删除，再插新行。否则旧行还在，唯一约束会把这一台整表替换打成失败。
+    if existing:
+        session.flush()
+    kept = 0
+    seen = set()
+    for item in neighbors:
+        chassis = item["remote_chassis_id"] or ""
+        key = (item["local_port_ifindex"], chassis)
+        if key in seen:
+            continue
+        seen.add(key)
+        session.add(LldpNeighbor(
+            switch_id=switch_id,
+            local_port_ifindex=item["local_port_ifindex"],
+            remote_sys_name=item["remote_sys_name"] or None,
+            remote_chassis_id=item["remote_chassis_id"] or None,
+            remote_port_desc=item["remote_port_desc"] or None,
+            remote_port_id=item.get("remote_port_id") or None,
+            matched_switch_id=_match_neighbor(session, switch_id, item.get("remote_sys_name")),
+            collected_at=now,
+        ))
+        kept += 1
+    return kept
+
+
+def refresh_lldp_neighbors(session, switch_id: int, credentials: dict, now) -> dict:
+    """重读 LLDP 并整表替换。ifName 没走完就不删旧行。"""
+    from netpulse.collect_columns import ColumnIncomplete, parse_lldp, walk_lldp_link
+
+    blob = walk_lldp_link(credentials)
+    if not (blob.get("if_name") or {}).get("completed"):
+        return {"ok": False, "reason": "if_name"}
+    try:
+        neighbors = parse_lldp(blob)
+    except ColumnIncomplete as exc:
+        return {"ok": False, "reason": exc.name}
+    rows = _replace_lldp(session, switch_id, neighbors, now)
+    mapped = sum(1 for item in neighbors if item.get("local_port_ifindex") is not None)
+    return {"ok": True, "rows": rows, "mapped": mapped}
+
+
+def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: CollectRuntime,
+                   now: datetime, period_sec: int = 60, policies=(), firmware_by_switch=None,
+                   round_id: str | None = None, workers: int = 1,
+                   open_blocks=None, block_effect=None, drift_announced=None):
+    """不碰数据库的一轮。`fetch(switch)` 抛 `FetchNotReady` / `CollectionFailed`。
+
+    `workers` 是**同时取数的设备数**（§2.5 的 `W`）。默认 1 = 原来的串行语义，
+    离线单测不因为并发变得不确定。
+    """
+    if runtime.gate.current is not None and not runtime.gate.current.ready():
+        return {"dispatched": False, "reason": "round_busy",
+                "round_id": runtime.gate.current.round_id}
+    ids = {switch.id for switch in targets}
+    if not ids:
+        return {"dispatched": False, "reason": "no_switches"}
+    open_ids = {switch.id for switch in targets
+                if circuit_open(runtime.fail_counts.get(switch.id, 0))}
+    # 手工触发时由调用方给号，便于先返回给界面再等结果（计划 2-2）。
+    round_id = round_id or now.strftime("%Y%m%dT%H%M%S%f")
+    barrier = start_round(runtime.gate, round_id, ids, open_ids)
+    by_id = {switch.id: switch for switch in targets}
+
+    def _fetch(switch_id: int):
+        return fetch(by_id[switch_id])
+
+    outcome = run_round(
+        barrier, fetch=_fetch, ledger=ledger, period_sec=period_sec,
+        whitelisted=authorized, ports=ports, workers=workers,
+    )
+    for switch_id, kind in outcome.terminals.items():
+        if kind == "circuit":
+            continue
+        runtime.fail_counts[switch_id] = next_fail_count(
+            runtime.fail_counts.get(switch_id, 0),
+            "success" if kind == "success" else kind if kind in ("failure", "timeout", "drop") else "drop",
+        )
+    plan = EnforcePlan()
+    if outcome.settled is not None:
+        keyed = {}
+        for port in ports:
+            state = PortState(
+                switch_id=port.switch_id,
+                port_ifindex=port.port_ifindex,
+                role=port.role,
+                mac_count_threshold=getattr(port, "mac_count_threshold", 5),
+                suspect_cascade=outcome.settled.cascade.get(
+                    (port.switch_id, port.port_ifindex),
+                    getattr(port, "suspect_cascade", False),
+                ),
+                enforce_suppressed=getattr(port, "enforce_suppressed", False),
+            )
+            keyed[(port.switch_id, port.port_ifindex)] = state
+        plan = plan_round(
+            outcome.settled.events,
+            ports=keyed,
+            policies=policies,
+            open_blocks=open_blocks or {},
+            block_effect=block_effect or {},
+            drift_announced=drift_announced or (),
+            firmware_by_switch=firmware_by_switch or {},
+            admission_exempt={
+                switch.id for switch in targets if getattr(switch, "admission_exempt", False)
+            },
+        )
+    return {
+        "dispatched": True,
+        "reason": "dispatched",
+        "round_id": round_id,
+        "outcome": outcome,
+        "plan": plan,
+        "events": decision_events(plan),
+    }
+
+
+def read_cli_mac_text(switch, *, keys, conn_timeout: int = 15,
+                      read_timeout: int = 45) -> str:
+    """CLI 回退的默认取数：**先过固件门槛，再开 SSH**。见 V7 §4.3。
+
+    先判固件再连：V600 与空固件在 `parse_cli_mac` 里本来就会被拒，但**先连再拒**
+    等于白占一个 VTY、白等一次连接超时。门槛判断只读字段，不碰设备。
+    拒绝一律抛 `FetchNotReady`（终态 `drop`）——「我们没准备好采它」不是采了失败。
+    """
+    from netpulse.cli_mac import CLI_GATE_FIRMWARES, V600_BLOCKED
+
+    firmware = switch.firmware_version
+    if not firmware or firmware == V600_BLOCKED or firmware not in CLI_GATE_FIRMWARES:
+        raise FetchNotReady(
+            f"固件 {firmware or '(空)'} 未通过 CLI 回退门槛，本波不开 SSH")
+    from netpulse.mac_probe import read_mac_text
+    from netpulse.services import _probe_credentials
+
+    credentials = _probe_credentials(keys, switch)
+    return read_mac_text(credentials, conn_timeout=conn_timeout,
+                         read_timeout=read_timeout)
+
+
+def cli_text_for(switch, *, cli_text_fn, walk_fn, column_fn, keys):
+    """这一台要不要读 CLI 原文。**只对 `mac_source='cli'` 的设备返回非空。**
+
+    为什么单独抽出来：SNMP 设备调一下 `cli_text_fn` 就等于全网点亮 VTY，
+    `K_ssh` 立刻失控（AGENTS.md「并发度分两项」）。这条规则必须能单测，
+    不能只写在 `run_collect_round` 的闭包里——那里要连库才能跑到。
+    """
+    if switch.mac_source != "cli":
+        return None
+    if cli_text_fn is not None:
+        return cli_text_fn(switch)
+    if walk_fn is not None or column_fn is not None:
+        # 注入了取数函数 = 单测 / 离线回放，**不真连设备**。
+        return None
+    return read_cli_mac_text(switch, keys=keys)
+
+
+def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks,
+                      keys, now, mode: str, channel_for=None) -> dict:
+    """把 `enqueue` 决策送进执行器。**只在 `mode != 'off'` 时调用。**
+
+    两种投递方式：
+    - `ENFORCE_DISPATCH=inline`（默认）：在采集线程里直接执行。好处是不依赖 Redis；
+      坏处是 SSH 的几十秒会挂在采集轮里。**只适合少量端口**。
+    - `ENFORCE_DISPATCH=celery`（仅 `apply`）：序列化决策后投 `enforce` 队列。
+      决策里**不含凭证**，任务按 `switch_id` 从库里解密。
+
+    `dry_run` 永远走 inline：它只是读配置、不写设备，没有理由再排一次队。
+    """
+    from netpulse import enforce_service
+
+    decisions = plan.enqueue
+    if not decisions:
+        return {"mode": mode, "results": [], "sent": 0, "dry_run": 0,
+                "failed": 0, "skipped": 0}
+    isolate_by_policy = {policy.id: getattr(policy, "isolate_vlan_id", None)
+                         for policy in policies}
+    if mode == "apply" and os.environ.get("ENFORCE_DISPATCH", "inline") == "celery":
+        from netpulse.celery_app import enforce_round_task
+
+        payloads = [
+            enforce_service.decision_payload(
+                decision,
+                isolate_vlan_id=isolate_by_policy.get(decision.policy_id),
+                firmware=firmware.get(decision.switch_id),
+            )
+            for decision in decisions
+        ]
+        enforce_round_task.delay(payloads)
+        return {"mode": "apply", "dispatch": "celery", "queued": len(payloads)}
+    pool = None
+    if channel_for is None:
+        if keys is None:
+            # 没有主密钥就解不出 SSH 凭证。**记下来，不要静默跳过**：
+            # 「策略配了、却一条命令都没发」必须能从轮次结果里看出来。
+            return {"mode": mode, "results": [], "sent": 0, "dry_run": 0,
+                    "failed": 0, "skipped": len(decisions), "reason": "no_credentials"}
+        pool = enforce_service.ChannelPool(targets, keys=keys)
+        channel_for = pool
+    context = enforce_service.EnforceContext(
+        session=session,
+        open_blocks=open_blocks,
+        firmware_by_switch=firmware,
+        isolate_vlan_by_policy=isolate_by_policy,
+        precheck_by_port=enforce_service.load_precheck(
+            session, [decision.switch_id for decision in decisions]),
+        operator="system:collect",
+        now=now,
+        dry_run=(mode == "dry_run"),
+    )
+    try:
+        outcome = enforce_service.run_enforce(
+            decisions, channel_for=channel_for, context=context)
+    finally:
+        if pool is not None:
+            pool.close()
+    persist_decision_events(session, enforce_service.outcome_events(outcome), now=now)
+    return outcome
+
+
+def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_fn=None,
+                      column_fn=None, cli_text_fn=None, runtime: CollectRuntime | None = None,
+                      source: MacSource | None = None, policies=None, side_walk=None,
+                      on_progress=None, round_id: str | None = None,
+                      workers: int | None = None, channel_for=None) -> dict:
+    """从库里取出目标，跑完一轮，成功的才落库。
+
+    **并发的边界**：只有 `fetch`（取数）进工人池；`load_inputs` 与 `persist_round`
+    都在主线程、用同一个 `Session`。所以池子里的闭包**一个查询都不发**——
+    设备对象在 `collect_targets` 里已经取好，凭证只是解密，不碰库。
+    以后往 `fetch` 里加任何 `session.xxx` 都会变成跨线程用 Session，那是数据损坏级错误。
+
+    `policies=None` 表示**从库里读已启用的策略**；显式传 `()` 是「本轮没有策略」，
+    给离线判据用。两者的区别必须保留：把 `()` 当成「没传」会让测试读到开发库的策略。
+    """
+    moment = now or datetime.now(timezone.utc)
+    runtime = runtime or CollectRuntime()
+    source = source or MacSource()
+    if workers is None:
+        from netpulse.stores import configured_workers
+
+        workers = configured_workers()
+    workers = max(1, int(workers))
+    from netpulse import enforce_service
+    from netpulse.policies import enabled_policies
+
+    if policies is None:
+        policies = enabled_policies(session)
+    targets = collect_targets(session)
+    switch_ids = [switch.id for switch in targets]
+    loaded = load_inputs(session, switch_ids, now=moment)
+    # 阻断上下文：**在取数之前读**，所以 `block_effect` 用的是上一轮旁路列的结果。
+    # 差一轮是刻意的保守方向：看不到就按「仍在阻断」，最多多等一轮，
+    # 而反过来会在每轮重复下发同一条命令（见 enforce_service.load_block_effect）。
+    open_blocks = enforce_service.load_open_blocks(session)
+    port_index = {(port.switch_id, port.port_ifindex): port for port in loaded.ports}
+    block_effect = enforce_service.load_block_effect(open_blocks, port_index)
+    drift_announced = enforce_service.drift_announced(session, open_blocks)
+    execute_mode = enforce_service.mode()
+    mac_seconds: dict[int, float] = {}
+    side_seconds: dict[int, float] = {}
+    from netpulse.services import _probe_credentials
+
+    def fetch(switch):
+        started = time.monotonic()
+        if on_progress is not None:
+            on_progress({"switch_id": switch.id, "phase": "mac"})
+        try:
+            # **只对 `mac_source='cli'` 的设备开 SSH**，规则见 `cli_text_for`。
+            text = cli_text_for(switch, cli_text_fn=cli_text_fn, walk_fn=walk_fn,
+                                column_fn=column_fn, keys=keys)
+            if walk_fn is not None and keys is None:
+                credentials = {
+                    "ip_address": switch.ip_address,
+                    "snmp_version": switch.snmp_version or "v2c",
+                    "community": "fixture",
+                }
+            else:
+                credentials = _probe_credentials(keys, switch)
+            return fetch_switch(
+                switch, source=source, credentials=credentials, walk_fn=walk_fn,
+                port_views=loaded.ports, lock=runtime.lock, timeout_sec=runtime.timeout_sec,
+                cli_text=text,
+            )
+        finally:
+            mac_seconds[switch.id] = round(time.monotonic() - started, 3)
+            # 进度按**完成**计数。并发时按「开始」计数会在取数还早着的时候就报满。
+            if on_progress is not None:
+                on_progress({"switch_id": switch.id, "phase": "mac_done"})
+
+    firmware = {switch.id: switch.firmware_version for switch in targets}
+    result = assemble_round(
+        targets, ports=loaded.ports, ledger=loaded.ledger, authorized=loaded.authorized,
+        fetch=fetch, runtime=runtime, now=moment, policies=policies,
+        firmware_by_switch=firmware, round_id=round_id, workers=workers,
+        open_blocks=open_blocks, block_effect=block_effect,
+        drift_announced=drift_announced,
+    )
+    outcome = result.get("outcome")
+    if outcome is not None and outcome.settled is not None:
+        from netpulse.binding_rules import binding_violation_events
+        from netpulse.collect_health import stale_collect_events
+
+        extra = stale_collect_events(session, switch_ids, moment)
+        extra.extend(binding_violation_events(
+            outcome.sightings, loaded.bindings,
+            success_ids={sid for sid, kind in outcome.terminals.items() if kind == "success"},
+        ))
+        # 执行模式下 `enqueue` 由执行结果写事件，这里不再记「已判定、未投递」。
+        result["events"] = decision_events(
+            result["plan"], hold_enqueue=(execute_mode == "off"))
+        persist_round(session, outcome, now=moment, authorized=loaded.authorized,
+                      port_views=loaded.ports)
+        drift = enforce_service.drift_events(result["plan"], open_blocks=open_blocks)
+        persist_decision_events(session, list(result["events"]) + extra + drift, now=moment)
+        walker = side_column_walker(
+            column_fn=column_fn, walk_fn=walk_fn, keys=keys, side_walk=side_walk,
+        )
+        side = {}
+        if walker is not None:
+            pending = [switch for switch in targets
+                       if outcome.terminals.get(switch.id) == "success"]
+
+            def _side_credentials(switch):
+                if column_fn is not None:
+                    return None
+                if walk_fn is not None and keys is None:
+                    return {
+                        "ip_address": switch.ip_address,
+                        "snmp_version": switch.snmp_version or "v2c",
+                        "community": "fixture",
+                    }
+                return _probe_credentials(keys, switch)
+
+            # **旁路列也进工人池**：真机 2026-10-20 复测里 MAC 段只用 36 秒，
+            # 整轮却被旁路列拖到 19 分钟——一台读不回的设备在 16 列上各等 15 秒。
+            # 旁路列不是结算输入（某列残了只跳过这一列），所以这里超时只记 `skipped`。
+            walked = collect_side_blobs(
+                pending, walker=walker, credentials_for=_side_credentials,
+                timeout_sec=runtime.timeout_sec, workers=workers, on_progress=on_progress,
+            )
+            for switch_id, blob, error, seconds in walked:
+                if error is not None:
+                    report = {"skipped": ["side_walk"], "error": error}
+                else:
+                    try:
+                        report = apply_side_columns(session, switch_id, blob, now=moment)
+                    except Exception as exc:           # noqa: BLE001
+                        report = {"skipped": ["side_walk"],
+                                  "error": f"{type(exc).__name__}: {exc}"}
+                side[switch_id] = {
+                    "if_rows": report.get("if_rows", 0),
+                    "svi_rows": report.get("svi_rows", 0),
+                    "arp_filled": report.get("arp_filled", 0),
+                    "lldp_rows": report.get("lldp_rows", 0),
+                    "skipped": list(report.get("skipped") or []),
+                    "seconds": round(seconds, 3),
+                }
+                if error is not None:
+                    side[switch_id]["error"] = error
+                side_seconds[switch_id] = round(seconds, 3)
+                if on_progress is not None:
+                    on_progress({"switch_id": switch_id, "phase": "side_done",
+                                 "report": side[switch_id]})
+        result["side"] = side
+        skipped_ids = sorted(switch_id for switch_id, item in side.items() if item.get("error"))
+        result["side_skipped"] = len(skipped_ids)
+        result["side_skipped_ids"] = skipped_ids
+        # 自动阻断**晚于本轮 MAC 结算**，也晚于旁路列回写（阻断效果判定要用新回写的
+        # `admin_status`/`access_vlan`）。三者都完成之后才谈下发。
+        if execute_mode != "off" and result["plan"].enqueue:
+            result["enforce"] = _dispatch_enforce(
+                session,
+                result["plan"],
+                targets=targets,
+                policies=policies,
+                firmware=firmware,
+                open_blocks=open_blocks,
+                keys=keys,
+                now=moment,
+                mode=execute_mode,
+                channel_for=channel_for,
+            )
+    result["bound_skipped"] = loaded.bound_skipped
+    result["timings"] = {
+        str(switch_id): {"mac": mac_seconds.get(switch_id),
+                         "side": side_seconds.get(switch_id)}
+        for switch_id in sorted(set(mac_seconds) | set(side_seconds))
+    }
+    from netpulse.task_runs import record_round
+
+    result["task_run"] = record_round(
+        session,
+        round_id=result.get("round_id") or "",
+        started_at=moment,
+        finished_at=datetime.now(timezone.utc),
+        result=result,
+    )
+    return result

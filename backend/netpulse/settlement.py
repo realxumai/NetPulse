@@ -36,6 +36,7 @@ class PortState:
     switch_id: int
     port_ifindex: int
     role: str
+    port_name: str | None = None
     mac_count_threshold: int = 5
     suspect_cascade: bool = False
     # 人工设的抑制位（V7 §5.7 的连续误判达到 max_consecutive_false 后由应用置真）。
@@ -52,8 +53,12 @@ class SettleOutcome:
     cascade: dict[tuple[int, int], bool] = field(default_factory=dict)
 
 
+# 上联朝核心，下联朝下游交换机。两端都不是终端位置。
+_SWITCH_LINKS = frozenset({"uplink", "downlink"})
+
+
 def _non_uplink(items: list[Sighting]) -> list[Sighting]:
-    return [item for item in items if item.role != "uplink"]
+    return [item for item in items if item.role not in _SWITCH_LINKS]
 
 
 def port_mac_counts(sightings: list[Sighting], success_ids: set[int]) -> dict[tuple[int, int], int]:

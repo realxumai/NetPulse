@@ -409,22 +409,42 @@ async def _l2mam_rows(credentials: dict):
     return rows
 
 
-def _cli_has_rows(credentials: dict, conn_timeout: int = 15,
-                  read_timeout: int = 40) -> bool:
-    """经 Netmiko 跑一次 display mac-address，用锁定版模板解析。
+# VTY 登录横幅的行首。**必须按整行前缀去掉**：`Info:` 那行行首没有空格，
+# 按前导空格匹配会漏掉，漏掉后 ntc 模板把横幅当表头，整份输出解析失败。
+CLI_BANNER_PREFIXES = (
+    "Info: The max number of VTY",
+    "of current VTY users on line",
+    "The current login time is",
+)
+
+
+def strip_cli_banner(raw: str) -> str:
+    keep = [ln for ln in (raw or "").splitlines()
+            if not ln.strip().startswith(CLI_BANNER_PREFIXES)]
+    return "\n".join(keep).strip()
+
+
+def read_mac_text(credentials: dict, *, conn_timeout: int = 15,
+                  read_timeout: int = 45) -> str:
+    """经 Netmiko 取一次 `display mac-address` 原文。**只读，不发任何配置命令。**
+
+    **一份实现**：探测的 `_cli_has_rows` 与采集的 CLI 回退都走这里，免得两处各写
+    一遍 Netmiko 参数与去横幅——两处一旦分叉，就会出现「探测说有行、采集解析失败」
+    这种最难查的差异。
 
     走 Netmiko 而不是裸 paramiko：VRP 会分页，裸 exec_command 会在几十行后
     打出 `---- More ----`，模板直接抛 TextFSMError。见 V7 §4.3。
 
-    `conn_timeout` 与 `read_timeout` 都由批量快路径按**剩余预算**传进来。
-    两个都要有界：只收 conn_timeout 的话，一台已连接但命令迟迟不回的设备
-    还能靠 read_timeout=40 把预算吃光——那正是批量最怕的「连接得上但读不出来」。
+    失败抛 `CollectionFailed`：连不上 / 读不回记 `cli_connect`，读回空串记 `cli_parse`。
+    两者在 `FAILURE_TO_TERMINAL` 里都归 `failure`，但**原因要分开**——连不上是网络或
+    凭证问题，空输出是设备或模板问题，混成一个查不出方向。
     """
     from netmiko import ConnectHandler
-    from ntc_templates.parse import parse_output
+
+    from netpulse.snmp_source import CollectionFailed
 
     if not credentials.get("ssh_username") or not credentials.get("ssh_password"):
-        return False
+        raise CollectionFailed("cli_connect", "SSH 凭证缺失")
     try:
         conn = ConnectHandler(
             device_type="huawei_vrp",
@@ -434,29 +454,34 @@ def _cli_has_rows(credentials: dict, conn_timeout: int = 15,
             password=credentials["ssh_password"],
             conn_timeout=conn_timeout, timeout=30, fast_cli=False,
         )
-    except Exception:
-        return False
+    except Exception as exc:                       # noqa: BLE001
+        raise CollectionFailed("cli_connect", f"{type(exc).__name__}: {exc}") from exc
     try:
         raw = conn.send_command("display mac-address", read_timeout=read_timeout)
-    except Exception:
-        return False
+    except Exception as exc:                       # noqa: BLE001
+        raise CollectionFailed("cli_connect", f"{type(exc).__name__}: {exc}") from exc
     finally:
         try:
             conn.disconnect()
         except Exception:
             pass
-    # 去掉 VTY 登录横幅：第一行 Info: 行首没有空格，按前导空格匹配会漏
-    keep = [ln for ln in raw.splitlines()
-            if not ln.strip().startswith("Info: The max number of VTY")
-            and not ln.strip().startswith("of current VTY users on line")
-            and not ln.strip().startswith("The current login time is")]
-    text = "\n".join(keep).strip()
+    text = strip_cli_banner(raw)
     if not text:
-        return False
+        raise CollectionFailed("cli_parse", "display mac-address 读回空输出")
+    return text
+
+
+def _cli_has_rows(credentials: dict, conn_timeout: int = 15,
+                  read_timeout: int = 40) -> bool:
+    """探测用：能不能从 CLI 读出至少一行。**失败一律当作没有**，不抛。"""
+    from ntc_templates.parse import parse_output
+
     try:
+        text = read_mac_text(credentials, conn_timeout=conn_timeout,
+                             read_timeout=read_timeout)
         return len(parse_output(platform="huawei_vrp",
                                 command="display mac-address", data=text)) > 0
-    except Exception:
+    except Exception:                              # noqa: BLE001
         return False
 
 

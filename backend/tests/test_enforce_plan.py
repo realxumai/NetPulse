@@ -77,8 +77,8 @@ class GuardrailTests(unittest.TestCase):
     """护栏：白名单式，只有 `user` 能进队列。"""
 
     def test_only_user_ports_can_reach_the_queue(self):
-        """五种非 user 角色一个都不许进队列（V5-P0-4 引入的白名单式护栏）。"""
-        for role in ("uplink", "trusted", "phone", "ap", "unknown"):
+        """非 user 角色一个都不许进队列（V5-P0-4 引入的白名单式护栏）。"""
+        for role in ("uplink", "downlink", "trusted", "phone", "ap", "unknown", "management"):
             with self.subTest(role=role):
                 decision = plan([unauthorized("aa:bb:cc:dd:ee:01", role=role)],
                                 ports=[port(role=role)]).for_mac("aa:bb:cc:dd:ee:01")
@@ -189,22 +189,43 @@ class PolicySelectionTests(unittest.TestCase):
 class IsolateFirmwareTests(unittest.TestCase):
     """V7 §5.6 第 2 条方向②：固件未实测一律降级 `shutdown`，且**禁止静默替换**。"""
 
-    def test_the_confirmed_list_starts_empty(self):
-        """清单初始为空是**有意的保守默认**，不是待补的缺陷。
+    def test_confirmed_list_holds_only_measured_firmware(self):
+        """清单**只装实测过的固件**，而且装进去的是「改 PVID 这条路径验过了」而不是「设备有隔离命令」。
 
-        空清单的语义就是「全网都降级 shutdown」。
+        2026-10-14 时它是空集（`.27` 只测出隔离组，与 `isolate_vlan` 语义不同）；
+        2026-10-17 在 `.26` 上把 `port default vlan` 的下发/读回/恢复跑通后入册**一个**；
+        2026-10-21（3-5）又逐固件实测入册 7 条，**每条都有命令原文与回显留档**
+        （`test/2026-10-21-firmware-whitelist/`）。
         """
         from netpulse.checks import ISOLATE_VLAN_CONFIRMED_FIRMWARES
 
-        self.assertEqual(len(ISOLATE_VLAN_CONFIRMED_FIRMWARES), 0)
-        self.assertFalse(firmware_supports_isolate("V200R022C00SPC500"))
+        self.assertEqual(set(ISOLATE_VLAN_CONFIRMED_FIRMWARES), {
+            "V100R006C05",
+            "V200R010C00SPC600",
+            "V200R019C10SPC500",
+            "V200R020C10SPC500",
+            "V200R021C00SPC100",
+            "V200R021C01SPC200",
+            "V200R021C10SPC600",
+            "V200R022C00SPC500",
+        })
+        # 已入册的：精确串匹配
+        self.assertTrue(firmware_supports_isolate("V200R010C00SPC600"))
+        self.assertTrue(firmware_supports_isolate("V100R006C05"))
+        # 未入册的：**实测受阻**的三种（每个 up 的口都挂着真实终端，动了就是踢人）
+        # 与 **CE 固件**（YunShan OS，不是 VRP，且设备上一个 access 口都没有）
+        for firmware in ("V200R008C00SPC500", "V200R011C10SPC600",
+                         "V200R019C00SPC500", "V600R023C00SPC500"):
+            self.assertFalse(firmware_supports_isolate(firmware), firmware)
+        # 认不出 / 为空 / 只同前缀 —— **不做前缀/通配**
+        self.assertFalse(firmware_supports_isolate("V200R010"))
         self.assertFalse(firmware_supports_isolate(None))
         self.assertFalse(firmware_supports_isolate(""))
 
     def test_isolate_is_downgraded_to_shutdown_with_both_columns_written(self):
         decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
                         policies=[Policy("global", "isolate_vlan")],
-                        firmware_by_switch={1: "V200R022C00SPC500"}).for_mac(
+                        firmware_by_switch={1: "V200R019C00SPC500"}).for_mac(
                             "aa:bb:cc:dd:ee:01")
         self.assertTrue(decision.enqueues)
         self.assertEqual(decision.requested_action, "isolate_vlan")
@@ -242,10 +263,11 @@ class IsolateFirmwareTests(unittest.TestCase):
         """不传 `confirmed` 时**仍然读模块常量**，注入口不会绕开保守默认。"""
         from netpulse.checks import ISOLATE_VLAN_CONFIRMED_FIRMWARES
 
-        self.assertEqual(firmware_supports_isolate("V200R022C00SPC500"), False)
         self.assertEqual(
             firmware_supports_isolate("V200R022C00SPC500"),
             "V200R022C00SPC500" in ISOLATE_VLAN_CONFIRMED_FIRMWARES)
+        # 未入册的固件：常量怎么说就是怎么说
+        self.assertFalse(firmware_supports_isolate("V200R019C00SPC500"))
 
 
 class AlreadyBlockedTests(unittest.TestCase):
@@ -281,6 +303,23 @@ class AlreadyBlockedTests(unittest.TestCase):
                         open_blocks={self.KEY: True}).for_mac("aa:bb:cc:dd:ee:01")
         self.assertEqual(decision.reason, "already_blocked")
 
+    def test_drift_is_only_announced_once_then_reblock_is_allowed(self):
+        """§5.2 第 5 条：漂移「下一轮允许再入队」。
+
+        **不传 `drift_announced` 就会每轮都报漂移、永远不重投**——
+        端口被人手工带回启动配置后，系统只会一直告警，不会恢复阻断。
+        """
+        first = plan([unauthorized("aa:bb:cc:dd:ee:01")],
+                     open_blocks={self.KEY: True},
+                     block_effect={self.KEY: False}).for_mac("aa:bb:cc:dd:ee:01")
+        self.assertEqual(first.kind, "drift")
+        again = plan([unauthorized("aa:bb:cc:dd:ee:01")],
+                     open_blocks={self.KEY: True},
+                     block_effect={self.KEY: False},
+                     drift_announced={self.KEY}).for_mac("aa:bb:cc:dd:ee:01")
+        self.assertEqual(again.kind, "enqueue")
+        self.assertEqual(again.action_taken, "shutdown")
+
 
 class NoPositionTests(unittest.TestCase):
     """事件带不了位置的两种情形，**原因必须分开记**。"""
@@ -315,6 +354,11 @@ class NoPositionTests(unittest.TestCase):
         self.assertEqual(
             plan_round(event and [event]).for_mac("aa:bb:cc:dd:ee:01").reason,
             "uplink_only")
+        downlink_only = settle(
+            rows=[], sightings=[Sighting(switch_id=1, port_ifindex=2, port_name="D",
+                                         role="downlink", mac="aa:bb:cc:dd:ee:02")],
+            success_ids={1}, period_sec=60)
+        self.assertEqual(downlink_only.events[0]["reason"], "uplink_only")
 
         same_switch = settle(
             rows=[], sightings=[
@@ -399,6 +443,17 @@ class PlanShapeTests(unittest.TestCase):
         self.assertEqual(len(result.decisions), len(events))
         self.assertEqual(len(result.enqueue), 5)
         self.assertEqual(result.counts(), {"enqueue": 5})
+
+    def test_admission_exempt_switch_is_not_enqueued_even_if_role_is_user(self):
+        result = plan_round(
+            [unauthorized("aa:bb:cc:dd:ee:01")],
+            ports=[port()],
+            policies=[Policy("global", "shutdown")],
+            admission_exempt={1},
+        )
+        self.assertEqual(result.enqueue, [])
+        self.assertEqual(result.for_mac("aa:bb:cc:dd:ee:01").reason, "skipped_protected")
+        self.assertEqual(result.for_mac("aa:bb:cc:dd:ee:01").detail, "admission_exempt=1")
 
     def test_mac_flap_events_never_become_decisions(self):
         result = plan_round([{"event_type": "mac_flap", "mac": "aa:bb:cc:dd:ee:01"}],

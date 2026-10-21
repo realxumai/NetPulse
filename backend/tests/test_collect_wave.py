@@ -1,0 +1,445 @@
+"""本波接线：注入 walk、只告警、过门槛 CLI、读列与容量。不开 UDP，不开 SSH。"""
+
+import asyncio
+import json
+import unittest
+from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+from netpulse.cli_mac import CLI_GATE_FIRMWARES, parse_cli_mac
+from netpulse.collect_columns import (
+    SIDE_COLUMNS,
+    ColumnIncomplete,
+    encode_varbind,
+    parse_arp,
+    parse_if_table,
+    parse_lldp,
+    parse_pvid,
+    parse_vlan_names,
+    side_column_walker,
+    walk_side_columns,
+)
+from netpulse.collect_store import PortView, persist_decision_events
+from netpulse.checks import IF_ADMIN_STATUS, IF_DESCR, IF_NAME, IF_OPER_STATUS
+from netpulse.collect_worker import (
+    CollectRuntime,
+    apply_side_columns,
+    assemble_round,
+    fetch_switch,
+)
+from netpulse.models import DetectionEvent
+from netpulse.settlement import Sighting
+from netpulse.snmp_source import CollectionFailed, CollectionNotReady, MacSource
+from netpulse.wizard import capacity_advice
+
+ROOT = Path(__file__).resolve().parents[2]
+RAW = ROOT / "test" / "2026-10-16-p0-raw-varbinds" / "raw"
+CLI = ROOT / "test" / "2026-10-15-cli-per-firmware" / "raw" / "362-192.127.8.10.txt"
+V600 = ROOT / "test" / "2026-10-13-measure-plan" / "fdb_raw_display_v600_407.txt"
+NOW = datetime(2026, 10, 17, 8, 0, 0)
+
+
+def _switch(**kwargs):
+    base = dict(id=7, mac_source="snmp", firmware_version="V200R021C00SPC100",
+                ip_address="198.51.100.7", snmp_version="v2c")
+    base.update(kwargs)
+    return SimpleNamespace(**base)
+
+
+def _policy(action="isolate_vlan"):
+    return SimpleNamespace(id=1, scope_type="global", switch_id=None,
+                           port_ifindex=None, action=action, enabled=True)
+
+
+class TickRoundTests(unittest.TestCase):
+    def test_empty_targets_are_not_a_failure(self):
+        result = assemble_round(
+            [], ports=[], ledger=[], authorized=set(), fetch=lambda _s: [],
+            runtime=CollectRuntime(), now=NOW,
+        )
+        self.assertEqual(result["reason"], "no_switches")
+        self.assertFalse(result["dispatched"])
+
+    def test_busy_gate_does_not_fetch(self):
+        runtime = CollectRuntime()
+        from netpulse.collect_round import start_round
+
+        start_round(runtime.gate, "old", {7}, set())
+        calls = []
+        result = assemble_round(
+            [_switch()], ports=[], ledger=[], authorized=set(),
+            fetch=lambda switch: calls.append(switch.id),
+            runtime=runtime, now=NOW,
+        )
+        self.assertEqual(result["reason"], "round_busy")
+        self.assertEqual(calls, [])
+
+    def test_isolate_vlan_is_judged_and_not_sent(self):
+        mac = "00:16:31:d9:64:ee"
+        ports = [PortView(7, 6, "GE0/0/6", "user")]
+
+        def fetch(_switch):
+            return [Sighting(7, 6, "GE0/0/6", "user", mac)]
+
+        result = assemble_round(
+            [_switch()], ports=ports, ledger=[], authorized=set(), fetch=fetch,
+            runtime=CollectRuntime(), now=NOW, policies=[_policy()],
+            firmware_by_switch={7: "V200R019C00SPC500"},
+        )
+        self.assertEqual(result["reason"], "dispatched")
+        self.assertEqual(len(result["events"]), 1)
+        event = result["events"][0]
+        self.assertEqual(event["event_type"], "enforce_held")
+        self.assertIn("firmware_not_confirmed", event["detail"])
+        self.assertIn("已判定、未投递", event["detail"])
+        self.assertEqual(result["plan"].enqueue[0].action_taken, "shutdown")
+
+    def test_five_failures_open_the_circuit_without_a_sixth_fetch(self):
+        runtime = CollectRuntime()
+        calls = []
+
+        def fetch(_switch):
+            calls.append(1)
+            raise CollectionFailed("timeout", "COLLECT_TIMEOUT_SEC")
+
+        ports = [PortView(7, 1, "GE0/0/1", "user")]
+        for _ in range(5):
+            assemble_round(
+                [_switch()], ports=ports, ledger=[], authorized=set(),
+                fetch=fetch, runtime=runtime, now=NOW,
+            )
+        self.assertEqual(runtime.fail_counts[7], 5)
+        calls.clear()
+        result = assemble_round(
+            [_switch()], ports=ports, ledger=[], authorized=set(),
+            fetch=fetch, runtime=runtime, now=NOW,
+        )
+        self.assertEqual(result["outcome"].terminals[7], "circuit")
+        self.assertEqual(calls, [])
+        self.assertEqual(runtime.fail_counts[7], 5)
+
+    def test_drop_does_not_count_toward_the_circuit(self):
+        runtime = CollectRuntime()
+        from netpulse.collect_round import FetchNotReady
+
+        def fetch(_switch):
+            raise FetchNotReady("mac_source=unknown")
+
+        assemble_round(
+            [_switch(mac_source="unknown")], ports=[], ledger=[], authorized=set(),
+            fetch=fetch, runtime=runtime, now=NOW,
+        )
+        self.assertEqual(runtime.fail_counts[7], 0)
+
+    def test_decision_rows_are_events_only(self):
+        class Bag:
+            def __init__(self):
+                self.added = []
+
+            def add(self, obj):
+                self.added.append(obj)
+
+            def flush(self):
+                return None
+
+        bag = Bag()
+        persist_decision_events(bag, [{
+            "event_type": "enforce_held",
+            "mac": "00:16:31:d9:64:ee",
+            "switch_id": 7,
+            "port_ifindex": 6,
+            "port_name": "GE0/0/6",
+            "port_role": "user",
+            "detail": "已判定、未投递",
+        }], now=NOW)
+        self.assertEqual(len(bag.added), 1)
+        self.assertIsInstance(bag.added[0], DetectionEvent)
+        self.assertEqual(bag.added[0].__tablename__, "detection_events")
+
+
+class FetchTests(unittest.TestCase):
+    def test_gated_cli_text_becomes_sightings(self):
+        text = CLI.read_text(encoding="utf-8")
+        parsed = parse_cli_mac(text, "V200R021C00SPC100")
+        self.assertEqual(len(parsed), 8)
+        self.assertEqual(parsed[0]["mac"], "00:16:31:d9:64:ee")
+        views = [PortView(362, 6, "GE0/0/6", "user")]
+        from netpulse.collect_worker import MemoryHostLock
+
+        rows = fetch_switch(
+            _switch(id=362, mac_source="cli", firmware_version="V200R021C00SPC100"),
+            source=MacSource(), credentials={}, walk_fn=None, port_views=views,
+            lock=MemoryHostLock(), timeout_sec=1, cli_text=text,
+        )
+        self.assertEqual(rows[0].port_ifindex, 6)
+        self.assertEqual(rows[0].mac, "00:16:31:d9:64:ee")
+
+    def test_cli_without_text_does_not_open_ssh(self):
+        from netpulse.collect_round import FetchNotReady
+        from netpulse.collect_worker import MemoryHostLock
+
+        with self.assertRaises(FetchNotReady) as ctx:
+            fetch_switch(
+                _switch(mac_source="cli"),
+                source=MacSource(), credentials={}, walk_fn=None, port_views=[],
+                lock=MemoryHostLock(), timeout_sec=1, cli_text=None,
+            )
+        self.assertIn("本波不开 SSH", str(ctx.exception))
+
+    def test_v600_cli_stays_closed(self):
+        text = V600.read_text(encoding="utf-8")
+        with self.assertRaises(CollectionNotReady) as ctx:
+            parse_cli_mac(text, "V600R023C00SPC500")
+        self.assertIn("V600R023C00SPC500", str(ctx.exception))
+        self.assertEqual(len(CLI_GATE_FIRMWARES), 11)
+        self.assertNotIn("V600R023C00SPC500", CLI_GATE_FIRMWARES)
+
+    def test_short_timeout_does_not_wait_out_the_minute(self):
+        from netpulse.collect_worker import MemoryHostLock
+
+        async def slow(*_args, **_kwargs):
+            await asyncio.sleep(1)
+            return [], {"completed": True, "stop_reason": "end_of_column", "seconds": 1}
+
+        with self.assertRaises(CollectionFailed) as ctx:
+            fetch_switch(
+                _switch(),
+                source=MacSource(),
+                credentials={"ip_address": "198.51.100.7", "snmp_version": "v2c", "community": "fixture"},
+                walk_fn=slow, port_views=[], lock=MemoryHostLock(), timeout_sec=0.05,
+            )
+        self.assertEqual(ctx.exception.reason, "timeout")
+
+
+class ColumnTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with open(RAW / "20261016-090617-822.json", encoding="utf-8") as handle:
+            cls.small = json.load(handle)["columns"]
+        with open(RAW / "20261016-090617-111.json", encoding="utf-8") as handle:
+            cls.wide = json.load(handle)["columns"]
+
+    def test_interface_and_lldp_from_822(self):
+        self.assertFalse(self.small["if_alias"]["completed"])
+        ports = parse_if_table(self.small)
+        self.assertGreater(len(ports), 0)
+        named = [row for row in ports if row["description"] and row["description"] == row["port_name"]]
+        self.assertEqual(named, [])
+        self.assertTrue(all(row["admin_status"] in ("up", "down", "testing") for row in ports))
+        neighbors = parse_lldp(self.small)
+        self.assertGreater(len(neighbors), 0)
+        mapped = [row for row in neighbors if row["local_port_ifindex"] is not None]
+        self.assertGreater(len(mapped), 0)
+        if_indexes = {row["port_ifindex"] for row in ports}
+        self.assertTrue(all(row["local_port_ifindex"] in if_indexes for row in mapped))
+
+    def test_empty_vlan_names_on_111_stay(self):
+        names = parse_vlan_names(self.wide)
+        self.assertGreater(len(names), 4000)
+        self.assertTrue(any(row["name"] == "" for row in names))
+
+    def test_111_lldp_uses_unique_interface_suffix_when_loc_port_id_is_empty(self):
+        """111 的 lldpLocPortId 是 0 行。邻居索引末段 8 / 52 对上 GE0/0/8 与 GE0/0/52。"""
+        neighbors = parse_lldp(self.wide)
+        by_name = {row["remote_sys_name"]: row["local_port_ifindex"] for row in neighbors}
+        ports = {row["port_name"]: row["port_ifindex"] for row in parse_if_table(self.wide)}
+        self.assertEqual(by_name.get("test"), ports["GigabitEthernet0/0/8"])
+        self.assertEqual(by_name.get("241.254|10-1#HJ"), ports["GigabitEthernet0/0/52"])
+
+    def test_pvid_without_bridge_map_does_not_invent_ifindex(self):
+        rows = parse_pvid(self.small, None)
+        self.assertGreater(len(rows), 0)
+        self.assertTrue(all(row["port_ifindex"] is None for row in rows))
+
+    def test_incomplete_column_is_not_a_table(self):
+        broken = {"if_name": {"completed": False, "stop_reason": "timeout", "values": []}}
+        with self.assertRaises(ColumnIncomplete):
+            parse_if_table(broken)
+
+    def test_arp_conflict_has_no_vlan(self):
+        def cell(oid, **payload):
+            return {"oid": oid, **payload}
+
+        base_phys = "1.3.6.1.2.1.4.22.1.2"
+        base_net = "1.3.6.1.2.1.4.22.1.3"
+        base_type = "1.3.6.1.2.1.4.22.1.4"
+        tail_a = "1.10.0.0.1"
+        tail_b = "2.10.0.0.1"
+        blob = {
+            "arp_phys": {"completed": True, "oid_base": base_phys, "values": [
+                cell(base_phys + "." + tail_a, hex="001631d964ee"),
+                cell(base_phys + "." + tail_b, hex="001631efc141"),
+            ]},
+            "arp_net": {"completed": True, "oid_base": base_net, "values": [
+                cell(base_net + "." + tail_a, text="10.0.0.1", text_encoding="utf-8"),
+                cell(base_net + "." + tail_b, text="10.0.0.1", text_encoding="utf-8"),
+            ]},
+            "arp_type": {"completed": True, "oid_base": base_type, "values": [
+                cell(base_type + "." + tail_a, int=3),
+                cell(base_type + "." + tail_b, int=3),
+            ]},
+        }
+        _rows, conflicts = parse_arp(blob)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual(conflicts[0]["ip"], "10.0.0.1")
+        self.assertNotIn("vlan", conflicts[0])
+
+
+class SideWalkTests(unittest.TestCase):
+    def test_octet_and_ip_address_keep_a_usable_form(self):
+        class OctetString:
+            def asOctets(self):
+                return bytes.fromhex("001631d964ee")
+
+        class IpAddress:
+            def asOctets(self):
+                return bytes((10, 0, 0, 1))
+
+        mac = encode_varbind(OctetString())
+        self.assertEqual(mac["hex"], "001631d964ee")
+        ip = encode_varbind(IpAddress())
+        self.assertNotIn("hex", ip)
+        self.assertEqual(ip["text"], "10.0.0.1")
+
+    def test_fixture_mac_walk_does_not_ask_for_side_columns(self):
+        self.assertIsNone(side_column_walker(
+            column_fn=None, walk_fn=object(), keys=None, side_walk=None,
+        ))
+
+    def test_prepared_blob_wins_over_a_live_walk(self):
+        def prepared(_switch):
+            return {"if_name": {"completed": True}}
+
+        walker = side_column_walker(
+            column_fn=prepared, walk_fn=None, keys=object(), side_walk=object(),
+        )
+        self.assertEqual(walker(SimpleNamespace(id=1), None), prepared(None))
+
+    def test_live_walk_keeps_an_incomplete_column_off_the_mac_result(self):
+        """旁路列残了只记入 skipped。函数自己不抛，MAC 轮的成败不在这里改。"""
+        required = {IF_NAME, IF_DESCR, IF_ADMIN_STATUS, IF_OPER_STATUS}
+
+        class Name:
+            def asOctets(self):
+                return b"GigabitEthernet0/0/9"
+
+        class Number:
+            def __int__(self):
+                return 1
+
+        async def fake(_credentials, _userdata, base, **kwargs):
+            if base == IF_NAME:
+                return [], {"completed": False, "stop_reason": "timeout"}
+            sink = kwargs["row_sink"]
+            if base in required:
+                value = Name() if base == IF_DESCR else Number()
+                sink(base + ".9", value)
+            return [], {"completed": True, "stop_reason": "end_of_column"}
+
+        blob = walk_side_columns(
+            {"snmp_version": "v2c", "community": "fixture"}, walk_fn=fake,
+        )
+        self.assertEqual([name for name, _base in SIDE_COLUMNS], list(blob))
+        self.assertFalse(blob["if_name"]["completed"])
+        report = apply_side_columns(None, 1, blob, now=NOW)
+        self.assertIn("if_name", report["skipped"])
+        self.assertEqual(report["if_rows"], 0)
+
+
+class CapacityTests(unittest.TestCase):
+    def test_two_batches_do_not_recommend_a_replica_count(self):
+        """**规则本身**要用显式传入的两批来验，不能拿「当前恰好有几批」当规则。
+
+        第一版无参调用 `capacity_advice()` 后断言 `batches_observed == 2`、
+        `suggested_w is None`。2026-10-17 第三批落地后无参调用变成 3 批、测试转红——
+        **红的不是代码，是测试把「当时只有 2 批」这个事实当成了规则。**
+        规则是「K=3 批才出数」，所以喂 2 批进去验它。
+        """
+        advice = capacity_advice([
+            {"label": "批一", "load_p60": 19.020},
+            {"label": "批二", "load_p60": 10.034},
+        ])
+        self.assertEqual(advice["batches_observed"], 2)
+        self.assertIsNone(advice["suggested_w"])
+        self.assertFalse(advice["sufficient"])
+        self.assertIsNone(advice["spread"])
+        self.assertEqual(advice["message"], "样本不足，不出建议副本数")
+        self.assertFalse(advice["writes_collect_replicas"])
+
+    def test_three_batches_recommend_the_median_and_spread(self):
+        """三批齐了才出数，且**必须同时给 min / 中位 / max**（V7 §2.5，2026-10-17 定案）。
+
+        只给单值会把 7~13 个副本的不确定性藏起来，所以 `spread` 是必需字段。
+        """
+        advice = capacity_advice([
+            {"label": "批一", "load_p60": 19.020},
+            {"label": "批二", "load_p60": 10.034},
+            {"label": "批三", "load_p60": 12.810},
+        ])
+        self.assertEqual(advice["batches_observed"], 3)
+        self.assertTrue(advice["sufficient"])
+        self.assertEqual(advice["suggested_w"], 19)        # w_rec(12.810) = ceil(12.810/0.7)
+        spread = advice["spread"]
+        self.assertAlmostEqual(spread["load_min"], 10.034, places=3)
+        self.assertAlmostEqual(spread["load_median"], 12.810, places=3)
+        self.assertAlmostEqual(spread["load_max"], 19.020, places=3)
+        self.assertEqual(spread["w_rec_min"], 15)
+        self.assertEqual(spread["w_rec_median"], 19)
+        self.assertEqual(spread["w_rec_max"], 28)
+        self.assertAlmostEqual(spread["ratio"], 1.90, places=2)
+        # **建议只是预览**：无论如何都不写运行值
+        self.assertFalse(advice["writes_collect_replicas"])
+
+    def test_the_third_batch_is_hardened_against_test_cleanup(self):
+        """第三批在代码里有固化常量，**`test/` 被清理也不会让向导退化成「样本不足」**。
+
+        AGENTS.md 写明 `test/` 是可随时清理的临时工作区，而前两批是从那里现算的——
+        **产品行为不该依赖临时目录。**
+        """
+        from netpulse.wizard import E1_20261017, w_rec
+
+        self.assertAlmostEqual(E1_20261017["load_p60"], 12.810, places=3)
+        self.assertEqual(E1_20261017["devices"], 77)
+        self.assertEqual(E1_20261017["slow_count"], 19)
+        self.assertEqual(w_rec(E1_20261017["load_p60"]), 19)
+
+    def test_observed_batches_match_the_documented_numbers(self):
+        """三批都已落定，标签、`Load` 与慢台台数都要与文档一致（V7 §2.5）。"""
+        advice = capacity_advice()
+        self.assertEqual(advice["batches_observed"], 3)
+        by_label = {row["label"]: row for row in advice["batches"]}
+        upper = by_label["A4′ 7 列（2026-10-15）"]
+        later = by_label["8 列含 ifLastChange（2026-10-16）"]
+        third = by_label["8 列含 ifLastChange（2026-10-17 第三批）"]
+        self.assertAlmostEqual(upper["load_p60"], 19.020, places=3)
+        self.assertEqual(upper["w_rec"], 28)
+        self.assertIn("上界", upper["note"])
+        self.assertAlmostEqual(later["load_p60"], 10.034, places=3)
+        self.assertEqual(later["w_rec"], 15)
+        self.assertAlmostEqual(third["load_p60"], 12.810, places=3)
+        self.assertEqual(third["w_rec"], 19)
+        # 慢台台数由判据 `P95 > 2 × 本批中位` 得出，2026-10-17 重跑 design_numbers.py 核对过。
+        # ⚠ 此前有一版把 A4′ 填成 13 台（混进了「> 30 秒绝对阈值」的数），已订正为 27。
+        self.assertEqual(upper["slow_count"], 27)
+        self.assertEqual(later["slow_count"], 16)
+        self.assertEqual(third["slow_count"], 19)
+
+
+class BindSightingTests(unittest.TestCase):
+    def test_existing_port_keeps_its_role_and_name(self):
+        """有端口的交换机必须能绑上角色。缺 port_name 会在采集里变成 AttributeError。"""
+        from netpulse.collect_store import bind_sightings
+        from netpulse.settlement import PortState
+
+        sightings, unknown = bind_sightings(
+            [{"switch_id": 1, "port_ifindex": 7, "mac": "aa:bb:cc:dd:ee:ff"}],
+            [PortState(1, 7, "uplink", port_name="GE0/0/1")],
+        )
+        self.assertEqual(unknown, 0)
+        self.assertEqual(sightings[0].role, "uplink")
+        self.assertEqual(sightings[0].port_name, "GE0/0/1")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -141,7 +141,12 @@ def parse_cli_feedback(text: str | None) -> CliFeedback:
 # **不许填默认值**——填了默认值就分不清「设备上没配」与「设备上配的就是默认」。
 _LINK_TYPE = re.compile(r"^\s*port link-type\s+(?P<v>\S+)\s*$", re.M)
 _DEFAULT_VLAN = re.compile(r"^\s*port default vlan\s+(?P<v>\d+)\s*$", re.M)
-_ALLOW_PASS = re.compile(r"^\s*port trunk allow-pass vlan\s+(?P<v>[\d\s]+?)\s*$", re.M)
+# trunk / hybrid 的 PVID。**未配置时 VRP 不写这一行**（默认 PVID 是 1），
+# 所以「没有这一行」仍然是 `None`，不等于「PVID 是 1」——不填默认值。
+# 2026-10-20 全网 78 份 `config_backups` 里一条都没有：77 台的 trunk 都用默认 PVID。
+_TRUNK_PVID = re.compile(r"^\s*port (?:trunk|hybrid) pvid vlan\s+(?P<v>\d+)\s*$", re.M)
+# 现场会写成 `189 to 193`。只收数字会把这一行当成没配，然后把放行列表清空。
+_ALLOW_PASS = re.compile(r"^\s*port trunk allow-pass vlan\s+(?P<v>.+?)\s*$", re.M)
 _UNDO_ALLOW_PASS = re.compile(r"^\s*undo port trunk allow-pass vlan", re.M)
 _DESCR = re.compile(r"^\s*description\s+(?P<v>.+?)\s*$", re.M)
 # `shutdown` 必须是**独立成行**，前面只有一个空格——否则会把
@@ -161,6 +166,7 @@ class PortConfig:
     port: str | None = None
     link_type: str | None = None
     access_vlan: int | None = None
+    native_vlan: int | None = None
     allowed_vlans: str | None = None
     description: str | None = None
     admin_shutdown: bool = False
@@ -190,7 +196,7 @@ def parse_port_config(text: str | None) -> PortConfig:
         val = hit.group("v")
         return cast(val) if cast else val
 
-    known = {_LINK_TYPE, _DEFAULT_VLAN, _ALLOW_PASS, _DESCR, _ADMIN_DOWN, _PORT_NAME}
+    known = {_LINK_TYPE, _DEFAULT_VLAN, _TRUNK_PVID, _ALLOW_PASS, _DESCR, _ADMIN_DOWN, _PORT_NAME}
     extras = []
     for raw in text.splitlines():
         line = raw.strip()
@@ -206,6 +212,7 @@ def parse_port_config(text: str | None) -> PortConfig:
         port=m.group("v") if m else None,
         link_type=one(_LINK_TYPE),
         access_vlan=one(_DEFAULT_VLAN, int),
+        native_vlan=one(_TRUNK_PVID, int),
         allowed_vlans=_allow_pass_text(stripped),
         description=one(_DESCR),
         admin_shutdown=bool(_ADMIN_DOWN.search(stripped)),

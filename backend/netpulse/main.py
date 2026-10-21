@@ -10,7 +10,7 @@ from netpulse.crypto import load_keys
 from netpulse.db import make_engine
 from netpulse.dm_dialect import DMDialect  # noqa: F401
 from netpulse.httpapi import create_app
-from netpulse.stores import FileReplicaStore, MemoryNonce
+from netpulse.stores import MemoryNonce, default_replica_store
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -37,11 +37,10 @@ def load_master() -> bytes:
 
 def build():
     master = load_master()
-    runtime = ROOT / "backend" / ".runtime" / "collect_replicas.json"
     app = create_app(
         engine=make_engine(load_password()),
         nonce=MemoryNonce(),
-        replicas=FileReplicaStore(runtime),
+        replicas=default_replica_store(),
         master_keys=load_keys(master.decode("ascii")),
         master_raw=master,
         static_dir=ROOT / "frontend" / "static",

@@ -36,12 +36,43 @@ class AppTests(unittest.TestCase):
         self.assertIn("/api/v1/events", paths)
         self.assertIn("/api/v1/audit-logs", paths)
         self.assertIn("/api/v1/session/password", paths)
+        # 2-4：Token 的录入路径。签发响应里才有明文，列表永不回密钥。
+        self.assertIn("/api/v1/api-clients", paths)
+        self.assertIn("/api/v1/api-clients/{client_id}/tokens", paths)
         self.assertNotIn("/api/v1/external/ports/unblock", paths)
         self.assertNotIn("/api/v1/external/ops/trunk-vlan:apply", paths)
+        # 3-3：解除阻断在**内部**接口上（走会话），外部 `unblock` 仍不开——
+        # 那要 §8.3 的 scope 与幂等键，不是这一版。
+        self.assertIn("/api/v1/block-records/{record_id}/release", paths)
+
+    def test_policy_update_route_is_put(self):
+        """2-5：动作升级走 `PUT /policies/{id}`；停用仍是独立的 `POST .../disable`。
+
+        两者不能合并：停用会把 `scope_key` 置空，再启用必须重新占位（V7 §5.2.1）。
+        """
+        key = Fernet.generate_key()
+        app = create_app(
+            engine=object(),
+            nonce=MemoryNonce(),
+            replicas=FileReplicaStore(os.devnull),
+            master_keys=[Fernet(key)],
+            master_raw=key,
+        )
+        verbs = {}
+        for route in app.routes:
+            path = getattr(route, "path", "")
+            if path.startswith("/api/v1/policies"):
+                verbs[path] = set(getattr(route, "methods", set()))
+        self.assertIn("PUT", verbs.get("/api/v1/policies/{policy_id}", set()))
+        self.assertNotIn("PUT", verbs.get("/api/v1/policies", set()))
+        self.assertIn("POST", verbs.get("/api/v1/policies/{policy_id}/disable", set()))
 
     def test_collect_queue_only(self):
-        self.assertEqual(list(celery_app.conf.task_routes), ["netpulse.collect_tick"])
+        """两个队列：采集与阻断。**阻断单独一个**，免得 SSH 把采集轮拖住。"""
+        self.assertEqual(list(celery_app.conf.task_routes),
+                         ["netpulse.collect_tick", "netpulse.enforce_round"])
         self.assertEqual(celery_app.conf.task_routes["netpulse.collect_tick"]["queue"], "collect")
+        self.assertEqual(celery_app.conf.task_routes["netpulse.enforce_round"]["queue"], "enforce")
         old = os.environ.pop("SNMP_COLLECT_ENABLED", None)
         try:
             self.assertEqual(beat_schedule(), {})
@@ -50,22 +81,40 @@ class AppTests(unittest.TestCase):
                 os.environ["SNMP_COLLECT_ENABLED"] = old
 
     def test_tick_does_not_poll(self):
-        """**开关关着不是失败**，打开也不会立刻采集（worker 还没接）。
+        """开关关着不是失败。开着但没有数据库会话也不取数。"""
+        walked = []
 
-        原断言是 `collection_not_ready`（那时靠 `MacSource.walk` 抛异常表达
-        「一期不采集」）。实现落地后把那两件事分开：
-        开关在 `collect_shell`，取数在 `snmp_source`。
-        """
+        def walk_fn(*_args, **_kwargs):
+            walked.append(1)
+            raise AssertionError("walked")
+
         self.assertEqual(tick(enabled=False)["reason"], "snmp_collect_disabled")
-        self.assertEqual(tick(MacSource(), enabled=True)["reason"], "worker_not_wired")
+        opened = tick(MacSource(), enabled=True, walk_fn=walk_fn)
+        self.assertEqual(opened["reason"], "needs_session")
+        self.assertEqual(opened["dispatched"], False)
+        self.assertEqual(walked, [])
 
     def test_preview_does_not_write_replicas(self):
+        """预览**只算不写**：`w_init` 是占位初值，`capacity` 给建议，运行值不动。
+
+        ⚠ 2026-10-17 改过这里的断言：原来断言 `suggested_w is None`
+        （那时只有 2 批，规则不出数）。第三批落地后规则**本来就该出数**，
+        所以真正要守的不变式是 **「预览永远不写 `COLLECT_REPLICAS`」**，
+        那一条对 2 批和 3 批都成立。**别把「当前样本够不够」写成不变量。**
+        """
         with tempfile.TemporaryDirectory() as folder:
             store = FileReplicaStore(os.path.join(folder, "replicas.json"))
             preview = preview_replicas(20, 60)
             self.assertEqual(preview["w_init"], 8)
+            # **不变式**：预览不写运行值
             self.assertFalse(preview["writes_collect_replicas"])
             self.assertIsNone(store.get())
+            # 三批齐了之后建议值与 min/中位/max 要一起给
+            capacity = preview["capacity"]
+            self.assertTrue(capacity["sufficient"])
+            self.assertEqual(capacity["suggested_w"], 19)
+            self.assertAlmostEqual(capacity["spread"]["load_median"], 12.810, places=3)
+            self.assertEqual(capacity["spread"]["w_rec_max"], 28)
 
     def test_hmac_and_nonce(self):
         secret = b"top-secret"

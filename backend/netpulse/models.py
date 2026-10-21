@@ -106,6 +106,10 @@ class Switch(Base):
     credential_resolved_at = Column(DateTime(timezone=True))
     status = Column(String(20), default="online")
     is_active = Column(Boolean, default=True)
+    # 人工标记的顶层交换机。多台并列，彼此靠路由相连，不从 LLDP 推断谁是顶。
+    is_top = Column(Boolean, default=False)
+    # 人工标记的整台不做准入。服务器区用这个，不按名称推断。
+    admission_exempt = Column(Boolean, default=False)
     arp_via_cli = Column(Boolean, default=False)
     # MAC 采集路径。一次探测后落库，不由请求体直填。取值 unknown / snmp / snmp_l2mam / cli，见 §4.3.1
     #
@@ -139,7 +143,8 @@ class SwitchPort(Base):
     role = Column(String(20), default="unknown")
     admin_status = Column(String(10), default="up")
     oper_status = Column(String(10), default="down")
-    link_type = Column(String(20), default="access")
+    # 没读到 `port link-type` 之前必须是 NULL。禁止用 access 充当设备配置。
+    link_type = Column(String(20))
     access_vlan = Column(Integer)
     native_vlan = Column(Integer)
     allowed_vlans = Column(Text)
@@ -268,3 +273,153 @@ class SwitchDeleted(Base):
     operator = Column(String(150))
     reason = Column(String(765))
     deleted_at = Column(DateTime(timezone=True))
+
+
+class SwitchSvi(Base):
+    """三层 SVI。静态 VLAN 名不写这里：这张表没有 name 列，混进去会把「有 VLAN」当成「有网关」。"""
+
+    __tablename__ = "switch_svis"
+    __table_args__ = (UniqueConstraint("switch_id", "vlan_id", name="uq_switch_svi"),)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    switch_id = Column(Integer, ForeignKey("switches.id", ondelete="CASCADE"), nullable=False)
+    vlan_id = Column(Integer, nullable=False)
+    collected_at = Column(DateTime(timezone=True))
+
+
+class LldpNeighbor(Base):
+    """一轮 LLDP 远端邻居。按 switch_id 整表替换。
+
+    `local_port_ifindex` 只在能用 `lldpLocPortId` 对上 `ifName` 时填写。
+    对不上就留空，不把 LLDP 的 localPortNum 填进 ifIndex 列。
+    """
+
+    __tablename__ = "lldp_neighbors"
+    __table_args__ = (
+        UniqueConstraint(
+            "switch_id", "local_port_ifindex", "remote_chassis_id",
+            name="uq_lldp_neighbor",
+        ),
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    switch_id = Column(Integer, ForeignKey("switches.id", ondelete="CASCADE"), nullable=False)
+    local_port_ifindex = Column(Integer)
+    remote_sys_name = Column(String(300))
+    remote_chassis_id = Column(String(100))
+    remote_port_desc = Column(String(300))
+    # 对端在 lldpRemPortId 里报出的本机端口名，例如 XGigabitEthernet0/0/1。
+    remote_port_id = Column(String(100))
+    matched_switch_id = Column(Integer)
+    collected_at = Column(DateTime(timezone=True))
+
+
+class DeviceLocationHistory(Base):
+    """MAC 位置变化。只在 appear / move / disappear 时写一行。"""
+
+    __tablename__ = "device_location_history"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    mac_address = Column(String(17), nullable=False)
+    switch_id = Column(Integer)
+    port_ifindex = Column(Integer)
+    port_name = Column(String(192))
+    ip_address = Column(String(50))
+    change_type = Column(String(20))
+    changed_at = Column(DateTime(timezone=True), nullable=False)
+
+
+class WhitelistBinding(Base):
+    __tablename__ = "whitelist_bindings"
+    __table_args__ = (
+        UniqueConstraint("whitelist_id", "switch_id", "port_ifindex", name="uq_wl_binding"),
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    whitelist_id = Column(Integer, ForeignKey("whitelists.id", ondelete="CASCADE"), nullable=False)
+    switch_id = Column(Integer, ForeignKey("switches.id", ondelete="CASCADE"), nullable=False)
+    port_ifindex = Column(Integer, nullable=False)
+    port_name = Column(String(192))
+    created_at = Column(DateTime(timezone=True))
+
+
+class BlockPolicy(Base):
+    __tablename__ = "block_policies"
+    __table_args__ = (UniqueConstraint("scope_key", name="uq_policy_scope_key"),)
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(300), nullable=False)
+    scope_type = Column(String(20), default="global")
+    switch_id = Column(Integer)
+    port_ifindex = Column(Integer)
+    action = Column(String(20), default="alert")
+    isolate_vlan_id = Column(Integer)
+    enabled = Column(Boolean, default=True)
+    scope_key = Column(String(80))
+    max_consecutive_false = Column(Integer, default=3)
+    created_at = Column(DateTime(timezone=True))
+
+
+class PortConfigSnapshot(Base):
+    """阻断前快照。字段只来自端口配置原文，没出现的保持空。"""
+
+    __tablename__ = "port_config_snapshots"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    switch_id = Column(Integer, nullable=False)
+    port_ifindex = Column(Integer, nullable=False)
+    port_name = Column(String(192))
+    link_type = Column(String(20))
+    access_vlan = Column(Integer)
+    native_vlan = Column(Integer)
+    allowed_vlans = Column(Text)
+    voice_vlan = Column(Integer)
+    admin_status = Column(String(10))
+    port_role = Column(String(20))
+    reason = Column(String(64))
+    consumed = Column(Boolean, default=False)
+    created_at = Column(DateTime(timezone=True))
+
+
+class BlockRecord(Base):
+    __tablename__ = "block_records"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    policy_id = Column(Integer)
+    mac_address = Column(String(17))
+    switch_id = Column(Integer)
+    port_ifindex = Column(Integer)
+    port_name = Column(String(192))
+    action_taken = Column(String(20))
+    cmd_sent = Column(Text)
+    original_vlan = Column(Integer)
+    snapshot_id = Column(Integer)
+    result = Column(String(20))
+    is_false_positive = Column(Boolean, default=False)
+    operator = Column(String(150))
+    ticket_id = Column(String(64))
+    released = Column(Boolean, default=False)
+    released_by = Column(String(150))
+    released_at = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True))
+
+
+class ConfigBackup(Base):
+    __tablename__ = "config_backups"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    switch_id = Column(Integer, nullable=False)
+    content = Column(Text, nullable=False)
+    size_bytes = Column(Integer)
+    checksum = Column(String(64))
+    created_at = Column(DateTime(timezone=True))
+
+
+class TaskRun(Base):
+    """一轮任务的收尾记录。见 V7 §2.5.3 与 §7.4 第 25 张表。
+
+    建表语句 **ON DELETE RESTRICT**：删交换机前要先回看任务记录，
+    所以这里不写级联。`switch_id` 为空表示「整轮」粒度——单台失败原因在
+    `message` 的 JSON 里按台列出，不占一行一台。
+    """
+
+    __tablename__ = "task_runs"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    task_name = Column(String(100), nullable=False)
+    switch_id = Column(Integer)
+    status = Column(String(20))
+    message = Column(Text)
+    started_at = Column(DateTime(timezone=True))
+    finished_at = Column(DateTime(timezone=True))

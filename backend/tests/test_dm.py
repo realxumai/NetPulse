@@ -3,16 +3,29 @@
 import json
 import os
 import tempfile
+import threading
+import time
 import unittest
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from cryptography.fernet import Fernet
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from netpulse.auth import hash_password, login, user_from_session
+from netpulse.auth import (
+    ALLOWED_SCOPES,
+    epoch,
+    hash_password,
+    login,
+    parse_scopes,
+    principal_from_token,
+    require_scope,
+    token_hash,
+    user_from_session,
+    verify_hmac,
+)
 from netpulse.barrier import RoundGate
 from netpulse.collect_round import run_round, start_round
 from netpulse.collect_shell import apply_collect_clock, probe_enabled, snmp_enabled
@@ -28,6 +41,12 @@ from netpulse.collect_store import (
 from netpulse.crypto import decrypt, load_keys
 from netpulse.db import make_engine
 from netpulse.dm_dialect import DMDialect  # noqa: F401
+from netpulse.enforce_service import (
+    drift_announced,
+    load_block_effect,
+    load_open_blocks,
+    merge_block_record,
+)
 from netpulse.errors import ApiError
 from netpulse.fingerprint import request_fingerprint
 from netpulse.models import (
@@ -35,21 +54,30 @@ from netpulse.models import (
     ApiIdempotency,
     ApiToken,
     AuditLog,
+    BlockPolicy,
+    BlockRecord,
     CredentialProfile,
     DeviceLedger,
     DetectionEvent,
+    PortConfigSnapshot,
     Switch,
     SwitchDeleted,
     SwitchPort,
+    TaskRun,
     User,
     Whitelist,
 )
+from netpulse.policies import create_policy, enabled_policies, update_policy
+from netpulse.manual_collect import ManualCollector
+from netpulse.release_service import run_release
+from netpulse.task_runs import _duration, recent_runs, record_round
 from netpulse.services import (
     batch_probe_switches,
     batch_register_switches,
     change_own_password,
     confirm_replicas,
     create_credential_profile,
+    create_api_client,
     create_manual_whitelist,
     create_switch,
     create_whitelist,
@@ -57,9 +85,12 @@ from netpulse.services import (
     deactivate_switch,
     device_view,
     huawei_ids,
+    issue_api_token,
+    list_api_clients,
     list_credential_profiles,
     list_events,
     list_switches,
+    mark_access_ports_user,
     probe_mac_source,
     rebind_switch_credentials,
     resolve_profile,
@@ -68,8 +99,9 @@ from netpulse.services import (
     set_whitelist_status,
     update_credential_profile,
 )
-from netpulse.stores import FileReplicaStore
+from netpulse.stores import FileReplicaStore, MemoryNonce
 from netpulse.settlement import Sighting
+from netpulse.sign import sign
 from netpulse.snmp_source import CollectionFailed
 
 NOW = datetime(2026, 10, 11, 8, 0, 0)
@@ -95,7 +127,12 @@ MAC5 = "aa:bb:cc:81:00:05"
 MAC6 = "aa:bb:cc:81:00:06"
 COLLECT_MACS = (MAC, MAC2, MAC3, MAC4, MAC5, MAC6)
 CLIENT = "test-phase1"
+# 2-4 建的调用方一律带这个前缀，_wipe 按前缀清 Token 与审计。**不要复用 CLIENT**：
+# 它被白名单/幂等的用例按 `client_name` 精确查找。
+API_PREFIX = "test-api-"
 USER = "test-phase1-user"
+# 本文件建的策略名一律带这个前缀，_wipe 按前缀清理（共享开发库）。
+POLICY_PREFIX = "测试策略-"
 SNMP_PROFILE = "SNMP-默认"
 SSH_PROFILE = "SSH-设备账号"
 COMMUNITY = "public-secret"
@@ -137,6 +174,13 @@ class DmFixture:
         self._probe_was = os.environ.get("SNMP_PROBE_ENABLED")
         os.environ["SNMP_PROBE_ENABLED"] = "0"
         self._wipe()
+        # 共享开发库里的 task_runs 可能是真机轮次留下的。**只清本用例之后新增的行**，
+        # 否则一次 discover 会连真历史一起删掉。见 2026-10-20 的 161 端口事故。
+        # ⚠ 反过来也有坑：别的进程在 setUp 之后、tearDown 之前写入的行会被当成
+        # 「本用例新增」删掉——2026-10-20 就误删过一轮真机手工轮。**不要在真机轮次
+        # 运行时跑测试**，单用户开发库上这个水位线够用，并发时不够。
+        with Session(self.engine) as session:
+            self._task_run_watermark = int(session.scalar(select(func.max(TaskRun.id))) or 0)
 
     def tearDown(self):
         self._wipe()
@@ -179,6 +223,14 @@ class DmFixture:
                 session.query(ApiIdempotency).filter(ApiIdempotency.client_id.in_(client_ids)).delete(synchronize_session=False)
                 session.query(ApiToken).filter(ApiToken.client_id.in_(client_ids)).delete(synchronize_session=False)
                 session.query(ApiClient).filter(ApiClient.id.in_(client_ids)).delete(synchronize_session=False)
+            # 2-4 建的调用方按前缀清；审计里的 `client_name` 也按前缀清（外部写接口拿它当 operator）。
+            api_ids = list(session.scalars(
+                select(ApiClient.id).where(ApiClient.client_name.like(f"{API_PREFIX}%"))))
+            if api_ids:
+                session.query(ApiIdempotency).filter(ApiIdempotency.client_id.in_(api_ids)).delete(synchronize_session=False)
+                session.query(ApiToken).filter(ApiToken.client_id.in_(api_ids)).delete(synchronize_session=False)
+                session.query(ApiClient).filter(ApiClient.id.in_(api_ids)).delete(synchronize_session=False)
+                session.query(AuditLog).filter(AuditLog.username.like(f"{API_PREFIX}%")).delete(synchronize_session=False)
             # 台账先按 MAC 删，再按归属交换机删。交换机没了以后 current_switch_id 会被置空，
             # 只按 switch_id 删会漏掉上一轮失败留下的行。
             session.query(DeviceLedger).filter(DeviceLedger.mac_address.in_(COLLECT_MACS)).delete(synchronize_session=False)
@@ -187,6 +239,14 @@ class DmFixture:
             session.query(DetectionEvent).filter(DetectionEvent.mac_address.in_(COLLECT_MACS)).delete(synchronize_session=False)
             switch_ids = list(session.scalars(select(Switch.id).where(Switch.ip_address.in_(IP_RANGE))))
             if switch_ids:
+                # 3-2 的落库判据会写快照 / 阻断记录 / 漂移事件。**按本测试的交换机清**，
+                # 不按时间窗——共享开发库里的真机行不能动。
+                session.query(PortConfigSnapshot).filter(
+                    PortConfigSnapshot.switch_id.in_(switch_ids)).delete(synchronize_session=False)
+                session.query(BlockRecord).filter(
+                    BlockRecord.switch_id.in_(switch_ids)).delete(synchronize_session=False)
+                session.query(DetectionEvent).filter(
+                    DetectionEvent.switch_id.in_(switch_ids)).delete(synchronize_session=False)
                 session.query(SwitchPort).filter(SwitchPort.switch_id.in_(switch_ids)).delete(synchronize_session=False)
                 session.query(DeviceLedger).filter(DeviceLedger.current_switch_id.in_(switch_ids)).delete(synchronize_session=False)
                 session.query(SwitchDeleted).filter(SwitchDeleted.switch_id.in_(switch_ids)).delete(synchronize_session=False)
@@ -197,6 +257,12 @@ class DmFixture:
                 CredentialProfile.name.in_([SNMP_PROFILE, SSH_PROFILE, "SNMP-改绑", "档案-待接入"])
             ).delete(synchronize_session=False)
             session.query(AuditLog).filter(AuditLog.username.in_([USER, CLIENT])).delete(synchronize_session=False)
+            # 本文件建过的策略都带这个前缀。共享开发库里的策略不会被误删。
+            session.query(BlockPolicy).filter(BlockPolicy.name.like(f"{POLICY_PREFIX}%")).delete(synchronize_session=False)
+            # task_runs 只删本用例新增的行（水位线在 setUp 里取），真机历史不动。
+            watermark = getattr(self, "_task_run_watermark", None)
+            if watermark is not None:
+                session.query(TaskRun).filter(TaskRun.id > watermark).delete(synchronize_session=False)
             session.query(User).filter(User.username == USER).delete(synchronize_session=False)
             session.commit()
 
@@ -687,10 +753,15 @@ class DmTests(DmFixture, unittest.TestCase):
             self.assertNotIn("snmp_community_encrypted", row)
             self.assertNotIn("snmp_auth_key_encrypted", row)
             self.assertEqual(row["vendor"], "huawei")
+            before = len(list_events(session))
             changed = set_manual_whitelist_status(session, operator=USER, mac=MAC2, status="disabled", now=NOW)
             session.commit()
             self.assertEqual(changed["status"], "disabled")
-            self.assertEqual(list_events(session), [])
+            # 断言「停用一条手工白名单不产生检测事件」，而不是「整张事件表为空」。
+            # 后者把「跑这条用例时库恰好是空的」当成了规则：开发库被 2026-10-19 的真机轮
+            # 写入 2737 条事件，这条用例于是必红；而它本来要防的回归（事件多写一条）
+            # 用「绝对为空」也看不出来——只要库不是空的，两种结果都是红的。
+            self.assertEqual(len(list_events(session)), before)
 
     def test_header_key_must_match(self):
         with Session(self.engine) as session:
@@ -1822,6 +1893,25 @@ class MigrationScriptTests(unittest.TestCase):
                          "007 只加列不回填：回填要逐台连设备读 SNMP")
         self.assertIn("SELECT COUNT(*)", engine_id, "脚本自带的核查 SELECT 要留着")
 
+        link_type = self.read("008_link_type_no_default.sql")
+        self.assertIn("MODIFY link_type", link_type)
+        self.assertNotIn("UPDATE", link_type.upper(),
+                         "008 只去掉默认值，不改已有行")
+        self.assertNotIn("DELETE", link_type.upper())
+        self.assertIn("DEFAULT NULL", link_type.upper())
+
+        is_top = self.read("009_switch_is_top.sql")
+        self.assertIn("ADD is_top", is_top)
+        self.assertNotIn("UPDATE", is_top.upper())
+
+        remote_port = self.read("010_lldp_remote_port_id.sql")
+        self.assertIn("ADD remote_port_id", remote_port)
+        self.assertNotIn("UPDATE", remote_port.upper())
+
+        exempt = self.read("011_switch_admission_exempt.sql")
+        self.assertIn("ADD admission_exempt", exempt)
+        self.assertNotIn("UPDATE", exempt.upper())
+
 
 class CollectPersistDmTests(DmFixture, unittest.TestCase):
     """一轮结算落库的达梦往返。见 V7 §4.5、§5.2、§5.4 与 AGENTS.md 的不可回退约束。
@@ -2142,6 +2232,695 @@ class CollectPersistDmTests(DmFixture, unittest.TestCase):
             row = session.scalars(select(Switch).where(Switch.id == created["id"])).one()
             self.assertEqual(row.mac_source, "unknown")
             self.assertIn(row.id, {target.id for target in collect_targets(session)})
+
+
+class PolicyAndRoleDmTests(DmFixture, unittest.TestCase):
+    """计划 2-5 / 2-6：策略动作原地更新、按交换机标角色。见 V7 §5.2.1。"""
+
+    def _policy(self, session, *, name="测试策略-1", action="alert", switch_id=None):
+        return create_policy(
+            session,
+            operator=USER,
+            body={
+                "name": name,
+                "action": action,
+                "scope_type": "switch",
+                "switch_id": switch_id,
+            },
+            now=NOW,
+        )
+
+    def test_update_action_keeps_scope_key(self):
+        """升级动作是「改这一条」，不是「停用再新建」——`scope_key` 与 `enabled` 都不许动。"""
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            created = self._policy(session, switch_id=switch["id"])
+            session.commit()
+            key = created["scope_key"]
+            data = update_policy(
+                session, created["id"], operator=USER,
+                body={"action": "shutdown"}, now=NOW,
+            )
+            session.commit()
+            self.assertEqual(data["action"], "shutdown")
+            self.assertEqual(data["scope_key"], key)
+            self.assertTrue(data["enabled"])
+            row = session.get(BlockPolicy, created["id"])
+            self.assertEqual(row.scope_key, key)
+            audit = self._audits(session, "policy.update")[0]
+            self.assertEqual(audit.target_id, str(created["id"]))
+            detail = json.loads(audit.detail)
+            self.assertEqual(detail["before"], {"action": "alert"})
+            self.assertEqual(detail["after"], {"action": "shutdown"})
+            self.assertFalse(detail["sends"])
+
+    def test_update_rejects_scope_and_enabled(self):
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            created = self._policy(session, switch_id=switch["id"])
+            session.commit()
+            for field, value in (("scope_type", "global"), ("switch_id", 1), ("port_ifindex", 3), ("enabled", False)):
+                with self.subTest(field=field):
+                    with self.assertRaises(ApiError) as caught:
+                        update_policy(
+                            session, created["id"], operator=USER,
+                            body={field: value}, now=NOW,
+                        )
+                    self.assertEqual(caught.exception.status, 400)
+                    self.assertEqual(caught.exception.message, field)
+            session.rollback()
+
+    def test_update_validates_action_and_limits(self):
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            created = self._policy(session, switch_id=switch["id"])
+            session.commit()
+            cases = (
+                ({"action": "block"}, "action"),
+                ({"isolate_vlan_id": 0}, "isolate_vlan_id"),
+                ({"isolate_vlan_id": "v177"}, "isolate_vlan_id"),
+                ({"max_consecutive_false": 0}, "max_consecutive_false"),
+                ({"max_consecutive_false": "x"}, "max_consecutive_false"),
+            )
+            for body, field in cases:
+                with self.subTest(body=body):
+                    with self.assertRaises(ApiError) as caught:
+                        update_policy(session, created["id"], operator=USER, body=body, now=NOW)
+                    self.assertEqual(caught.exception.status, 400)
+                    self.assertEqual(caught.exception.message, field)
+            session.rollback()
+
+    def test_update_missing_policy_is_404(self):
+        with Session(self.engine) as session:
+            with self.assertRaises(ApiError) as caught:
+                update_policy(session, 987654321, operator=USER, body={"action": "alert"}, now=NOW)
+            self.assertEqual(caught.exception.status, 404)
+
+    def test_update_without_change_writes_no_audit(self):
+        """审计回答「什么时候变的」，不记每一次点击。"""
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            created = self._policy(session, switch_id=switch["id"])
+            session.commit()
+            update_policy(session, created["id"], operator=USER, body={"action": "alert"}, now=NOW)
+            session.commit()
+            self.assertEqual(self._audits(session, "policy.update"), [])
+
+    def _ports(self, session, switch_id, *, access_role="unknown"):
+        session.add(SwitchPort(
+            switch_id=switch_id, port_ifindex=5, port_name="GigabitEthernet0/0/1",
+            role=access_role, link_type="access", access_vlan=321,
+        ))
+        session.add(SwitchPort(
+            switch_id=switch_id, port_ifindex=6, port_name="GigabitEthernet0/0/2",
+            role="trusted", link_type="trunk",
+        ))
+        session.add(SwitchPort(
+            switch_id=switch_id, port_ifindex=7, port_name="MEth0/0/1",
+            role="unknown", link_type=None,
+        ))
+        session.flush()
+
+    def test_mark_access_users_by_switch_only_touches_that_switch(self):
+        """逐台开启准入时用这个：不传就是全网，传了就只动那一台。"""
+        with Session(self.engine) as session:
+            first = self._switch(session, name="策略A", ip=IP_A)
+            second = self._switch(session, name="策略B", ip=IP_D)
+            session.commit()
+            self._ports(session, first["id"])
+            self._ports(session, second["id"])
+            session.commit()
+            data = mark_access_ports_user(
+                session, operator=USER, now=NOW, switch_id=first["id"],
+            )
+            session.commit()
+            self.assertEqual(data["switch_ids"], [first["id"]])
+            self.assertEqual(data["updated"], 1)
+            self.assertEqual(data["skipped_management"], 1)
+            first_roles = {
+                row.port_ifindex: row.role
+                for row in session.scalars(select(SwitchPort).where(SwitchPort.switch_id == first["id"]))
+            }
+            second_roles = {
+                row.port_ifindex: row.role
+                for row in session.scalars(select(SwitchPort).where(SwitchPort.switch_id == second["id"]))
+            }
+            self.assertEqual(first_roles, {5: "user", 6: "trusted", 7: "unknown"})
+            # 没点名的那台一个口都不许动
+            self.assertEqual(second_roles, {5: "unknown", 6: "trusted", 7: "unknown"})
+            audit = self._audits(session, "port.role")[0]
+            self.assertEqual(audit.target_id, f"access-user:{first['id']}")
+            self.assertEqual(json.loads(audit.detail)["switch_ids"], [first["id"]])
+
+    def test_mark_access_users_without_target_keeps_old_behaviour(self):
+        """不传目标 = 全网（原行为）。
+
+        ⚠ 开发库是**真库**：直接跑全网分支会把 77 台的真实端口一起改掉
+        （本用例第一版就这么写错过，把 161 个 `unknown` 标成了 `user`）。
+        所以这里在本事务里把其他交换机临时停用，跑完 `rollback`，一条都不提交。
+        """
+        with Session(self.engine) as session:
+            first = self._switch(session, name="策略A", ip=IP_A)
+            second = self._switch(session, name="策略B", ip=IP_D)
+            session.commit()
+            self._ports(session, first["id"])
+            self._ports(session, second["id"])
+            session.commit()
+            mine = [first["id"], second["id"]]
+            session.query(Switch).filter(~Switch.id.in_(mine)).update(
+                {"is_active": False}, synchronize_session=False,
+            )
+            try:
+                data = mark_access_ports_user(session, operator=USER, now=NOW)
+                self.assertIsNone(data["switch_ids"])
+                self.assertEqual(data["updated"], 2)
+                second_roles = {
+                    row.port_ifindex: row.role
+                    for row in session.scalars(
+                        select(SwitchPort).where(SwitchPort.switch_id == second["id"])
+                    )
+                }
+                self.assertEqual(second_roles, {5: "user", 6: "trusted", 7: "unknown"})
+                audit = self._audits(session, "port.role")[0]
+                self.assertEqual(audit.target_id, "access-user")
+                self.assertEqual(json.loads(audit.detail)["switch_ids"], "all")
+            finally:
+                session.rollback()
+
+    def test_mark_access_users_target_must_be_live_huawei(self):
+        with Session(self.engine) as session:
+            first = self._switch(session, name="策略A", ip=IP_A)
+            session.commit()
+            with self.assertRaises(ApiError) as caught:
+                mark_access_ports_user(session, operator=USER, now=NOW, switch_id=987654321)
+            self.assertEqual(caught.exception.status, 404)
+            row = session.get(Switch, first["id"])
+            row.is_active = False
+            session.flush()
+            with self.assertRaises(ApiError) as caught:
+                mark_access_ports_user(session, operator=USER, now=NOW, switch_id=first["id"])
+            self.assertEqual(caught.exception.status, 404)
+            session.rollback()
+
+    def test_mark_access_users_rejects_string_switch_ids(self):
+        """传字符串会被逐字符迭代成单字符 id，查不到任何交换机却不报错。"""
+        with Session(self.engine) as session:
+            with self.assertRaises(ApiError) as caught:
+                mark_access_ports_user(session, operator=USER, now=NOW, switch_ids="12")
+            self.assertEqual(caught.exception.status, 400)
+            self.assertEqual(caught.exception.message, "switches")
+
+
+class _FakeOutcome:
+    """只实现 `record_round` 用到的三个成员。"""
+
+    def __init__(self, terminals: dict[int, str], skipped: dict | None = None,
+                 settled: bool = True):
+        self.terminals = terminals
+        self.skipped = skipped or {}
+        self.settled = object() if settled else None
+
+    def counts(self) -> dict[str, int]:
+        out: dict[str, int] = {}
+        for kind in self.terminals.values():
+            out[kind] = out.get(kind, 0) + 1
+        return out
+
+
+class TaskRunAndManualDmTests(DmFixture, unittest.TestCase):
+    """计划 2-3 / 2-2：轮次落库与手工触发。"""
+
+    def test_record_round_writes_counts_and_reasons(self):
+        with Session(self.engine) as session:
+            outcome = _FakeOutcome(
+                {11: "success", 12: "failure", 13: "timeout"},
+                {12: {"terminal": "failure", "reason": "partial_walk"},
+                 13: {"terminal": "timeout", "reason": "timeout"}},
+            )
+            data = record_round(
+                session, round_id="r-1", started_at=NOW,
+                finished_at=NOW + timedelta(seconds=12.5),
+                result={"outcome": outcome},
+            )
+            session.commit()
+            self.assertEqual(data["status"], "partial")
+            rows = [row for row in recent_runs(session, 200)
+                    if row["message"].get("round_id") == "r-1"]
+            self.assertEqual(rows[0]["id"], data["id"])
+            self.assertEqual(rows[0]["task_name"], "collect_snmp")
+            self.assertIsNone(rows[0]["switch_id"])
+            message = rows[0]["message"]
+            self.assertEqual(message["counts"], {"success": 1, "failure": 1, "timeout": 1})
+            self.assertEqual([item["reason"] for item in message["failed"]],
+                             ["partial_walk", "timeout"])
+            self.assertEqual(message["duration_sec"], 12.5)
+            self.assertTrue(message["settled"])
+            self.assertFalse(message["sends"])
+
+    def test_duration_handles_naive_and_aware_clock_mix(self):
+        """HTTP 入口的 `clock()` 是 naive UTC，轮次收尾是 aware UTC。
+
+        2026-10-20 真机复测撞上这条：相减抛 `TypeError` 被吞成 0.0，
+        `duration_sec` 一直是 0，而两列时间戳都是对的。**两列对、算出来是 0，
+        比没有时长更难发现**——所以这里直接钉住 1166 秒那个真实轮次。
+        """
+        naive = datetime(2026, 10, 20, 2, 18, 31)
+        aware = datetime(2026, 10, 20, 2, 37, 57, tzinfo=timezone.utc)
+        self.assertEqual(_duration(naive, aware), 1166.0)
+        # 反向相减是负数，按既有规则取 0——**不要写成对称的 1166**。
+        self.assertEqual(_duration(aware, naive), 0.0)
+
+    def test_record_round_keeps_per_switch_seconds(self):
+        """§2.5.3 的按台 P95 要的是每台自己的耗时，整轮均值不能替代。"""
+        with Session(self.engine) as session:
+            outcome = _FakeOutcome({11: "success", 12: "success"})
+            record_round(
+                session, round_id="r-4", started_at=NOW,
+                finished_at=NOW + timedelta(seconds=9),
+                result={"outcome": outcome,
+                        "timings": {"11": {"mac": 1.5, "side": 2.5},
+                                    "12": {"mac": 0.5, "side": None}},
+                        "side_skipped": 1,
+                        "side_skipped_ids": [12]},
+            )
+            session.commit()
+            message = [row["message"] for row in recent_runs(session, 200)
+                       if row["message"].get("round_id") == "r-4"][0]
+            self.assertEqual(message["per_switch_sec"]["11"], {"mac": 1.5, "side": 2.5})
+            self.assertIsNone(message["per_switch_sec"]["12"]["side"])
+            self.assertEqual(message["side_skipped"], 1)
+            self.assertEqual(message["side_skipped_ids"], [12])
+
+    def test_record_round_unsettled_is_not_ok(self):
+        """barrier 没收齐 = 没结算，**不能记成 ok**，否则轮次成功率失真。"""
+        with Session(self.engine) as session:
+            outcome = _FakeOutcome({11: "success", 12: "failure"}, settled=False)
+            data = record_round(
+                session, round_id="r-2", started_at=NOW,
+                finished_at=NOW - timedelta(seconds=30),
+                result={"outcome": outcome},
+            )
+            session.commit()
+            self.assertEqual(data["status"], "incomplete")
+            # 开发库上可能已有真机轮次的行，**按 round_id 找自己那条**，不要假设表是空的。
+            message = [row["message"] for row in recent_runs(session, 200)
+                       if row["message"].get("round_id") == "r-2"][0]
+            self.assertEqual(message["reason"], "barrier_not_ready")
+            # 固定 now 与真实时钟相减可能是负数，负时长比没有时长更容易误导。
+            self.assertEqual(message["duration_sec"], 0.0)
+
+    def test_record_round_skips_rounds_that_never_dispatched(self):
+        """`round_busy` / 没有交换机：没有真的跑，不写轮次。"""
+        with Session(self.engine) as session:
+            self.assertIsNone(record_round(
+                session, round_id="r-3", started_at=NOW, finished_at=NOW,
+                result={"dispatched": False, "reason": "round_busy"},
+            ))
+            session.commit()
+            self.assertFalse([row for row in recent_runs(session, 200)
+                              if row["message"].get("round_id") == "r-3"])
+
+    def test_recent_runs_limit_has_bounds(self):
+        """`limit` 有上下界，且新的在前。**不要假设整表为空**——真机轮次也在同一张表里。"""
+        with Session(self.engine) as session:
+            for index in range(3):
+                record_round(
+                    session, round_id=f"r-{index}", started_at=NOW,
+                    finished_at=NOW, result={"outcome": _FakeOutcome({1: "success"})},
+                )
+            session.commit()
+            self.assertEqual(len(recent_runs(session, 0)), 1)
+            ours = [row["message"]["round_id"] for row in recent_runs(session, 200)
+                    if row["message"].get("round_id") in {"r-0", "r-1", "r-2"}]
+            self.assertEqual(ours, ["r-2", "r-1", "r-0"])
+            self.assertEqual(len(recent_runs(session, 10_000)), len(recent_runs(session, 200)))
+
+    def test_manual_round_only_one_at_a_time(self):
+        started = threading.Event()
+        release = threading.Event()
+        seen: list[str] = []
+
+        def runner(session, **kwargs):
+            seen.append(kwargs["round_id"])
+            started.set()
+            release.wait(5)
+            return {"dispatched": True, "reason": "dispatched", "outcome": None}
+
+        collector = ManualCollector(self.engine, keys=None, runner=runner)
+        data = collector.start(operator=USER, now=datetime.now(timezone.utc))
+        try:
+            self.assertTrue(started.wait(5))
+            self.assertTrue(collector.status()["running"])
+            with self.assertRaises(ApiError) as caught:
+                collector.start(operator=USER, now=datetime.now(timezone.utc))
+            # **不排队、不叠加**：排队会让操作者以为点两下跑两轮。
+            self.assertEqual(caught.exception.status, 409)
+            self.assertEqual(caught.exception.message, "round_busy")
+        finally:
+            release.set()
+        for _ in range(100):
+            if not collector.status()["running"]:
+                break
+            time.sleep(0.05)
+        status = collector.status()
+        self.assertFalse(status["running"])
+        self.assertEqual(status["round_id"], data["round_id"])
+        self.assertEqual(seen, [data["round_id"]])
+        self.assertEqual(status["result"]["reason"], "dispatched")
+        self.assertIsNone(status["error"])
+        with Session(self.engine) as session:
+            audits = self._audits(session, "collect.manual")
+            self.assertEqual(len(audits), 1)
+            self.assertEqual(audits[0].target_id, data["round_id"])
+            self.assertFalse(json.loads(audits[0].detail)["sends"])
+
+    def test_manual_round_records_runner_failure(self):
+        def runner(session, **kwargs):
+            raise RuntimeError("boom")
+
+        collector = ManualCollector(self.engine, keys=None, runner=runner)
+        collector.start(operator=USER, now=datetime.now(timezone.utc))
+        for _ in range(100):
+            if not collector.status()["running"]:
+                break
+            time.sleep(0.05)
+        status = collector.status()
+        self.assertFalse(status["running"])
+        self.assertIn("RuntimeError: boom", status["error"])
+        # 失败也不能卡在 running，否则后续手工轮永远 409。
+        self.assertFalse(status["running"])
+
+
+class ApiTokenDmTests(DmFixture, unittest.TestCase):
+    """计划 2-4：外部 Token 的录入路径、scope 与签名闭环。"""
+
+    def _client(self, session, suffix="oa"):
+        return create_api_client(
+            session, operator=USER, body={"client_name": API_PREFIX + suffix}, now=NOW)
+
+    def test_create_api_client_and_reject_duplicate(self):
+        with Session(self.engine) as session:
+            data = self._client(session)
+            session.commit()
+        self.assertEqual(data["client_name"], API_PREFIX + "oa")
+        self.assertEqual(data["created_at"], NOW)
+        with Session(self.engine) as session:
+            with self.assertRaises(ApiError) as caught:
+                self._client(session)
+            # 重名不是 400：调用方看到 409 才知道「这个名字已经有人用了」，不会去改参数重试。
+            self.assertEqual((caught.exception.status, caught.exception.message),
+                             (409, "client_name"))
+
+    def test_issue_token_returns_plaintext_once_and_stores_hash_and_cipher(self):
+        with Session(self.engine) as session:
+            client = self._client(session)
+            data = issue_api_token(
+                session, client["id"], operator=USER,
+                body={"scopes": ["whitelist:write", "device:read"]},
+                now=NOW, keys=self.keys,
+            )
+            session.commit()
+            self.assertTrue(data["token"].startswith("npt_"))
+            self.assertEqual(len(data["hmac_secret"]), 64)
+            self.assertEqual(data["expires_at"], NOW + timedelta(days=30))
+            self.assertEqual(data["scopes"], ["device:read", "whitelist:write"])
+            row = session.get(ApiToken, data["id"])
+            self.assertEqual(row.token_hash, token_hash(data["token"]))
+            self.assertNotIn(data["hmac_secret"], row.hmac_secret_encrypted)
+            self.assertEqual(decrypt(self.keys, row.hmac_secret_encrypted), data["hmac_secret"])
+            self.assertEqual(row.scopes, "device:read,whitelist:write")
+            self.assertEqual(row.client_id, client["id"])
+            listed = list_api_clients(session)
+            self.assertEqual(listed[-1]["token_count"], 1)
+            # 列表接口永不回密钥。
+            self.assertNotIn("token", listed[-1])
+            self.assertNotIn("hmac_secret", listed[-1])
+            audit = session.scalars(
+                select(AuditLog).where(AuditLog.action == "api_token.issue")).one()
+            # **审计表不是密钥仓库**：明文 token / secret 一个都不许进 detail。
+            self.assertNotIn(data["token"], audit.detail)
+            self.assertNotIn(data["hmac_secret"], audit.detail)
+            self.assertIn("expires_at", audit.detail)
+
+    def test_issue_token_validation(self):
+        with Session(self.engine) as session:
+            client = self._client(session, "bad")
+            session.commit()
+            cases = [
+                ({"scopes": []}, 400, "scopes"),
+                ({"scopes": ["nope"]}, 400, "scopes"),
+                ({"scopes": "device:read, nope"}, 400, "scopes"),
+                ({"scopes": ["device:read"], "expires_days": 0}, 400, "expires_days"),
+                ({"scopes": ["device:read"], "expires_days": 366}, 400, "expires_days"),
+                ({"scopes": ["device:read"], "expires_days": "x"}, 400, "expires_days"),
+            ]
+            for body, status, message in cases:
+                with self.subTest(body=body):
+                    with self.assertRaises(ApiError) as caught:
+                        issue_api_token(session, client["id"], operator=USER, body=body,
+                                        now=NOW, keys=self.keys)
+                    self.assertEqual((caught.exception.status, caught.exception.message),
+                                     (status, message))
+            with self.assertRaises(ApiError) as caught:
+                issue_api_token(session, 900000001, operator=USER,
+                                body={"scopes": ["device:read"]}, now=NOW, keys=self.keys)
+            self.assertEqual(caught.exception.status, 404)
+
+    def test_principal_carries_scopes_and_expiry(self):
+        self.assertEqual(parse_scopes("device:read, whitelist:write"),
+                         ["device:read", "whitelist:write"])
+        self.assertEqual(parse_scopes(["device:read", "device:read"]), ["device:read"])
+        self.assertEqual(parse_scopes(None), [])
+        self.assertTrue(set(parse_scopes(sorted(ALLOWED_SCOPES))) <= set(ALLOWED_SCOPES))
+        with self.assertRaises(ApiError) as caught:
+            require_scope({"device:read"}, "whitelist:write")
+        self.assertEqual(caught.exception.status, 403)
+
+        with Session(self.engine) as session:
+            client = self._client(session, "scope")
+            token = issue_api_token(session, client["id"], operator=USER,
+                                    body={"scopes": ["whitelist:write"]},
+                                    now=NOW, keys=self.keys)
+            session.commit()
+            principal, secret, scopes = principal_from_token(
+                session, token["token"], self.keys, NOW)
+            self.assertEqual(principal.id, client["id"])
+            self.assertEqual(secret.decode("utf-8"), token["hmac_secret"])
+            self.assertEqual(scopes, frozenset({"whitelist:write"}))
+            require_scope(scopes, "whitelist:write")
+            with self.assertRaises(ApiError):
+                require_scope(scopes, "device:read")
+            with self.assertRaises(ApiError) as caught:
+                principal_from_token(session, token["token"], self.keys,
+                                     NOW + timedelta(days=31))
+            self.assertEqual(caught.exception.message, "token expired")
+
+    def test_signed_request_and_idempotent_replay(self):
+        """验签用**签发的那个 secret**，重放同一票据只执行一次（§8.2）。"""
+        path = "/api/v1/external/whitelists"
+        body = json.dumps({
+            "mac_address": MAC,
+            "device_name": "研发部-张三的笔记本",
+            "device_type": "Windows Laptop",
+            "department": "研发部",
+            "owner": "张三",
+            "bind_type": "global",
+            "approval_ticket_id": "OA-2026-100801",
+            "bindings": [],
+        }, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        with Session(self.engine) as session:
+            client = self._client(session, "sign")
+            token = issue_api_token(session, client["id"], operator=USER,
+                                    body={"scopes": ["whitelist:write"]},
+                                    now=NOW, keys=self.keys)
+            session.commit()
+
+        nonce_store = MemoryNonce()
+        with Session(self.engine) as session:
+            principal, secret, scopes = principal_from_token(
+                session, token["token"], self.keys, NOW)
+            require_scope(scopes, "whitelist:write")
+            stamp = str(epoch(NOW))
+            headers = {"X-Timestamp": stamp, "X-Nonce": "n-1"}
+            headers["X-Signature"] = sign(secret, "POST", path, stamp, "n-1", body)
+            verify_hmac(secret, "POST", path, headers, body, NOW, nonce_store, principal.id)
+            payload, status = create_whitelist(
+                session, client_id=principal.id, client_name=principal.client_name,
+                path=path, body=json.loads(body), headers=headers, now=NOW,
+            )
+            session.commit()
+            self.assertEqual(status, 200)
+            self.assertEqual(payload["data"]["mac_address"], MAC)
+            self.assertEqual(payload["data"]["status"], "active")
+
+            again, again_status = create_whitelist(
+                session, client_id=principal.id, client_name=principal.client_name,
+                path=path, body=json.loads(body), headers=headers, now=NOW,
+            )
+            session.commit()
+            self.assertEqual((again_status, again["data"]["id"]),
+                             (200, payload["data"]["id"]))
+            rows = session.scalars(
+                select(Whitelist).where(Whitelist.mac_address == MAC)).all()
+            self.assertEqual(len(rows), 1)
+
+            # 同一个 nonce 再来一次必须被拒：防重放不靠幂等键。
+            with self.assertRaises(ApiError) as caught:
+                verify_hmac(secret, "POST", path, headers, body, NOW, nonce_store, principal.id)
+            self.assertEqual(caught.exception.message, "nonce")
+
+            # 篡改 body 后签名对不上。
+            tampered = body.replace(b"Windows", b"Linux")
+            bad = dict(headers, **{"X-Nonce": "n-2"})
+            bad["X-Signature"] = sign(secret, "POST", path, stamp, "n-2", body)
+            with self.assertRaises(ApiError) as caught:
+                verify_hmac(secret, "POST", path, bad, tampered, NOW, nonce_store, principal.id)
+            self.assertEqual(caught.exception.message, "signature")
+
+
+class EnforceServiceDbTests(DmFixture, unittest.TestCase):
+    """3-2 的 SQL 必须对达梦真跑一遍。
+
+    这里的写法都有达梦的坑：`released == False`（不能用 `is_(False)`）、
+    `LIKE 'snapshot_id=5 %'`、`order_by(id.desc())`。**离线 FakeSession 验不出这些。**
+    """
+
+    def test_open_blocks_merge_and_drift_dedupe(self):
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            sid = switch["id"]
+            session.add(SwitchPort(
+                switch_id=sid, port_ifindex=13, port_name="GigabitEthernet0/0/9",
+                role="user", admin_status="up", access_vlan=321,
+            ))
+            # `block_records.snapshot_id` 有外键，必须**先有快照行**。
+            # 线上也是这个顺序：执行器先 `persist("snapshot")` 再下发，成功后才写记录。
+            snapshot = PortConfigSnapshot(
+                switch_id=sid, port_ifindex=13, port_name="GigabitEthernet0/0/9",
+                access_vlan=321, admin_status="up", port_role="user", created_at=NOW,
+            )
+            session.add(snapshot)
+            session.flush()
+            payload = {
+                "switch_id": sid, "port_ifindex": 13, "policy_id": None,
+                "mac_address": MAC, "port_name": "GigabitEthernet0/0/9",
+                "action_taken": "shutdown", "cmd_sent": "shutdown",
+                "original_vlan": None, "snapshot_id": snapshot.id, "result": "success",
+                "operator": "test", "ticket_id": None, "released": False,
+            }
+            first = merge_block_record(session, payload, now=NOW)
+            session.flush()
+            keys = {(sid, 13)}
+            self.assertEqual(set(load_open_blocks(session)), keys)
+
+            ports = {(row.switch_id, row.port_ifindex): row
+                     for row in load_ports(session, [sid])}
+            # `shutdown` 记录 + admin_status=up -> 运行态已回到启动配置
+            self.assertEqual(load_block_effect(load_open_blocks(session), ports),
+                             {(sid, 13): False})
+
+            snapshot_two = PortConfigSnapshot(
+                switch_id=sid, port_ifindex=13, port_name="GigabitEthernet0/0/9",
+                access_vlan=321, admin_status="up", port_role="user", created_at=NOW,
+            )
+            session.add(snapshot_two)
+            session.flush()
+            self.assertEqual(drift_announced(session, load_open_blocks(session)), set())
+            session.add(DetectionEvent(
+                event_type="block_drift", switch_id=sid, port_ifindex=13,
+                mac_address=MAC, detail=f"snapshot_id={snapshot.id} 运行态已回到启动配置",
+                created_at=NOW,
+            ))
+            session.flush()
+            self.assertEqual(drift_announced(session, load_open_blocks(session)), keys)
+
+            # 重新下发：**合并到同一条**，不新增第二行未释放成功记录
+            again = merge_block_record(
+                session, dict(payload, snapshot_id=snapshot_two.id), now=NOW)
+            session.flush()
+            self.assertEqual(again.id, first.id)
+            count = session.scalar(
+                select(func.count()).select_from(BlockRecord)
+                .where(BlockRecord.switch_id == sid))
+            self.assertEqual(count, 1)
+            self.assertEqual(again.snapshot_id, snapshot_two.id)
+
+    def test_release_reads_the_device_and_marks_only_on_a_match(self):
+        """3-3：解除阻断的读设备 → 比对 → 写回，在达梦上真跑一遍。
+
+        离线 `FakeSession` 验不出列与时区：`released_at` 是带时区的日期列，
+        `released` 是布尔列，审计的 `detail` 是一段 JSON 文本。
+        """
+        class FakeChannel:
+            def __init__(self, text):
+                self.text = text
+                self.reads = []
+
+            def read_port_config(self, port_name):
+                self.reads.append(port_name)
+                return self.text
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            sid = switch["id"]
+            port = "GigabitEthernet0/0/9"
+            snapshot = PortConfigSnapshot(
+                switch_id=sid, port_ifindex=13, port_name=port,
+                link_type="access", access_vlan=321, admin_status="up",
+                port_role="user", created_at=NOW,
+            )
+            session.add(snapshot)
+            session.flush()
+            record = BlockRecord(
+                switch_id=sid, port_ifindex=13, port_name=port,
+                mac_address=MAC, action_taken="shutdown", cmd_sent="shutdown",
+                snapshot_id=snapshot.id, result="success", released=False,
+                operator=USER, created_at=NOW,
+            )
+            session.add(record)
+            session.flush()
+
+            still_blocked = FakeChannel(
+                f"#\ninterface {port}\n shutdown\n port link-type access\n"
+                " port default vlan 321\n#\nreturn")
+            # 先验「还没恢复」：**不释放，只给草稿**
+            view = run_release(
+                session, record.id, operator=USER, now=LATER, mode_value="apply",
+                channel_factory=lambda _switch: still_blocked)
+            session.flush()
+            self.assertFalse(view["released"])
+            self.assertFalse(record.released)
+            self.assertEqual(still_blocked.reads, [port])
+            self.assertEqual(view["steps"][0]["commands"], [f"interface {port}", "undo shutdown"])
+
+            # 再验「已恢复」：一致才写 released
+            restored = FakeChannel(
+                f"#\ninterface {port}\n port link-type access\n"
+                " port default vlan 321\n#\nreturn")
+            view = run_release(
+                session, record.id, operator=USER, now=LATER, mode_value="apply",
+                channel_factory=lambda _switch: restored)
+            session.flush()
+            self.assertTrue(view["released"])
+            self.assertTrue(record.released)
+            self.assertEqual(record.released_by, USER)
+            self.assertEqual(record.released_at.replace(tzinfo=None), LATER)
+            actions = [row.action for row in self._audits(session, "block.release")]
+            self.assertEqual(actions.count("block.release"), 2)
+
+    def test_enabled_policies_compiles_the_boolean_for_dm(self):
+        """`enabled == True` 在达梦上能跑；写成 `is_(True)` 会报 `[CODE:-2007]`。
+
+        判定层每个入口都过这条查询，SQL 写错就是每一轮采集都 500。
+        """
+        with Session(self.engine) as session:
+            rows = enabled_policies(session)
+            self.assertIsInstance(rows, list)
+            self.assertTrue(all(bool(row.enabled) for row in rows))
 
 
 if __name__ == "__main__":

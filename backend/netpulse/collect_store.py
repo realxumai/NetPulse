@@ -28,10 +28,8 @@
 
 ## 明确**不做**的事，写在这里免得后来人以为漏了
 
-- **不创建 `switch_ports` 行。** 端口登记是接口表轮询的职责。
-  于是接口表轮询落地之前，每条 sighting 的 role 都是 `unknown` → **永不阻断**。
-  这正是 §5.2 的护栏要的效果（`unknown` 含新纳管端口，降级 `alert`），
-  **不是缺陷**，不要为了「让阻断能跑」在这里偷偷建端口行。
+- **本模块不创建 `switch_ports` 行。** 新建端口在 `apply_side_columns`，角色固定 `unknown`。
+  `unknown` 永不阻断。不要在结算落库时为了能阻断而改角色。
 - **不写 `device_ledger` 的 ip / hostname / vendor_oui / device_type /
   department / owner。** 那些由 IP 采集通道与人工维护，采集轮询覆盖它们会互相覆盖。
 - **不投递 `enforce`。** 自动阻断晚于结算（AGENTS.md），投递是 worker 的下一步。
@@ -51,7 +49,15 @@ from datetime import datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from netpulse.models import DeviceLedger, DetectionEvent, Switch, SwitchPort, Whitelist
+from netpulse.models import (
+    DetectionEvent,
+    DeviceLedger,
+    DeviceLocationHistory,
+    Switch,
+    SwitchPort,
+    Whitelist,
+    WhitelistBinding,
+)
 from netpulse.settlement import (
     LedgerRow,
     PortState,
@@ -72,6 +78,7 @@ class RoundInputs:
     ports: list[PortState] = field(default_factory=list)
     authorized: set[str] = field(default_factory=set)
     bound_skipped: int = 0
+    bindings: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -88,6 +95,11 @@ class PortView:
     role: str
     mac_count_threshold: int = 5
     enforce_suppressed: bool = False
+    suspect_cascade: bool = False
+    #: 旁路列回写的运行态，**只用于判断阻断效果是否还在**（§5.2 第 5 条）。
+    admin_status: str | None = None
+    #: 链路列，来自人工配置备份 / 配置解析，不由采集回写（§5.2 第 5 条的 isolate 判定）。
+    access_vlan: int | None = None
 
 
 @dataclass
@@ -123,7 +135,10 @@ def load_ports(session: Session, switch_ids: list[int]) -> list[PortView]:
                      port_name=row.port_name, role=row.role or ROLE_UNKNOWN,
                      mac_count_threshold=row.mac_count_threshold
                      if row.mac_count_threshold is not None else 5,
-                     enforce_suppressed=bool(row.enforce_suppressed))
+                     enforce_suppressed=bool(row.enforce_suppressed),
+                     suspect_cascade=bool(row.suspect_cascade),
+                     admin_status=row.admin_status,
+                     access_vlan=row.access_vlan)
             for row in session.scalars(
                 select(SwitchPort).where(SwitchPort.switch_id.in_(switch_ids))
                 .order_by(SwitchPort.switch_id, SwitchPort.port_ifindex))]
@@ -154,8 +169,7 @@ def effective_authorized_macs(session: Session, *, now: datetime) -> set[str]:
 def count_non_global_bindings(session: Session, *, now: datetime) -> int:
     """有效但**非 global** 的绑定白名单条数。
 
-    一期不实现绑定判定（§5.3 的 `binding_violation` 未落地），但**要能报出数量**——
-    静默把它们当不存在，就没人知道「加了 5 条绑定白名单却一条都没生效」。
+    非 global 的条数仍然报出来。端口不符的告警在 `binding_rules`，不在这里静默丢掉。
     """
     return int(session.scalar(
         select(func.count()).select_from(Whitelist).where(
@@ -163,6 +177,20 @@ def count_non_global_bindings(session: Session, *, now: datetime) -> int:
             Whitelist.bind_type != "global",
             Whitelist.valid_to.is_(None) | (Whitelist.valid_to > now),
         )) or 0)
+
+
+def load_port_bindings(session: Session, *, now: datetime) -> list[dict]:
+    """有效的端口绑定。global 白名单不在这里。"""
+    rows = session.execute(
+        select(Whitelist.mac_address, WhitelistBinding.switch_id, WhitelistBinding.port_ifindex)
+        .join(WhitelistBinding, WhitelistBinding.whitelist_id == Whitelist.id)
+        .where(
+            Whitelist.status == "active",
+            Whitelist.bind_type == "port",
+            Whitelist.valid_to.is_(None) | (Whitelist.valid_to > now),
+        )
+    ).all()
+    return [{"mac": row[0], "switch_id": row[1], "port_ifindex": row[2]} for row in rows]
 
 
 def load_inputs(session: Session, switch_ids: list[int], *, now: datetime) -> RoundInputs:
@@ -174,12 +202,15 @@ def load_inputs(session: Session, switch_ids: list[int], *, now: datetime) -> Ro
                         current_port_name=row.current_port_name)
               for row in session.scalars(select(DeviceLedger))]
     ports = [PortState(switch_id=view.switch_id, port_ifindex=view.port_ifindex,
-                       role=view.role, mac_count_threshold=view.mac_count_threshold,
-                       enforce_suppressed=view.enforce_suppressed)
+                       role=view.role, port_name=view.port_name,
+                       mac_count_threshold=view.mac_count_threshold,
+                       enforce_suppressed=view.enforce_suppressed,
+                       suspect_cascade=view.suspect_cascade)
              for view in load_ports(session, switch_ids)]
     return RoundInputs(ledger=ledger, ports=ports,
                        authorized=effective_authorized_macs(session, now=now),
-                       bound_skipped=count_non_global_bindings(session, now=now))
+                       bound_skipped=count_non_global_bindings(session, now=now),
+                       bindings=load_port_bindings(session, now=now))
 
 
 def bind_sightings(rows: list[dict], port_views: list[PortView]):
@@ -266,12 +297,21 @@ def persist_round(session: Session, outcome, *, now: datetime,
             created_at=now))
         summary.events += 1
     for entry in settled.history:
-        if entry.get("change_type") != "disappear":
-            continue
-        session.add(DetectionEvent(
-            event_type="offline", mac_address=entry.get("mac"),
-            source_channel="collect", severity="info", created_at=now))
-        summary.events += 1
+        if entry.get("change_type") == "disappear":
+            session.add(DetectionEvent(
+                event_type="offline", mac_address=entry.get("mac"),
+                source_channel="collect", severity="info", created_at=now))
+            summary.events += 1
+        located = settled.rows.get(entry.get("mac"))
+        session.add(DeviceLocationHistory(
+            mac_address=entry.get("mac"),
+            switch_id=entry.get("switch_id", None if located is None else located.current_switch_id),
+            port_ifindex=entry.get("port_ifindex", None if located is None else located.current_port_ifindex),
+            port_name=entry.get("port_name", None if located is None else located.current_port_name),
+            ip_address=None if located is None else getattr(located, "ip_address", None),
+            change_type=entry.get("change_type"),
+            changed_at=now,
+        ))
 
     # ---- switch_ports：只写 mac_count 与 suspect_cascade
     counts = port_mac_counts(outcome.sightings, success_ids)
@@ -304,3 +344,26 @@ def persist_round(session: Session, outcome, *, now: datetime,
 
     session.flush()
     return summary
+
+
+def persist_decision_events(session: Session, events: list[dict], *, now: datetime) -> int:
+    """把判定结果写成 `detection_events`。不写 `block_records`，也不写快照。
+
+    `enqueue` 在 `ENFORCE_MODE=off` 时记成 `enforce_held`（已判定、未投递）；
+    投递模式下由 `enforce_service.outcome_events` 写 `enforce_sent` / `enforce_failed`。
+    """
+    for event in events:
+        session.add(DetectionEvent(
+            event_type=event["event_type"],
+            mac_address=event.get("mac"),
+            switch_id=event.get("switch_id"),
+            port_ifindex=event.get("port_ifindex"),
+            port_name=event.get("port_name"),
+            port_role=event.get("port_role"),
+            source_channel="collect",
+            severity=event.get("severity") or "warning",
+            detail=event.get("detail"),
+            created_at=now,
+        ))
+    session.flush()
+    return len(events)

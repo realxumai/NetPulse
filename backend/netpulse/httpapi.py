@@ -1,4 +1,6 @@
-"""一期 HTTP。没有解除阻断，没有 trunk，没有 enforce。"""
+"""一期 HTTP。不做 trunk 追加、不做拓扑；阻断判定/执行与解除阻断已接线，
+但默认 `ENFORCE_MODE=off`——不设这个变量就不连任何设备（V7 §5.6.1）。"""
+
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -11,16 +13,25 @@ from netpulse.auth import (
     parse_json,
     parse_optional_json,
     principal_from_token,
+    require_scope,
     user_from_session,
     verify_hmac,
 )
 from netpulse.db import utcnow
+from netpulse.enforce_service import mode as enforce_mode
 from netpulse.errors import ApiError, StoreDown
+from netpulse.false_positive import mark_false_positive
+from netpulse.manual_collect import ManualCollector
+from netpulse.policies import create_policy, disable_policy, list_policies, update_policy
+from netpulse.precheck_service import run_precheck
+from netpulse.release_service import run_release
+from netpulse.task_runs import recent_runs
 from netpulse.services import (
     confirm_replicas,
     change_own_password,
     batch_register_switches,
     batch_probe_switches,
+    create_api_client,
     create_credential_profile,
     create_manual_whitelist,
     create_switch,
@@ -28,10 +39,15 @@ from netpulse.services import (
     deactivate_credential_profile,
     deactivate_switch,
     device_view,
+    issue_api_token,
+    list_api_clients,
     list_audits,
     list_credential_profiles,
     list_devices,
     list_events,
+    backup_switch_config,
+    get_config_backup,
+    list_config_backups,
     list_ports,
     list_switches,
     list_whitelists,
@@ -41,7 +57,12 @@ from netpulse.services import (
     replica_state,
     resolve_profile,
     set_manual_whitelist_status,
+    set_admission_exempt,
+    set_topology_tops,
+    mark_access_ports_user,
+    mark_clear_link_roles,
     set_port_role,
+    set_port_roles,
     set_whitelist_status,
     update_credential_profile,
 )
@@ -55,6 +76,8 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     app.state.keys = master_keys
     app.state.master_raw = master_raw
     app.state.clock = clock
+    # 手工触发的一轮采集。**只在本进程内互斥**（见 manual_collect 模块头）。
+    manual = ManualCollector(engine, master_keys)
 
     @app.exception_handler(ApiError)
     async def on_api_error(_request, exc: ApiError):
@@ -280,6 +303,38 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                 raise
         return {"code": 0, "message": "ok", "data": data}
 
+    @app.post("/api/v1/switches/mark-admission-exempt")
+    async def mark_admission_exempt(request: Request):
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            data = set_admission_exempt(
+                session,
+                operator=user.username,
+                switch_ids=body.get("switch_ids") or [],
+                admission_exempt=bool(body.get("admission_exempt")),
+                now=clock(),
+                ip_source=request.client.host if request.client else None,
+            )
+            session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/switches/mark-top")
+    async def mark_top(request: Request):
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            data = set_topology_tops(
+                session,
+                operator=user.username,
+                switch_ids=body.get("switch_ids") or [],
+                is_top=bool(body.get("is_top")),
+                now=clock(),
+                ip_source=request.client.host if request.client else None,
+            )
+            session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
     @app.post("/api/v1/switches/batch-probe")
     async def batch_probe(request: Request):
         """对**已登记**的设备批量重新探测，逐台落库。
@@ -364,6 +419,85 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                 raise
         return {"code": 0, "message": "ok", "data": data}
 
+    @app.post("/api/v1/switches/{switch_id}/config-backup")
+    async def backup_switch(switch_id: int, request: Request):
+        """读当前配置并修正链路字段。放线程池：SSH 读整份配置会超过数秒。"""
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = await run_in_threadpool(
+                    backup_switch_config,
+                    session,
+                    operator=user.username,
+                    switch_id=switch_id,
+                    keys=master_keys,
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/config-backups")
+    async def config_backups(request: Request, switch_id: int | None = None):
+        with Session(engine) as session:
+            _session_user(session, request)
+            return {"code": 0, "message": "ok", "data": list_config_backups(session, switch_id)}
+
+    @app.get("/api/v1/config-backups/{backup_id}")
+    async def config_backup(backup_id: int, request: Request):
+        with Session(engine) as session:
+            _session_user(session, request)
+            return {"code": 0, "message": "ok", "data": get_config_backup(session, backup_id)}
+
+    @app.post("/api/v1/port-roles/mark-access-users")
+    async def mark_access_users(request: Request):
+        """不传 `switch_id` / `switch_ids` 就是全网，传了就只动点名的（V7 §5.2.1）。"""
+        body = parse_optional_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            data = mark_access_ports_user(
+                session,
+                operator=user.username,
+                now=clock(),
+                ip_source=request.client.host if request.client else None,
+                switch_id=body.get("switch_id"),
+                switch_ids=body.get("switch_ids"),
+            )
+            session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/port-roles/orient-links")
+    async def orient_links(request: Request):
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            data = mark_clear_link_roles(
+                session,
+                operator=user.username,
+                now=clock(),
+                ip_source=request.client.host if request.client else None,
+            )
+            session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/switches/{switch_id}/port-roles")
+    async def change_port_roles(switch_id: int, request: Request):
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            data = set_port_roles(
+                session,
+                operator=user.username,
+                switch_id=switch_id,
+                items=body.get("ports") or [],
+                now=clock(),
+                ip_source=request.client.host if request.client else None,
+            )
+            session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
     @app.post("/api/v1/switches/{switch_id}/ports")
     async def add_port(switch_id: int, request: Request):
         body = parse_json(await request.body())
@@ -380,6 +514,36 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                 ip_source=request.client.host if request.client else None,
             )
             session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/switches/{switch_id}/ports/{port_ifindex}/precheck")
+    async def precheck_port(switch_id: int, port_ifindex: int, request: Request):
+        """隔离 VLAN 预检（V7 §5.5）。**只读设备**，只写端口的三列。
+
+        **整个预检放线程池**：要对**每一台在用华为**各做一次 VLAN 表定点 GET
+        （远端终点就靠它找），慢的那台还会等满 SNMP 超时；跑在事件循环上会把
+        整个服务卡住。而且内部用 `asyncio.run` 驱动 PySNMP，在事件循环里调用
+        会直接抛 `RuntimeError`——和 `probe-mac-source` 同一条理由。
+        """
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            try:
+                data = await run_in_threadpool(
+                    run_precheck,
+                    session,
+                    operator=user.username,
+                    switch_id=switch_id,
+                    port_ifindex=port_ifindex,
+                    vlan_id=body.get("vlan_id"),
+                    keys=master_keys,
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
         return {"code": 0, "message": "ok", "data": data}
 
     @app.post("/api/v1/switches/{switch_id}/deactivate")
@@ -433,29 +597,39 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     @app.post("/api/v1/external/whitelists")
     async def add_white(request: Request):
         raw = await request.body()
-        return await _external_write(request, raw, "POST", create_whitelist, mac=None)
+        return await _external_write(request, raw, "POST", create_whitelist, mac=None,
+                                     scope="whitelist:write")
 
     @app.put("/api/v1/external/whitelists/{mac}/status")
     async def white_status(mac: str, request: Request):
         raw = await request.body()
-        return await _external_write(request, raw, "PUT", set_whitelist_status, mac=mac)
+        return await _external_write(request, raw, "PUT", set_whitelist_status, mac=mac,
+                                     scope="whitelist:write")
 
     @app.get("/api/v1/external/devices/{mac}")
     async def read_device(mac: str, request: Request):
         now = clock()
         with Session(engine) as session:
-            client, secret = principal_from_token(session, bearer(request.headers), master_keys, now)
+            client, secret, scopes = principal_from_token(
+                session, bearer(request.headers), master_keys, now)
             verify_hmac(secret, "GET", request.url.path, request.headers, b"", now, nonce, client.id)
+            # 先验签（你是谁），再判 scope（你能干什么）。
+            require_scope(scopes, "device:read")
             payload = device_view(session, mac)
             session.commit()
         return JSONResponse(payload)
 
-    async def _external_write(request: Request, raw: bytes, method: str, fn, mac: str | None):
+    async def _external_write(request: Request, raw: bytes, method: str, fn, mac: str | None,
+                              scope: str):
         now = clock()
         path = request.url.path
         with Session(engine) as session:
-            client, secret = principal_from_token(session, bearer(request.headers), master_keys, now)
+            client, secret, scopes = principal_from_token(
+                session, bearer(request.headers), master_keys, now)
             verify_hmac(secret, method, path, request.headers, raw, now, nonce, client.id)
+            # 先验签（你是谁），再判 scope（你能干什么）。漏掉一处的后果是
+            # 「有 Token 就能写」，而 Token 是发给外部系统的。
+            require_scope(scopes, scope)
             body = parse_json(raw)
             kwargs = {
                 "client_id": client.id,
@@ -553,6 +727,178 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         with Session(engine) as session:
             _session_user(session, request)
             return {"code": 0, "message": "ok", "data": list_audits(session)}
+
+    @app.get("/api/v1/policies")
+    async def policies(request: Request):
+        with Session(engine) as session:
+            _session_user(session, request)
+            return {"code": 0, "message": "ok", "data": list_policies(session)}
+
+    @app.post("/api/v1/policies")
+    async def add_policy(request: Request):
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = create_policy(
+                    session, operator=user.username, body=body, now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.put("/api/v1/policies/{policy_id}")
+    async def edit_policy(policy_id: int, request: Request):
+        """只改动作参数。作用域字段一律 `400`，见 `update_policy` 与 V7 §5.2.1。"""
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = update_policy(
+                    session, policy_id, operator=user.username, body=body, now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/api-clients")
+    async def api_clients(request: Request):
+        """外部调用方列表。**只给数量，永不回 token / secret。**"""
+        with Session(engine) as session:
+            _session_user(session, request)
+            return {"code": 0, "message": "ok", "data": list_api_clients(session)}
+
+    @app.post("/api/v1/api-clients")
+    async def add_api_client(request: Request):
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = create_api_client(
+                    session, operator=user.username, body=body, now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/api-clients/{client_id}/tokens")
+    async def add_api_token(client_id: int, request: Request):
+        """签发 Token。**明文只回一次**：库里只有哈希与加密后的签名密钥。"""
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = issue_api_token(
+                    session, client_id, operator=user.username, body=body, now=clock(),
+                    keys=master_keys,
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/collect/round")
+    async def start_collect_round(request: Request):
+        """手工跑一轮采集。**异步**：立刻返回 `round_id`，进度用 GET 查。
+
+        不写 `COLLECT_REPLICAS`、不注册 beat、不改端口、不下发阻断。
+        是否真的阻断仍由执行端在下一轮判定时决定（§5.6）。
+        """
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            data = manual.start(
+                operator=user.username,
+                ip_source=request.client.host if request.client else None,
+                now=clock(),
+            )
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/collect/round")
+    async def collect_round_status(request: Request):
+        """当前或最近一次手工轮的进度。没跑过时 `phase='idle'`。"""
+        with Session(engine) as session:
+            _session_user(session, request)
+        return {"code": 0, "message": "ok", "data": manual.status()}
+
+    @app.get("/api/v1/task-runs")
+    async def task_runs(request: Request, limit: int = 20):
+        """最近 N 轮，新的在前。见 V7 §2.5.3。"""
+        with Session(engine) as session:
+            _session_user(session, request)
+            return {"code": 0, "message": "ok", "data": recent_runs(session, limit)}
+
+    @app.post("/api/v1/policies/{policy_id}/disable")
+    async def stop_policy(policy_id: int, request: Request):
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = disable_policy(
+                    session, policy_id, operator=user.username, now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/block-records/{record_id}/false-positive")
+    async def flag_false_positive(record_id: int, request: Request):
+        with Session(engine) as session:
+            _session_user(session, request)
+            try:
+                data = mark_false_positive(session, record_id, now=clock())
+                if not data.get("updated"):
+                    raise ApiError(404, "block_record")
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/block-records/{record_id}/release")
+    async def release_block(record_id: int, request: Request):
+        """解除阻断：**服务端自己读设备现状**（计划 3-3，V7 §5.6 第 5 条）。
+
+        请求体里**不再接受** `current_config`。以前收它是为了少开一次 SSH，
+        代价是「调用方说恢复了就算恢复了」——库里的 `released=true` 与设备上的
+        `shutdown` 可以并存，而运维只看库里那一行。现在原文只来自设备。
+
+        读设备放线程池：`ConnectHandler` + `display current-configuration` 是秒级阻塞，
+        跑在事件循环上会把整个服务卡住（与 `probe-mac-source` 同一个理由）。
+        """
+        body = parse_optional_json(await request.body())
+        if body.get("current_config") is not None:
+            raise ApiError(400, "current_config")
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = await run_in_threadpool(
+                    run_release,
+                    session,
+                    record_id,
+                    operator=user.username,
+                    now=clock(),
+                    mode_value=enforce_mode(),
+                    keys=master_keys,
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
 
     @app.get("/api/v1/wizard/replicas/current")
     async def wizard_current(request: Request):

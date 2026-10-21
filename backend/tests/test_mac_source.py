@@ -352,7 +352,7 @@ class QbridgeIndexTests(unittest.TestCase):
 
 
 class CliFallbackGuardTests(unittest.TestCase):
-    """CLI 回退仍关闭，但**守卫理由已按实测更正**。"""
+    """没给固件版本时 CLI 仍拒绝。卡住 V600 的是模板，不是「样本还没拿到」。"""
 
     def test_it_still_refuses(self):
         with self.assertRaises(CollectionNotReady):

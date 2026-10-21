@@ -54,9 +54,11 @@
         <nav class="quick-nav">
           <a :class="{ on: page === 'switches' }" href="#switches">交换机</a>
           <a :class="{ on: page === 'ports' }" href="#ports">端口角色</a>
+          <a :class="{ on: page === 'backups' }" href="#backups">配置备份</a>
           <a :class="{ on: page === 'whitelists' }" href="#whitelists">白名单</a>
           <a :class="{ on: page === 'devices' }" href="#devices">终端台账</a>
           <a :class="{ on: page === 'events' }" href="#events">告警</a>
+          <a :class="{ on: page === 'policies' }" href="#policies">策略</a>
           <a :class="{ on: page === 'audits' }" href="#audits">审计</a>
           <a :class="{ on: page === 'wizard' }" href="#wizard">采集副本</a>
         </nav>
@@ -66,12 +68,14 @@
             <el-menu-item index="credentials">凭证档案</el-menu-item>
             <el-menu-item index="switches">交换机</el-menu-item>
             <el-menu-item index="ports">端口角色</el-menu-item>
+            <el-menu-item index="backups">配置备份</el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="access">
             <template #title>准入</template>
             <el-menu-item index="whitelists">白名单</el-menu-item>
             <el-menu-item index="devices">终端台账</el-menu-item>
             <el-menu-item index="events">告警</el-menu-item>
+            <el-menu-item index="policies">策略</el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="system">
             <template #title>系统</template>
@@ -346,6 +350,10 @@
                              :loading="probeBatchRunning" @click="batchProbe">
                     批量探测<span v-if="selectedSwitches.length">（{{ selectedSwitches.length }}）</span>
                   </el-button>
+                  <el-button :disabled="!selectedSwitches.length || busy" @click="markTops(true)">标为顶层</el-button>
+                  <el-button :disabled="!selectedSwitches.length || busy" @click="markTops(false)">取消顶层</el-button>
+                  <el-button :disabled="!selectedSwitches.length || busy" @click="markExempt(true)">标为不做准入</el-button>
+                  <el-button :disabled="!selectedSwitches.length || busy" @click="markExempt(false)">取消不做准入</el-button>
                   <el-button v-if="selectedSwitches.length" link @click="clearSwitchSelection">清空选择</el-button>
                 </div>
                 <el-alert v-if="selectedSwitches.length" type="info" :closable="false" class="page-hint"
@@ -365,7 +373,7 @@
                           :height="ledgerTableHeight || ''"
                           @selection-change="onSwitchSelectionChange">
                 <el-table-column type="selection" width="46" :selectable="switchSelectable"></el-table-column>
-                <el-table-column label="#" type="index" width="52" align="right"></el-table-column>
+                <el-table-column prop="id" label="id" width="72" align="right"></el-table-column>
                 <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip></el-table-column>
                 <el-table-column prop="ip_address" label="IP" min-width="130"></el-table-column>
                 <el-table-column prop="vendor" label="厂商" width="80"></el-table-column>
@@ -395,6 +403,12 @@
                 <el-table-column label="SSH 档案" min-width="120">
                   <template #default="scope">{{ scope.row.ssh_profile_name || '—' }}</template>
                 </el-table-column>
+                <el-table-column label="顶层" width="80">
+                  <template #default="scope">
+                    <el-tag v-if="scope.row.is_top" size="small" type="warning" effect="plain">顶层</el-tag>
+                    <el-tag v-if="scope.row.admission_exempt" size="small" type="info" effect="plain">不做准入</el-tag>
+                  </template>
+                </el-table-column>
                 <el-table-column label="状态" width="80">
                   <template #default="scope">
                     <el-tag :type="scope.row.is_active ? 'success' : 'info'" effect="plain">{{ scope.row.is_active ? '在册' : '已停用' }}</el-tag>
@@ -418,8 +432,10 @@
                     <span v-else>{{ probeAge(scope.row).short }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="上次采集" min-width="150">
-                  <template #default="scope">{{ fmtCollect(scope.row.last_collect_time) }}</template>
+                <el-table-column label="上次采集" min-width="170">
+                  <template #default="scope">
+                    <span :class="{ 'stale-mark': collectStale(scope.row.last_collect_time) }">{{ fmtCollect(scope.row.last_collect_time) }}</span>
+                  </template>
                 </el-table-column>
                 <el-table-column label="" width="200" fixed="right">
                   <template #default="scope">
@@ -650,46 +666,97 @@
 
           <section v-show="page === 'ports'" class="stack">
             <el-card shadow="never">
-              <template #header>选择交换机并填写角色</template>
+              <template #header>按交换机确认角色</template>
+              <div class="port-switch-row">
+                <el-form label-position="top" class="port-switch-form">
+                  <el-form-item label="交换机">
+                    <el-select v-model="portSwitchId" filterable placeholder="选择仍在册的交换机" @change="loadPorts">
+                      <el-option v-for="item in portSwitches" :key="item.id" :label="item.name + '  ' + item.ip_address" :value="item.id"></el-option>
+                    </el-select>
+                  </el-form-item>
+                </el-form>
+                <el-tooltip placement="top">
+                  <template #content>
+                    <div class="tip-block">从登记页标成顶层的交换机往下量距离。更远的那端标上联，更近的那端标下联。本机端口号分不清 GE 和 XGE 时，用对端报出的端口名补上。没有顶层、距离相同、或走不到的口不改。已标成用户、话机、AP、可信或管理端口的也不动。</div>
+                  </template>
+                  <el-button type="primary" :loading="busy" @click="orientOpen = true">按 LLDP 梳理上联和下联</el-button>
+                </el-tooltip>
+                <el-tooltip placement="top">
+                  <template #content>
+                    <div class="tip-block">全部在册交换机上，access 和没写 link type 的物理口都标成用户。trunk、hybrid、管理口 MEth，以及标了不做准入的交换机不动。标成用户以后，策略放开时可以被阻断。</div>
+                  </template>
+                  <el-button type="primary" plain :loading="busy" @click="accessUserOpen = true">一键设置用户角色</el-button>
+                </el-tooltip>
+              </div>
+              <el-empty v-if="!portSwitchId" description="先选择一台在册交换机"></el-empty>
+              <template v-else>
+                <p class="hint">建议来自链路类型和 LLDP，点确认才会写入。trunk 不会自动变成上联，access 也不会自动变成用户。</p>
+                <div class="role-bar">
+                  <el-button size="small" :type="portFilter === 'all' ? 'primary' : 'default'" @click="portFilter = 'all'">全部 {{ ports.length }}</el-button>
+                  <el-button size="small" :type="portFilter === 'trunk' ? 'primary' : 'default'" @click="portFilter = 'trunk'">trunk</el-button>
+                  <el-button size="small" :type="portFilter === 'unknown' ? 'primary' : 'default'" @click="portFilter = 'unknown'">未确认</el-button>
+                  <el-button size="small" :type="portFilter === 'neighbor' ? 'primary' : 'default'" @click="portFilter = 'neighbor'">有邻居</el-button>
+                  <el-button type="primary" :disabled="!suggestedUplinks.length || busy" @click="confirmUplinks">确认建议上联 {{ suggestedUplinks.length }}</el-button>
+                  <el-button type="primary" plain :disabled="!suggestedManagement.length || busy" @click="confirmManagement">确认建议管理端口 {{ suggestedManagement.length }}</el-button>
+                  <el-button v-for="item in roles" :key="item.value" :disabled="!selectedPorts.length || busy" @click="assignSelected(item.value)">标为{{ item.label }}</el-button>
+                  <el-button type="danger" plain :disabled="!plainUserCandidates.length || busy" @click="userRoleOpen = true">将其余 {{ plainUserCandidates.length }} 个口标为用户</el-button>
+                </div>
+              </template>
+            </el-card>
+            <el-card v-if="portSwitchId" shadow="never">
+              <template #header>端口 <span class="count">{{ filteredPorts.length }}</span></template>
+              <el-empty v-if="!ports.length" description="这台交换机还没有采集到端口"></el-empty>
+              <el-table v-else :data="filteredPorts" row-key="port_ifindex" @selection-change="onPortSelection">
+                <el-table-column type="selection" width="42"></el-table-column>
+                <el-table-column prop="port_name" label="端口" min-width="160"></el-table-column>
+                <el-table-column prop="description" label="注释" min-width="180" show-overflow-tooltip></el-table-column>
+                <el-table-column label="角色" width="100">
+                  <template #default="scope"><el-tag :type="roleType(scope.row.role) || undefined" :class="linkTone(scope.row.role)" effect="plain">{{ roleText(scope.row.role) }}</el-tag></template>
+                </el-table-column>
+                <el-table-column label="链路" width="100">
+                  <template #default="scope">{{ scope.row.link_type || "未写明" }}</template>
+                </el-table-column>
+                <el-table-column prop="access_vlan" label="access VLAN" width="120"></el-table-column>
+                <el-table-column label="建议" min-width="180">
+                  <template #default="scope">{{ suggestionText(scope.row) }}</template>
+                </el-table-column>
+                <el-table-column prop="mac_count" label="MAC 数" width="90"></el-table-column>
+                <el-table-column label="级联" width="80">
+                  <template #default="scope">{{ scope.row.suspect_cascade ? "是" : "" }}</template>
+                </el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
+          <section v-show="page === 'backups'" class="stack">
+            <el-card shadow="never">
+              <template #header>读取一台的当前配置</template>
+              <p class="hint">只在用户视图执行 display current-configuration。不进 system-view，不保存。同一份原文用来修正链路字段。配置没变就不再存一份。</p>
               <el-form label-position="top">
                 <el-row :gutter="16">
                   <el-col :xs="24" :md="8">
                     <el-form-item label="交换机">
-                      <el-select v-model="portSwitchId" placeholder="选择仍在册的交换机" @change="loadPorts">
+                      <el-select v-model="backupSwitchId" filterable placeholder="选择仍在册的交换机" @change="loadBackups">
                         <el-option v-for="item in activeSwitches" :key="item.id" :label="item.name + '  ' + item.ip_address" :value="item.id"></el-option>
                       </el-select>
                     </el-form-item>
                   </el-col>
                 </el-row>
               </el-form>
-              <el-form v-if="portSwitchId" label-position="top" @submit.prevent="addPort">
-                <el-row :gutter="16">
-                  <el-col :xs="24" :md="8"><el-form-item label="ifIndex"><el-input v-model="portForm.port_ifindex"></el-input></el-form-item></el-col>
-                  <el-col :xs="24" :md="8"><el-form-item label="端口名"><el-input v-model="portForm.port_name"></el-input></el-form-item></el-col>
-                  <el-col :xs="24" :md="8">
-                    <el-form-item label="角色">
-                      <el-select v-model="portForm.role">
-                        <el-option v-for="item in roles" :key="item.value" :label="item.label" :value="item.value"></el-option>
-                      </el-select>
-                    </el-form-item>
-                  </el-col>
-                </el-row>
-                <el-button type="primary" native-type="submit">保存角色</el-button>
-              </el-form>
-              <el-empty v-else description="先选择一台在册交换机"></el-empty>
+              <el-button type="primary" :disabled="!backupSwitchId" :loading="busy" @click="backupOne">读取并备份这一台</el-button>
             </el-card>
-            <el-card v-if="portSwitchId" shadow="never">
-              <template #header>端口 <span class="count">{{ ports.length }}</span></template>
-              <el-empty v-if="!ports.length" description="这台交换机还没有手工登记的端口"></el-empty>
-              <el-table v-else :data="ports">
-                <el-table-column prop="port_ifindex" label="ifIndex" width="110"></el-table-column>
-                <el-table-column prop="port_name" label="端口名" min-width="140"></el-table-column>
-                <el-table-column label="角色" width="140">
-                  <template #default="scope"><el-tag :type="roleType(scope.row.role)" effect="plain">{{ scope.row.role }}</el-tag></template>
+            <el-card v-if="backupSwitchId" shadow="never">
+              <template #header>备份 <span class="count">{{ backups.length }}</span></template>
+              <el-empty v-if="!backups.length" description="这台还没有备份"></el-empty>
+              <el-table v-else :data="backups">
+                <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
+                <el-table-column prop="size_bytes" label="字节" width="100"></el-table-column>
+                <el-table-column label="checksum" min-width="180">
+                  <template #default="scope">{{ (scope.row.checksum || "").slice(0, 12) }}</template>
                 </el-table-column>
-                <el-table-column prop="link_type" label="链路" width="110"></el-table-column>
-                <el-table-column prop="access_vlan" label="access VLAN" width="130"></el-table-column>
-                <el-table-column prop="mac_count" label="MAC 数" width="100"></el-table-column>
+                <el-table-column label="" width="90">
+                  <template #default="scope"><el-button link type="primary" @click="openBackup(scope.row)">查看</el-button></template>
+                </el-table-column>
               </el-table>
             </el-card>
           </section>
@@ -756,7 +823,9 @@
               <el-empty v-if="!events.length" description="还没有告警"></el-empty>
               <el-table v-else :data="events">
                 <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
-                <el-table-column prop="event_type" label="类型" width="140"></el-table-column>
+                <el-table-column label="类型" width="160">
+                  <template #default="scope">{{ eventLabel(scope.row.event_type) }}</template>
+                </el-table-column>
                 <el-table-column prop="severity" label="级别" width="90"></el-table-column>
                 <el-table-column prop="mac_address" label="MAC" min-width="150"></el-table-column>
                 <el-table-column prop="port_name" label="端口" min-width="120"></el-table-column>
@@ -781,7 +850,97 @@
             </el-card>
           </section>
 
+          <section v-show="page === 'policies'" class="stack">
+            <el-card shadow="never">
+              <template #header>新增策略</template>
+              <p class="hint">保存只写入规则。判定结果仍是告警，这一页不会向交换机下发。</p>
+              <el-form label-position="top" @submit.prevent="savePolicy">
+                <el-row :gutter="16">
+                  <el-col :xs="24" :md="8"><el-form-item label="名称"><el-input v-model="policyForm.name"></el-input></el-form-item></el-col>
+                  <el-col :xs="24" :md="8">
+                    <el-form-item label="范围">
+                      <el-select v-model="policyForm.scope_type">
+                        <el-option label="全局" value="global"></el-option>
+                        <el-option label="交换机" value="switch"></el-option>
+                        <el-option label="端口" value="port"></el-option>
+                      </el-select>
+                    </el-form-item>
+                  </el-col>
+                  <el-col v-if="policyForm.scope_type !== 'global'" :xs="24" :md="8">
+                    <el-form-item label="交换机编号"><el-input-number v-model="policyForm.switch_id" :min="1"></el-input-number></el-form-item>
+                  </el-col>
+                  <el-col v-if="policyForm.scope_type === 'port'" :xs="24" :md="8">
+                    <el-form-item label="ifIndex"><el-input-number v-model="policyForm.port_ifindex" :min="1"></el-input-number></el-form-item>
+                  </el-col>
+                  <el-col :xs="24" :md="8">
+                    <el-form-item label="动作">
+                      <el-select v-model="policyForm.action">
+                        <el-option label="告警" value="alert"></el-option>
+                        <el-option label="隔离 VLAN（未投递）" value="isolate_vlan"></el-option>
+                        <el-option label="关闭端口（未投递）" value="shutdown"></el-option>
+                      </el-select>
+                    </el-form-item>
+                  </el-col>
+                </el-row>
+                <el-button type="primary" native-type="submit">保存</el-button>
+              </el-form>
+            </el-card>
+            <el-card shadow="never">
+              <template #header>策略 <span class="count">{{ policies.length }}</span></template>
+              <el-empty v-if="!policies.length" description="还没有策略"></el-empty>
+              <el-table v-else :data="policies">
+                <el-table-column prop="name" label="名称" min-width="140"></el-table-column>
+                <el-table-column prop="scope_type" label="范围" width="100"></el-table-column>
+                <el-table-column label="动作" width="180">
+                  <template #default="scope">
+                    <el-select
+                      :model-value="scope.row.action"
+                      size="small"
+                      :disabled="!scope.row.enabled"
+                      @change="(value) => changePolicyAction(scope.row, value)"
+                    >
+                      <el-option label="告警" value="alert"></el-option>
+                      <el-option label="隔离 VLAN" value="isolate_vlan"></el-option>
+                      <el-option label="关闭端口" value="shutdown"></el-option>
+                    </el-select>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="scope_key" label="范围键" min-width="160"></el-table-column>
+                <el-table-column label="启用" width="80">
+                  <template #default="scope">{{ scope.row.enabled ? "是" : "否" }}</template>
+                </el-table-column>
+                <el-table-column label="" width="100">
+                  <template #default="scope">
+                    <el-button v-if="scope.row.enabled" link @click="disablePolicy(scope.row)">停用</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
           <section v-show="page === 'wizard'" class="stack wizard-grid">
+            <el-card shadow="never" class="wide-card">
+              <template #header>手动跑一轮采集</template>
+              <p class="hint">按当前在册交换机跑一轮并照常结算。不改副本数、不写 <code>COLLECT_REPLICAS</code>、不注册定时任务；整轮可能要几分钟，页面上会显示进度。</p>
+              <p class="metric-label">{{ manualProgressText() }}</p>
+              <el-button type="primary" :loading="manualRound && manualRound.running" @click="startManualRound">开始一轮</el-button>
+            </el-card>
+            <el-card shadow="never" class="wide-card">
+              <template #header>最近轮次 <span class="count">{{ taskRuns.length }}</span></template>
+              <el-empty v-if="!taskRuns.length" description="还没有轮次记录"></el-empty>
+              <el-table v-else :data="taskRuns" size="small">
+                <el-table-column prop="id" label="#" width="70"></el-table-column>
+                <el-table-column prop="task_name" label="任务" width="150"></el-table-column>
+                <el-table-column prop="status" label="状态" width="110"></el-table-column>
+                <el-table-column label="耗时" width="90">
+                  <template #default="scope">{{ scope.row.message && scope.row.message.duration_sec != null ? scope.row.message.duration_sec + "s" : "-" }}</template>
+                </el-table-column>
+                <el-table-column label="结果">
+                  <template #default="scope">{{ runCountsText(scope.row) }}</template>
+                </el-table-column>
+              </el-table>
+              <p class="hint">只记轮次收尾结果，不记录每台耗时。按台算 P95 要等采集并发改造把每台墙钟存下来。</p>
+            </el-card>
             <el-card shadow="never" class="metric-card">
               <p class="metric-label">当前已保存的副本数</p>
               <p class="metric">{{ currentReplicas === null ? '尚未写入' : currentReplicas }}</p>
@@ -816,6 +975,18 @@
                 <el-button type="primary" native-type="submit">保存</el-button>
               </el-form>
             </el-card>
+            <el-card v-if="wizard.capacity" shadow="never">
+              <template #header>已测批次</template>
+              <p>{{ wizard.capacity.message }}</p>
+              <p class="hint" v-if="wizard.capacity.suggested_w">建议副本数 {{ wizard.capacity.suggested_w }}。P=60 的 Load 极差是 {{ wizard.capacity.spread.load_min }} / {{ wizard.capacity.spread.load_median }} / {{ wizard.capacity.spread.load_max }}，对应副本 {{ wizard.capacity.spread.w_rec_min }} / {{ wizard.capacity.spread.w_rec_median }} / {{ wizard.capacity.spread.w_rec_max }}。确认前不会写入 COLLECT_REPLICAS。</p>
+              <p class="hint" v-else>样本不足，不出建议副本数。确认前不会写入 COLLECT_REPLICAS。</p>
+              <el-table :data="wizard.capacity.batches">
+                <el-table-column prop="label" label="批次" min-width="220"></el-table-column>
+                <el-table-column prop="load_p60" label="Load" width="100"></el-table-column>
+                <el-table-column prop="w_rec" label="W_rec" width="90"></el-table-column>
+                <el-table-column prop="note" label="说明" min-width="240"></el-table-column>
+              </el-table>
+            </el-card>
           </section>
         </el-main>
       </el-container>
@@ -838,6 +1009,41 @@
         <el-button @click="passwordDialog.open = false">取消</el-button>
         <el-button type="primary" :loading="busy" @click="changePassword">保存</el-button>
       </template>
+    </el-dialog>
+
+    <el-dialog v-model="orientOpen" title="按 LLDP 梳理上联和下联" width="480px">
+      <p class="hint">用全部已标顶层的交换机做起点。它们之间靠路由相连，不要求 LLDP 互相看得到。离顶层更远的口标上联，更近的口标下联。同一层的横联不改。</p>
+      <template #footer>
+        <el-button @click="orientOpen = false">取消</el-button>
+        <el-button type="primary" :loading="busy" @click="orientLinks">开始梳理</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="accessUserOpen" title="一键设置用户角色" width="480px">
+      <p class="hint">全部在册交换机上，access 和没写 link type 的物理口都会标成用户。trunk、hybrid、管理口 MEth，以及标了不做准入的交换机不动。标成用户以后，策略放开时可以被阻断。</p>
+      <el-form label-position="top">
+        <el-form-item label="只对这一台（留空 = 全部）">
+          <el-input-number v-model="accessUserSwitchId" :min="1" placeholder="交换机编号"></el-input-number>
+        </el-form-item>
+      </el-form>
+      <p class="hint">逐台放开准入时应填一台：全网一次标完，会把还没梳理完的交换机一起变成可阻断。</p>
+      <template #footer>
+        <el-button @click="accessUserOpen = false">取消</el-button>
+        <el-button type="primary" :loading="busy" @click="markAccessUsers">确认标为用户</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="userRoleOpen" title="标为用户" width="460px">
+      <p class="hint">这 {{ plainUserCandidates.length }} 个口目前是未知，而且不是 trunk / hybrid。标成用户以后，策略放开时可以被阻断。</p>
+      <template #footer>
+        <el-button @click="userRoleOpen = false">取消</el-button>
+        <el-button type="danger" :loading="busy" @click="confirmPlainUsers">确认标为用户</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="backupOpen" title="配置原文" width="760px">
+      <p class="hint">原文里有设备上的密钥密文。只在这里查看。</p>
+      <pre class="config-view">{{ backupText }}</pre>
     </el-dialog>
 
     <el-dialog v-model="retire.open" title="停用交换机" width="420px">

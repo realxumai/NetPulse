@@ -8,6 +8,20 @@ const messages = {
   bindings: "一期只接受全局白名单",
   status: "状态只能是 active 或 disabled",
   role: "角色不在允许的列表里",
+  port: "端口不存在，或编号不对",
+  ports: "一次最少 1 个、最多 128 个端口",
+  ssh_profile: "这台没有可用的 SSH 档案",
+  sysname: "登录后的 sysname 和台账名称不一致，没有读取配置",
+  paged: "配置没有读完，出现了分页符，没有写入",
+  no_return: "配置末尾没有 return，没有写入",
+  no_sysname: "配置里没有 sysname，没有写入",
+  no_interface: "配置里没有 interface，没有写入",
+  json: "请求正文不是 JSON",
+  empty: "配置是空的，没有写入",
+  read_failed: "配置没有读完，没有写入",
+  backup: "没有这份备份",
+  no_top: "还没有顶层交换机。先在交换机页选中并标为顶层。",
+  switches: "请选择至少一台、最多 200 台交换机",
   switch: "找不到这台仍在册的华为交换机",
   current_password: "当前口令不正确",
   new_password: "新口令无效，或与当前口令相同",
@@ -51,6 +65,8 @@ createApp({
     const whitelists = ref([])
     const devices = ref([])
     const events = ref([])
+    const policies = ref([])
+    const policyForm = ref({ name: "", scope_type: "global", action: "alert", switch_id: null, port_ifindex: null })
     const audits = ref([])
     const currentReplicas = ref(null)
     // 登记交换机只填名称、IP、型号，再各选一个档案。community 与 SSH 口令不再手填。
@@ -83,8 +99,23 @@ createApp({
     const profileForm = ref({ name: "", version: "v2c", community: "", write_community: "", v3_user: "", auth_protocol: "", auth_key: "", priv_protocol: "", priv_key: "" })
     const sshProfileForm = ref({ name: "", ssh_port: 22, ssh_username: "", password: "" })
     const portForm = ref({ port_ifindex: "", port_name: "", role: "unknown" })
+    const portFilter = ref("all")
+    const selectedPorts = ref([])
+    const userRoleOpen = ref(false)
+    const orientOpen = ref(false)
+    const accessUserOpen = ref(false)
+    // 留空 = 全网。逐台放开准入时填一台的编号，避免把没准备好的交换机一起标成 user（V7 §5.2.1）。
+    const accessUserSwitchId = ref(null)
+    const backupSwitchId = ref(null)
+    const backups = ref([])
+    const backupOpen = ref(false)
+    const backupText = ref("")
     const whiteForm = ref({ mac_address: "", device_name: "", device_type: "", department: "", owner: "" })
-    const wizard = ref({ n: 20, period_sec: 60, w_init: null, value: 8, confirm: false })
+    const wizard = ref({ n: 20, period_sec: 60, w_init: null, value: 8, confirm: false, capacity: null })
+    // 手工触发的一轮（计划 2-2）与最近轮次（2-3）。
+    const manualRound = ref(null)
+    const taskRuns = ref([])
+    let manualTimer = null
     const retire = ref({ open: false, id: null, reason: "" })
     // 改档案对话框。密钥一律用空串起步 —— 后端只按 body 里真实存在的键更新，
     // 留空不送这个键就是「保持原值」；送空串会被读成「把这个字段清空」。
@@ -128,14 +159,42 @@ createApp({
     const emptyProfileForm = () => ({ name: "", version: "v2c", community: "", write_community: "", v3_user: "", auth_protocol: "", auth_key: "", priv_protocol: "", priv_key: "" })
     const emptySshProfileForm = () => ({ name: "", ssh_port: 22, ssh_username: "", password: "" })
     const roles = [
-      { value: "user", label: "user 接入" },
-      { value: "uplink", label: "uplink 上联" },
-      { value: "trusted", label: "trusted" },
-      { value: "phone", label: "phone" },
-      { value: "ap", label: "ap" },
-      { value: "unknown", label: "unknown 只告警" },
+      { value: "uplink", label: "上联" },
+      { value: "downlink", label: "下联" },
+      { value: "management", label: "管理端口" },
+      { value: "user", label: "用户" },
+      { value: "phone", label: "话机" },
+      { value: "ap", label: "AP" },
+      { value: "trusted", label: "可信" },
+      { value: "unknown", label: "未知" },
     ]
+    const roleNames = {
+      uplink: "上联", downlink: "下联", management: "管理端口", user: "用户", phone: "话机", ap: "AP", trusted: "可信", unknown: "未知",
+    }
     const activeSwitches = computed(() => switches.value.filter((item) => item.is_active))
+    const portSwitches = computed(() => activeSwitches.value.slice().sort((a, b) => {
+      const left = String(a.ip_address || "").split(".").map((part) => parseInt(part, 10))
+      const right = String(b.ip_address || "").split(".").map((part) => parseInt(part, 10))
+      for (let i = 0; i < 4; i += 1) {
+        const gap = (left[i] || 0) - (right[i] || 0)
+        if (gap) return gap
+      }
+      return 0
+    }))
+    const filteredPorts = computed(() => ports.value.filter((row) => {
+      if (portFilter.value === "trunk") return row.link_type === "trunk" || row.link_type === "hybrid"
+      if (portFilter.value === "unknown") return row.role === "unknown"
+      if (portFilter.value === "neighbor") return (row.neighbors || []).length > 0
+      return true
+    }))
+    const suggestedUplinks = computed(() => ports.value.filter((row) => row.suggestion && row.suggestion.role === "uplink" && row.role !== "uplink"))
+    const suggestedManagement = computed(() => ports.value.filter((row) => row.suggestion && row.suggestion.role === "management" && row.role !== "management"))
+    const plainUserCandidates = computed(() => ports.value.filter((row) => {
+      if (row.role !== "unknown") return false
+      if (/^MEth\d/i.test(row.port_name || "")) return false
+      if (row.suggestion && row.suggestion.role === "management") return false
+      return row.link_type !== "trunk" && row.link_type !== "hybrid"
+    }))
     // 台账过滤。搜名称 / IP / 型号 / 档案名——运维找人时最常按的就是这几样，
     // 档案名要能搜到是因为「哪些设备绑了这个档案」是轮换时最常问的问题。
     const filteredSwitches = computed(() => {
@@ -167,21 +226,48 @@ createApp({
     })
     const pageCopy = {
       credentials: { group: "资产", title: "凭证档案", lead: "先在这里建好 SNMP 与 SSH 预设，登记交换机时只需选。口令与 community 加密入库，写入后不再回显。改档案不会自动改设备，要在设备上换完口令后再点「解析到设备」。" },
-      switches: { group: "资产", title: "交换机", lead: "只登记华为。填 IP 后各选一个档案，名称与型号留空则由设备自报的 sysName / sysDescr 补全。登记前会先探测一次，进不去的设备不会进台账。端口自动发现和 MAC 采集要等交换机到场，角色由人工填写。" },
-      ports: { group: "资产", title: "端口角色", lead: "只有 role=user 的端口以后才可能被阻断。unknown、上联、话机和 AP 保持只告警。链路类型和 VLAN 由采集回写，这里不能改。" },
+      switches: { group: "资产", title: "交换机", lead: "只登记华为。填 IP 后各选一个档案，名称与型号留空则由设备自报的 sysName / sysDescr 补全。登记前会先探测一次，进不去的设备不会进台账。顶层交换机由人标记，可以有多台，它们靠路由相连。不做准入也由人标记，用于服务器区整台排除，采集和 LLDP 仍保留。" },
+      ports: { group: "资产", title: "端口角色", lead: "只有标成用户的端口以后才可能被阻断。上联是朝上游的口，下联是朝下游交换机的口，两边都不做准入。LLDP 只能看出两边相连，要自己选上联或下联。管理端口按接口名建议。建议不会自己写入。" },
+      backups: { group: "资产", title: "配置备份", lead: "备份来自 display current-configuration。同一台配置没变就不会再存一份。读成功的同时会按原文修正链路、access VLAN 和 trunk 放行列表。" },
       whitelists: { group: "准入", title: "白名单", lead: "一期只做全局绑定。状态只有启用和停用。" },
       devices: { group: "准入", title: "终端台账", lead: "台账来自采集结算。交换机还没接入时，这里是空的。离线阈值和 miss_rounds 不在这个页面修改。" },
-      events: { group: "准入", title: "告警", lead: "一期只记告警。这个页面没有阻断、隔离 VLAN 或解除阻断。" },
+      events: { group: "准入", title: "告警", lead: "采集和判定都记在这里。enforce_held 表示动作已经判出，命令没有下发。" },
+      policies: { group: "准入", title: "策略", lead: "同一范围同时只能有一条启用策略。保存和停用都不连接交换机。" },
       audits: { group: "系统", title: "审计", lead: "记录谁在什么时候改了登记、白名单和副本数。口令原文不会出现在这里。" },
-      wizard: { group: "系统", title: "采集副本", lead: "按单次 15 秒占位预填。这不是 T_snmp，也不是建议 W。默认 20 台 / 60 秒的初值是 8。勾选确认后才写入 COLLECT_REPLICAS。应用不会自己启停容器。" },
+      wizard: { group: "系统", title: "采集副本", lead: "W_init 按单次 15 秒占位预填，不是建议副本数。三批 Load 已齐。按 P=60 计，建议副本数是中位数 19，三批对应 15 / 19 / 28。勾选确认后才写入 COLLECT_REPLICAS。应用不会自己启停容器。" },
     }
     const pageMeta = computed(() => pageCopy[page.value] || pageCopy.credentials)
 
+    function roleText(role) {
+      return roleNames[role] || role
+    }
+
+    function suggestionText(row) {
+      const item = row.suggestion
+      if (!item) return ""
+      if (item.reason === "meth") return "建议管理端口"
+      if (item.reason === "interswitch") return "连着 " + (item.peer || "交换机") + "，朝上游标上联，朝下游标下联"
+      if (item.reason === "lldp") return "建议上联" + (item.peer ? " · " + item.peer : "")
+      if (item.reason === "cascade") return "待确认级联"
+      return ""
+    }
+
+    function onPortSelection(rows) {
+      selectedPorts.value = rows
+    }
+
     function roleType(role) {
       if (role === "user") return "warning"
+      if (role === "management") return "success"
       if (role === "trusted") return "success"
-      if (role === "uplink") return "primary"
+      if (role === "uplink" || role === "downlink") return ""
       return "info"
+    }
+
+    function linkTone(role) {
+      if (role === "uplink") return "tag-uplink"
+      if (role === "downlink") return "tag-downlink"
+      return ""
     }
 
     async function api(path, options) {
@@ -408,17 +494,23 @@ createApp({
         if (page.value === "credentials" || page.value === "switches") {
           profiles.value = (await api("/api/v1/credential-profiles")).data
         }
-        if (page.value === "switches" || page.value === "ports") {
+        if (page.value === "switches" || page.value === "ports" || page.value === "backups") {
           switches.value = (await api("/api/v1/switches")).data
         }
         if (page.value === "ports" && portSwitchId.value) await loadPorts()
+        if (page.value === "backups" && backupSwitchId.value) await loadBackups()
         if (page.value === "whitelists") whitelists.value = (await api("/api/v1/whitelists")).data
         if (page.value === "devices") devices.value = (await api("/api/v1/devices")).data
         if (page.value === "events") events.value = (await api("/api/v1/events")).data
+        if (page.value === "policies") policies.value = (await api("/api/v1/policies")).data
         if (page.value === "audits") audits.value = (await api("/api/v1/audit-logs")).data
         if (page.value === "wizard") {
           currentReplicas.value = (await api("/api/v1/wizard/replicas/current")).data.value
           await preview()
+          await loadTaskRuns()
+          const state = await refreshManual()
+          // 刷新页面时如果上一轮还在跑，接着轮询，不要假装它是 idle。
+          if (state && state.running) pollManual()
         }
       } catch (exc) {
         error.value = exc.message
@@ -879,13 +971,32 @@ createApp({
       };
     };
 
-    // 上次采集时间。一期恒为空（SNMP_COLLECT_ENABLED 默认关、walk 拒绝连设备），
-    // 所以空值不能写成「—」：看的人会以为采集坏了。写清楚是设计如此。
-    // 有值时超过 2 个采集周期就标黄——AGENTS.md 的健康度判据，见 §2.1。
+    // 上次采集时间。周期采集默认关，空值要写明原因，不能写成「—」。
+    function collectStale(value) {
+      if (!value) return false
+      const t = Date.parse(value)
+      if (Number.isNaN(t)) return false
+      return Date.now() - t > 120000
+    }
+
+    const eventLabels = {
+      unauthorized: "未授权",
+      mac_flap: "MAC 漂移",
+      offline: "离线",
+      enforce_held: "已判定、未投递",
+      ip_mac_conflict: "IP 冲突",
+      binding_violation: "绑定端口不符",
+      collect_stale: "采集过期",
+      fp_suppress: "连续误判抑制",
+    }
+    function eventLabel(value) {
+      return eventLabels[value] || value || ""
+    }
+
     function fmtCollect(value) {
-      if (!value) return "未采集（一期）";
+      if (!value) return "未采集（周期采集默认关闭）";
       const t = Date.parse(value);
-      if (Number.isNaN(t)) return "未采集（一期）";
+      if (Number.isNaN(t)) return "未采集（周期采集默认关闭）";
       const d = new Date(t);
       const p = (n) => String(n).padStart(2, "0");
       return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
@@ -896,7 +1007,7 @@ createApp({
       const table = {
         snmp_collect_disabled: "SNMP 采集未开启（一期默认关闭）",
         probe_disabled: "主动探测已关闭（SNMP_PROBE_ENABLED=0）",
-        collection_not_ready: "§15.1 尚未通过，不发起设备连接",
+        collection_not_ready: "这台还没准备好采集路径，本次没有连设备",
         // 批量重探新增：这一台不是「探不通」，是压根不该探（不存在 / 已停用 / 非华为）。
         // 与单台接口的 404 同一原因码，界面上两种情况处置一致，所以共用一个说法。
         switch: "不在册、已停用或不是华为设备，本次没有探测",
@@ -1203,11 +1314,178 @@ createApp({
     }
 
     async function loadPorts() {
+      selectedPorts.value = []
       if (!portSwitchId.value) {
         ports.value = []
         return
       }
       ports.value = (await api("/api/v1/switches/" + portSwitchId.value + "/ports")).data
+    }
+
+    async function saveRoles(rows, role) {
+      if (!portSwitchId.value || !rows.length) return
+      error.value = ""
+      busy.value = true
+      try {
+        await api("/api/v1/switches/" + portSwitchId.value + "/port-roles", {
+          method: "POST",
+          body: JSON.stringify({
+            ports: rows.map((row) => ({ port_ifindex: row.port_ifindex, role: role })),
+          }),
+        })
+        userRoleOpen.value = false
+        await loadPorts()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        busy.value = false
+      }
+    }
+
+    function assignSelected(role) {
+      return saveRoles(selectedPorts.value, role)
+    }
+
+    function confirmUplinks() {
+      return saveRoles(suggestedUplinks.value, "uplink")
+    }
+
+    function confirmManagement() {
+      return saveRoles(suggestedManagement.value, "management")
+    }
+
+    function confirmPlainUsers() {
+      return saveRoles(plainUserCandidates.value, "user")
+    }
+
+    async function markExempt(exempt) {
+      if (!selectedSwitches.value.length) return
+      error.value = ""
+      notice.value = ""
+      busy.value = true
+      try {
+        const body = await api("/api/v1/switches/mark-admission-exempt", {
+          method: "POST",
+          body: JSON.stringify({
+            switch_ids: selectedSwitches.value.map((row) => row.id),
+            admission_exempt: exempt,
+          }),
+        })
+        const data = body.data || {}
+        notice.value = (exempt ? "已标为不做准入 " : "已取消不做准入 ") + ((data.updated || []).length) + " 台。"
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        busy.value = false
+      }
+    }
+
+    async function markTops(isTop) {
+      if (!selectedSwitches.value.length) return
+      error.value = ""
+      notice.value = ""
+      busy.value = true
+      try {
+        const body = await api("/api/v1/switches/mark-top", {
+          method: "POST",
+          body: JSON.stringify({
+            switch_ids: selectedSwitches.value.map((row) => row.id),
+            is_top: isTop,
+          }),
+        })
+        const data = body.data || {}
+        notice.value = (isTop ? "已标为顶层 " : "已取消顶层 ") + ((data.updated || []).length) + " 台。"
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        busy.value = false
+      }
+    }
+
+    async function markAccessUsers() {
+      error.value = ""
+      notice.value = ""
+      busy.value = true
+      try {
+        const payload = {}
+        if (accessUserSwitchId.value) payload.switch_id = accessUserSwitchId.value
+        const body = await api("/api/v1/port-roles/mark-access-users", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        })
+        const data = body.data || {}
+        const scope = accessUserSwitchId.value ? "交换机 " + accessUserSwitchId.value + " 上" : "全部在册交换机上"
+        notice.value = scope + "已把 " + (data.updated || 0) + " 个 access 或未写链路类型的物理口标为用户。"
+        accessUserOpen.value = false
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        busy.value = false
+      }
+    }
+
+    async function orientLinks() {
+      error.value = ""
+      notice.value = ""
+      busy.value = true
+      try {
+        const body = await api("/api/v1/port-roles/orient-links", { method: "POST" })
+        const data = body.data || {}
+        notice.value = "上联 " + (data.uplink || 0) + " 个，下联 " + (data.downlink || 0)
+          + " 个。分不清的 " + (data.ambiguous || 0) + " 个口没有改。"
+        orientOpen.value = false
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        busy.value = false
+      }
+    }
+
+    async function loadBackups() {
+      if (!backupSwitchId.value) {
+        backups.value = []
+        return
+      }
+      error.value = ""
+      try {
+        backups.value = (await api("/api/v1/config-backups?switch_id=" + backupSwitchId.value)).data
+      } catch (exc) {
+        backups.value = []
+        error.value = exc.message
+      }
+    }
+
+    async function backupOne() {
+      error.value = ""
+      notice.value = ""
+      busy.value = true
+      try {
+        const body = await api("/api/v1/switches/" + backupSwitchId.value + "/config-backup", { method: "POST" })
+        const data = body.data || {}
+        notice.value = (data.stored ? "已存新备份。" : "配置与上一份相同，没有再存。")
+          + " 修正端口 " + (data.ports_updated || 0) + " 个。"
+        await loadBackups()
+        if (portSwitchId.value === backupSwitchId.value) await loadPorts()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        busy.value = false
+      }
+    }
+
+    async function openBackup(row) {
+      error.value = ""
+      try {
+        const body = await api("/api/v1/config-backups/" + row.id)
+        backupText.value = (body.data && body.data.content) || ""
+        backupOpen.value = true
+      } catch (exc) {
+        error.value = exc.message
+      }
     }
 
     async function addPort() {
@@ -1252,9 +1530,47 @@ createApp({
       }
     }
 
+    async function savePolicy() {
+      error.value = ""
+      try {
+        await api("/api/v1/policies", { method: "POST", body: JSON.stringify(policyForm.value) })
+        policyForm.value = { name: "", scope_type: "global", action: "alert", switch_id: null, port_ifindex: null }
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    async function disablePolicy(row) {
+      error.value = ""
+      try {
+        await api("/api/v1/policies/" + row.id + "/disable", { method: "POST" })
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    async function changePolicyAction(row, action) {
+      // 只改 action：作用域留在原处，`scope_key` 不动，审计能回答「这台何时转阻断」。
+      error.value = ""
+      if (!action || action === row.action) return
+      try {
+        await api("/api/v1/policies/" + row.id, {
+          method: "PUT",
+          body: JSON.stringify({ action }),
+        })
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+        await refresh()
+      }
+    }
+
     async function preview() {
       const body = await api("/api/v1/wizard/replicas?n=" + wizard.value.n + "&period_sec=" + wizard.value.period_sec)
       wizard.value.w_init = body.w_init
+      wizard.value.capacity = body.capacity || null
       if (!wizard.value.confirm) wizard.value.value = body.w_init
     }
 
@@ -1275,6 +1591,69 @@ createApp({
       } catch (exc) {
         error.value = exc.message
       }
+    }
+
+    async function loadTaskRuns() {
+      // 轮次记录是**只读**的收尾数据，拉不到就让页面空着，不打断别的卡片。
+      try {
+        taskRuns.value = (await api("/api/v1/task-runs?limit=20")).data || []
+      } catch (exc) {
+        taskRuns.value = []
+      }
+    }
+
+    async function refreshManual() {
+      try {
+        manualRound.value = (await api("/api/v1/collect/round")).data || null
+      } catch (exc) {
+        manualRound.value = null
+      }
+      return manualRound.value
+    }
+
+    function pollManual() {
+      if (manualTimer) clearTimeout(manualTimer)
+      manualTimer = setTimeout(async () => {
+        const state = await refreshManual()
+        if (state && state.running) pollManual()
+        else await loadTaskRuns()
+      }, 2000)
+    }
+
+    async function startManualRound() {
+      error.value = ""
+      notice.value = ""
+      try {
+        const body = await api("/api/v1/collect/round", { method: "POST", body: "{}" })
+        notice.value = "已开始一轮采集：" + body.data.round_id
+        await refreshManual()
+        pollManual()
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    function manualProgressText() {
+      const state = manualRound.value
+      if (!state || !state.round_id) return "还没有跑过手工轮。"
+      if (state.running) {
+        const phase = state.phase === "side" ? "补侧列" : "读 MAC"
+        return "第 " + state.round_id + " 轮进行中：" + state.done + "/" + state.total + "（" + phase + "）"
+      }
+      if (state.error) return "第 " + state.round_id + " 轮失败：" + state.error
+      const result = state.result || {}
+      const counts = result.counts || {}
+      return "第 " + state.round_id + " 轮已结束：" + (result.reason || "-")
+        + "，成功 " + (counts.success || 0) + " 台"
+    }
+
+    function runCountsText(row) {
+      const counts = (row.message && row.message.counts) || {}
+      const parts = []
+      for (const key of ["success", "failure", "timeout", "drop", "circuit"]) {
+        if (counts[key]) parts.push(key + " " + counts[key])
+      }
+      return parts.length ? parts.join(" / ") : "-"
     }
 
     onMounted(() => {
@@ -1302,16 +1681,21 @@ createApp({
 
     return {
       token, username, page, error, notice, busy, loginForm, switches, ports, portSwitchId, whitelists,
+      portFilter, filteredPorts, selectedPorts, suggestedUplinks, suggestedManagement, plainUserCandidates, userRoleOpen,
+      onPortSelection, assignSelected, confirmUplinks, confirmManagement, confirmPlainUsers, orientLinks, orientOpen,
+      markAccessUsers, accessUserOpen, accessUserSwitchId, roleText, suggestionText,
+      backupSwitchId, backups, backupOpen, backupText, loadBackups, backupOne, openBackup,
       profiles, profileKind, profileForm, sshProfileForm, snmpProfileOptions, sshProfileOptions,
       snmpVersions, authProtocols, privProtocols, derivedLevel,
-      devices, events, audits, currentReplicas, switchForm, portForm, whiteForm, wizard, retire,
+      devices, events, policies, policyForm, audits, currentReplicas, switchForm, portForm, whiteForm, wizard, retire,
+      manualRound, taskRuns, startManualRound, manualProgressText, runCountsText,
       // 批量登记
       batchForm, batchResult, batchNotice, batchRegister, batchReasonText, previewBatchRange,
       batchTooLarge, batchSplitHint, batchBatchCount, BATCH_LIMIT, BATCH_CHUNK, BATCH_SECONDS,
       // 登记对话框、过程状态、台账高度
       registerVisible, registerTab, openRegister, detailOpen, clearBatchSummaries,
       progress, progressPercent, ledgerTableHeight,
-      passwordDialog, roles, activeSwitches, pageMeta, roleType, login, logout, onUserCommand, changePassword, go,
+      passwordDialog, roles, activeSwitches, portSwitches, pageMeta, roleType, linkTone, login, logout, onUserCommand, changePassword, go,
       addProfile, resolveProfile, deactivateProfile,
       // 改档案
       editProfileVisible, editProfileRow, editProfileKind, editProfileForm,
@@ -1322,11 +1706,11 @@ createApp({
       // 台账搜索与筛选
       filteredSwitches, switchQuery, switchStatusFilter, switchSourceFilter, switchStateFilter,
       // 批量重探
-      selectedSwitches, switchTableRef, switchSelectable, onSwitchSelectionChange, clearSwitchSelection,
+      selectedSwitches, switchTableRef, switchSelectable, onSwitchSelectionChange, clearSwitchSelection, markTops, markExempt,
       probeBatchRunning, probeBatchResult, probeBatchNotice, probeBatchBatchCount, batchProbe,
       PROBE_BATCH_CHUNK, PROBE_BATCH_SECONDS,
       // 探测时效与采集时间
-      probeAge, fmtCollect,
+      probeAge, fmtCollect, collectStale, eventLabel, savePolicy, disablePolicy, changePolicyAction,
       addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addPort, addWhite, toggleWhite, preview,
       confirmReplicas,
     }

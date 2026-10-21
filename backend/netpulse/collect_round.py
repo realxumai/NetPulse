@@ -27,10 +27,24 @@ AGENTS.md 要求「采集 worker 共用一个 `collect` 队列，**禁止按 IP 
    而熔断设备**已经在跑**，不能重复投递，也不能等它。
 7. **`fetch` 抛什么不影响其余设备**——一台失败记 `failure`，其余照常；
    **一台的失败绝不能把整轮记成失败**。
+
+## 并发（2026-10-20，计划 3-1）
+
+`run_round(..., workers=W)` 用工人池同时取 W 台，`W` 来自 `COLLECT_REPLICAS`
+（§2.5 的并发度，不是每台再乘一次的系数）。三条不能因为并发而变：
+
+- **结算仍然只做一次**，且在**所有终态收齐之后**。池子 `join` 完才走 `settle`。
+- **`sightings` 的归并顺序只由 `switch_id` 决定**，不由完成先后决定——
+  `settle` 对「同一 MAC 出现在两台」判 `mac_flap`，输入顺序变了结果可能跟着变。
+- **熔断的预置终态不经过池子**，也不占一个工人位。
+
+`W` 是**设备并发数**，不是 `K_ssh`：一台走 CLI 的回退合并进它自己那次取数，
+不额外乘系数（AGENTS.md「并发度分两项」）。
 """
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from netpulse.barrier import CollectRound, RoundGate
@@ -45,7 +59,11 @@ FAILURE_TO_TERMINAL = {
     "qbridge_index_unknown": "failure",
     "no_credentials": "failure",
     "timeout": "timeout",
-    "not_ready": "drop",             # mac_source 还是 unknown/cli —— 不是失败，是「不采」
+    "not_ready": "drop",             # mac_source 还是 unknown —— 不是失败，是「不采」
+    "cli_parse": "failure",
+    "cli_incomplete": "failure",
+    # SSH 连不上 / 读不回。与 cli_parse 分开：一个是通道问题，一个是设备或模板问题。
+    "cli_connect": "failure",
 }
 
 
@@ -111,37 +129,55 @@ def start_round(gate: RoundGate, round_id: str, switch_ids: set[int],
 
 def run_round(barrier: CollectRound, *, fetch, ledger: list[LedgerRow],
               period_sec: int, whitelisted: set[str] | None = None,
-              ports: list[PortState] | None = None) -> RoundOutcome:
+              ports: list[PortState] | None = None,
+              workers: int = 1) -> RoundOutcome:
     """逐台取数 → 全部终态 → **结算一次**。
 
     `fetch(switch_id) -> list[Sighting]`：单台取数。**它抛异常不影响其余设备**
     （约束 7）；抛什么按 `FAILURE_TO_TERMINAL` 归类。
     **回调路径里不碰 `miss_rounds`、不刷新 `last_collect_time`、不投递 enforce**。
+
+    `workers`：同时取数的设备数。`<=1` 就是原来的串行语义（离线夹具与单测走这条）。
+    `fetch` 会被多个线程同时调用，所以它**必须是线程安全的**：不碰 SQLAlchemy
+    `Session`、不写共享可变状态。`run_collect_round` 里传进来的闭包只读设备对象与
+    解密后的凭证，不查库。
     """
     outcome = RoundOutcome(round_id=barrier.round_id, barrier=barrier)
     outcome.terminals.update(barrier.outcomes)          # 熔断的预置终态
 
-    for switch_id in sorted(barrier.waiting):
+    pending = sorted(barrier.waiting)
+    size = max(1, int(workers))
+
+    def _one(switch_id: int):
+        """一台取数。**这里把异常收干净**——`pool.map` 会把异常抛回调用方。"""
         try:
-            sightings = fetch(switch_id)
+            return switch_id, "success", fetch(switch_id), None
         except FetchNotReady as exc:
-            outcome.terminals[switch_id] = "drop"
-            outcome.skipped[switch_id] = {"terminal": "drop", "reason": "not_ready",
-                                          "detail": str(exc)}
-            barrier.mark(switch_id, "drop")
-            continue
+            return switch_id, "drop", [], {"terminal": "drop", "reason": "not_ready",
+                                           "detail": str(exc)}
         except Exception as exc:                       # noqa: BLE001
             kind = terminal_of(exc)
-            outcome.terminals[switch_id] = kind
-            outcome.skipped[switch_id] = {"terminal": kind,
-                                          "reason": getattr(exc, "reason", None)
-                                          or type(exc).__name__,
-                                          "detail": str(exc)[:300]}
-            barrier.mark(switch_id, kind)
-            continue
-        outcome.sightings.extend(sightings)            # **只入缓冲**
-        outcome.terminals[switch_id] = "success"
-        barrier.mark(switch_id, "success")
+            return switch_id, kind, [], {
+                "terminal": kind,
+                "reason": getattr(exc, "reason", None) or type(exc).__name__,
+                "detail": str(exc)[:300],
+            }
+
+    if size == 1 or len(pending) <= 1:
+        done = [_one(switch_id) for switch_id in pending]
+    else:
+        with ThreadPoolExecutor(max_workers=min(size, len(pending)),
+                                thread_name_prefix="collect") as pool:
+            done = list(pool.map(_one, pending))
+
+    # **归并顺序只由 switch_id 决定**，与完成先后无关（见模块 docstring）。
+    for switch_id, kind, sightings, skipped in sorted(done, key=lambda item: item[0]):
+        if skipped is not None:
+            outcome.skipped[switch_id] = skipped
+        else:
+            outcome.sightings.extend(sightings)        # **只入缓冲**
+        outcome.terminals[switch_id] = kind
+        barrier.mark(switch_id, kind)
 
     # **五种终态收齐才结算**（约束 3、5）。没收齐说明有任务没回音——不猜、不补。
     if not barrier.ready():

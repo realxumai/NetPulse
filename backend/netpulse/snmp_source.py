@@ -166,8 +166,8 @@ class MacSource:
         if mac_source not in MAC_SOURCES_VIA_SNMP:
             # cli / unknown 都走这里。**不是失败，是这台还没确定走哪条路**。
             raise CollectionNotReady(
-                f"mac_source={mac_source!r} 不走 SNMP；"
-                f"CLI 回退尚未实现（§4.3：该固件样本未过门槛前不得进入 CLI 回退）")
+                f"mac_source={mac_source!r} 不走 SNMP。"
+                f"CLI 只解析已经拿到的原文，且固件必须在已过门槛的清单里")
         return asyncio.run(self._walk(switch_id, credentials, mac_source, method,
                                       walk_fn or _default_walk_fn))
 
@@ -292,22 +292,15 @@ async def _default_walk_fn(credentials, userdata, base, *, method="bulk"):
     return rows, report
 
 
-def cli_fallback(_text: str) -> list[dict]:
-    """CLI 回退。**仍关闭**，但守卫理由已按实测更正（2026-10-16）。
+def cli_fallback(text: str, firmware_version: str | None = None) -> list[dict]:
+    """解析已经拿到的 `display mac-address`。不开 SSH。
 
-    原措辞「V200/V600 夹具未通过」**两处都不准确**：
-    - **V200 的模板已通过门槛**（10 种固件样本 10/10 过，含 V200R008 / V010 / V019 / V020 / V021 / V022）；
-    - **V600 的原始样本也取得了**（`fdb_raw_display_v600_407.txt`，206 行，两侧一致率 100%），
-      未通过的只是「锁定版 ntc-templates 解析它」这一项——
-      即 C1 那道**决策题**（自写解析 vs vendor 一份模板），不是「样本没拿到」。
-
-    所以真正挡住它的是 §4.3 那条：**该固件的现场样本未通过前，不得让该型号走 CLI 回退。**
+    未给固件版本、或固件是 `V600R023C00SPC500`、或不在已过门槛的清单里，
+    仍然 `CollectionNotReady`。过门槛的固件交给锁定版 ntc-templates。
     """
-    raise CollectionNotReady(
-        "CLI 回退仍关闭：锁定版 ntc-templates 过不了 V600R023C00SPC500 的输出"
-        "（表头多 4 行、列名多 Age、结尾是 `Total items: N` 而非模板认的 "
-        "`Total items displayed = N`），§4.3「该固件样本未通过前不得进入 CLI 回退」"
-        "把它挡在外面。C1 是决策题，不是待跑的测试。")
+    from netpulse.cli_mac import parse_cli_mac
+
+    return parse_cli_mac(text, firmware_version)
 
 
 def probe_pending(switch_id: int) -> str:

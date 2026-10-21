@@ -1,5 +1,7 @@
 """按字符数卡住人可读字段。列宽是字节，达梦这台实例按字节计。"""
 
+from datetime import timedelta
+
 from netpulse.errors import ApiError
 
 CHAR_CAP = {
@@ -21,6 +23,14 @@ SNMP_VERSIONS = frozenset({"v1", "v2c", "v3"})
 AUTH_PROTOCOLS = frozenset({"MD5", "SHA"})
 PRIV_PROTOCOLS = frozenset({"DES", "3DES", "AES-128", "AES-192", "AES-256"})
 PROFILE_KINDS = frozenset({"snmp", "ssh"})
+
+# 预检结论的有效期（V7 §5.5）。**这是唯一一处定义**：预检服务写 `precheck_time`、
+# 执行端判过期，两边必须用同一个数，否则「写的时候算 1 小时、读的时候算 30 分钟」
+# 这种漂移会让过期的 `pass` 继续生效。
+#
+# 过期不等于「立刻失效」：过期内 `precheck_status` 可以留着旧值，
+# 但**执行端认时间，不认过期的 `pass`**（§5.5「执行规则」）。
+PRECHECK_TTL = timedelta(hours=1)
 
 # `isolate_vlan` 的固件实测白名单。见 V7 §5.6 第 2 条，2026-10-14 定案走**方向②**。
 #
@@ -44,7 +54,76 @@ PROFILE_KINDS = frozenset({"snmp", "ssh"})
 # `Error: Wrong parameter`，唯一被接受的是 `port-isolate enable` → 落成
 # `port-isolate enable group 1`，那是**二层隔离组**、不涉及 VLAN，与 `isolate_vlan`
 # 语义不同（§5.6 第 2 条记了为什么不改用它：隔离效果一条都没验过）。
-ISOLATE_VLAN_CONFIRMED_FIRMWARES: frozenset[str] = frozenset()
+#
+# 2026-10-17 入册一个（V200R010C00SPC600 / S5720-52P-LI-AC，见 §15.9.2）：
+# **入册的不是「找到了隔离命令」，而是「改 PVID 这条路径实测通过」** ——
+# 该固件上同样只有端口隔离组（`display port-isolate ?` → `group`，无 `isolate` 命令族），
+# 但 `isolate_vlan` 的语义本来就不需要专用命令：把端口 access VLAN 改成策略 VLAN
+# （PacketFence `_setVlan` 的语义），落到 VRP 上就是 `port default vlan <id>`。
+# ⚠ §九 原先写的 `port access vlan N` 是**思科 IOS 语法**，华为 VRP 实测 `Unrecognized`，
+# 照它实现会因为「Netmiko 对不存在的命令不抛异常」而把失败判成成功。已订正。
+#
+# **实测证据（`test/2026-10-17-port-ge09/`）**：`port default vlan 177` 的
+# 下发 → 读回（`access_vlan` = 177）→ 恢复（回 321 且 running-config 哈希逐字节回基线）
+# 三段全过，且**实测中链路保持 up**（`ifOper=1`、PHY `up`、配置里无 `shutdown`）——
+# **这一条是它区别于 `shutdown` 的全部价值**：终端被挪进没有三层网关的 VLAN，
+# 失去三层连通性而二层仍在同一广播域。若链路也 down 了，它就退化成 `shutdown`。
+#
+# **为什么 V200R022C00SPC500 仍然不在清单里**：它只测过隔离组，
+# `port default vlan` 的下发与恢复**一次都没验过**——而 `.27` 至今没在那台机上测过这一条。
+# **「同型号/同族」不构成入册理由，一个固件串一条实测。**
+#
+# ── 2026-10-21 扩充：7 条实测入册（3-5）──────────────────────────────────
+# 脚本 `test/2026-10-21-firmware-whitelist/probe_pvid_change.py` 对每条固件各取**一台**，
+# 在一个**没有终端的 access 口**上走 §15.9.2 的 C3-1 ~ C3-10：
+# 下发 → 读回（`access_vlan` = 目标）→ **链路保持 up**（`ifOper=1`、PHY `up`、
+# 配置里无 `shutdown`）→ 改回 → **running-config 哈希逐字节回基线**。
+# 全程**不下发 save**（没保存的配置重启后自动失效，这是最后一道兜底）。
+#
+# | 固件 | 设备 | 口 | 原 PVID → 测试 VLAN |
+# |---|---|---|---|
+# | `V100R006C05` | 319 `241.21` | `Ethernet0/0/1` | 300 → 195 |
+# | `V200R010C00SPC600` | 111 `241.26` | `GigabitEthernet0/0/1` | 321 → 195（回归复跑） |
+# | `V200R019C10SPC500` | 848 `241.32` | `GigabitEthernet0/0/9` | 300 → 189 |
+# | `V200R020C10SPC500` | 882 `241.40` | `GigabitEthernet0/0/8` | 195 → 190 |
+# | `V200R021C00SPC100` | 2873 `241.173` | `GigabitEthernet0/0/38` | 180 → 178 |
+# | `V200R021C01SPC200` | 2820 `241.68` | `GigabitEthernet0/0/22` | 195 → 191 |
+# | `V200R021C10SPC600` | 2815 `241.63` | `GigabitEthernet0/0/18` | 300 → 190 |
+# | `V200R022C00SPC500` | 2892 `241.194` | `GigabitEthernet0/0/10` | 180 → 179 |
+#
+# **目标 VLAN 的两个前提**：**存在**（`display vlan <id>`）且**无三层网关**（无 `Vlanif<id>`）——
+# 有网关的话终端换过去照样能出网，「隔离」是假的。
+#
+# **仍然不在清单里的三种固件（2026-10-21 实测受阻，原因逐条记在 §15.9.2）**：
+# - `V200R008C00SPC500`：**全网只有 821 一台**，它 7 个 up 的 access 口**全都挂着真实终端**；
+# - `V200R011C10SPC600`：**全网只有 2876 一台**，2 个 up 的口各挂 1 个终端；
+# - `V200R019C00SPC500`：851 / 853 / 881 三台，up 的口**全都挂着真实终端**。
+# 这三种的**每个 up 口都动不得**（动了就是真的踢人），而 down 的口**测不出「链路保持 up」**——
+# §5.6 第 2 条要求三段全过，缺一段就**不入册**。
+# **「同型号/同族」不构成入册理由，一个固件串一条实测。**
+ISOLATE_VLAN_CONFIRMED_FIRMWARES: frozenset[str] = frozenset({
+    "V100R006C05",
+    "V200R010C00SPC600",
+    "V200R019C10SPC500",
+    "V200R020C10SPC500",
+    "V200R021C00SPC100",
+    "V200R021C01SPC200",
+    "V200R021C10SPC600",
+    "V200R022C00SPC500",
+})
+
+# 已实测可以下发 `shutdown` 的固件。**与上面的隔离清单是两回事**：
+# `shutdown` 是通用命令，两个固件上都实测过完整的「下发 → 独立 ` shutdown` 行 → `*down`
+# → 幂等 `Info: ... has already been shutdown.` → `undo shutdown` → 哈希回基线」，
+# 所以两个都在这里。§15.9.1 的逐条对照见 V7。
+#
+# **键是精确固件串，不做前缀/通配**（§5.6 第 2 条给了理由：
+# 通配会把一份实测结论扩到没测过的固件上）。全网 12 种固件，
+# 所以入册两个只覆盖 2 台，**其余 10 种一律 `firmware_not_tested`、不下发**。
+SHUTDOWN_TESTED_FIRMWARES: frozenset[str] = frozenset({
+    "V200R022C00SPC500",   # 2026-10-14 实测，.27 / S5735S-S48T4X-A
+    "V200R010C00SPC600",   # 2026-10-17 实测，.26 / S5720-52P-LI-AC
+})
 
 # 阻断动作枚举。**`alert` 必须是默认**，且 `isolate_vlan` 排第二不是第一
 # ——三级降级（alert → isolate_vlan → shutdown）只有在误报率被证明可控后才逐步放开。
@@ -182,8 +261,24 @@ SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
 # 把 `ifMIB` 写成 `1.3.6.1.2.1.2` 会让整棵 ifX 子树被挪到 ifTable 底下，
 # `ifName` 解成 `…2.1.1.1.1`（错的）。
 IF_NAME = "1.3.6.1.2.1.31.1.1.1.1"
+IF_DESCR = "1.3.6.1.2.1.2.2.1.2"
+IF_ALIAS = "1.3.6.1.2.1.31.1.1.1.18"
 IF_OPER_STATUS = "1.3.6.1.2.1.2.2.1.8"
 IF_ADMIN_STATUS = "1.3.6.1.2.1.2.2.1.7"
+# ARP 三列对着 RFC1213-MIB 的 ipNetToMediaEntry：PhysAddress=2、NetAddress=3、Type=4。
+# IfIndex 在索引第一段，不单独再 walk。
+ARP_PHYS = "1.3.6.1.2.1.4.22.1.2"
+ARP_NET = "1.3.6.1.2.1.4.22.1.3"
+ARP_TYPE = "1.3.6.1.2.1.4.22.1.4"
+# LLDP-MIB（IEEE 802.1AB-2005）。PortId 是列 7，不是列 4。
+LLDP_REM_CHASSIS_SUBTYPE = "1.0.8802.1.1.2.1.4.1.1.4"
+LLDP_REM_CHASSIS = "1.0.8802.1.1.2.1.4.1.1.5"
+LLDP_REM_PORT_ID = "1.0.8802.1.1.2.1.4.1.1.7"
+LLDP_REM_PORT_DESC = "1.0.8802.1.1.2.1.4.1.1.8"
+LLDP_REM_SYS_NAME = "1.0.8802.1.1.2.1.4.1.1.9"
+LLDP_LOC_PORT_ID = "1.0.8802.1.1.2.1.3.7.1.3"
+# Q-BRIDGE 的 PVID。索引是桥端口号，要配 dot1dBasePortIfIndex 才能写成 ifIndex。
+DOT1Q_PVID = "1.3.6.1.2.1.17.7.1.4.5.1.1"
 
 
 def derive_security_level(auth_protocol: str | None, priv_protocol: str | None) -> str:

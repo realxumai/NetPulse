@@ -171,6 +171,36 @@ class PortConfigParseTests(unittest.TestCase):
             "#\ninterface X\n port link-type access\n#\nreturn\n")
         self.assertFalse(got.admin_shutdown)
 
+    def test_trunk_pvid_line_is_parsed(self):
+        """★ `port trunk pvid vlan N` 是 PVID 唯一会写进配置的形态（§5.6 第 1 条）。
+
+        在此之前 `native_vlan` 恒为 `NULL`（V7 §18）。**注意这个分支目前没有真机样本**：
+        2026-10-20 扫过全网 78 份 `config_backups`，一条 PVID 行都没有——77 台的 trunk
+        都用默认 PVID，而默认值 VRP 根本不写。样本行文取自 VRP 的 `port trunk pvid vlan`
+        命令族，**未上真机留档**；认不出时仍然落 `None`，不填默认值。
+        """
+        got = parse_port_config(
+            "#\ninterface GigabitEthernet0/0/8\n port link-type trunk\n"
+            " port trunk pvid vlan 241\n port trunk allow-pass vlan 241 321\n#\nreturn\n")
+        self.assertEqual(got.link_type, "trunk")
+        self.assertEqual(got.native_vlan, 241)
+        self.assertIsNone(got.access_vlan)
+        self.assertEqual(got.allowed_vlans, "241 321")
+        # PVID 行是已知字段，不能落进 `extras`（`extras` 是「不认识的行」的兜底）
+        self.assertEqual(got.extras, ())
+
+    def test_hybrid_pvid_line_is_parsed(self):
+        got = parse_port_config(
+            "#\ninterface X\n port link-type hybrid\n port hybrid pvid vlan 177\n#\n")
+        self.assertEqual(got.native_vlan, 177)
+
+    def test_default_vlan_is_not_mistaken_for_pvid(self):
+        """access 口的 `port default vlan` 与 trunk 的 PVID 是两列，不能互相顶替。"""
+        got = parse_port_config(
+            "#\ninterface Y\n port link-type access\n port default vlan 321\n#\n")
+        self.assertIsNone(got.native_vlan)
+        self.assertEqual(got.access_vlan, 321)
+
 
 class SnapshotFieldTests(unittest.TestCase):
     """把 7 字段快照与我们的解析器对拍。
@@ -221,7 +251,12 @@ class SnapshotFieldTests(unittest.TestCase):
                 self.assertIn("switch_ports.role", role)
 
     def test_unreadable_fields_are_none_not_guessed(self):
-        """`native_vlan` / `voice_vlan` 在这台固件上读不到，落 NULL。"""
+        """**未配置的 PVID 读不到**，不是「读不到 PVID」。
+
+        这台设备的端口没有 `port trunk|hybrid pvid vlan` 行，所以 `native_vlan` 落 NULL：
+        VRP 默认 PVID 是 1 但不写进配置，`NULL` 的含义是「设备上没配」，不是「PVID 是 1」。
+        `voice_vlan` 则是解析器里**没有**对应字段，恒为 NULL（V7 §5.6 第 1 条）。
+        """
         for sid, snap in self.fx["snapshots"].items():
             with self.subTest(sid=sid):
                 self.assertIsNone(snap["device_fields"]["native_vlan"])

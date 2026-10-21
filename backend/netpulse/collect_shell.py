@@ -1,4 +1,4 @@
-"""采集调度空壳。SNMP 关闭时不给交换机打失败，也不刷新 last_collect_time。"""
+"""采集调度入口。开关默认关。开着但没有数据库会话时不取数。"""
 
 import os
 
@@ -13,11 +13,9 @@ from netpulse.snmp_source import MacSource
 def snmp_enabled() -> bool:
     """周期采集开关。**默认关**（`SNMP_COLLECT_ENABLED=1` 才开）。
 
-    一期不启用周期采集，但**理由不是「代码还没写」**：`MacSource.walk` 已实现
-    （见 `snmp_source`），真正没写的是**把逐台结果汇进 barrier 的 worker**。
-    默认关是为了不空转、不误采集；**打开开关不会立刻采集**，会返回
-    `worker_not_wired`。没有交换机也要如实说成没有，**不能写成采集失败**
-    （AGENTS.md）。
+    默认关是为了不让 beat 空转。打开之后，`tick` 还要有数据库会话才会跑一轮。
+    没有会话只返回 `needs_session`，不向设备发包。没有交换机记 `no_switches`，
+    不写成采集失败。
     """
     return os.environ.get("SNMP_COLLECT_ENABLED") == "1"
 
@@ -35,38 +33,53 @@ def probe_enabled() -> bool:
     return os.environ.get("SNMP_PROBE_ENABLED", "1") != "0"
 
 
-def tick(source: MacSource | None = None, *, enabled: bool | None = None) -> dict:
-    """采集调度的入口。**只报状态，不自己 walk**（2026-10-16 改）。
-
-    ## 为什么不再在这里调 `walk`
-
-    原实现在这里调 `walker.walk(0)`（`0` 是占位），靠捕 `CollectionNotReady`
-    来表达「一期不采集」。那是把**两件事混成一件**：
-
-    - `MacSource.walk` 的实现是否可用（**已可用**，见 `snmp_source`）；
-    - 周期采集这个**开关**是否打开（`SNMP_COLLECT_ENABLED`，默认关）。
-
-    混在一起的代价：`walk` 一旦实现，这里就必须跟着改，
-    而「一期不采集」这个事实会从代码里消失——后来人读 `tick` 只会看到
-    「打开开关就采集」，而那不是事实。
-
-    **现在分三态**，每一态都对应一件具体的事：
+def tick(
+    source: MacSource | None = None,
+    *,
+    enabled: bool | None = None,
+    session: Session | None = None,
+    runtime=None,
+    walk_fn=None,
+    column_fn=None,
+    cli_text_fn=None,
+    now=None,
+    keys=None,
+    on_progress=None,
+    workers=None,
+) -> dict:
+    """一轮采集的入口。开关关着、或开着但没有会话时，都不取数。
 
     | reason | 含义 |
     |---|---|
-    | `snmp_collect_disabled` | `SNMP_COLLECT_ENABLED` 关着（**默认**）。**这一态不是失败**：没有交换机也不该写成采集失败（AGENTS.md）。 |
-    | `worker_not_wired` | 开关开了，但采集 worker 还没接上。`worker` 是下一步；它要把逐台结果汇进 `barrier.CollectRound`，**不是在这个函数里现调 walk 能替代的**。 |
-    | （将来）`dispatched` | worker 已接上并投递。**投递之后要等 barrier 收齐才能结算**，且「上一轮 barrier 未结束时不投下一轮」。 |
+    | `snmp_collect_disabled` | `SNMP_COLLECT_ENABLED` 关着（默认）。不是失败。 |
+    | `needs_session` | 开关开了，但这次调用没有数据库会话。不 walk。 |
+    | `round_busy` | 上一轮 barrier 还没收齐。不投下一轮。 |
+    | `no_switches` | 没有华为在册设备。不是采集失败。 |
+    | `dispatched` | 这一轮已经在同一次调用里收齐并结算。判定停在告警。 |
 
-    `source` 参数保留是为了将来 worker 接线时在这里注入——**现在不用它**，
-    但删掉会让接线那天先改签名再改逻辑，两步。
+    barrier 留在同一次调用里。当前 Celery 没有 result backend，按交换机拆任务
+    会在半轮上结算。`walk_fn` 只在测试里注入；不传就用锁定版 PySNMP。
     """
-    del source                                   # 接线前不用，但签名先留着
     if enabled is None:
         enabled = snmp_enabled()
     if not enabled:
         return {"dispatched": False, "reason": "snmp_collect_disabled"}
-    return {"dispatched": False, "reason": "worker_not_wired"}
+    if session is None:
+        return {"dispatched": False, "reason": "needs_session"}
+    from netpulse.collect_worker import run_collect_round
+
+    return run_collect_round(
+        session,
+        now=now,
+        keys=keys,
+        walk_fn=walk_fn,
+        column_fn=column_fn,
+        cli_text_fn=cli_text_fn,
+        runtime=runtime,
+        source=source,
+        on_progress=on_progress,
+        workers=workers,
+    )
 
 
 def apply_collect_clock(session: Session, outcomes: dict[int, str], now) -> set[int]:

@@ -1,0 +1,142 @@
+"""轮次收尾记录。见 V7 §2.5.3 与 §7.4 第 25 张表。
+
+**只写库，不碰设备、不下发命令、不写 `COLLECT_REPLICAS`。**
+一轮一行（`switch_id` 为空），失败台按台列在 `message` 的 JSON 里——
+这样「最近 N 轮发生了什么」用一次查询就能答，不用再去翻日志。
+
+为什么不一台一行：`task_runs` 的索引是 `(task_name, started_at)`，按轮查是主用法；
+一台一行会让 77 台 × 每轮 = 每天数万行，而单台的耗时已经有 `last_collect_time`
+与检测事件在别处记，重复存没有收益。**§2.5.3 里按台算 P95 需要的是每台的
+`started_at / finished_at`，那一步等并发改造（3-1）把每台墙钟记下来再加列。**
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from netpulse.models import TaskRun
+
+ROUND_TASK = "collect_snmp"
+
+# barrier 没收齐时本轮没有结算。**不能记成 ok**：没结算意味着台账还是上一轮的，
+# 把它当成功会让「轮次成功率」这个指标失真。
+STATUS_NOT_SETTLED = "incomplete"
+
+
+def _duration(started_at: datetime, finished_at: datetime) -> float:
+    """秒数。测试里 `now` 是固定时刻、`finished_at` 是真实时钟，
+    两者相减可能是负数——**负时长比没有时长更容易误导**，按 0 处理。
+
+    **时区混用也要归一化**：HTTP 入口的 `clock()` 是 naive UTC（`utcnow()` 去掉了
+    tzinfo），而轮次收尾用的是 aware UTC。2026-10-20 真机复测就撞上这条——
+    相减抛 `TypeError` 被这里吞成 0.0，`duration_sec` 在库里一直是 **0.0**，
+    而 `started_at` / `finished_at` 两列是对的。**「两列对、算出来是 0」比没有时长更难发现**。
+    """
+    if started_at.tzinfo is None and finished_at.tzinfo is not None:
+        started_at = started_at.replace(tzinfo=timezone.utc)
+    elif started_at.tzinfo is not None and finished_at.tzinfo is None:
+        finished_at = finished_at.replace(tzinfo=timezone.utc)
+    try:
+        value = (finished_at - started_at).total_seconds()
+    except TypeError:
+        return 0.0
+    return round(max(0.0, value), 3)
+
+
+def record_round(session: Session, *, round_id: str, started_at: datetime,
+                 finished_at: datetime, result: dict,
+                 task_name: str = ROUND_TASK) -> dict | None:
+    """记一轮。**没有真正投递（`round_busy` / 没有交换机）时不写**。
+
+    返回写入后的摘要；未写返回 `None`。
+    """
+    outcome = result.get("outcome")
+    if outcome is None:
+        return None
+    counts = outcome.counts()
+    settled = outcome.settled is not None
+    failed = [
+        {
+            "switch_id": switch_id,
+            "terminal": info.get("terminal"),
+            "reason": info.get("reason"),
+        }
+        for switch_id, info in sorted(outcome.skipped.items())
+    ]
+    if not settled:
+        status = STATUS_NOT_SETTLED
+    elif failed:
+        status = "partial"
+    else:
+        status = "ok"
+    message = {
+        "round_id": round_id,
+        "settled": settled,
+        "counts": counts,
+        "failed": failed,
+        "duration_sec": _duration(started_at, finished_at),
+        # 轮次记录本身也不下发任何东西，写清楚省得后人误会。
+        "sends": False,
+    }
+    # **逐台墙钟**。§2.5.3 的「按台 P95」要的是每台自己的耗时，不是整轮均摊；
+    # 不新增表，放在这一轮的 `message` 里（77 台约 4KB），建议值按窗口现算。
+    timings = result.get("timings")
+    if timings:
+        message["per_switch_sec"] = timings
+    # 旁路列被截断（超时 / 读不回）的台数。**不失败整轮**，但要能看见「失的是哪几台」——
+    # 只记台数的话，同一台每轮都被截断也看不出来。
+    if result.get("side_skipped"):
+        message["side_skipped"] = int(result["side_skipped"])
+        if result.get("side_skipped_ids"):
+            message["side_skipped_ids"] = [int(item) for item in result["side_skipped_ids"]]
+    if not settled:
+        message["reason"] = "barrier_not_ready"
+    row = TaskRun(
+        task_name=task_name,
+        switch_id=None,
+        status=status,
+        message=json.dumps(message, ensure_ascii=False),
+        started_at=started_at,
+        finished_at=finished_at,
+    )
+    session.add(row)
+    session.flush()
+    return {
+        "id": row.id,
+        "round_id": round_id,
+        "status": status,
+        "counts": counts,
+        "failed": failed,
+    }
+
+
+def recent_runs(session: Session, limit: int = 20) -> list[dict]:
+    """最近 N 轮，新的在前。`limit` 有上下界，避免一次把整表拉出来。"""
+    try:
+        size = int(limit)
+    except (TypeError, ValueError):
+        size = 20
+    size = max(1, min(size, 200))
+    rows = session.scalars(
+        select(TaskRun).order_by(TaskRun.id.desc()).limit(size)
+    ).all()
+    out = []
+    for row in rows:
+        try:
+            message = json.loads(row.message or "{}")
+        except ValueError:
+            message = {"raw": row.message}
+        out.append({
+            "id": row.id,
+            "task_name": row.task_name,
+            "switch_id": row.switch_id,
+            "status": row.status,
+            "started_at": row.started_at,
+            "finished_at": row.finished_at,
+            "message": message,
+        })
+    return out

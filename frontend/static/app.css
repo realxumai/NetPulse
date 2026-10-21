@@ -130,6 +130,14 @@ button, input, textarea { font-family: inherit; }
 /* 探测时间超期。颜色只用来提示，不用来报错——它不是故障，是「该重探了」。 */
 .stale-mark { color: #b88230; font-weight: 600; cursor: help; }
 .hint { color: var(--np-mute); font-size: 13px; line-height: 1.6; }
+.port-switch-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.port-switch-form { flex: 1 1 280px; max-width: 420px; }
+.port-switch-row .el-form-item { margin-bottom: 0; }
+.tip-block { max-width: 320px; line-height: 1.5; }
+.el-tag.tag-uplink { background: #1668dc; border-color: #0e4fa8; color: #fff; }
+.el-tag.tag-downlink { background: #e8f3ff; border-color: #b9d6fb; color: #1668dc; }
+.role-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.config-view { max-height: 480px; overflow: auto; white-space: pre; font-size: 12px; line-height: 1.45; }
 .error { color: var(--np-danger); font-size: 13px; }
 .el-table { --el-table-header-bg-color: #f7f8fa; --el-table-header-text-color: #4e5969; }
 .el-table .cell { font-variant-numeric: tabular-nums; }
@@ -138,6 +146,8 @@ button, input, textarea { font-family: inherit; }
 .el-select, .el-input-number { width: 100%; }
 
 .wizard-grid { display: grid; grid-template-columns: 280px 1fr; gap: 12px; align-items: start; }
+/* 采集容量页里占满整行的卡片（手工轮、最近轮次）。 */
+.wide-card { grid-column: 1 / -1; }
 .metric-card .metric-label { margin: 0; color: var(--np-mute); font-size: 13px; }
 .metric { margin: 12px 0; font-size: 40px; line-height: 1; font-weight: 650; letter-spacing: -0.03em; }
 .metric-inline { font-size: 20px; font-weight: 650; }

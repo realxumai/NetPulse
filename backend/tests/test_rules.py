@@ -65,7 +65,7 @@ class FingerprintTests(unittest.TestCase):
 class GuardTests(unittest.TestCase):
     def test_only_user_can_block(self):
         self.assertTrue(may_block("user"))
-        for role in ("unknown", "uplink", "trusted", "phone", "ap"):
+        for role in ("unknown", "uplink", "downlink", "trusted", "phone", "ap", "management"):
             self.assertFalse(may_block(role))
             self.assertEqual(chosen_action(role, "shutdown", suspect_cascade=False, mac_flap=False, suppressed=False), "alert")
 
@@ -180,7 +180,7 @@ class SourceTests(unittest.TestCase):
         两者含义不同：前者是「这台还没定走哪条路」，后者是「这台采失败了」。
         混起来会让 worker 把「没探测」记成「采集失败」，
         指向它的所有台账行就会推进 `miss_rounds`。
-        CLI 回退同理仍关闭，理由见 `snmp_source.cli_fallback`。
+        没给固件版本的 CLI 原文仍拒绝，过门槛的固件见 `cli_mac`。
         """
         with self.assertRaises(CollectionNotReady):
             MacSource().walk(1, credentials={"ip_address": "198.51.100.1",
@@ -597,9 +597,22 @@ class MacSourceRuleTests(unittest.TestCase):
             ("/api/v1/switches/batch-probe", "POST"),
             ("/api/v1/switches/{switch_id}/probe-mac-source", "POST"),
             ("/api/v1/credential-profiles", "GET"),
+            ("/api/v1/switches/{switch_id}/port-roles", "POST"),
+            ("/api/v1/port-roles/orient-links", "POST"),
+            ("/api/v1/port-roles/mark-access-users", "POST"),
+            ("/api/v1/switches/mark-top", "POST"),
+            ("/api/v1/switches/mark-admission-exempt", "POST"),
+            ("/api/v1/switches/{switch_id}/config-backup", "POST"),
+            ("/api/v1/config-backups", "GET"),
+            ("/api/v1/config-backups/{backup_id}", "GET"),
         ]
         for path, method in required:
             self.assertIn((path, (method,)), routes, f"{method} {path} 没有注册")
+        backup_posts = [
+            item for item in routes
+            if item[0] == "/api/v1/switches/{switch_id}/config-backup" and "POST" in item[1]
+        ]
+        self.assertEqual(len(backup_posts), 1, "同一条备份地址不能再挂第二条 POST，空请求会被判成 json")
 
     def test_batch_reprobe_must_not_reuse_the_registration_budget(self):
         """批量重探的单台预算**必须大于**批量登记的 `BATCH_PROBE_BUDGET`。

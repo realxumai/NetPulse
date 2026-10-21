@@ -77,6 +77,8 @@ CREATE TABLE switches (
     credential_resolved_at          TIMESTAMP,
     status                          VARCHAR(20) DEFAULT 'online',
     is_active                       TINYINT DEFAULT 1,
+    is_top                          TINYINT DEFAULT 0, -- 人工标记的顶层交换机，默认否
+    admission_exempt                TINYINT DEFAULT 0, -- 整台不做准入，默认否
     arp_via_cli                     TINYINT DEFAULT 0,
     -- MAC 采集路径，一次探测后落库，不由请求体直填。默认 unknown 而非 snmp，见 V7 §4.3.1
     mac_source                      VARCHAR(10) DEFAULT 'unknown',  -- unknown/snmp/snmp_l2mam/cli
@@ -111,7 +113,7 @@ CREATE TABLE switch_ports (
     role                  VARCHAR(20) DEFAULT 'unknown',   -- 仅 'user' 可被阻断
     admin_status          VARCHAR(10) DEFAULT 'up',
     oper_status           VARCHAR(10) DEFAULT 'down',
-    link_type             VARCHAR(20) DEFAULT 'access',    -- access/trunk/hybrid
+    link_type             VARCHAR(20),                     -- access/trunk/hybrid。未读到 port link-type 时为 NULL，禁止默认 access
     access_vlan           INTEGER,                        -- 由采集回写
     native_vlan           INTEGER,                        -- 由采集回写
     allowed_vlans         CLOB,                           -- 文本，禁止用数组。由采集回写
@@ -311,6 +313,7 @@ CREATE TABLE lldp_neighbors (
     remote_sys_name     VARCHAR(300),
     remote_chassis_id   VARCHAR(100),
     remote_port_desc    VARCHAR(300),
+    remote_port_id      VARCHAR(100), -- 对端 lldpRemPortId 报出的端口名
     matched_switch_id   BIGINT,
     collected_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_lldp_neighbor UNIQUE (switch_id, local_port_ifindex, remote_chassis_id)

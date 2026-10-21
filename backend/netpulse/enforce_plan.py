@@ -17,14 +17,15 @@ V7 §5.6 第 3 条写明「**设备确认成功后才插入 `block_records`**」
    `switch_ports` 副本冒充会把端口恢复到一个**过期但看起来合法**的配置上——
    那比不快照更糟：不快照是「解除不了」，冒充是「解除成另一个错配置」。
    下发前读设备再写快照是执行器的职责。
-3. **不发任何命令。** `shutdown` / `isolate_vlan` 的下发与回显解析见 §5.6 第 2 条，
-   一期不投递（AGENTS.md）。
+3. **不发任何命令。** `shutdown` / `isolate_vlan` 的下发与回显解析见 §5.6 第 2 条；
+   判定层只产出 `enqueue`，真正的连接、下发与落库在 `enforce_service`（§5.6.1），
+   且默认 `ENFORCE_MODE=off`——**判定与执行是两个开关**，不要在这里合并。
 
 ## 判定顺序**不可调换**
 
 护栏在最前面，且是**白名单式**（V5-P0-4 引入）：只有 `role='user'` 的端口才可能被阻断。
-`uplink`/`trusted`/`phone`/`ap`/`unknown` 一律永不阻断，`unknown`（含新纳管端口）
-降级为 `alert`。
+`uplink`/`downlink`/`trusted`/`phone`/`ap`/`unknown`/`management` 一律永不阻断，`unknown`（含新纳管端口）
+降级为 `alert`。整台标记 `admission_exempt` 的交换机，端口角色即使是 `user` 也不投递。
 
 **为什么护栏必须第一**：它是「允许什么」的清单，不是「禁止什么」的清单。
 先查策略再查角色的话，一个 `isolate_vlan` 的 global 策略会在角色检查之前
@@ -34,14 +35,15 @@ V7 §5.6 第 3 条写明「**设备确认成功后才插入 `block_records`**」
 
 | 顺序 | 判定 | 出口 |
 |---|---|---|
-| 1 | 端口角色不是 `user` | `skipped_protected` |
+| 1 | 端口角色不是 `user`，或整台交换机 `admission_exempt` | `skipped_protected` |
 | 2 | `suspect_cascade` | `skipped_cascade` |
 | 3 | `enforce_suppressed`（人工设的，§5.7） | `skipped_cascade` |
 | 4 | 本轮该 MAC 有 `mac_flap` | `skipped_flap` |
 | 5 | 策略选择 `port` > `switch` > `global`；无候选 | `alert` |
 | 6 | 动作是 `alert` | `alert` |
 | 7 | 已有未释放成功记录且仍看到阻断效果 | `already_blocked` |
-| 8 | 已有未释放成功记录但运行态已回启动配置 | `block_drift` |
+| 8 | 已有未释放成功记录、运行态已回启动配置、**本轮是首次发现** | `block_drift` |
+| 8b | 同 8，但漂移**已公告过**（`drift_announced`） | 重新入队（§5.2 第 5 条「下一轮允许再入队」） |
 | 9 | `isolate_vlan` 且固件未实测 | 降级 `shutdown` + `firmware_not_confirmed` |
 """
 
@@ -146,6 +148,8 @@ def plan_round(
     firmware_by_switch=None,
     block_effect=None,
     confirmed_firmwares=None,
+    admission_exempt=None,
+    drift_announced=None,
 ) -> EnforcePlan:
     """把一轮结算的 `unauthorized` / `mac_flap` 事件算成投递决策。
 
@@ -159,11 +163,17 @@ def plan_round(
     `firmware_by_switch` —— `{switch_id: firmware_version | None}`。
     `confirmed_firmwares` —— 覆盖 `checks.ISOLATE_VLAN_CONFIRMED_FIRMWARES`，
     **只给判据用**：清单当前是空集，没有注入口就验不了「精确匹配」。
+    `admission_exempt` —— 整台不做准入的 `switch_id` 集合。这些台上的口即使 `role=user` 也不投递。
+    `drift_announced` —— 漂移**已经公告过**的 `(switch_id, port_ifindex)` 集合。
+    §5.2 第 5 条要求漂移「下一轮允许再入队」，所以这一轮不再报 `block_drift`，而是重新入队。
+    **不传就是每轮都报漂移、永不重投**——那是错的，调用方必须给。
     """
     ports = _port_index(ports)
     open_blocks = open_blocks or {}
     block_effect = block_effect or {}
+    drift_announced = set(drift_announced or ())
     firmware_by_switch = firmware_by_switch or {}
+    admission_exempt = set(admission_exempt or ())
     flapped = {event["mac"] for event in events
                if event.get("event_type") == "mac_flap"}
 
@@ -174,7 +184,9 @@ def plan_round(
         result.decisions.append(
             _decide(event, ports=ports, policies=policies, open_blocks=open_blocks,
                     block_effect=block_effect, firmware_by_switch=firmware_by_switch,
-                    confirmed_firmwares=confirmed_firmwares, flapped=flapped))
+                    confirmed_firmwares=confirmed_firmwares, flapped=flapped,
+                    admission_exempt=admission_exempt,
+                    drift_announced=drift_announced))
     return result
 
 
@@ -199,7 +211,8 @@ def _port_index(ports):
 
 
 def _decide(event, *, ports, policies, open_blocks, block_effect,
-            firmware_by_switch, confirmed_firmwares, flapped) -> Decision:
+            firmware_by_switch, confirmed_firmwares, flapped, admission_exempt,
+            drift_announced=frozenset()) -> Decision:
     mac = event["mac"]
     switch_id = event.get("switch_id")
     port_ifindex = event.get("port_ifindex")
@@ -220,6 +233,10 @@ def _decide(event, *, ports, policies, open_blocks, block_effect,
     if switch_id is None or port_ifindex is None:
         return Decision(**base, kind=KIND_SKIP,
                         reason=event.get("reason") or "no_single_port")
+
+    if switch_id in admission_exempt:
+        return Decision(**base, kind=KIND_SKIP, reason="skipped_protected",
+                        detail="admission_exempt=1")
 
     # ② 白名单式护栏：**只有 role='user' 的端口才可能被阻断**。
     if role != BLOCKABLE_ROLE:
@@ -258,9 +275,12 @@ def _decide(event, *, ports, policies, open_blocks, block_effect,
         if block_effect.get(key, True):
             return Decision(**base, kind=KIND_SKIP, reason="already_blocked",
                             policy_id=policy.id, requested_action=requested)
-        return Decision(**base, kind=KIND_DRIFT, reason="block_drift",
-                        policy_id=policy.id, requested_action=requested,
-                        detail="运行态已回到启动配置，记录保持未释放")
+        # 漂移**首次发现**只公告，不重投：这一轮设备上到底是什么状态还没确认，
+        # 立刻再下发等于把「不一致」当成「已恢复」。公告过之后才允许重投。
+        if key not in drift_announced:
+            return Decision(**base, kind=KIND_DRIFT, reason="block_drift",
+                            policy_id=policy.id, requested_action=requested,
+                            detail="运行态已回到启动配置，记录保持未释放")
 
     # ⑦ 固件能力判定**排在预检之前**（V7 §5.6 第 2 条）：动作都不可用时先降级。
     if requested == "isolate_vlan":
