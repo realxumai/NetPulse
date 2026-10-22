@@ -24,3 +24,14 @@ vendor/wheels/** binary
 # 上面的 * text=auto 会把 CRLF 归一成 LF，那样虽然 pysnmp 照样解析得了，
 # 但 README 里写的「这里只放原文，一个字都不改」就不成立了。取证要能验。
 vendor/mibs/** -text
+
+# 抓包与 ETL 同样是**字节级证据**（2026-10-22 补）。
+# `* text=auto` 靠「文件里有没有 NUL 字节」判二进制——这三个文件恰好都有 NUL，
+# 所以 2026-10-22 核过：**入库与工作区字节完全相同，pcapng 魔数 0a0d0d0a 正确，
+# 没有被归一化损坏**。但**靠「恰好有 NUL」来保命是隐患**：换一个没有 NUL 的
+# 抓包就会被当文本处理，CRLF 被替换成 LF，**证据文件当场损坏且无人察觉**。
+# 与 MIB 同一条理由，显式标 -text。
+*.pcapng  -text
+*.pcap    -text
+*.etl     -text
+
