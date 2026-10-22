@@ -341,10 +341,14 @@ T_snmp   = 这一轮所有列 walk 的墙钟秒数之和
 **`task_runs` 的实际写法（2026-10-20，计划 2-3）**：一轮一行，`switch_id` 为空，`status` 取三种：
 
 - `ok`：barrier 收齐且没有失败、超时、丢弃、熔断；
-- `partial`：已结算，但有非成功终态，**逐台原因在 `message.failed` 里**（`switch_id` / `terminal` / `reason`）；
+- `partial`：已结算，但有非成功终态，**逐台原因在 `message.failed` 里**（`switch_id` / `terminal` / `reason` / **`detail`**）；
 - `incomplete`：barrier 没收齐、本轮**没有结算**。**不能记 `ok`**，否则「轮次成功率」失真。
 
 `round_busy` / `no_switches` 这类没投递的请求**不写行**——那不是一轮。`message` 另记 `counts`（按终态计数）、`duration_sec`、`settled`。
+
+**`message.failed[].detail` 是归因的唯一线索（2026-10-22 补，W1-4）。** `collect_round._one` 早就把异常原文截到 300 字符收进 `skipped[...]["detail"]`，但 `record_round` 组装 `failed[]` 时**只留了 `reason` 就丢掉了它**。后果是同一个 `partial_walk` 在库里长得一模一样——它可能是「哪一列、`stop_reason` 是超时还是设备报错、`error` 原文是什么」的任意一种（§4.3.3 的三种失败本来就同形）。2026-10-21 连续 5 轮 `3172` 都是 `partial_walk`，`per_switch_sec` 只有 `{"mac": 16.3, "side": null}`，**事后完全查不出是哪一列残的，只能再开一支探针去猜**——而 AGENTS 要求的顺序恰恰是先看已有证据。`detail` 现在原样带出，**不新增列、不新增表**。
+
+**3172 那 5 轮的结论（2026-10-22 复跑，**不复现**）**：走产品自己的手工轮路径跑了一轮，`ok`、**77/77 成功**、176.677 秒，3172 的 `per_switch_sec` 是 `{"mac": 2.318, "side": 12.205}`——正常。失败实际集中在 10-21 03:33 与 07:35–07:54 这个**约 20 分钟的窗口**内（02:23 那轮它是正常的 `{"mac": 2.354, "side": 9.909}`），窗口内 `mac` 约 16.3 秒、`side: null`，即 **MAC 分支慢并残表、旁路列根本没跑到**。三条都不许外推：**没修任何东西，不能说「已修」**；**也不能反过来说「这台稳定」**（一个 20 分钟窗口本身说明它会降级，只是原因未定）；复现不了的差异默认先怀疑探针与本机路径（本次连探针都没换，只换了时间）。这与 §4.3.1 对同一台 ENTITY 超时的定性同向：**一次抓取只反映那几秒的设备状态**。
 
 **逐台耗时已落库（2026-10-20，3-1）。** 每台的 `mac` / `side` 秒数写进 `message.per_switch_sec`（键是 `switch_id` 的字符串），`side_skipped` 记本轮旁路列被整台超时截断的台数。**不新增表、不新增列**；77 台约 4 KB。§2.5 的按台 P95 用这一份，**整轮 `duration_sec` 除以台数是均摊值，不是单台 P95**（§15.1 批过同一类统计量混用）。
 
@@ -3537,6 +3541,18 @@ LibreNMS 存 `authlevel` 列，ntopng 的 CSV 导入模板里也有 `LEVEL` 字�
 | POST | `/api/v1/external/ops/trunk-vlan:dry-run` | `ticket_id` | 起点 **`port_ifindex`** |
 | POST | `/api/v1/external/ops/trunk-vlan:apply` | `ticket_id` | 起点 **`port_ifindex`**，body 另带 `dry_run_digest` |
 
+**内部接口：阻断记录与解除（会话 Token，不走外部 HMAC，2026-10-22 补 W1-1）**
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/v1/block-records` | 阻断记录列表，新的在前。过滤参数 `released` / `switch_id` / `limit` / `offset`，`limit` 越界夹到 `[1, 1000]` 而不报 400 |
+| POST | `/api/v1/block-records/{id}/release` | 解除阻断。**原文只来自设备**，接了 `current_config` 就 `400`。`ENFORCE_MODE=off` 一律 `409 enforce_off` 且不连设备 |
+| POST | `/api/v1/block-records/{id}/false-positive` | 标误判。只改标记与降级，**不改策略动作、不碰设备** |
+
+**`GET /block-records` 的三条约定**：① `released` 是**库里的释放标记**，不是「端口此刻还关着」——端口当前态由执行端按 `admin_status` 判（`block_effect`），列表层不猜；② `switch_name` 走 `outerjoin`，交换机停用后记录仍要读得出来（名称为空即 `None`）；③ `cmd_sent` 原样回显，它是事后核对「设备上应该是什么样」的唯一依据，不能只在写入时存在。
+
+**为什么这一条要单独记**：在这个接口之前，`block-records` 只有 `release` 与 `false-positive` 两个 POST——`apply` 之后运维**既核对不了「当时发了什么命令」，也拿不到记录号去解除**，只能查库。二期实测闭环那 4 条记录就是这么看的。
+
 ### 8.4 端口定位：ifIndex 为准
 
 - 接口主参数为 `port_ifindex`（整数）。
@@ -3597,7 +3613,9 @@ POST /api/v1/external/ports/unblock
 
 ### 8.7 人机界面（一期）
 
-一期页面用会话 Token，不用外部 HMAC。任一启用用户可以登录。登录后从右上角用户名打开「修改密码」或「退出登录」。修改密码要填写当前口令、新口令和确认口令，审计不记录口令原文。空库执行 `sql/dm8/001_schema.sql` 时写入默认界面用户 `admin`，口令是 `admin`，库中只存 `pbkdf2` 哈希；已有同名用户时不覆盖。`users.role` 仍不参与鉴权，角色表还没有灌入。页面不提供阻断、隔离 VLAN、解除阻断、trunk 追加或拓扑。
+一期页面用会话 Token，不用外部 HMAC。任一启用用户可以登录。登录后从右上角用户名打开「修改密码」或「退出登录」。修改密码要填写当前口令、新口令和确认口令，审计不记录口令原文。空库执行 `sql/dm8/001_schema.sql` 时写入默认界面用户 `admin`，口令是 `admin`，库中只存 `pbkdf2` 哈希；已有同名用户时不覆盖。`users.role` 仍不参与鉴权，角色表还没有灌入。
+
+**「页面不提供阻断」这句话 2026-10-22 起只在「触发」这一层成立**：界面**不提供**手动阻断某个 MAC / 某个端口（阻断只由采集轮的判定产生），也**不提供**隔离 VLAN、trunk 追加或拓扑；但**解除阻断与阻断记录是有的**（W1-1）——那两条是投产后的运维动作，没有它们 `apply` 之后就只能查库。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
@@ -3620,12 +3638,25 @@ POST /api/v1/external/ports/unblock
 | GET | `/api/v1/wizard/replicas` | 预览 `W_init`，不写 `COLLECT_REPLICAS` |
 | GET | `/api/v1/wizard/replicas/current` | 读当前已保存的副本数 |
 | POST | `/api/v1/wizard/replicas` | `confirm=true` 才写入 |
+| GET | `/api/v1/block-records` | 「准入 → 阻断记录」页。只读列表，按 `released` / `switch_id` 过滤 |
+| POST | `/api/v1/block-records/{id}/release` | 页面上的「解除」。服务端读设备后比对快照（§5.6.2） |
+| POST | `/api/v1/block-records/{id}/false-positive` | 页面上的「标误判」。不改策略动作、不碰设备 |
 
 列表最多返回 200 行。静态页面在 `frontend/static`，Vue 3.5.43 与 Element Plus 2.14.7 用各自锁定包里的浏览器构建。Vis-network 不在这一期。
 
 **「资产 → 凭证档案」页**新增在「交换机」之前，分 SNMP 与 SSH 两个分组。SNMP 分组的表单是名称、说明、版本、读 community、写 community；选 `v3` 时读 community 与写 community 两项禁用并置空（§7.6.9.6），改为展开 v3 用户、auth 协议、auth 密钥、priv 协议、priv 密钥。auth 协议只给 `MD5` / `SHA`，priv 协议给 `DES`（标注不推荐）/ `3DES` / `AES-128` / `AES-192` / `AES-256`。**安全级别不单独做输入框**，由已填的 auth/priv 组合推导后在表单下方显示当前级别（`noAuthNoPriv` / `authNoPriv` / `authPriv`），让操作者看见结论而不给出一个能填错的输入项（§7.6.9.2）。SSH 分组的表单是名称、说明、端口、用户名、口令。列表显示引用交换机数与 `revision`，并提供「停用」和「解析到设备」两个动作。「解析到设备」要二次确认，确认框里写明受影响的交换机数量。
 
 **交换机登记表单随之收缩**：名称、IP、型号、SNMP 档案下拉、SSH 档案下拉，共五项。community、SSH 用户、SSH 口令三个输入框移除。SNMP 档案为必选；SSH 档案下拉带一个「暂不绑定」选项，并在选项说明里写清留空的后果是这台设备不参与 CLI 回退、配置备份、隔离 VLAN 与 §二十一。交换机列表新增两列，显示档案名与状态标签。
+
+**「准入 → 阻断记录」页（2026-10-22 新增，W1-1）** 分三块：筛选（全部 / 未释放 / 已释放 + 按交换机）、列表、解除结果对话框。约定五条：
+
+1. **「未释放」不等于「端口还关着」**，页面上必须写这句话。列表读的是库里的 `released` 标记；端口当前态由执行端按 `admin_status` 判（`block_effect`），列表层不猜。
+2. **解除的三个布尔分开显示**：`mark_released`（配置已与快照一致）/ `released`（库里真改了）/ `sendable`（补偿草稿能不能照抄）。**合成一句「已解除」是这页最容易犯的错**——`dry_run` 下 `mark_released=true` 而库一行没动，运维会以为端口恢复了。
+3. **补偿草稿只显示、不提供发送按钮**。`shutdown` 的补偿 `undo shutdown` 在实测清单内可照抄，PVID / trunk 放行的补偿没有实测，草稿不可发送。点一次解除给草稿、人照着改完再点一次，配置一致才 `released=true`——这条要写在对话框里。
+4. **`reason` 与 `untested` 都要翻成人话**。`config_differs` / `device_unreachable` / `device_read_empty` 是判定结论不是网络故障，直接透英文会把运维引去查交换机。解除链路上会抛的七个错误码（`enforce_off` / `block_record` / `block_record_result` / `block_released` / `snapshot` / `switch_not_writable` / `port_name`）**必须逐条有中文文案**，漏一条界面上就露出一句英文。
+5. **策略表单里的交换机与端口必须从台账里选**（W1-3）。手打 `switch_id` / `ifIndex` 会把策略挂到另一台设备的另一个口上，而那种错建完之后从界面上完全看不出来。换交换机要清空已选端口，否则上一个台的 `ifIndex` 会静默指向新台的同号端口。策略表的「范围」列也显示成「全局 / 交换机 <名称> / 端口 <名称> / <ifIndex>」，不显示 `global` / `switch` / `port` 这类枚举值。
+
+**台账列表默认按 IP 正序，表头可点正/反排序（2026-10-22 新增）。** 约定三条：① 初始排序是 **IP 正序**，而不是 `id` 正序——`id` 是入库顺序，运维在台账里找一台设备的第一句话通常是「这台 IP 在哪一行」；② 表头点击只在**升序 / 降序两态**之间切换，**不提供「第三次点击取消排序」**：取消后回到的是 `GET /switches` 的返回顺序（`id` 序），与「默认 IP 正序」互相矛盾，多一个状态只会让表看起来乱；③ **IP 必须按每段数值比较**，不能按字符串——字符串序里 `192.127.241.11` 排在 `192.127.241.5` 前面，那样「按 IP 找邻居」就不成立。其余列的空值排序键统一取最小值（字符串空串、时间戳 0），未探测 / 未采集的行正序时聚在最前，比散落在中间好认；「顶层」这类合成列按 `顶层 > 不做准入 > 普通` 定序。排序是**纯前端**行为：不新增接口，不改 `GET /api/v1/switches` 的返回顺序，也不影响批量选择的集合（选择按 `row-key` 而不是按行号）。
 
 ---
 
