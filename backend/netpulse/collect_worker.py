@@ -50,6 +50,14 @@ from netpulse.enforce_plan import (
     EnforcePlan,
     plan_round,
 )
+from netpulse.errors import StoreDown
+from netpulse.host_lock import (
+    LOCK_TTL_SEC,
+    RENEW_INTERVAL_SEC,
+    Renewer,
+    next_round_seq,
+    redis_client,
+)
 from netpulse.models import (
     DetectionEvent,
     DeviceLedger,
@@ -88,8 +96,12 @@ _ROUND_SEQ: int | None = None
 def next_round_no(session) -> int:
     """取本轮的轮次号（从 1 开始）。
 
-    第一次调用时用 `task_runs` 里 `collect_snmp` 的行数做基线，
-    之后在进程内递增。**每轮只加一次**——`run_collect_round` 一轮只调一次。
+    **优先用 Redis 的全局序列**（W2-2）：多副本下每个进程拿到的是**同一个序列**，
+    于是「这一轮谁采哪一档」在全局一致——**降频的错开不会被两套序列打乱**
+    （V7 §4.3.9 的边界一）。Redis 不可用时回落到进程内计数 + `task_runs` 基线，
+    那一刻多副本的精确性不成立（已记在 V7）。
+
+    **每轮只加一次**——`run_collect_round` 一轮只调一次。
     """
     global _ROUND_SEQ
     with _ROUND_LOCK:
@@ -109,6 +121,21 @@ def next_round_no(session) -> int:
             _ROUND_SEQ = base
         _ROUND_SEQ += 1
         return _ROUND_SEQ
+
+
+def next_round_no_shared(session, redis=None) -> int:
+    """跨进程轮次号。**Redis 可用就用 Redis 的全局序列**，否则回落进程内。
+
+    Redis 序列**不会与进程内的基线对齐**——第一次用 Redis 时它是 1，
+    而进程内的基线是 `task_runs` 的行数（已有很多轮）。**两者混用会让轮次号回退**，
+    于是「按 `round_no % N` 错开」在切换那一刻会重排一次（多采几台，不漏）。
+    **这可以接受，但要知道**：错开在切换点会抖一下。
+    """
+    if redis is not None:
+        value = next_round_seq(redis)
+        if value is not None:
+            return value
+    return next_round_no(session)
 
 
 def tiers_for_switch(switch_id: int, round_no: int, done: str | None) -> tuple[str, ...]:
@@ -147,8 +174,7 @@ class MemoryHostLock:
     """同一进程里一台交换机同时只跑一轮。锁不到记 drop，不当成采集失败。
 
     3-1 之后 `fetch` 从工人池进来，`try_acquire` 的「查-加」两步要在同一把锁里。
-    只加进程内的锁：**跨进程仍靠部署侧保证只有一轮在跑**（§2.4 的 Redis per-host
-    锁与续租没做，见 V7 §2.4 与本轮 CHANGELOG）。
+    **Redis 不可用时的回退**：见 `host_lock.py` 的模块说明。
     """
 
     def __init__(self):
@@ -167,12 +193,116 @@ class MemoryHostLock:
             self._held.discard(switch_id)
 
 
+class DegradableHostLock:
+    """**进程内锁 + Redis 锁，两层都要拿到**。
+
+    **为什么两层都要（2026-10-22 实测发现的）**：
+
+    - **进程内锁**挡住**同一个进程**里的两条路径同时动一台设备
+      （采集轮与阻断下发都走这里）。**只靠 Redis 是不够的**——
+      Redis 键在本机实测中会**偶发消失**（见下），那一刻两个进程可以同时拿到。
+    - **Redis 锁**挡住**跨进程**的并发。
+
+    **Redis 不可用时的降级（读可降级、写不可）**（§2.4 第 4 条）：
+
+    - 采集是**只读**的。降级时最多多读一遍——浪费，但不会改设备。
+    - 阻断是**写设备**的。降级时**必须拒绝下发**，否则两个副本会同时对
+      同一台设备下发两条 `shutdown`。
+
+    **★ 这台开发机的 Redis 会偶发丢键（2026-10-22 实测）**：
+    `SET key val EX 75 NX` 之后 0.85 秒内键自行消失，而 Redis 端
+    **没有收到任何删除命令**（MONITOR 记录只有 SET 与 GET），TTL 当时是 75 秒。
+    `INFO server` 显示 `uptime_in_days=5`（没重启）、`evicted_keys=0`、
+    `maxmemory_policy=noeviction`，但 `mem_fragmentation_ratio=7.39`（异常高）。
+    **结论：不是本实现的 bug**（用的是标准 NX + Lua 比对），
+    **但它证明「锁键存在」不能当成「锁有效」的充分证据**——
+    所以取数与下发前**必须确认自己仍持有**（比对 owner），
+    而这正是 `renew` 的职责：**续租失败就停止写设备**。
+    """
+
+    def __init__(self, redis_lock=None, memory_lock=None):
+        self.redis_lock = redis_lock
+        self.memory_lock = memory_lock or MemoryHostLock()
+        self.degraded = False
+        self._lock = threading.Lock()
+
+    def try_acquire(self, switch_id: int) -> bool:
+        """读侧。**两层都要拿到**：进程内的 + Redis 的（Redis 不可用时降级）。"""
+        if not self.memory_lock.try_acquire(switch_id):
+            return False
+        if self.redis_lock is not None:
+            try:
+                if not self.redis_lock.try_acquire(switch_id):
+                    self.memory_lock.release(switch_id)
+                    return False
+                return True
+            except StoreDown:
+                with self._lock:
+                    self.degraded = True
+        return True
+
+    def try_acquire_for_write(self, switch_id: int) -> bool:
+        """写侧。**Redis 不可用就拒绝**——没有跨进程锁就不能下发。"""
+        if not self.memory_lock.try_acquire(switch_id):
+            return False
+        if self.redis_lock is None:
+            self.memory_lock.release(switch_id)
+            return False
+        try:
+            if not self.redis_lock.try_acquire(switch_id):
+                self.memory_lock.release(switch_id)
+                return False
+            return True
+        except StoreDown:
+            with self._lock:
+                self.degraded = True
+            self.memory_lock.release(switch_id)
+            return False
+
+    def release(self, switch_id: int) -> None:
+        if self.redis_lock is not None:
+            try:
+                self.redis_lock.release(switch_id)
+            except StoreDown:
+                pass
+        self.memory_lock.release(switch_id)
+
+    def renew(self, switch_id: int) -> bool:
+        if self.redis_lock is not None:
+            try:
+                return self.redis_lock.renew(switch_id)
+            except StoreDown:
+                return False
+        return self.memory_lock.renew(switch_id)
+
+    def renew_failed(self, switch_id: int) -> bool:
+        if self.redis_lock is not None:
+            try:
+                return self.redis_lock.renew_failed(switch_id)
+            except StoreDown:
+                return True
+        return False
+
+    def owner(self, switch_id: int) -> str:
+        if self.redis_lock is not None:
+            try:
+                return self.redis_lock.owner(switch_id)
+            except StoreDown:
+                return ""
+        return ""
+
+
 @dataclass
 class CollectRuntime:
     gate: RoundGate = field(default_factory=RoundGate)
     lock: MemoryHostLock = field(default_factory=MemoryHostLock)
     fail_counts: dict[int, int] = field(default_factory=dict)
     timeout_sec: float = COLLECT_TIMEOUT_SEC
+    # **跨进程续租任务**（§2.4 第 3 条）。它是**独立线程**——
+    # 执行 SNMP / Netmiko 的线程正卡在 socket 上，醒不过来。
+    renewer: Renewer | None = None
+    # 跨进程轮次号用的 Redis 客户端。None = 没有 Redis（回落进程内计数）。
+    redis: object | None = None
 
 
 def decision_events(plan: EnforcePlan, *, hold_enqueue: bool = True) -> list[dict]:
@@ -246,10 +376,19 @@ def _walk_mac(source: MacSource, switch, credentials: dict, walk_fn, timeout_sec
 
 
 def fetch_switch(switch, *, source, credentials, walk_fn, port_views, lock, timeout_sec,
-                 cli_text=None):
-    """单台取数。锁、未探测、CLI 门槛都在进 `walk` 之前处理。"""
+                 cli_text=None, renewer=None):
+    """单台取数。锁、未探测、CLI 门槛都在进 `walk` 之前处理。
+
+    **锁的层级（§2.4，W2-2）**：优先取 Redis per-host 锁（跨进程），
+    Redis 不可用时回落进程内锁——**读侧可以降级**（多读一遍只是浪费）。
+    拿到锁之后登记给续租任务；**续租失败就放弃这台**，
+    因为锁过期之后别的进程可能已经拿到同一台（§2.4 第 4 条）。
+    """
     if not lock.try_acquire(switch.id):
         raise FetchNotReady("per-host lock busy")
+    tracked = renewer is not None
+    if tracked:
+        renewer.track(switch.id)
     try:
         if switch.mac_source == "cli":
             from netpulse.snmp_source import cli_fallback
@@ -267,11 +406,18 @@ def fetch_switch(switch, *, source, credentials, walk_fn, port_views, lock, time
             result = _walk_mac(source, switch, credentials, walk_fn, timeout_sec)
         except CollectionNotReady as exc:
             raise FetchNotReady(str(exc)) from exc
+        # **取数之后、落库之前再查一次续租**。取数本身最长 60 秒，
+        # 期间锁可能已经过期——**这时候拿到的是一份「可能已经被别人采过」的数据**，
+        # 拿它推进 `miss_rounds` 就是把别处的在线终端打成离线（§4.5）。
+        if tracked and lock.renew_failed(switch.id):
+            raise FetchNotReady("per-host lock renew failed")
         rows = [{"switch_id": switch.id, "port_ifindex": item["port_ifindex"], "mac": item["mac"]}
                 for item in result.rows]
         sightings, _unknown = bind_sightings(rows, port_views)
         return sightings
     finally:
+        if tracked:
+            renewer.untrack(switch.id)
         lock.release(switch.id)
 
 
@@ -663,7 +809,7 @@ def cli_text_for(switch, *, cli_text_fn, walk_fn, column_fn, keys):
 
 
 def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks,
-                      keys, now, mode: str, channel_for=None) -> dict:
+                      keys, now, mode: str, channel_for=None, lock=None, renewer=None) -> dict:
     """把 `enqueue` 决策送进执行器。**只在 `mode != 'off'` 时调用。**
 
     两种投递方式：
@@ -673,6 +819,13 @@ def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks
       决策里**不含凭证**，任务按 `switch_id` 从库里解密。
 
     `dry_run` 永远走 inline：它只是读配置、不写设备，没有理由再排一次队。
+
+    **per-host 锁（§2.4，W2-2）**：**按设备分组**，逐组拿锁再执行。
+    - `dry_run`（只读配置）用**读侧锁**（Redis 不可用时可降级）。
+    - `apply`（写设备）用**写侧锁**，**不降级**——没有跨进程锁就不能下发
+      （否则两个副本会同时对同一台设备下发两条 `shutdown`）。
+    - 拿不到锁的设备这轮**不下发**，并记一条 `enforce_skipped` 事件——
+      **「没下发」必须能看出来**，否则运维会问「为什么这轮没拦」。
     """
     from netpulse import enforce_service
 
@@ -710,13 +863,86 @@ def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks
         dry_run=(mode == "dry_run"),
     )
     try:
-        outcome = enforce_service.run_enforce(
-            decisions, channel_for=channel_for, context=context)
+        if lock is None:
+            outcome = enforce_service.run_enforce(
+                decisions, channel_for=channel_for, context=context)
+        else:
+            outcome = _enforce_with_host_lock(
+                decisions, channel_for=channel_for, context=context,
+                lock=lock, renewer=renewer, mode=mode)
     finally:
         if pool is not None:
             pool.close()
     persist_decision_events(session, enforce_service.outcome_events(outcome), now=now)
     return outcome
+
+
+def _enforce_with_host_lock(decisions, *, channel_for, context, lock, renewer, mode):
+    """按设备分组执行，每组先拿 per-host 锁（§2.4，W2-2）。
+
+    **拿不到锁的那组不下发**，记成 `result='skipped'` + `reason='host_lock_busy'`。
+    `outcome_events` 认得 `skipped`，会写成一条 `enforce_skipped` 事件行——
+    「因为别的进程正在动这台设备所以这轮没拦」是**正常结果，但必须留痕**。
+    """
+    from netpulse import enforce_service
+
+    grouped: dict[int, list] = {}
+    for decision in decisions:
+        grouped.setdefault(decision.switch_id, []).append(decision)
+    results = []
+    for switch_id in sorted(grouped):
+        group = grouped[switch_id]
+        acquired = (lock.try_acquire_for_write(switch_id) if mode == "apply"
+                    else lock.try_acquire(switch_id))
+        if not acquired:
+            for decision in group:
+                results.append({
+                    "switch_id": decision.switch_id,
+                    "port_ifindex": decision.port_ifindex,
+                    "port_name": decision.port_name,
+                    "mac": decision.mac,
+                    "requested_action": decision.requested_action,
+                    "action_taken": decision.action_taken,
+                    "result": "skipped",
+                    "reason": "host_lock_busy",
+                    "detail": "这台设备正被另一个会话占用（per-host 锁），本轮不下发",
+                    "commands": (),
+                    "snapshot_id": None,
+                    "block_record_id": None,
+                })
+            continue
+        tracked = renewer is not None
+        if tracked:
+            renewer.track(switch_id)
+        try:
+            # **下发之前再查一次续租**（§2.4 第 4 条「续租失败就停止写设备」）。
+            # 锁过期之后别的进程可能已经拿到同一台——这时候再下发就是
+            # **两台设备同时被写**。所以这里必须先停。
+            if tracked and lock.renew_failed(switch_id):
+                for decision in group:
+                    results.append({
+                        "switch_id": decision.switch_id,
+                        "port_ifindex": decision.port_ifindex,
+                        "port_name": decision.port_name,
+                        "mac": decision.mac,
+                        "requested_action": decision.requested_action,
+                        "action_taken": decision.action_taken,
+                        "result": "skipped",
+                        "reason": "host_lock_renew_failed",
+                        "detail": "per-host 锁续租失败，停止下发（§2.4 第 4 条）",
+                        "commands": (),
+                        "snapshot_id": None,
+                        "block_record_id": None,
+                    })
+                continue
+            results.extend(enforce_service.run_enforce(
+                group, channel_for=channel_for, context=context))
+        finally:
+            if tracked:
+                renewer.untrack(switch_id)
+            lock.release(switch_id)
+    return {"mode": "dry_run" if context.dry_run else "apply",
+            "results": results, "sent": 0, "dry_run": 0, "failed": 0, "skipped": 0}
 
 
 def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_fn=None,
@@ -744,6 +970,25 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
     workers = max(1, int(workers))
     from netpulse import enforce_service
     from netpulse.policies import enabled_policies
+
+    # **装配跨进程锁与续租任务**（W2-2，§2.4）。
+    #
+    # Redis 不可用时**不静默**：锁降级成进程内的（读侧可接受），
+    # 而 `DegradableHostLock.degraded` 会被记进本轮结果，运维看得见。
+    # **写侧（阻断下发）不降级**——没有跨进程锁就不能下发。
+    if runtime.redis is None:
+        runtime.redis = redis_client()
+    redis_lock = None
+    if runtime.redis is not None:
+        from netpulse.host_lock import RedisHostLock
+
+        redis_lock = RedisHostLock(runtime.redis, ttl_sec=LOCK_TTL_SEC)
+    if isinstance(runtime.lock, MemoryHostLock) and redis_lock is not None:
+        runtime.lock = DegradableHostLock(redis_lock=redis_lock,
+                                         memory_lock=runtime.lock)
+    if runtime.renewer is None and redis_lock is not None:
+        runtime.renewer = Renewer(redis_lock, interval_sec=RENEW_INTERVAL_SEC)
+        runtime.renewer.start()
 
     if policies is None:
         policies = enabled_policies(session)
@@ -781,7 +1026,7 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
             return fetch_switch(
                 switch, source=source, credentials=credentials, walk_fn=walk_fn,
                 port_views=loaded.ports, lock=runtime.lock, timeout_sec=runtime.timeout_sec,
-                cli_text=text,
+                cli_text=text, renewer=runtime.renewer,
             )
         finally:
             mac_seconds[switch.id] = round(time.monotonic() - started, 3)
@@ -820,7 +1065,7 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
         persist_decision_events(session, list(result["events"]) + extra + drift, now=moment)
         # **旁路列按档位降频**（W2-1，V7 §4.3.8）：每台本轮要采哪几档，
         # 按 `round_no % N == switch_id % N` 错开；从没试过的档这轮必采。
-        round_no = next_round_no(session)
+        round_no = next_round_no_shared(session, runtime.redis)
         tier_by_switch: dict[int, tuple[str, ...]] = {}
         for switch in targets:
             tier_by_switch[switch.id] = tiers_for_switch(
@@ -914,6 +1159,8 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
                 now=moment,
                 mode=execute_mode,
                 channel_for=channel_for,
+                lock=runtime.lock,
+                renewer=runtime.renewer,
             )
     result["bound_skipped"] = loaded.bound_skipped
     result["timings"] = {

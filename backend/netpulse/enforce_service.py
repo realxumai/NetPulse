@@ -463,6 +463,12 @@ def outcome_events(outcome: dict) -> list[dict]:
         elif result == "failed":
             event_type = "enforce_failed"
             detail = f"{item.get('reason')}: {item.get('detail')}"
+        elif result == "skipped":
+            # **「因为锁被占着而没下发」必须留痕**（§2.4，W2-2）。
+            # 它不是失败（别的进程正在正常地动这台设备），但运维看到
+            # 「这轮没拦」时要有地方能查——否则只能对着日志猜。
+            event_type = "enforce_skipped"
+            detail = f"{item.get('reason')}: {item.get('detail')}"
         else:
             continue
         events.append({

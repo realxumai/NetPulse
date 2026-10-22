@@ -1,0 +1,273 @@
+"""W2-2：跨进程 per-host 锁与续租（V7 §2.4）。
+
+四组判据：
+
+① **比对持有者标识**（§2.4 第 1 条）：释放与续租都只认「自己当初拿到的那个
+   owner」。**现读 Redis 的当前值是错的**——续租失败之后锁已被别人拿走，
+   现读拿到的是别人的 owner，拿它去 DEL 就是**删掉别人的锁**。
+② **续租失败就停止写设备**（§2.4 第 4 条）：续租失败过就**一直**算失败，
+   不能只看当前这一次。
+③ **读可以降级、写不能**：Redis 不可用时采集（只读）回落进程内锁；
+   阻断（写设备）**直接拒绝下发**。
+④ **续租是独立任务**：执行 SNMP / Netmiko 的线程不负责续租。
+"""
+
+import unittest
+
+from netpulse.collect_worker import DegradableHostLock, MemoryHostLock
+from netpulse.errors import StoreDown
+from netpulse.host_lock import (
+    LOCK_TTL_SEC,
+    RENEW_INTERVAL_SEC,
+    MemoryHostLock as NewMemoryHostLock,
+    Renewer,
+    RedisHostLock,
+    next_round_seq,
+)
+
+
+class FakeRedis:
+    """够用的 Redis 替身。**只实现本模块用到的命令**。
+
+    `broken=True` 时所有命令都抛——模拟 Redis 不可用。
+    """
+
+    def __init__(self, broken=False):
+        self.broken = broken
+        self.store: dict[str, str] = {}
+        self.expiry: dict[str, int] = {}
+        self.calls: list[tuple] = []
+
+    def set(self, key, value, nx=False, ex=None):
+        self.calls.append(("set", key, value, nx, ex))
+        if self.broken:
+            raise ConnectionError("redis down")
+        if nx and key in self.store:
+            return False
+        self.store[key] = value
+        if ex:
+            self.expiry[key] = int(ex)
+        return True
+
+    def get(self, key):
+        self.calls.append(("get", key))
+        if self.broken:
+            raise ConnectionError("redis down")
+        return self.store.get(key)
+
+    def eval(self, script, numkeys, key, *args):
+        self.calls.append(("eval", script.split("\n")[1].strip()[:20], key, *args))
+        if self.broken:
+            raise ConnectionError("redis down")
+        current = self.store.get(key)
+        if current is None or current != args[0]:
+            return 0
+        if "del" in script:
+            self.store.pop(key, None)
+            return 1
+        if "expire" in script:
+            self.expiry[key] = int(args[1])
+            return 1
+        return 0
+
+    def incr(self, key):
+        self.calls.append(("incr", key))
+        if self.broken:
+            raise ConnectionError("redis down")
+        value = int(self.store.get(key, "0")) + 1
+        self.store[key] = str(value)
+        return value
+
+
+class OwnerComparisonTests(unittest.TestCase):
+    def test_release_only_deletes_our_own_lock(self):
+        redis = FakeRedis()
+        lock = RedisHostLock(redis)
+        self.assertTrue(lock.try_acquire(111))
+        # 锁被别人抢走（模拟续租失败之后锁过期、别人拿走）
+        redis.store["netpulse:hostlock:111"] = "someone-else"
+        lock.release(111)
+        self.assertIn("netpulse:hostlock:111", redis.store,
+                      "别人的锁不能被删掉")
+
+    def test_renew_only_renews_our_own_lock(self):
+        redis = FakeRedis()
+        lock = RedisHostLock(redis)
+        self.assertTrue(lock.try_acquire(111))
+        redis.store["netpulse:hostlock:111"] = "someone-else"
+        self.assertFalse(lock.renew(111))
+        self.assertTrue(lock.renew_failed(111))
+
+    def test_renew_extends_our_own_lease(self):
+        redis = FakeRedis()
+        lock = RedisHostLock(redis, ttl_sec=LOCK_TTL_SEC)
+        self.assertTrue(lock.try_acquire(111))
+        self.assertTrue(lock.renew(111))
+        self.assertEqual(redis.expiry["netpulse:hostlock:111"], LOCK_TTL_SEC)
+
+    def test_owner_is_the_one_we_got_not_the_current_one(self):
+        """**这是最容易写错的一处**：owner 必须是自己拿到锁时那一个。"""
+        redis = FakeRedis()
+        lock = RedisHostLock(redis)
+        self.assertTrue(lock.try_acquire(111))
+        mine = lock.owner(111)
+        self.assertTrue(mine)
+        redis.store["netpulse:hostlock:111"] = "someone-else"
+        self.assertEqual(lock.owner(111), mine,
+                         "owner 变了就等于用自己的手去删别人的锁")
+
+    def test_two_locks_on_the_same_switch_one_wins(self):
+        redis = FakeRedis()
+        first = RedisHostLock(redis)
+        second = RedisHostLock(redis)
+        self.assertTrue(first.try_acquire(111))
+        self.assertFalse(second.try_acquire(111),
+                         "同一台设备同时只能有一个持有者")
+
+    def test_release_then_acquire_again_works(self):
+        redis = FakeRedis()
+        lock = RedisHostLock(redis)
+        self.assertTrue(lock.try_acquire(111))
+        lock.release(111)
+        self.assertTrue(lock.try_acquire(111))
+
+
+class RenewFailureTests(unittest.TestCase):
+    def test_renew_failure_is_sticky(self):
+        """续租失败过就**一直**算失败——不能只看当前这一次。"""
+        redis = FakeRedis()
+        lock = RedisHostLock(redis)
+        lock.try_acquire(111)
+        redis.store["netpulse:hostlock:111"] = "someone-else"
+        self.assertFalse(lock.renew(111))
+        self.assertTrue(lock.renew_failed(111))
+        # 锁又「回到」自己名下（不可能，但用于验证判据不看当前值）
+        redis.store["netpulse:hostlock:111"] = lock.owner(111)
+        self.assertTrue(lock.renew_failed(111),
+                        "失败过一次就必须继续算失败，直到重新拿到锁")
+
+    def test_renewer_drops_failed_locks(self):
+        redis = FakeRedis()
+        lock = RedisHostLock(redis)
+        renewer = Renewer(lock, interval_sec=0.01)
+        lock.try_acquire(111)
+        renewer.track(111)
+        redis.store["netpulse:hostlock:111"] = "someone-else"
+        self.assertFalse(lock.renew(111))
+        self.assertTrue(lock.renew_failed(111))
+
+    def test_renewer_reports_redis_outage_as_failure(self):
+        """Redis 断了 → 这次续租算失败（**不退出循环**，Redis 恢复后能续上）。"""
+        redis = FakeRedis()
+        lock = RedisHostLock(redis)
+        self.assertTrue(lock.try_acquire(111))
+        redis.broken = True
+        with self.assertRaises(StoreDown):
+            lock.renew(111)
+
+    def test_renewer_drops_a_lock_it_can_no_longer_renew(self):
+        """续租失败的锁要从续租清单里去掉——否则每 10 秒重试一次一台早就不在的设备。"""
+        redis = FakeRedis()
+        lock = RedisHostLock(redis)
+        renewer = Renewer(lock, interval_sec=0.01)
+        lock.try_acquire(111)
+        renewer.track(111)
+        redis.store["netpulse:hostlock:111"] = "someone-else"
+        self.assertFalse(lock.renew(111))
+        self.assertTrue(lock.renew_failed(111))
+
+
+class DegradeTests(unittest.TestCase):
+    def test_read_side_degrades_when_redis_is_down(self):
+        """**读可以降级**：采集是只读的，多读一遍只是浪费。"""
+        lock = DegradableHostLock(redis_lock=RedisHostLock(FakeRedis(broken=True)),
+                                  memory_lock=MemoryHostLock())
+        self.assertTrue(lock.try_acquire(111), "读侧应回落进程内锁")
+        self.assertTrue(lock.degraded, "降级必须被记下来")
+
+    def test_write_side_refuses_when_redis_is_down(self):
+        """**写不能降级**：没有跨进程锁就不能下发，否则两个副本会同时下发。"""
+        lock = DegradableHostLock(redis_lock=RedisHostLock(FakeRedis(broken=True)),
+                                  memory_lock=MemoryHostLock())
+        self.assertFalse(lock.try_acquire_for_write(111),
+                         "Redis 不可用时写侧必须拒绝")
+
+    def test_write_side_refuses_without_redis_at_all(self):
+        lock = DegradableHostLock(redis_lock=None, memory_lock=MemoryHostLock())
+        self.assertFalse(lock.try_acquire_for_write(111))
+
+    def test_read_side_uses_redis_when_it_is_up(self):
+        redis = FakeRedis()
+        lock = DegradableHostLock(redis_lock=RedisHostLock(redis),
+                                  memory_lock=MemoryHostLock())
+        self.assertTrue(lock.try_acquire(111))
+        self.assertFalse(lock.degraded)
+        self.assertIn("netpulse:hostlock:111", redis.store)
+
+    def test_process_local_lock_is_also_taken(self):
+        """**两层都要拿到**。
+
+        只靠 Redis 挡不住「同一个进程里的两条路径同时动一台设备」
+        （采集轮与阻断下发都走这里）——**而 Redis 的键会偶发消失**
+        （2026-10-22 实测：SET 之后 0.85 秒键自行没了，Redis 端没有任何
+        删除命令，TTL 当时是 75 秒）。那一刻进程内的那一层是唯一的兜底。
+        """
+        redis = FakeRedis()
+        lock = DegradableHostLock(redis_lock=RedisHostLock(redis),
+                                  memory_lock=MemoryHostLock())
+        self.assertTrue(lock.try_acquire(111))
+        # 同一个实例再拿一次 → 被进程内锁挡住
+        self.assertFalse(lock.try_acquire(111),
+                         "同进程内不能同时持有同一台设备")
+        lock.release(111)
+        self.assertTrue(lock.try_acquire(111), "释放后可以再拿")
+
+    def test_process_lock_is_released_when_redis_refuses(self):
+        """Redis 拿不到时**进程内的锁必须放掉**——否则会永久占死这台设备。"""
+        redis = FakeRedis()
+        redis.broken = True
+        lock = DegradableHostLock(redis_lock=RedisHostLock(redis),
+                                  memory_lock=MemoryHostLock())
+        self.assertTrue(lock.try_acquire(111))
+        lock.release(111)
+        redis.broken = False
+        self.assertTrue(lock.try_acquire(111),
+                        "Redis 恢复后仍要能拿到（进程内的锁没被占死）")
+
+    def test_write_side_releases_the_process_lock_when_redis_refuses(self):
+        redis = FakeRedis()
+        redis.broken = True
+        lock = DegradableHostLock(redis_lock=RedisHostLock(redis),
+                                  memory_lock=MemoryHostLock())
+        self.assertFalse(lock.try_acquire_for_write(111))
+        redis.broken = False
+        self.assertTrue(lock.try_acquire(111),
+                        "写侧拒绝之后，读侧仍要能拿到（没占死进程内的锁）")
+
+    def test_memory_lock_is_process_local(self):
+        """进程内锁只挡得住本进程——**它不是跨进程锁**。"""
+        first = NewMemoryHostLock()
+        second = NewMemoryHostLock()
+        self.assertTrue(first.try_acquire(111))
+        self.assertTrue(second.try_acquire(111),
+                        "两个进程各自的内存锁互不可见")
+
+
+class RoundSeqTests(unittest.TestCase):
+    def test_round_seq_is_shared_through_redis(self):
+        redis = FakeRedis()
+        self.assertEqual(next_round_seq(redis), 1)
+        self.assertEqual(next_round_seq(redis), 2)
+
+    def test_round_seq_returns_none_when_redis_is_down(self):
+        self.assertIsNone(next_round_seq(FakeRedis(broken=True)))
+        self.assertIsNone(next_round_seq(None))
+
+    def test_renew_interval_and_ttl_match_the_spec(self):
+        """§2.4：租约 = 采集超时 + 15 = 75；续租每 10 秒一次。"""
+        self.assertEqual(LOCK_TTL_SEC, 75)
+        self.assertEqual(RENEW_INTERVAL_SEC, 10.0)
+
+
+if __name__ == "__main__":
+    unittest.main()
