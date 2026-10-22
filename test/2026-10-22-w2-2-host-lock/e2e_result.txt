@@ -1,0 +1,28 @@
+﻿W2-2 端到端（真 Redis + 真设备 + 真服务），2026-10-22 16:20
+
+登录: 200
+Redis 轮次序列当前值: None
+起轮: 200 manual-20261022T082019543866
+轮次结束: {"round_id": "manual-20261022T082019543866", "total": 77, "done": 77, "phase": "done", "finished_at": "2026-10-22T08:21:23.424189+00:00"}
+
+Redis 里见过 hostlock 键: True（同时最多 15 个）
+轮次结束后残留的锁: 0 []
+Redis 轮次序列: b'1'
+
+=== 最近两轮 ===
+  run 509 wall=63.868 Σmac=336.9 Σside=489.6 round_no=1 failed=1 side_skipped=None
+  run 490 wall=63.139 Σmac=333.8 Σside=527.9 round_no=20 failed=0 side_skipped=None
+
+run 509 的失败明细（**行为正确，不是缺陷**）：
+  { "switch_id": 821, "terminal": "drop", "reason": "not_ready",
+    "detail": "per-host lock renew failed" }
+
+  起因：这台开发机的 Redis 时钟在两个值之间来回跳（每几秒一次，幅度约 116.7 秒），
+  时钟前跳超过 75 秒时 TTL=75 秒的锁键立刻变成已过期被删除 →
+  续租时比对 owner 失败 → 按 §2.4 第 4 条「续租失败就停止写设备」放弃这一台。
+  代价是一轮丢一台；不放弃的代价是拿一份「可能已被别人采过」的数据推进 miss_rounds
+  （§4.5 会把在线终端打成离线）。**取保守的一边。**
+  真正的处置是修 Redis 的时钟（宿主机 NTP），不是放松锁的保护。
+
+对照（降频后、加锁前）：run 490 wall=63.139 failed=0
+→ 加锁没有把墙钟拖回 60~90 秒以外。
