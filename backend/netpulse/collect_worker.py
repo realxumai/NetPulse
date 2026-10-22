@@ -55,6 +55,7 @@ from netpulse.host_lock import (
     LOCK_TTL_SEC,
     RENEW_INTERVAL_SEC,
     Renewer,
+    lock_mode,
     next_round_seq,
     redis_client,
 )
@@ -976,19 +977,30 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
     # Redis 不可用时**不静默**：锁降级成进程内的（读侧可接受），
     # 而 `DegradableHostLock.degraded` 会被记进本轮结果，运维看得见。
     # **写侧（阻断下发）不降级**——没有跨进程锁就不能下发。
-    if runtime.redis is None:
-        runtime.redis = redis_client()
-    redis_lock = None
-    if runtime.redis is not None:
-        from netpulse.host_lock import RedisHostLock
+    #
+    # `NETPULSE_HOST_LOCK=memory` 是**退路**：只用进程内锁，**只在单副本部署下安全**。
+    # 它存在的理由是 Redis 出问题时还能继续跑（2026-10-22 实测到开发机的 Redis 时钟
+    # 跳变会让锁键成片过期，一轮丢 19/77 台）。**没有 `off`**——没有锁就是
+    # 「两台设备同时被写」的可能。
+    lock_kind = lock_mode()
+    if lock_kind == "memory":
+        runtime.lock = MemoryHostLock()
+        runtime.renewer = None
+        runtime.redis = None
+    else:
+        if runtime.redis is None:
+            runtime.redis = redis_client()
+        redis_lock = None
+        if runtime.redis is not None:
+            from netpulse.host_lock import RedisHostLock
 
-        redis_lock = RedisHostLock(runtime.redis, ttl_sec=LOCK_TTL_SEC)
-    if isinstance(runtime.lock, MemoryHostLock) and redis_lock is not None:
-        runtime.lock = DegradableHostLock(redis_lock=redis_lock,
-                                         memory_lock=runtime.lock)
-    if runtime.renewer is None and redis_lock is not None:
-        runtime.renewer = Renewer(redis_lock, interval_sec=RENEW_INTERVAL_SEC)
-        runtime.renewer.start()
+            redis_lock = RedisHostLock(runtime.redis, ttl_sec=LOCK_TTL_SEC)
+        if isinstance(runtime.lock, MemoryHostLock) and redis_lock is not None:
+            runtime.lock = DegradableHostLock(redis_lock=redis_lock,
+                                             memory_lock=runtime.lock)
+        if runtime.renewer is None and redis_lock is not None:
+            runtime.renewer = Renewer(redis_lock, interval_sec=RENEW_INTERVAL_SEC)
+            runtime.renewer.start()
 
     if policies is None:
         policies = enabled_policies(session)
@@ -1142,6 +1154,10 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
         result["side"] = side
         result["side_tiers"] = {str(k): list(v) for k, v in sorted(tier_by_switch.items())}
         result["side_round_no"] = round_no
+        # **锁模式记进轮次结果**（W2-2）。运维看到「这轮丢了一半设备」时，
+        # 要能一眼看出是锁降级/Redis 抖了，还是设备真的有问题。
+        result["lock_mode"] = lock_kind
+        result["lock_degraded"] = bool(getattr(runtime.lock, "degraded", False))
         skipped_ids = sorted(switch_id for switch_id, item in side.items() if item.get("error"))
         result["side_skipped"] = len(skipped_ids)
         result["side_skipped_ids"] = skipped_ids

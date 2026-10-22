@@ -109,6 +109,12 @@ def record_round(session: Session, *, round_id: str, started_at: datetime,
     if result.get("side_tiers"):
         message["side_tiers"] = {str(k): list(v)
                                  for k, v in sorted(result["side_tiers"].items())}
+    # **锁模式与降级标记**（W2-2）。「这轮丢了一半设备」时，运维要能一眼看出
+    # 是锁降级 / Redis 抖动，还是设备真的有问题——否则只能逐台查 detail。
+    if result.get("lock_mode"):
+        message["lock_mode"] = str(result["lock_mode"])
+    if result.get("lock_degraded"):
+        message["lock_degraded"] = True
     if not settled:
         message["reason"] = "barrier_not_ready"
     row = TaskRun(

@@ -286,6 +286,23 @@ def redis_client(url: str | None = None):
         return None
 
 
+# 锁模式的开关。
+#
+# `redis`（默认）：进程内 + Redis 两层，跨副本安全。
+# `memory`：只用进程内锁——**只在单副本部署下安全**，是 Redis 出问题时的退路。
+#
+# **没有 `off`**：没有锁就是「两台设备同时被写」的可能（数据损坏级），
+# 不给这条路。**降级只有一个方向，而且降级会被记进轮次结果。**
+LOCK_MODE_ENV = "NETPULSE_HOST_LOCK"
+LOCK_MODES = ("redis", "memory")
+
+
+def lock_mode() -> str:
+    """当前锁模式。**认不出的值按 `redis` 处理**（更安全的一边）。"""
+    raw = (os.environ.get(LOCK_MODE_ENV) or "redis").strip().lower()
+    return raw if raw in LOCK_MODES else "redis"
+
+
 def next_round_seq(client) -> int | None:
     """跨进程的轮次号（§4.3.9）。
 
