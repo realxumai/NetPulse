@@ -25,6 +25,13 @@
   - **参照核查（AGENTS §1.6 前置，已回写三行）**：**Netdisco** 官方 wiki `Configuration` 页的 `schedule` 默认值——`discoverall: '5 7 * * *'`（发现/拓扑**每天一次**）、`arpwalk: min 20`、**`macwalk: min 50`**、`nbtwalk: '0 8,13,21 * * *'`、`expire: '30 23 * * *'`——**可借的是「同一台设备、不同类别、不同周期」这个结构，不借绝对数值**（Netdisco 是发现/资产工具，MAC 50 分钟一轮；本方案是准入产品，MAC 必须分钟级，**照抄 50 分钟会让准入失效**）；另 `discover_min_age`/`macsuck_min_age`/`arpnip_min_age` 三个设置都是「每台设备的最小采集间隔」，与本方案 `side_tiers_done` 同思路。**Oxidized** `docs/Configuration.md`：`interval: 3600`（**配置备份每小时一次**）、`timeout: 20`、`timelimit: 300`、`use_max_threads: false`（线程数按 interval 自动选），另有 `output_store_mode: on_significant`（**内容没变就不落一份**）——**可借「配置类数据低频 + 没变不存」这个结构**。**ntopng 查了没有可借的**：它的 SNMP 设备采集由**外部 `snmp_collector` 进程**承担（ntopng 仓库 5673 个文件里 `poll` 只命中两个无关文件、无 Poller 源码），ntopng 自己的 pollers 是 **host/flow 层面**的，与设备侧 SNMP 表无关，**故不借**。
   - **V7 回写**：§4.3.9 新增（分档表、间隔单位、错开、两个必改的解析层问题、八轮真机结果、三条已知边界）；§1.6 补 Netdisco / Oxidized / ntopng 三行的轮询口径；§2.5.2 末记「**降频后 `ΣT` 变了，`Load` 与建议副本数要按新口径重算**——已写入的 `COLLECT_REPLICAS=19` 是旧口径的值，重采 3 批 A4′ 样本前不要当成新口径的建议值（W5-2）**」；§7.3 模型与 §7.4 建表补 `side_tiers_done` 列。**单测 548 全绿**（新增 `test_side_tiers.py` 12 项 + 达梦 1 项）。
 
+- **2026-10-22 16:55:00** **W2-2 续：实测到 Redis 时钟跳变会让锁键成片失效（一轮丢 19/77 台），据此加退路开关 `NETPULSE_HOST_LOCK=memory` 并把锁模式记进轮次结果**。
+  - **现象**：接着跑 12 轮时出现**一轮丢 19/77 台**，全部是 `per-host lock renew failed`，且是**连续的设备号**。原因就是 16:27 那条里的时钟跳变——**一次跳变（116.7 秒 > 75 秒 TTL）把当时所有带 TTL 的锁键同时变成已过期**并被 `activeExpireCycle` 批量删除，于是**那一刻正在采集的设备成片续租失败**。
+  - **行为仍然是对的，而且代价是数据缺口不是误判**：被丢的设备这一轮**没有数据** → `miss_rounds` **不推进**（§4.5）→ 终端**不会被判成离线**。**反过来若不停**：另一进程可能已拿到同一台并在采，**同一轮数据被算两次** → `miss_rounds` 推进两次 → **在线终端被误判离线**。**取保守的一边。**
+  - **新增退路开关 `NETPULSE_HOST_LOCK`**：`redis`（默认，进程内 + Redis 两层）/ `memory`（只用进程内锁，**只在单副本部署下安全**）。**没有 `off`**——没有锁就是「两台设备同时被写」的可能，不给这条路。**认不出的值按 `redis` 处理**（更安全的一边）。
+  - **轮次结果新增 `lock_mode` 与 `lock_degraded`**：运维看到「这轮丢了一半设备」时能一眼看出是锁的问题还是设备的问题，不必逐台查 `detail`。
+  - **V7 回写**：§2.4 的落地形态表补「退路开关」一行；新增「时钟跳变会让锁成片失效」一段（现象、为什么仍然正确、三条运维要求：**修 Redis 的时钟** / **生产不要把 Redis 放在 Docker Desktop / WSL2 里** / **留退路**）。
+
 - **2026-10-22 16:27:37** **★ W2-2：跨进程 per-host 锁落地（进程内 + Redis 两层、Lua 比对 owner、续租独立任务、续租失败就停止写设备），并查实「Redis 的键会凭空消失」的根因是这台开发机的 Redis 时钟跳变**。`ENFORCE_MODE` 仍为默认 `off`，本轮**没有对任何设备下过一条命令**（只读 SNMP）。
   - **落地形态（V7 §2.4）**：新增 `backend/netpulse/host_lock.py`。键 `netpulse:hostlock:{switch_id}`，值是**持有者标识**（进程号 + 随机后缀）；拿锁 `SET key owner NX EX 75`（`LOCK_TTL = COLLECT_TIMEOUT_SEC + 15`）；**释放与续租都用 Lua 脚本比对 owner**；续租是**独立定时任务**每 10 秒一次（执行 SNMP / Netmiko 的线程正卡在 socket 上，醒不过来）。
   - **★ owner 必须用「自己拿到锁时那一个」，不能现读 Redis**（实现时踩到并改掉）：现读会出这个错——续租失败之后锁已被别人拿走，现读拿到的是**别人的 owner**，拿它去 `DEL` 就是**删掉别人的锁**，于是两台设备同时被采集。已改成本地记住。
