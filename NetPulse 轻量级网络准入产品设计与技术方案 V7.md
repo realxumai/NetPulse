@@ -103,13 +103,13 @@
 > `"<min workers>, <max workers>"`，但 `convert()` 实际是
 > `tuple(reversed(sorted(map(int, value))))`——**两个数会被排序归一化，输入顺序无关**，
 > 返回的是 `(max, min)`。**help 里的顺序与实现相反**，照抄会理解错。
-| Netdisco 与 `SNMP::Info` | Netdisco 为 BSD-3-Clause；`SNMP::Info` 为可商用的 BSD 风格许可 | 不把 Perl 进程嵌进运行时 | MAC、ARP、LLDP、ifIndex 的叶名与方法语义。**Trap：确认不存在于公开仓库（2026-10-14 核）**——`netdisco/netdisco` master 全树 1080 条路径无 trap 文件，`commits?path=bin/netdisco-trapd` 返回**空数组**（该路径从未存在），`netdisco-legacy` 的 `bin/` 下也无 trapd。**该组件只存在于已下线的 SourceForge / Google Code 时代，正式记为"不可考"，V7 不得引用它的做法。** Netdisco 1.3.3 的 README 原文可作反证：*"Netdisco gets all its data, including topology information, with SNMP polls and DNS queries. It does not use CLI access"* |
+| Netdisco 与 `SNMP::Info` | Netdisco 为 BSD-3-Clause；`SNMP::Info` 为可商用的 BSD 风格许可 | 不把 Perl 进程嵌进运行时 | MAC、ARP、LLDP、ifIndex 的叶名与方法语义。**Trap：确认不存在于公开仓库（2026-10-14 核）**——`netdisco/netdisco` master 全树 1080 条路径无 trap 文件，`commits?path=bin/netdisco-trapd` 返回**空数组**（该路径从未存在），`netdisco-legacy` 的 `bin/` 下也无 trapd。**该组件只存在于已下线的 SourceForge / Google Code 时代，正式记为"不可考"，V7 不得引用它的做法。** Netdisco 1.3.3 的 README 原文可作反证：*"Netdisco gets all its data, including topology information, with SNMP polls and DNS queries. It does not use CLI access"*。**设备序列号（2026-10-22 核 `SNMP::Info::Entity` 一手源码）**：`entity_derived_serial()` 的判据是「**无父（`entPhysicalContainedIn` 为空/0）或 `entPhysicalClass` 为 chassis**」——并集，命中行的 `entPhysicalSerialNum` 非空即用；都取不到才回退到 `entPhysicalDescr` 正则抠 `serial#: xxx` 形态。本方案**取它的判据语义、不取 descr 正则回退**：现场华为三台的 descr 实测是 `HUAWEI S5720 Routing Switch` 形态，没有 `serial#:` 字样，这条回退在本现场永远不命中；判据还收紧为「`class=chassis(3)` **且** `contained_in=0`」的交集（比它的并集保守），见 §4.3.1。**descr 正则回退还有一条现场反证（2026-10-22）**：S2700 / V100R006 三台上 `entPhysicalDescr` 列 walk **三轮全超时**（同表另三列全通），正则连数据源都拿不到——「取判据语义、不取 descr 回退」从取舍变成了唯一可行 |
 | netdisco-mibs | 仓库供 Netdisco 以外使用；厂商 MIB 正文仍归厂商 | 只带 PoC 证明需要的 MIB 文件，保留原文版权头 | 不把整库打进镜像。**`huawei/huawei-l2mam-mib.mib` 就是解华为 FDB 索引布局的依据，见 §4.3.1** |
 | PacketFence | GPL-2.0。拷贝 `lib/pf/Switch/*.pm` 会使衍生代码承担 GPL 义务 | 不作为 Python 进程的依赖，不把 `.pm` 放进本仓库 | `_getMacAtIfIndex`、`normalizeTrap`、`_setVlan` 的行为，用 Python 重写。**Trap 相关两条必须记（2026-10-14 逐行核 `lib/pf/Switch.pm` devel，143,589 字符）**：① **它完全没有向交换机下发 Trap 发送侧配置的能力**——全文件只 `use Net::IP` 与 `Net::SNMP`，无 `Net::SSH`、无 Netmiko、无 `sendCommand`，grep `snmp-server host` 零命中；写操作只有 SNMP SET（`ifAdminStatus`、`ifLinkUpDownTrapEnable` = `1.3.6.1.2.1.31.1.1.14`）与 RADIUS。**交换机侧的 trap 目的地是管理员照 `docs/network/networkdevice/*.asciidoc` 手工粘的**。它也没有"per-switch trap 目的地址"这个概念：目的地是**全局单例**（`lib/pf/services/manager/snmptrapd.pm` 的 `getManagementIp()` 拼出 `<管理IP>:162`，端口写死），**只有凭据是 per-switch**——`generateConfig()` 逐台取值后聚合去重，v3 写成 `createUser -e <engineID> <user> <authProto> <authPwd> <privProto> <privPwd>`，v1/v2c 写成 `authCommunity`。② **它与本方案在「Trap 是不是判定依据」上完全相反**：`handleUpTrap` 收到 linkUp 后同步反复调 `_getMacAtIfIndex()` 抓 MAC（最多 `macSearchesMaxNb` 次、合计 120 秒）再判违规——Trap 就是它的采集入口本身。本方案"Trap 只唤醒、判定一律建立在表上"**明确不采用**它的这一条。它的限流做法（`trap.<switchId>.<ifIndex>` 60 秒窗口，配置项 `trap_limit`）可借，见 §3.3 |
 | FreeNAC | 2009 年起维护模式，面向思科 VMPS | 不依赖、不拷贝 | 不采用。发现与 VLAN 改写已由 Netdisco / PacketFence 覆盖 |
 | ntc-templates（TextFSM） | Apache-2.0，锁定版本后依赖 | 只解析华为 VRP 的 CLI 回退文本 | 不用于华为以外的设备，也不用于海康摄像头 |
 | Oxidized | Apache-2.0，Ruby 进程 | 不嵌进运行时。§2.5 已引用它的工时算法 | 凭证预设的**分层优先级**：全局 `vars:` → model/group `vars` → 每节点 `vars_map`，后者由 source 的一列映射而来；source 文件可用 GPG 加密（`gpg: true`）。见 §7.6。**注意该优先级是 5 级不是 3 级**（`docs/Configuration.md` 原文的 *least to most important* 列表含 "model specific options in groups"，同一个模型在不同组里可以有不同 vars）。**Trap：上游没有，2026-10-14 四路核验**——`docs/Inputs.md` 只列 SSH/SCP/FTP/telnet/http/tftp/exec 且零处提 snmp；`git commits --path lib/oxidized/input/snmp.rb`（及 `snmp.rb`、`snmptrap.rb`）**均返回 0 条，这三个文件在 ytti/oxidized 历史上从未存在过**；`oxidized.gemspec` 的依赖里**连 SNMP 库都没有**。**所以"V7 借 Oxidized 接 trap"是错的，不得这样写。** 它只读不写（gemspec 自述 *"software to fetch configuration from network devices and store them"*），配置设备是它照顾不到的场景 |
-| NetBox | Apache-2.0，Django 应用 | 不作依赖，本方案不用它的 ORM 或插件体系 | **反面参照**：核心不存设备凭证，`netbox.netbox.netbox_device` 模块没有任何用户名/口令参数，凭证要靠 `netbox-plugin-ansible` 之类的插件或外部 inventory。因此不能照它做成「设备上不带凭证」 |
+| NetBox | Apache-2.0，Django 应用 | 不作依赖，本方案不用它的 ORM 或插件体系 | **反面参照**：核心不存设备凭证，`netbox.netbox.netbox_device` 模块没有任何用户名/口令参数，凭证要靠 `netbox-plugin-ansible` 之类的插件或外部 inventory。因此不能照它做成「设备上不带凭证」。**序列号判据是正面参照（2026-10-22 核官方文档 snmp_discovery 的 Device serial 章节）**：取序列号**只认 chassis 行**，部件（module / port）行上的 serial **一律不选**——部件的号（光模块、板卡）被选成整机号，等于把一个不存在的身份写进台账；chassis 行读不到就**留空不猜**。本方案照此实现（§4.3.1 的 `parse_entity_serial`），并把「留空」细化为「**保持原值不覆盖**」，与 model / firmware 并成同一条纪律。**现场反例（2026-10-22，S2700 / V100R006 三台）**：chassis 行 serial 恒空、整机 ESN 在唯一 module 行——按「留空」这三台会放弃真实 ESN，本方案增设**唯一非空 module 回退**（≥2 个 module 仍留空；`display elabel` 的 `[Main_Board] BarCode` 与 module 行逐字相同作证据）。**该回退 NetBox 没有，是自写扩展**，边界与风险见 §4.3.1 |
 | ntopng | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | 每台设备各自保存一份 SNMP 读/写 community 与 v3 九字段，另有 Preferences 里的默认 community 用于预填；CSV/JSON 按固定列序批量导入。批量登记的列序可参照；「逐台各存一份」不采用，见 §7.6。**Trap：无采集能力**——`ntop/ntopng` 的 issue #2903「Add the ability to collect SNMP traps」至今**未实现**，官方文档只有 SNMP 轮询 |
 | LibreNMS | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | `devices.features` 一列存设备已启用的软件特性，由 OS discovery **一次性写入**，不是每轮重算；discovery YAML 用 `sysObjectID` / `sysDescr` 匹配到 OS 模板后写入 `features`、`version`、`hardware`、`serial`。「能力探测结论落库、采集路径按该列分叉」这个做法**采用**，见 §4.3.1 的 `mac_source`（`unknown` / `snmp` / `snmp_l2mam` / `cli` 四级，探测一次写 `devices.features` 式的单列，K_i 只看派生位 `mac_via_snmp`）。不采用它的轮询框架与告警体系。**Trap 四条（2026-10-14 核 `LibreNMS/Snmptrap/` 与 `doc/Extensions/SNMP-Trap-Handler.md`）**：① **poll 与 trap 是两条独立链路，trap 不触发 poll**——`Dispatcher::handle()` 里只有 `Eventlog::log()` 与 `AlertRules`，无任何 poll/discover 调度；`lnms device:discover` 与 `lnms device:poll` 是两个独立 Job。**这条正面印证本方案 §3.3 第 2 条与 §4.5。** ② **它不管 SNMPv3 的 trap 凭据**——官方文档通篇只给 v2c 的 `authCommunity log,execute,net COMMUNITYSTRING`，`doc/Support/SNMP-Configuration-Examples.md` 的 v3 内容全是设备侧；架构上它读的是 snmptrapd 已解密完的**文本输出**（`Trap.php` 从 `"[UDP: [1.2.3.4]:162]"` 文本正则取源 IP），**engineID discovery 与 USM 解密全在 snmptrapd 进程里**。故**没有可借用的 v3 凭据管理实现**，§21.6 的 v3 接收端配置另按 net-snmp 官方写法，见 §15.10。③ **MIB 自检**（见 §3.2）。④ 告警聚合：一分钟内 N 条合并成 1 条并带计数，可借作 §3.3 的抑制。
 **⑤ 容量判据可借（2026-10-16 核官方 Dispatcher 文档 `Optimization / Worker Count`）**：
@@ -442,7 +442,7 @@ worker 仍要跑完这些 walk，只是它们不占 SSH 的 `K`。
 - **熔断设备不占工人位**：`circuit` 是投递前的预置终态，不进池子。
 - **`fetch` 必须线程安全**：池子里只允许读已加载的设备列与解密后的凭证，**禁止 `session.xxx`**。`load_inputs` 与 `persist_round` 仍留在主线程的同一个 Session 里。
 - **进度按完成计数**：手工轮的 `done/total` 在取数**结束时**加一。按「开始」计会在并发下早早报满 `77/77`，看起来跑完了其实还早。
-- **旁路列（IF-MIB / ARP / LLDP / PVID / 桥端口）也进同一只池子。** 它们不是结算输入：**某一段读不回只跳过这一台的旁路列**（`side_walk` 记进 `side`，轮次仍 `success`），MAC 结算与 `miss_rounds` 不受影响。每台的旁路取数有一段**整台超时**（`COLLECT_TIMEOUT_SEC`，默认 60 秒），超时后那一台本轮不更新端口 / ARP / LLDP，下一轮重试。
+- **旁路列（IF-MIB / ARP / LLDP / PVID / 桥端口 / ENTITY-MIB 序列号三列）也进同一只池子。** 它们不是结算输入：**某一段读不回只跳过这一台的旁路列**（`side_walk` 记进 `side`，轮次仍 `success`），MAC 结算与 `miss_rounds` 不受影响。序列号三列（`ent_class` / `ent_serial` / `ent_contained_in`，§4.3.1）同此纪律：任一列残只跳过序列号这一段、记 `skipped`，不把 MAC 轮打成失败。每台的旁路取数有一段**整台超时**（`COLLECT_TIMEOUT_SEC`，默认 60 秒），超时后那一台本轮不更新端口 / ARP / LLDP，下一轮重试。
 - **逐台墙钟要留下来。** 每台的 `mac` / `side` 秒数写进该轮 `task_runs.message.per_switch_sec`（**不新增表**，也不新增列）；`side_skipped` / `side_skipped_ids` 记本轮被截断的旁路台数与是哪几台。§2.5「运行后的建议」的按台 P95 就吃这份数据，**整轮均摊值不能替代**。
 - **跨进程的 per-host 锁仍未做。** §2.4 的 Redis 锁与 10 秒续租不在本版：当前互斥只覆盖同一进程，且 beat 默认不注册（§4.3.8）。**多副本部署前必须先补这一层**，否则同一台设备会同时被两个 worker 会话采集。
 
@@ -1038,6 +1038,21 @@ OEM 固件未必与它实现 MIB 的企业号一致——**本例正是如此**�
 - **FDB 三条路都不通时型号照样有效**。「这台是什么型号」和「MAC 走哪条路」是两件独立的事，不能因为 FDB 一条都读不到就把型号一起丢掉。
 - **`sysDescr` 原文不回传、不落列**，只回抽出来的型号与版本号。原文可能带内部版本标识、补丁号甚至工单号，回传给前端等于把设备管理信息挂在一个可读的口上。固件版本记在审计 `detail` 里备查。
 - 型号列不记「探测来的还是人工填的」。要区分就得加一列，一期不值得；真要加的触发场景是「固件升级后自动重探」，见 §十八。
+- **整机序列号同纪律：读不到保持 `switches.serial_number` 原值不动**（2026-10-22 新增列，`sql/dm8/012_switch_serial.sql`）。它不来自系统组，而是 walk ENTITY-MIB 三列按 chassis 行判据取，判据、实测与接入点见下段。
+
+**整机序列号：主判据只认 chassis 行，chassis 缺号时回退唯一非空 module 行（2026-10-22 新增，回退同日补）。** 值来自 ENTITY-MIB（RFC 4133）`entPhysicalSerialNum`，**主判据是 `entPhysicalClass == chassis(3)` 且 `entPhysicalContainedIn == 0` 且 serial 非空**，三者缺一不可：
+
+- **只认 chassis**：模块 / 端口 / 风扇行上的 serial 是部件自己的号。407（eKitEngine S310，V600R023）实测光模块行带部件号 `A4FBLBM`；111 / 2815 的 MPU module 行还**复制了整机号**——「这行有号」不代表「这行是整机」。取第一行或任意非空行，迟早会在某一台上把光模块的号安到整机头上。
+- **再认无父**：chassis 行本该是树根。参照实现见 §1.6（NetBox 只认 chassis；`SNMP::Info::entity_derived_serial` 是「无父或 chassis」的并集）。真机 111 / 2815 / 407 三台上 `class == 3` 与 `contained_in == 0` 完全重叠，取交集在当前证据下不损失覆盖，还多一层对「chassis 行还有父」怪形态的保护。
+- **serial 非空**：RFC 4133 规定认不出时回零长度串，空串不是序列号。主判据在 chassis 行为空时**不选其他部件的号**（NetBox 同款策略）——port / fan 等部件的号永远进不了候选。
+
+- **回退（2026-10-22 补，仅在主判据整表不中时启用）**：chassis 缺号时，取 **`class == module(9)` 且 serial 非空的行，且恰好 1 行才选**——0 行或 ≥2 行返回 `None`。**证据链**：S2700-18TP/9TP（V100R006C05）.21 / .22 / .25 三台实测，chassis 行（`class=3`、`contained_in=0`）的 serial 恒为空串，19 位华为 ESN 在唯一 module 行（父链 module→container→container→chassis）；SSH `display elabel` 的 `[Main_Board] BarCode` 与该 module 行 serial **逐字相同**（.21 = `210235233210J9000367`），设备自报的同一口径——这就是「module 行 = 整机号」的硬证据。同一张表的 port 行是光模块条码（`EC142100250030`，elabel `[Port_2]` 佐证是 1G SFP；.22 的 `S9185078956` 同类），**port 永不进回退**——「非空不等于该选」的第二个现场反例。**保守边界三条**：① 恰好 1 个非空 module 行——框式 / 堆叠的多个 module 各是板卡号，≥2 行留空不猜；② 其他 class（port / fan / container…）永不进回退；③ 主判据优先——chassis 有号的设备（111 / 2815 / 407 / 3172）走主判据，回退不改变它们的任何行为。**剩余风险（未实测的组合）**：「chassis 空 + 唯一非空 module 恰是子卡」——若存在会把子卡号当整机号；当前证据下（老固件号在主板 module、新固件号在 chassis）该组合不成立，记风险、不加猜测性过滤。
+
+**四种「取不到」都不写库、不覆盖原值**：① 任一列没走完——**这是瞬时态，不是能力缺失，下一轮会自愈**：3172（S5735S，V200R022）2026-10-21 抓取时 ENTITY 子树四列全 `timeout`（单包 15 秒无响应），但 2026-10-22 逐层复测该台**完全正常**（分层探针 GETNEXT / GETBULK rep=1..64 全部毫秒级返回；`GETBULK entPhysicalClass rep=64` 0.06s 回 64 行），随后走服务层探测当场读到 `3G2490033536` 并落库。**定性必须是「这一轮设备没答话」而不是「这台取不到序列号」**——固定的一次抓取只反映那几秒的设备状态；归因到「固件不支持 / 视图裁剪 / 不实现 ENTITY」之前，必须先复测再定论（AGENTS「先查探针、再归因设备」的第 9 次同款教训，这次是「一次超时被当成了稳定缺陷」）；② 走完了但 0 行（设备不实现 `entPhysicalTable`）；③ chassis 缺号**且没有唯一非空 module 行**（如只有 port 行有号——回退挡不住的形态，仍按 NetBox 策略留空）；④ blob 里根本没有这三列（离线夹具、`LLDP_LINK_COLUMNS` 子集——静默跳过，**不记 `skipped`**，「夹具不带这几列」与「这几列残了」在报告里要能区分）。前三者返回 `None`，与 model / firmware「不用 None 覆盖」是同一条纪律。
+
+**参照核查（AGENTS §1.6 前置步骤，2026-10-22）**：§1.6 全部项目查过一遍——有设备序列号取值参照的只有 NetBox 与 `SNMP::Info` 两家（判据见 §1.6 对应行）；LibreNMS 的 `serial` 由 OS discovery 模板**一次性写入**，取值不走 ENTITY-MIB，其「探测落库」语义已在 `mac_source` 行借用，无新参照；Oxidized / PacketFence / ntopng / SolarWinds 只管配置与监控，无序列号取值做法。**两家参照在 S2700 的 chassis 缺号形态上都取不到**：NetBox 留空不猜；`SNMP::Info` 的并集命中 chassis 行但 serial 空，descr 正则的数据源 `entPhysicalDescr` 在 V100R006 上 walk **三轮全超时**（同目录另两列全通，产品路径不读 descr），连正则的源都拿不到。**主判据与「四种取不到」为两家参照交集语义内的自写；module 回退为两家都没有的自写扩展**，理由即 elabel 证据。OID 逐级对着 RFC 4133 原文核过并**落盘 `vendor/mibs/huawei/ENTITY-MIB`**（与 IF-MIB 同一条抽取路径），`test_oid_sources` 钉住四个列号；`entPhysicalClass` 枚举（`chassis(3)` / `module(9)`）同日对原文 L1387-1399 核过——**RFC 4133 的枚举与 RFC 2737 旧版不同**（4/5/9/10 是 `backplane/container/powerSupply/fan` 而非 `module/port/slot/powerSupply`），凭印象抄旧枚举会把行标签全标错。
+
+**接入点两条**：探测路径 `_read_identity` 顺带 walk 三列（每列 `snmp_timeout = max(1, timeout/3)` 切剩余预算，正常设备每列一两个包、几十毫秒级；读不到返回 `None`，不影响 MAC 来源判定）；周期采集旁路列 `SIDE_COLUMNS` 追加 `ent_class` / `ent_serial` / `ent_contained_in` 三列，`apply_side_columns` 解析后写 `switches.serial_number`（同值不重写，报告里带 `serial` 字段）。**`_read_serial` 的外层单包兜底必须严格大于传输层最坏预算**（取 `snmp_timeout×(retries+1) + 1.0`，2026-10-22 修）——原先外层与传输层同值（1.34==1.34），S2700 .21 实测首包一丢就被外层掐掉、`requests` 的 `retries=1` 一次都发不出去，本该是传输层 `error` 的瞬时丢包还被错记成 `timeout`（与 §4.3.3「两个超时层级」一节的语义冲突）。**加列不回填**——存量行靠批量重探（§4.3.7）逐台回填，界面汇总单独计「补上序列号 N 台」；`switch_public` 返回 `serial_number`，台账列表「序列号」列空值显示「未回填」。
 
 **必须剔掉三种无效值再取值。** RFC 3416 §4.2.1：agent 无法提供某个 varbind 时原样回一个同 OID 加 `noSuchObject` / `noSuchInstance` / `endOfMibView` 的项。直接 `str(value)` 会拿到字面量 `"NoSuchObject"`，而它会被当成一台设备的型号或名称存进库——**设备不提供 `sysName` 是常见的**（它是可写项，默认可以为空），存进去之后台账上就出现一台叫 `NoSuchObject` 的交换机，而且再也分不清它是设备报的还是我们自己造的。取值**按请求顺序对齐，不按回包 OID 反查**：回包与请求等长且下标一一对应，反查 OID 会踩前导点大小写在 agent 之间不统一、以及 `ObjectIdentity` 格式化结果未必等于请求字面量这两个坑。
 
@@ -1577,7 +1592,7 @@ ntopng 那边（§1.6）有 CSV/JSON 按固定列序导入，**本节的批量�
 |---|---|---|
 | 对象 | 网段里**还没进台账**的地址 | **已经在册**的设备 |
 | 探不通 | 不登记（`502`） | **照旧留在台账里**，结论保持原样 |
-| 落库 | 新增一行 | 刷新 `mac_source` / `mac_source_checked_at` / `model` / `firmware_version` |
+| 落库 | 新增一行 | 刷新 `mac_source` / `mac_source_checked_at` / `model` / `firmware_version` / `serial_number` |
 | 主要用途 | 纳管 | 回填存量台账、固件升级后人工刷新采集路径 |
 
 **为什么必须有它，而不是让运维一台一台点。** `switches.firmware_version` 是 2026-10-14
@@ -2560,6 +2575,14 @@ class SwitchModel(Base):
     # （POST /switches/{id}/probe-mac-source），_apply_identity 会把它填上。
     # **在这批行填上之前，它们在 §5.2 第 6 条里一律按「不在白名单」处理，降级 shutdown。**
     firmware_version = Column(String(32), nullable=True)
+    # 整机序列号。ENTITY-MIB（RFC 4133）的 entPhysicalSerialNum：
+    # 主判据 `class=3 且 contained_in=0 且 serial 非空`（部件行的号一律不选）；
+    # chassis 缺号时回退「唯一非空 module 行」（V100R006 实测 + display elabel
+    # 佐证，≥2 个 module 仍不选）——回退的证据、边界与剩余风险见 §4.3.1。
+    # 探测与旁路列采集回写；读不到 / 空表 / 列残保持 NULL 不覆盖——与 model /
+    # firmware 同一条纪律。实测（111 / 2815 / 407 / 3172 / S2700 三台）见 §4.3.1，
+    # 建表迁移 sql/dm8/012_switch_serial.sql（加列不回填，靠批量重探逐台补）。
+    serial_number = Column(String(64), nullable=True)
 # SNMPv3 engineID。**明文，不加密**——它只是 agent 的身份标识，公开可读、公开可猜。
 # ⚠ 2026-10-16 更正：原文写的 `1.3.6.1.2.1.1.5.0` **是 sysName、不是 engineID**；
 #   `snmpEngineID.0` 真身是 `1.3.6.1.6.3.10.2.1.1.1.0`，而**华为 VRP 不实现它**
@@ -2840,6 +2863,9 @@ CREATE TABLE switches (
     mac_source_checked_at           TIMESTAMP,
     -- 固件版本，探测回写（V<三位>R<三位>，实测最长 18 字符）。isolate_vlan 固件白名单的键
     firmware_version                VARCHAR(32),
+    -- 整机序列号，探测与旁路列采集回写（ENTITY-MIB chassis 行主判据 + 唯一
+    -- 非空 module 回退，判据与实测见 §4.3.1）
+    serial_number                   VARCHAR(64),
     last_collect_time               TIMESTAMP,
     last_backup_time                TIMESTAMP,
     created_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
