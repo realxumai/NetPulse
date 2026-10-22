@@ -1,0 +1,10 @@
+﻿switch_id,switch_name,ip_address,firmware_version,port_ifindex,port_name,role,link_type,access_vlan,native_vlan,allowed_vlans,description,admin_status,oper_status,mac_count,mac_count_now,lldp_peer,voice_vlan_in_config,suspect_cascade,enforce_suppressed,last_poll_time
+822,241.25|10-1#-LiKu,192.127.241.25,V100R006C05,6,Ethernet0/0/1,user,access,192,,,,up,up,10,10,,,1,,2026-10-22T09:46:39.982135
+822,241.25|10-1#-LiKu,192.127.241.25,V100R006C05,7,Ethernet0/0/2,user,access,192,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+822,241.25|10-1#-LiKu,192.127.241.25,V100R006C05,8,Ethernet0/0/3,user,access,192,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+822,241.25|10-1#-LiKu,192.127.241.25,V100R006C05,9,Ethernet0/0/4,user,access,192,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+822,241.25|10-1#-LiKu,192.127.241.25,V100R006C05,10,Ethernet0/0/5,user,access,192,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+822,241.25|10-1#-LiKu,192.127.241.25,V100R006C05,11,Ethernet0/0/6,user,access,192,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+822,241.25|10-1#-LiKu,192.127.241.25,V100R006C05,12,Ethernet0/0/7,user,access,192,,,,up,up,1,1,08:3a:88:6d:a5:26,,,,2026-10-22T09:46:39.982135
+822,241.25|10-1#-LiKu,192.127.241.25,V100R006C05,13,Ethernet0/0/8,user,access,192,,,,up,up,1,1,08:3a:88:6d:a5:70,,,,2026-10-22T09:46:39.982135
+822,241.25|10-1#-LiKu,192.127.241.25,V100R006C05,14,GigabitEthernet0/0/1,uplink,trunk,,,192 231 241,,up,up,9,0,241.73|10-1#2F_SBJ / GigabitEthernet0/0/11 / 3c:c7:86:a7:85:dd,,,,2026-10-22T09:46:39.982135

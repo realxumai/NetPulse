@@ -1,0 +1,29 @@
+﻿switch_id,switch_name,ip_address,firmware_version,port_ifindex,port_name,role,link_type,access_vlan,native_vlan,allowed_vlans,description,admin_status,oper_status,mac_count,mac_count_now,lldp_peer,voice_vlan_in_config,suspect_cascade,enforce_suppressed,last_poll_time
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,5,GigabitEthernet0/0/1,user,access,123,,,to_2f_DaShiGongZuoShi_ShaGuaJiaoHuanJi,up,up,2,2,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,6,GigabitEthernet0/0/2,user,access,123,,,yuanlai225_to_port13,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,7,GigabitEthernet0/0/3,user,access,121,,,yuanlai225_to_port3,up,up,0,1,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,8,GigabitEthernet0/0/4,user,access,131,,,yuanlai225_to_port4,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,9,GigabitEthernet0/0/5,user,access,122,,,yuanlai225_to_port9,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,10,GigabitEthernet0/0/6,user,access,122,,,yuanlai225_to_port10,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,11,GigabitEthernet0/0/7,user,access,620,,,yuanlai225_to_port15,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,12,GigabitEthernet0/0/8,user,access,620,,,yuanlai225_to_port16,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,13,GigabitEthernet0/0/9,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,14,GigabitEthernet0/0/10,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,15,GigabitEthernet0/0/11,user,access,190,,,to_3F#Weixiu,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,16,GigabitEthernet0/0/12,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,17,GigabitEthernet0/0/13,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,18,GigabitEthernet0/0/14,user,access,300,,,ZhangYanFang,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,19,GigabitEthernet0/0/15,user,access,300,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,20,GigabitEthernet0/0/16,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,21,GigabitEthernet0/0/17,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,22,GigabitEthernet0/0/18,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,23,GigabitEthernet0/0/19,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,24,GigabitEthernet0/0/20,user,access,300,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,25,GigabitEthernet0/0/21,user,access,300,,,GXC_DS,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,26,GigabitEthernet0/0/22,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,27,GigabitEthernet0/0/23,user,access,191,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,28,GigabitEthernet0/0/24,user,access,191,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,29,GigabitEthernet0/0/25,downlink,trunk,,,93 189 to 191 231 241 300 to 301,to_CD_241.71,up,up,15,0,241.71|CD / GigabitEthernet0/0/28 / 3c:c7:86:38:04:93,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,30,GigabitEthernet0/0/26,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,31,GigabitEthernet0/0/27,downlink,trunk,,,189 to 191 231 241 300 to 301,to_4#1F_241.22,up,up,5,0,241.22|4#1F_JY / GigabitEthernet0/0/1 / 14:09:dc:af:66:a6,,,,2026-10-22T09:46:39.982135
+821,241.23|4#2F_SBJ,192.127.241.23,V200R008C00SPC500,32,GigabitEthernet0/0/28,uplink,trunk,,,93 121 to 124 189 to 191 194 to 195 231 241 300 to 301 321 620 626 to 627,description to_241.254|10-1#HJ@XGE0/0/2,up,up,357,2,241.254|10-1#HJ / XGigabitEthernet0/0/2 / 9c:74:6f:26:8d:20,,,,2026-10-22T09:46:39.982135

@@ -1,0 +1,56 @@
+﻿switch_id,switch_name,ip_address,firmware_version,port_ifindex,port_name,role,link_type,access_vlan,native_vlan,allowed_vlans,description,admin_status,oper_status,mac_count,mac_count_now,lldp_peer,voice_vlan_in_config,suspect_cascade,enforce_suppressed,last_poll_time
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,4,MEth0/0/1,management,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,7,XGigabitEthernet0/0/1,trusted,,,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,8,XGigabitEthernet0/0/2,trusted,,,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,9,XGigabitEthernet0/0/3,trusted,,,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,10,XGigabitEthernet0/0/4,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,11,XGigabitEthernet0/0/5,trusted,access,63,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,12,XGigabitEthernet0/0/6,trusted,access,63,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,13,XGigabitEthernet0/0/7,trusted,,,,,ShuGuangBackup,up,up,0,0,e8:61:1f:45:ea:57,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,14,XGigabitEthernet0/0/8,trusted,,,,,ShuGuangBackup,up,up,0,0,e8:61:1f:45:ea:56,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,15,XGigabitEthernet0/0/9,trusted,trunk,,,6 to 7 62 to 63,Sugon_A_PortA2_Esxi_Mgmt_10.10[244],up,up,9,9,e8:eb:d3:5e:57:e0,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,16,XGigabitEthernet0/0/10,trusted,trunk,,,6 to 7 62 to 63,Sugon_A_PortA1_Esxi_Mgmt_10.10[244],up,up,1,1,e8:eb:d3:5e:57:e1,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,17,XGigabitEthernet0/0/11,trusted,trunk,,,6 to 7 62 to 63,Sugon_B_PortB2_Esxi_Mgmt_10.9[243],up,up,5,5,e8:eb:d3:5e:5b:18,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,18,XGigabitEthernet0/0/12,trusted,trunk,,,6 to 7 62 to 63,Sugon_B_PortB1_Esxi_Mgmt_10.9[243],up,up,0,0,e8:eb:d3:5e:5b:19,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,19,XGigabitEthernet0/0/13,trusted,trunk,,,6 to 7 62 to 63,Sugon_C_PortC2_Esxi_Mgmt_10.8[242],up,up,7,7,e8:eb:d3:5e:4d:7c,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,20,XGigabitEthernet0/0/14,trusted,trunk,,,6 to 7 62 to 63,Sugon_C_PortC1_Esxi_Mgmt_10.8[242],up,up,4,4,e8:eb:d3:5e:4d:7d,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,21,XGigabitEthernet0/0/15,trusted,trunk,,,6 to 7 62 to 63,Sugon_D_PortD2_Esxi_Mgmt_10.7[241],up,up,1,1,e8:eb:d3:5e:59:b4,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,22,XGigabitEthernet0/0/16,trusted,trunk,,,6 to 7 62 to 63,Sugon_D_PortD1_Esxi_Mgmt_10.7[241],up,up,1,1,e8:eb:d3:5e:59:b5,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,23,XGigabitEthernet0/0/17,trusted,trunk,,,6 62 to 63,Lenovo SR588,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,24,XGigabitEthernet0/0/18,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,25,XGigabitEthernet0/0/19,trusted,trunk,,,6,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,26,XGigabitEthernet0/0/20,trusted,trunk,,,6,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,27,XGigabitEthernet0/0/21,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,28,XGigabitEthernet0/0/22,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,29,XGigabitEthernet0/0/23,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,30,XGigabitEthernet0/0/24,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,31,XGigabitEthernet0/0/25,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,32,XGigabitEthernet0/0/26,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,33,XGigabitEthernet0/0/27,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,34,XGigabitEthernet0/0/28,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,35,XGigabitEthernet0/0/29,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,36,XGigabitEthernet0/0/30,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,37,XGigabitEthernet0/0/31,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,38,XGigabitEthernet0/0/32,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,39,XGigabitEthernet0/0/33,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,40,XGigabitEthernet0/0/34,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,41,XGigabitEthernet0/0/35,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,42,XGigabitEthernet0/0/36,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,43,XGigabitEthernet0/0/37,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,44,XGigabitEthernet0/0/38,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,45,XGigabitEthernet0/0/39,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,46,XGigabitEthernet0/0/40,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,47,XGigabitEthernet0/0/41,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,48,XGigabitEthernet0/0/42,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,49,XGigabitEthernet0/0/43,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,50,XGigabitEthernet0/0/44,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,51,XGigabitEthernet0/0/45,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,52,XGigabitEthernet0/0/46,trusted,,,,,,up,up,0,0,6.62|10-1#APP / GigabitEthernet0/0/51 / 3c:c7:86:af:6d:45,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,53,XGigabitEthernet0/0/47,trusted,,,,,,up,up,0,0,6.62|10-1#APP / GigabitEthernet0/0/52 / 3c:c7:86:af:6d:45,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,54,XGigabitEthernet0/0/48,trusted,,,,,,up,up,0,0,6.62|10-1#APP / GigabitEthernet0/0/50 / 3c:c7:86:af:6d:45,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,55,40GE0/0/1,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,56,40GE0/0/2,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,57,40GE0/0/3,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,58,40GE0/0/4,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,59,40GE0/0/5,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+819,8.26|DataCenter,192.127.8.26,V200R022C00SPC500,60,40GE0/0/6,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135

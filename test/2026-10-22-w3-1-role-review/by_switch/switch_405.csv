@@ -1,0 +1,29 @@
+﻿switch_id,switch_name,ip_address,firmware_version,port_ifindex,port_name,role,link_type,access_vlan,native_vlan,allowed_vlans,description,admin_status,oper_status,mac_count,mac_count_now,lldp_peer,voice_vlan_in_config,suspect_cascade,enforce_suppressed,last_poll_time
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,6,GigabitEthernet0/0/1,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,7,GigabitEthernet0/0/2,user,access,300,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,8,GigabitEthernet0/0/3,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,9,GigabitEthernet0/0/4,user,access,300,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,10,GigabitEthernet0/0/5,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,11,GigabitEthernet0/0/6,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,12,GigabitEthernet0/0/7,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,13,GigabitEthernet0/0/8,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,14,GigabitEthernet0/0/9,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,15,GigabitEthernet0/0/10,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,16,GigabitEthernet0/0/11,user,access,300,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,17,GigabitEthernet0/0/12,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,18,GigabitEthernet0/0/13,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,19,GigabitEthernet0/0/14,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,20,GigabitEthernet0/0/15,user,access,300,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,21,GigabitEthernet0/0/16,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,22,GigabitEthernet0/0/17,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,23,GigabitEthernet0/0/18,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,24,GigabitEthernet0/0/19,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,25,GigabitEthernet0/0/20,user,access,300,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,26,GigabitEthernet0/0/21,user,access,300,,,,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,27,GigabitEthernet0/0/22,user,access,300,,,,up,up,1,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,28,GigabitEthernet0/0/23,unknown,trunk,,,189 to 192 241 300 to 301,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,29,GigabitEthernet0/0/24,downlink,trunk,,,189 to 192 241 300 to 301,to_15-3#02_241.39,up,up,69,0,241.39|15-3#_ZL / GigabitEthernet0/0/24 / f4:e5:f2:a4:d0:18,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,30,GigabitEthernet0/0/25,user,,,,,,down,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,31,GigabitEthernet0/0/26,user,,,,,,down,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,32,GigabitEthernet0/0/27,user,,,,,,down,down,0,0,,,,,2026-10-22T09:46:39.982135
+405,241.38|15-3#_ZL,192.127.241.38,V200R019C10SPC500,33,GigabitEthernet0/0/28,uplink,trunk,,,189 to 192 241 300 to 301,to_17#HJ_241.12@24,up,up,311,0,241.12|17#_SBJ_HJ / XGigabitEthernet0/0/1 / 3c:c7:86:aa:86:82,,,,2026-10-22T09:46:39.982135
