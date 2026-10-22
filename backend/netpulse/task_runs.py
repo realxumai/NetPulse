@@ -101,6 +101,14 @@ def record_round(session: Session, *, round_id: str, started_at: datetime,
         message["side_skipped"] = int(result["side_skipped"])
         if result.get("side_skipped_ids"):
             message["side_skipped_ids"] = [int(item) for item in result["side_skipped_ids"]]
+    # **旁路列的档位分配**（W2-1）。降频之后「这轮每台采了哪几档」就成了
+    # **唯一能证明降频按设计发生的凭据**——只看墙钟看不出「是没采」还是「采得快」。
+    # 77 台 × 档位名约 1 KB，与 `per_switch_sec` 同一量级。
+    if result.get("side_round_no") is not None:
+        message["side_round_no"] = int(result["side_round_no"])
+    if result.get("side_tiers"):
+        message["side_tiers"] = {str(k): list(v)
+                                 for k, v in sorted(result["side_tiers"].items())}
     if not settled:
         message["reason"] = "barrier_not_ready"
     row = TaskRun(

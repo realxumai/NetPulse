@@ -3045,6 +3045,33 @@ class EnforceServiceDbTests(DmFixture, unittest.TestCase):
             session.flush()
             self.assertEqual(len(list_block_records(session, switch_id=sid)), 2)
 
+    def test_side_tiers_done_is_recorded_and_only_grows(self):
+        """W2-1：`switches.side_tiers_done` 记「试过的档位」，只增不减。
+
+        离线判据验不出这一列在达梦上的行为：它是 `VARCHAR(64)`，
+        而 `mark_tiers_done` 拼的是逗号分隔的档位名——**空串与 NULL 的区别**
+        正是「从没试过」与「试过但没成功」的分野。
+        """
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            sid = switch["id"]
+            row = session.get(Switch, sid)
+            self.assertIsNone(row.side_tiers_done)
+
+            from netpulse.collect_worker import mark_tiers_done
+
+            row.side_tiers_done = mark_tiers_done(row.side_tiers_done, ["T0", "T1"])
+            session.flush()
+            self.assertEqual(row.side_tiers_done, "T0,T1")
+            # 再记一次同样的档位：**不重复、不乱序**
+            row.side_tiers_done = mark_tiers_done(row.side_tiers_done, ["T0", "T2"])
+            session.flush()
+            self.assertEqual(row.side_tiers_done, "T0,T1,T2")
+
+            session.commit()
+            fresh = session.get(Switch, sid)
+            self.assertEqual(fresh.side_tiers_done, "T0,T1,T2")
+
     def test_enabled_policies_compiles_the_boolean_for_dm(self):
         """`enabled == True` 在达梦上能跑；写成 `is_(True)` 会报 `[CODE:-2007]`。
 

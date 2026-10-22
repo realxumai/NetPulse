@@ -197,8 +197,24 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(probe_pending(1), MAC_SOURCE_UNKNOWN)
 
 
-def _fake_pysnmp_asyncio(engine_cls, transport_cls, cmd):
-    """造一个只含 walk_column 用到的那几个名字的 pysnmp 模块替身。"""
+def _fake_pysnmp_asyncio(engine_cls, transport_cls, cmd, case=None):
+    """造一个只含 walk_column 用到的那几个名字的 pysnmp 模块替身。
+
+    **用完必须还原**（2026-10-22）：原来的写法直接把假模块塞进 `sys.modules`
+    就不管了，于是**排在 `test_rules` 之后跑的任何一个测试模块**只要碰到
+    `mac_probe._userdata`（它 `from pysnmp.hlapi.v3arch.asyncio import
+    CommunityData, UsmUserData`）就会炸：
+
+        ImportError: cannot import name 'CommunityData' from
+        'pysnmp.hlapi.v3arch.asyncio' (unknown location)
+
+    「unknown location」是替身的典型症状——那是一个**没有真内容的模块**。
+    这个地雷一直埋着，因为此前 `test_rules` 之后没有测试碰 `_userdata`；
+    W2-1 新增的 `test_side_tiers` 正好踩上（它按字母序排在 `test_rules` 之后）。
+
+    **替身只覆盖 walk_column 用到的名字**，`CommunityData` / `UsmUserData`
+    并不在里面——所以还原不是可选项。`case` 传 `self`，还原挂在它的 cleanup 上。
+    """
     import sys
     import types
 
@@ -210,7 +226,21 @@ def _fake_pysnmp_asyncio(engine_cls, transport_cls, cmd):
     mod.UdpTransportTarget = transport_cls
     mod.bulk_cmd = cmd
     mod.next_cmd = cmd
-    sys.modules["pysnmp.hlapi.v3arch.asyncio"] = mod
+    name = "pysnmp.hlapi.v3arch.asyncio"
+    original = sys.modules.get(name)
+    sys.modules[name] = mod
+
+    def restore():
+        if original is not None:
+            sys.modules[name] = original
+        else:
+            sys.modules.pop(name, None)
+
+    if case is not None:
+        case.addCleanup(restore)
+    else:
+        # 没有 case 就**只能立刻还原**——留着替身等于污染整个进程。
+        restore()
     return mod
 
 
@@ -1193,7 +1223,7 @@ class MacSourceRuleTests(unittest.TestCase):
             raise asyncio.TimeoutError       # 第 2 包永远不返回
 
         sys.modules["pysnmp.hlapi.v3arch.asyncio"] = _fake_pysnmp_asyncio(
-            FakeEngine, FakeTransport, fake_cmd)
+            FakeEngine, FakeTransport, fake_cmd, self)
 
         rows, rep = asyncio.run(
             snmp_walk.walk_column({"ip_address": "1.1.1.1"}, None, base,
@@ -1237,7 +1267,7 @@ class MacSourceRuleTests(unittest.TestCase):
             return None, None, 0, packets[i]
 
         sys.modules["pysnmp.hlapi.v3arch.asyncio"] = _fake_pysnmp_asyncio(
-            FakeEngine, FakeTransport, fake_cmd)
+            FakeEngine, FakeTransport, fake_cmd, self)
 
         rows, rep = asyncio.run(
             snmp_walk.walk_column({"ip_address": "1.1.1.1"}, None, base,
@@ -1281,7 +1311,7 @@ class MacSourceRuleTests(unittest.TestCase):
             return None, None, 0, packets[i]
 
         sys.modules["pysnmp.hlapi.v3arch.asyncio"] = _fake_pysnmp_asyncio(
-            FakeEngine, FakeTransport, fake_cmd)
+            FakeEngine, FakeTransport, fake_cmd, self)
 
         rows, rep = asyncio.run(
             snmp_walk.walk_column({"ip_address": "1.1.1.1"}, None, base,

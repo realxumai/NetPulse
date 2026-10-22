@@ -120,11 +120,20 @@ def port_comment(port_name: str | None, text: str | None) -> str | None:
 
 
 def parse_if_table(blob: dict) -> list[dict]:
-    """ifIndex 上的名字、描述、管理态、运行态。索引就是 ifIndex。"""
+    """ifIndex 上的名字、描述、管理态、运行态。索引就是 ifIndex。
+
+    **`if_descr` 是可选的**（2026-10-22，W2-1 降频）：它只提供端口描述，
+    不参与任何判定，而接口表里的另三列（`if_name` / `if_admin` / `if_oper`）
+    是判定链路的地基——**描述列这轮没采，不该把整张接口表丢掉**。
+    描述列缺席时 `descr_known=False`，落库时**保留原有描述**。
+    """
     names = _indexed(_require(blob, "if_name"))
-    descr = {tail: _text(value) for tail, value in _indexed(_require(blob, "if_descr"))}
     # ifAlias 在部分固件上 walk 直接报错、0 行。接口表仍用 ifName，不能因此整表丢掉。
     # ifDescr 经常就是端口名，那不是注释，留空。
+    descr_column = blob.get("if_descr") or {}
+    descr_known = bool(descr_column.get("completed"))
+    descr = ({tail: _text(value) for tail, value in _indexed(descr_column)}
+             if descr_known else {})
     alias_column = blob.get("if_alias") or {}
     alias = {}
     if alias_column.get("completed"):
@@ -145,6 +154,7 @@ def parse_if_table(blob: dict) -> list[dict]:
             "port_name": name,
             "description": (port_comment(name, raw) or "")[:255],
             "alias_known": bool(alias_column.get("completed")),
+            "descr_known": descr_known,
             "admin_status": ADMIN.get(admin_code, "up"),
             "oper_status": OPER.get(oper_code, "unknown"),
         })
@@ -452,12 +462,16 @@ SIDE_COLUMNS = (
 )
 
 
-def side_column_walker(*, column_fn, walk_fn, keys, side_walk):
+def side_column_walker(*, column_fn, walk_fn, keys, side_walk, columns_for=None):
     """决定这一轮的旁路列从哪来。
 
     `column_fn` 是已经备好的原文，优先用它。注入了 `side_walk` 就走它。
     只为 MAC 注入了 `walk_fn`、又没有密钥时，是夹具轮，不再向设备要旁路列。
     其余情况用 `walk_column`。
+
+    `columns_for` 是**按台**给出本轮要走的列（降频用，2026-10-22 W2-1）；
+    不给就是全部列。**它必须按台给而不是全局给**——档位是按 `switch_id`
+    错开的，同一轮里不同设备要的列不一样。
     """
     if column_fn is not None:
         def from_fn(switch, credentials):
@@ -469,8 +483,10 @@ def side_column_walker(*, column_fn, walk_fn, keys, side_walk):
         walker = side_walk
 
         def live(switch, credentials):
-            del switch
-            return walk_side_columns(credentials, walk_fn=walker)
+            columns = None
+            if columns_for is not None:
+                columns = columns_for(switch)
+            return walk_side_columns(credentials, walk_fn=walker, columns=columns)
 
         return live
     return None
@@ -483,6 +499,88 @@ LLDP_LINK_COLUMNS = tuple(
         "lldp_rem_9", "lldp_loc_3",
     }
 )
+
+
+# ---------------------------------------------------------------------------
+# 旁路列分档（2026-10-22，W2-1）
+#
+# **按「用途 + 变化速度」分档，不按耗时分。** 耗时只用来验证档位划得对不对：
+# 逐列实测（`test/2026-10-22-w2-1-side-timing/`）显示单列 0.12–3.3 秒，
+# 19 列累加就是 2–30 秒——**列数直接线性决定旁路段的耗时**，所以能少采就少采。
+#
+# | 档 | 每 N 轮 | 列 | 依据 |
+# |---|---|---|---|
+# | T0 | 1（每轮） | if_name / if_admin / if_oper | **判定链路的地基**：`admin_status` 是 `block_effect` 的判据（端口是否还关着），`oper_status` 是端口健康与 `suspect_cascade` 的输入，`if_name` 是 `port_name` 的真相来源 |
+# | T1 | 5 | if_descr / if_alias | 端口描述与别名（员工姓名不脱敏，§十六）。只用于展示，**不参与任何判定**。**`if_alias` 在 822（S2700 / V100R006C05）上恒定超时 15 秒**——每轮都白等一次 |
+# | T2 | 10 | arp_phys / arp_net / arp_type | ARP → IP 归属（§4.4 通道二）。IP 与 MAC 的绑定以天计，不是以轮计 |
+# | T3 | 20 | lldp_rem_4/5/7/8/9 + lldp_loc_3 | 拓扑。**既有 LLDP 新鲜度口径是 60 分钟**（§5.5 的 `PRECHECK_TTL`），20 轮（按 P=90 秒约 30 分钟）与之相容 |
+# | T4 | 60 | pvid_qbridge / bridge_ifindex / ent_class / ent_serial / ent_contained_in | PVID、桥端口映射、整机序列号，都是慢变量。**序列号「一次写入、不每轮重算」**（NetBox 的 chassis 判据、LibreNMS 的 `devices.features` 同款做法，见 §1.6） |
+#
+# **T2 / T3 / T4 的间隔是「轮」，不是秒。** 换算成时间要乘上实际周期 `P`，
+# 而 `P` 现在还没定（周期采集未启用，§2.5 的 60/90/180 三个候选）——
+# 所以这里写轮数，**在 `P` 定下来之前不要把它当秒数承诺**。
+#
+# **错开靠 `switch_id` 取模**：同一档里每台设备的采集轮次相差 `switch_id % N`，
+# 于是每轮只有约 `总台数 / N` 台需要采那一档，不会出现「所有设备同时到点」的一轮。
+SIDE_TIERS: tuple[tuple[str, int, tuple[str, ...]], ...] = (
+    ("T0", 1, ("if_name", "if_admin", "if_oper")),
+    ("T1", 5, ("if_descr", "if_alias")),
+    ("T2", 10, ("arp_phys", "arp_net", "arp_type")),
+    ("T3", 20, ("lldp_rem_4", "lldp_rem_5", "lldp_rem_7", "lldp_rem_8",
+                "lldp_rem_9", "lldp_loc_3")),
+    ("T4", 60, ("pvid_qbridge", "bridge_ifindex", "ent_class", "ent_serial",
+                "ent_contained_in")),
+)
+
+# 分档覆盖的列必须与 `SIDE_COLUMNS` 完全一致，少一列多一列都要在这里暴露。
+_TIER_COLUMN_NAMES = tuple(name for _label, _every, names in SIDE_TIERS for name in names)
+_MISSING_FROM_TIERS = tuple(
+    name for name, _base in SIDE_COLUMNS if name not in _TIER_COLUMN_NAMES
+)
+_UNKNOWN_IN_TIERS = tuple(
+    name for name in _TIER_COLUMN_NAMES
+    if name not in {item[0] for item in SIDE_COLUMNS}
+)
+if _MISSING_FROM_TIERS or _UNKNOWN_IN_TIERS:  # pragma: no cover —— 导入期即失败
+    raise RuntimeError(
+        f"旁路列分档与 SIDE_COLUMNS 不一致：未分档 {_MISSING_FROM_TIERS}；"
+        f"分档里没有 {_UNKNOWN_IN_TIERS}"
+    )
+
+
+def tiers_due(round_no: int, switch_id: int,
+              tiers: tuple[tuple[str, int, tuple[str, ...]], ...] = SIDE_TIERS) -> tuple[str, ...]:
+    """本轮这台设备要采哪几档。
+
+    `round_no` 是**全局单调递增的轮次号**（从 0 开始），`switch_id` 是设备编号。
+
+    判定式 `round_no % every == switch_id % every`：同一档里每台设备的采集轮次
+    **恰好错开 `switch_id % every`**，于是每轮只有约 `总台数 / every` 台要采那一档。
+
+    **T0 的 `every=1` 对所有设备都成立**（`x % 1 == 0` 恒真）——判定必需的列永远每轮采。
+    """
+    out: list[str] = []
+    for _label, every, _names in tiers:
+        if every <= 1:
+            out.append(_label)
+        elif round_no % every == switch_id % every:
+            out.append(_label)
+    return tuple(out)
+
+
+def columns_for_tiers(tier_names: tuple[str, ...],
+                       tiers: tuple[tuple[str, int, tuple[str, ...]], ...] = SIDE_TIERS
+                       ) -> tuple[tuple[str, str], ...]:
+    """档位 → 本轮要走的列（`(name, base)`）。
+
+    **保持 `SIDE_COLUMNS` 的原顺序**：列的顺序不影响语义，但固定下来之后
+    逐列计时的可比性才好（同一台设备两次采样的列序一致）。
+    """
+    wanted = set()
+    for label, _every, names in tiers:
+        if label in tier_names:
+            wanted.update(names)
+    return tuple(item for item in SIDE_COLUMNS if item[0] in wanted)
 
 
 async def _walk_side(credentials: dict, walk_fn, columns=SIDE_COLUMNS) -> dict:
@@ -515,13 +613,22 @@ async def _walk_side(credentials: dict, walk_fn, columns=SIDE_COLUMNS) -> dict:
     return blob
 
 
-def walk_side_columns(credentials: dict, walk_fn=None) -> dict:
-    """一次事件循环里按列走完旁路表。每列自己开关 SnmpEngine。"""
+def walk_side_columns(credentials: dict, walk_fn=None, columns=None) -> dict:
+    """一次事件循环里按列走完旁路表。每列自己开关 SnmpEngine。
+
+    `columns` 是本轮要走的列（`(name, base)`）；**不给就是全部**。
+    降频时少走的列**不会出现在 blob 里**——解析层把「列不在 blob 里」与
+    「列在 blob 里但残了」当成同一件事（`ColumnIncomplete`），
+    于是**旧值保留**，这正是降频要的行为（§4.3.3「残表不能当整表写进库」）。
+    """
     import asyncio
 
     from netpulse.snmp_walk import walk_column
 
-    return asyncio.run(_walk_side(credentials, walk_fn or walk_column))
+    return asyncio.run(
+        _walk_side(credentials, walk_fn or walk_column,
+                   SIDE_COLUMNS if columns is None else columns)
+    )
 
 
 def walk_lldp_link(credentials: dict, walk_fn=None) -> dict:

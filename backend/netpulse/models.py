@@ -130,6 +130,16 @@ class Switch(Base):
     # 保持原值不动——与 model / firmware「不用 None 覆盖」同一条纪律。
     # 真机实测与参照实现见 V7 §4.3.1、§1.6。
     serial_number = Column(String(64))
+    # 旁路列**已尝试过**的档位，逗号分隔（如 `T0,T1,T2,T3,T4`）。见 V7 §4.3.8。
+    #
+    # 它记的是「试过了」而不是「成功了」：试过但没走完的档位仍按自己的 N 轮
+    # 重试，**不会每轮都试**。只增不减。
+    #
+    # 为什么必须有这一列（2026-10-22 实测 77 台）：降频要知道「哪些档位从来没
+    # 采过」，而**现有数据判断不了**——ARP 那档只有 6 台有回填（回填要求该 MAC
+    # 在台账里且当前就在这台上），LLDP 那档有 3 台本来就没有邻居。
+    # 迁移见 `sql/dm8/013_side_tiers.sql`。
+    side_tiers_done = Column(String(64))
     last_collect_time = Column(DateTime(timezone=True))
     last_backup_time = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=_now())

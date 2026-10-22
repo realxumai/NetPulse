@@ -24,6 +24,8 @@ from netpulse.barrier import RoundGate
 from netpulse.circuit import circuit_open, next_fail_count
 from netpulse.collect_columns import (
     ColumnIncomplete,
+    SIDE_TIERS,
+    columns_for_tiers,
     parse_arp,
     parse_entity_serial,
     parse_if_table,
@@ -32,6 +34,7 @@ from netpulse.collect_columns import (
     port_kind,
     side_column_walker,
     svi_vlan_id,
+    tiers_due,
 )
 from netpulse.collect_round import FetchNotReady, run_round, start_round
 from netpulse.collect_store import (
@@ -63,6 +66,81 @@ from netpulse.snmp_source import (
 )
 
 COLLECT_TIMEOUT_SEC = 60
+
+# ---------------------------------------------------------------------------
+# 轮次号（2026-10-22，W2-1 旁路列降频）
+#
+# 降频要按「轮」错开：`round_no % N == switch_id % N`（见 `collect_columns.tiers_due`）。
+# 所以需要一个**全局单调递增的轮次号**。
+#
+# **基线从 `task_runs` 取**：每轮收尾写一行（`task_name='collect_snmp'`），
+# 所以进程重启后接着数，不会从头开始——否则重启一次就把所有档位重排一遍，
+# 出现「所有设备同时到点」的一轮。
+#
+# **进程内计数，不是跨进程的**。多副本部署时两个进程的 `round_no` 各自递增，
+# 同一台设备可能被两个进程各采一次（多采无害），也可能两边的取模错开不同
+# （仍然覆盖得到，**不会漏**）。**但要精确保证「每 N 轮恰好一次」就必须改成
+# 跨进程的**——这件事要和 W2-2 的 Redis per-host 锁一起做，本轮明确不做。
+_ROUND_LOCK = threading.Lock()
+_ROUND_SEQ: int | None = None
+
+
+def next_round_no(session) -> int:
+    """取本轮的轮次号（从 1 开始）。
+
+    第一次调用时用 `task_runs` 里 `collect_snmp` 的行数做基线，
+    之后在进程内递增。**每轮只加一次**——`run_collect_round` 一轮只调一次。
+    """
+    global _ROUND_SEQ
+    with _ROUND_LOCK:
+        if _ROUND_SEQ is None:
+            from sqlalchemy import func
+
+            from netpulse.models import TaskRun
+            from netpulse.task_runs import ROUND_TASK
+
+            try:
+                base = int(session.scalar(
+                    select(func.count()).select_from(TaskRun)
+                    .where(TaskRun.task_name == ROUND_TASK)
+                ) or 0)
+            except Exception:  # noqa: BLE001 —— 读不到就当从 0 开始，只是错开一次
+                base = 0
+            _ROUND_SEQ = base
+        _ROUND_SEQ += 1
+        return _ROUND_SEQ
+
+
+def tiers_for_switch(switch_id: int, round_no: int, done: str | None) -> tuple[str, ...]:
+    """这台设备本轮要采哪些档位。
+
+    规则两条：
+    ① **到点的档**（`tiers_due`）——按 `switch_id` 错开，每轮只有约
+       `总台数 / N` 台要采那一档。
+    ② **从没试过的档**——新登记的设备必须有一份完整数据（接口表、ARP、LLDP、
+       序列号），否则台账是空的。**这一条不能靠现有数据判断**（ARP 那档只有
+       6 台有回填、LLDP 那档有 3 台本来就没有邻居），所以用
+       `switches.side_tiers_done` 记「试过了哪些档」。
+
+    `done` 是逗号分隔的档位名。**记的是「试过」不是「成功」**：
+    试过但没走完的档位仍按自己的 N 轮重试，不会每轮都试。
+    """
+    seen = {item.strip() for item in (done or "").split(",") if item.strip()}
+    due = tiers_due(round_no, switch_id)
+    out = list(due)
+    for label, _every, _names in SIDE_TIERS:
+        if label not in seen and label not in out:
+            out.append(label)
+    return tuple(out)
+
+
+def mark_tiers_done(current: str | None, labels) -> str:
+    """把本轮试过的档位并进已试集合（只增不减）。"""
+    seen = [item.strip() for item in (current or "").split(",") if item.strip()]
+    for label in labels:
+        if label not in seen:
+            seen.append(label)
+    return ",".join(seen)
 
 
 class MemoryHostLock:
@@ -341,10 +419,15 @@ def _update_ports(session, switch_id: int, interfaces: list[dict], blob: dict, n
         else:
             port.port_name = row["port_name"] or port.port_name
             # 别名列没走完时，不清掉已经记下的真注释。只把「注释其实是端口名」清掉。
-            if row.get("alias_known") or comment:
-                port.description = comment
-            elif port_comment(port.port_name, port.description) is None:
-                port.description = None
+            #
+            # **描述列本轮没采时（降频，W2-1）两个描述列都没有值**——
+            # 这时**必须原样保留**已有描述：「这轮没问」不等于「设备上没有」，
+            # 清掉会让运维每隔几轮就丢一次端口注释。
+            if row.get("alias_known") or row.get("descr_known"):
+                if row.get("alias_known") or comment:
+                    port.description = comment
+                elif port_comment(port.port_name, port.description) is None:
+                    port.description = None
             port.admin_status = row["admin_status"]
             port.oper_status = row["oper_status"]
             port.last_poll_time = now
@@ -735,8 +818,24 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
                       port_views=loaded.ports)
         drift = enforce_service.drift_events(result["plan"], open_blocks=open_blocks)
         persist_decision_events(session, list(result["events"]) + extra + drift, now=moment)
+        # **旁路列按档位降频**（W2-1，V7 §4.3.8）：每台本轮要采哪几档，
+        # 按 `round_no % N == switch_id % N` 错开；从没试过的档这轮必采。
+        round_no = next_round_no(session)
+        tier_by_switch: dict[int, tuple[str, ...]] = {}
+        for switch in targets:
+            tier_by_switch[switch.id] = tiers_for_switch(
+                switch.id, round_no, switch.side_tiers_done,
+            )
+
+        def _columns_for(switch):
+            labels = tier_by_switch.get(switch.id)
+            if not labels:
+                return None
+            return columns_for_tiers(labels)
+
         walker = side_column_walker(
             column_fn=column_fn, walk_fn=walk_fn, keys=keys, side_walk=side_walk,
+            columns_for=_columns_for,
         )
         side = {}
         if walker is not None:
@@ -785,7 +884,19 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
                 if on_progress is not None:
                     on_progress({"switch_id": switch_id, "phase": "side_done",
                                  "report": side[switch_id]})
+            # **记下本轮试过的档位**（W2-1）。记的是「试过」不是「成功」——
+            # 试过但没走完的档位仍按自己的 N 轮重试，不会每轮都试。
+            # 这一步必须在本轮结束前落库，否则下次重启会重新按「从没试过」处理。
+            for switch in targets:
+                labels = tier_by_switch.get(switch.id)
+                if not labels:
+                    continue
+                merged = mark_tiers_done(switch.side_tiers_done, labels)
+                if merged != (switch.side_tiers_done or ""):
+                    switch.side_tiers_done = merged
         result["side"] = side
+        result["side_tiers"] = {str(k): list(v) for k, v in sorted(tier_by_switch.items())}
+        result["side_round_no"] = round_no
         skipped_ids = sorted(switch_id for switch_id, item in side.items() if item.get("error"))
         result["side_skipped"] = len(skipped_ids)
         result["side_skipped_ids"] = skipped_ids
