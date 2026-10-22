@@ -59,6 +59,7 @@
           <a :class="{ on: page === 'devices' }" href="#devices">终端台账</a>
           <a :class="{ on: page === 'events' }" href="#events">告警</a>
           <a :class="{ on: page === 'policies' }" href="#policies">策略</a>
+          <a :class="{ on: page === 'blocks' }" href="#blocks">阻断记录</a>
           <a :class="{ on: page === 'audits' }" href="#audits">审计</a>
           <a :class="{ on: page === 'wizard' }" href="#wizard">采集副本</a>
         </nav>
@@ -76,6 +77,7 @@
             <el-menu-item index="devices">终端台账</el-menu-item>
             <el-menu-item index="events">告警</el-menu-item>
             <el-menu-item index="policies">策略</el-menu-item>
+            <el-menu-item index="blocks">阻断记录</el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="system">
             <template #title>系统</template>
@@ -369,20 +371,38 @@
                      数字或字符串时才写 style，两者都不是时**原样保留上一次的 style**，
                      于是「切回窄屏」会留着一张 509px 高的表，看上去像没生效。
                      ledgerTableHeight 在 app.js 里，量的时候按视口算。 -->
+                <!-- 表头排序（2026-10-22）。三点约定：
+                     ① `default-sort` 定初始列 = IP 正序——运维查台账第一句通常是
+                        「这台 IP 在哪一行」，按 IP 排比按 id 排（id 是入库顺序）
+                        对人更有意义；
+                     ② `sort-orders` 只在**列级**生效（Element Plus 的
+                        `el-table-column` 自带默认 `['ascending','descending',null]`，
+                        表格级同名属性会被列默认值盖掉——2026-10-22 headless 实测：
+                        只在表格上设两态时第三次点击仍会取消排序）：每列绑同一个
+                        常量，点表头就只在正/反之间切换，不提供「第三次点击取消
+                        排序」——取消后回到的是入库顺序，与「默认 IP 正序」矛盾；
+                     ③ IP 不能走字符串比较，必须 `sort-method="sortByIp"` 按每段
+                        数值比：字符串序里 `192.127.241.11` 排在 `192.127.241.5`
+                        前面。其余列空值排序键在 app.js 里统一给最小键；
+                     ④ `default-sort` 与 `sort-orders` 绑的是 app.js 里的**常量**
+                        （`switchDefaultSort` / `switchSortOrders`），不能在这里
+                        内联写字面量——每次重渲染都是新引用，Element Plus 会
+                        watch `defaultSort` 并重置排序，表现是「排序被弹回去」。 -->
                 <el-table :data="filteredSwitches" row-key="id" ref="switchTableRef"
                           :height="ledgerTableHeight || ''"
+                          :default-sort="switchDefaultSort"
                           @selection-change="onSwitchSelectionChange">
                 <el-table-column type="selection" width="46" :selectable="switchSelectable"></el-table-column>
-                <el-table-column prop="id" label="id" width="72" align="right"></el-table-column>
-                <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip></el-table-column>
-                <el-table-column prop="ip_address" label="IP" min-width="130"></el-table-column>
-                <el-table-column prop="vendor" label="厂商" width="80"></el-table-column>
-                <el-table-column label="型号" min-width="130">
+                <el-table-column prop="id" label="id" width="72" align="right" sortable :sort-orders="switchSortOrders"></el-table-column>
+                <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip sortable :sort-orders="switchSortOrders"></el-table-column>
+                <el-table-column prop="ip_address" label="IP" min-width="130" sortable :sort-orders="switchSortOrders" :sort-method="sortByIp"></el-table-column>
+                <el-table-column prop="vendor" label="厂商" width="96" sortable :sort-orders="switchSortOrders"></el-table-column>
+                <el-table-column label="型号" min-width="130" prop="model" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.model || ''">
                   <template #default="scope">
                     <span>{{ scope.row.model || '—' }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="固件版本" min-width="120">
+                <el-table-column label="固件版本" min-width="120" prop="firmware_version" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.firmware_version || ''">
                   <template #default="scope">
                     <span v-if="scope.row.firmware_version">{{ scope.row.firmware_version }}</span>
                     <!-- 空值不等于「设备没有固件」，多半是**还没探测过**（这一列 2026-10-14 才加）。
@@ -393,7 +413,7 @@
                     </el-tooltip>
                   </template>
                 </el-table-column>
-                <el-table-column label="序列号" min-width="150">
+                <el-table-column label="序列号" min-width="150" prop="serial_number" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.serial_number || ''">
                   <template #default="scope">
                     <span v-if="scope.row.serial_number">{{ scope.row.serial_number }}</span>
                     <!-- 空值多半是还没重探过（这一列 2026-10-22 才加）。取值是 ENTITY-MIB 的
@@ -404,28 +424,28 @@
                     </el-tooltip>
                   </template>
                 </el-table-column>
-                <el-table-column label="SNMP 档案" min-width="130">
+                <el-table-column label="SNMP 档案" min-width="130" prop="snmp_profile_name" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.snmp_profile_name || ''">
                   <template #default="scope">
                     <span>{{ scope.row.snmp_profile_name || '—' }}</span>
                     <el-tag v-if="scope.row.credential_state === 'stale'" size="small" type="warning" effect="plain">待生效</el-tag>
                     <el-tag v-else-if="scope.row.credential_state === 'unbound'" size="small" type="info" effect="plain">未绑定</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="SSH 档案" min-width="120">
+                <el-table-column label="SSH 档案" min-width="120" prop="ssh_profile_name" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.ssh_profile_name || ''">
                   <template #default="scope">{{ scope.row.ssh_profile_name || '—' }}</template>
                 </el-table-column>
-                <el-table-column label="顶层" width="80">
+                <el-table-column label="顶层" width="96" sortable :sort-orders="switchSortOrders" :sort-by="topRank">
                   <template #default="scope">
                     <el-tag v-if="scope.row.is_top" size="small" type="warning" effect="plain">顶层</el-tag>
                     <el-tag v-if="scope.row.admission_exempt" size="small" type="info" effect="plain">不做准入</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="状态" width="80">
+                <el-table-column label="状态" width="96" sortable :sort-orders="switchSortOrders" :sort-by="activeRank">
                   <template #default="scope">
                     <el-tag :type="scope.row.is_active ? 'success' : 'info'" effect="plain">{{ scope.row.is_active ? '在册' : '已停用' }}</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="MAC 来源" width="120">
+                <el-table-column label="MAC 来源" width="120" prop="mac_source" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.mac_source || ''">
                   <template #default="scope">
                     <el-tag v-if="scope.row.mac_source === 'snmp'" size="small" type="success" effect="plain">SNMP 标准</el-tag>
                     <el-tag v-else-if="scope.row.mac_source === 'snmp_l2mam'" size="small" type="success" effect="plain">SNMP 私有MIB</el-tag>
@@ -433,7 +453,7 @@
                     <el-tag v-else size="small" type="info" effect="plain">未探测</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="探测时间" min-width="140">
+                <el-table-column label="探测时间" min-width="140" sortable :sort-orders="switchSortOrders" :sort-by="(r) => timeRank(r.mac_source_checked_at)">
                   <template #default="scope">
                     <template v-if="probeAge(scope.row).stale">
                       <el-tooltip :content="probeAge(scope.row).tip" placement="top">
@@ -443,7 +463,7 @@
                     <span v-else>{{ probeAge(scope.row).short }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="上次采集" min-width="170">
+                <el-table-column label="上次采集" min-width="170" sortable :sort-orders="switchSortOrders" :sort-by="(r) => timeRank(r.last_collect_time)">
                   <template #default="scope">
                     <span :class="{ 'stale-mark': collectStale(scope.row.last_collect_time) }">{{ fmtCollect(scope.row.last_collect_time) }}</span>
                   </template>
@@ -878,11 +898,41 @@
                       </el-select>
                     </el-form-item>
                   </el-col>
+                  <!-- 交换机与端口都从台账里选。手打编号会挂到别的设备的别的口上，
+                       而那种错在建完策略之后从界面上完全看不出来。 -->
                   <el-col v-if="policyForm.scope_type !== 'global'" :xs="24" :md="8">
-                    <el-form-item label="交换机编号"><el-input-number v-model="policyForm.switch_id" :min="1"></el-input-number></el-form-item>
+                    <el-form-item label="交换机">
+                      <el-select
+                        v-model="policyForm.switch_id"
+                        filterable
+                        placeholder="选一台在册交换机"
+                        @change="onPolicySwitchChange"
+                      >
+                        <el-option
+                          v-for="item in activeSwitches"
+                          :key="item.id"
+                          :label="item.name + '（' + item.ip_address + '）'"
+                          :value="item.id"
+                        ></el-option>
+                      </el-select>
+                    </el-form-item>
                   </el-col>
                   <el-col v-if="policyForm.scope_type === 'port'" :xs="24" :md="8">
-                    <el-form-item label="ifIndex"><el-input-number v-model="policyForm.port_ifindex" :min="1"></el-input-number></el-form-item>
+                    <el-form-item label="端口">
+                      <el-select
+                        v-model="policyForm.port_ifindex"
+                        filterable
+                        :disabled="!policyForm.switch_id"
+                        :placeholder="policyForm.switch_id ? '选一个端口' : '先选交换机'"
+                      >
+                        <el-option
+                          v-for="item in policyPorts"
+                          :key="item.port_ifindex"
+                          :label="item.port_name + '（' + item.port_ifindex + '）'"
+                          :value="item.port_ifindex"
+                        ></el-option>
+                      </el-select>
+                    </el-form-item>
                   </el-col>
                   <el-col :xs="24" :md="8">
                     <el-form-item label="动作">
@@ -901,7 +951,11 @@
               <el-empty v-if="!policies.length" description="还没有策略"></el-empty>
               <el-table v-else :data="policies">
                 <el-table-column prop="name" label="名称" min-width="140"></el-table-column>
-                <el-table-column prop="scope_type" label="范围" width="100"></el-table-column>
+                <!-- 作用域显示成「全局 / 交换机 <名称> / 端口 <名称> / <ifIndex>」：
+                     只显示 switch_id / port_ifindex 时，运维看不出这台是哪个口。 -->
+                <el-table-column label="范围" min-width="180">
+                  <template #default="scope">{{ scopeText(scope.row) }}</template>
+                </el-table-column>
                 <el-table-column label="动作" width="180">
                   <template #default="scope">
                     <el-select
@@ -919,6 +973,7 @@
                 <el-table-column label="启用" width="80">
                   <template #default="scope">{{ scope.row.enabled ? "是" : "否" }}</template>
                 </el-table-column>
+                <el-table-column prop="max_consecutive_false" label="连续误判" width="100"></el-table-column>
                 <el-table-column label="" width="100">
                   <template #default="scope">
                     <el-button v-if="scope.row.enabled" link @click="disablePolicy(scope.row)">停用</el-button>
@@ -927,6 +982,99 @@
               </el-table>
             </el-card>
           </section>
+
+          <section v-show="page === 'blocks'" class="stack">
+            <el-card shadow="never">
+              <template #header>阻断记录 <span class="count">{{ blockRecords.length }}</span></template>
+              <div class="table-tools">
+                <el-select v-model="blockFilter.released" style="width: 160px" @change="loadBlockRecords">
+                  <el-option label="全部记录" value=""></el-option>
+                  <el-option label="未释放" value="false"></el-option>
+                  <el-option label="已释放" value="true"></el-option>
+                </el-select>
+                <el-select
+                  v-model="blockFilter.switch_id"
+                  style="width: 260px"
+                  clearable
+                  placeholder="全部交换机"
+                  @change="loadBlockRecords"
+                >
+                  <el-option v-for="item in activeSwitches" :key="item.id" :label="item.name" :value="item.id"></el-option>
+                </el-select>
+                <el-button @click="loadBlockRecords">刷新</el-button>
+              </div>
+              <!-- 「未释放」≠「端口还关着」：这里读的是库里的 released 标记。
+                   端口当前状态由执行端按 admin_status 判（block_effect），本页不猜。 -->
+              <p class="hint">「未释放」只表示记录没有标记释放，不表示端口此刻还关着。端口当前状态以设备为准。</p>
+              <el-empty v-if="!blockRecords.length" description="还没有下发过的阻断记录（dry_run 不写库）"></el-empty>
+              <el-table v-else :data="blockRecords">
+                <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
+                <el-table-column label="交换机" min-width="180">
+                  <template #default="scope">{{ scope.row.switch_name || scope.row.switch_id }}</template>
+                </el-table-column>
+                <el-table-column prop="port_name" label="端口" min-width="180"></el-table-column>
+                <el-table-column prop="mac_address" label="MAC" min-width="150"></el-table-column>
+                <el-table-column prop="action_taken" label="动作" width="100"></el-table-column>
+                <el-table-column prop="result" label="结果" width="90"></el-table-column>
+                <el-table-column label="释放" width="150">
+                  <template #default="scope">
+                    <el-tag v-if="scope.row.released" size="small" type="success" effect="plain">已释放</el-tag>
+                    <el-tag v-else size="small" type="warning" effect="plain">未释放</el-tag>
+                    <div v-if="scope.row.released_at" class="hint">{{ scope.row.released_at }}</div>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="cmd_sent" label="下发命令" min-width="180"></el-table-column>
+                <el-table-column label="操作" width="170">
+                  <template #default="scope">
+                    <el-button link @click="releaseBlock(scope.row)">解除</el-button>
+                    <el-button
+                      v-if="!scope.row.is_false_positive"
+                      link
+                      @click="flagFalsePositive(scope.row)"
+                    >标误判</el-button>
+                    <el-tag v-else size="small" type="info" effect="plain">已标误判</el-tag>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
+          <el-dialog v-model="releaseVisible" title="解除结果" width="640px">
+            <!-- **三个布尔分开列**。合成一句「已解除」会把 dry_run 下
+                 「配置一致但库没动」说成成功，运维于是以为端口恢复了。 -->
+            <p class="metric-label">{{ releaseSummary(releaseResult) }}</p>
+            <el-descriptions v-if="releaseResult" :column="1" border size="small">
+              <el-descriptions-item label="记录 / 端口">
+                {{ releaseResult.record_id }} · {{ releaseResult.port_name }}（ifIndex {{ releaseResult.port_ifindex }}）
+              </el-descriptions-item>
+              <el-descriptions-item label="mark_released">
+                {{ releaseResult.mark_released ? "配置已与快照一致" : "配置仍与快照不同" }}
+              </el-descriptions-item>
+              <el-descriptions-item label="released">
+                {{ releaseResult.released ? "库里已标释放" : "库未改动" }}
+              </el-descriptions-item>
+              <el-descriptions-item label="sendable">
+                {{ releaseResult.sendable ? "补偿命令可照抄" : "补偿命令不可直接下发" }}
+              </el-descriptions-item>
+              <el-descriptions-item label="判定">
+                {{ releaseReasonText(releaseResult.reason) }}
+              </el-descriptions-item>
+              <el-descriptions-item v-if="releaseUntestedText(releaseResult)" label="未实测项">
+                {{ releaseUntestedText(releaseResult) }}——这几项没有实测补偿命令，所以草稿不可直接下发
+              </el-descriptions-item>
+              <el-descriptions-item v-if="releaseResult.detail" label="详情">{{ releaseResult.detail }}</el-descriptions-item>
+            </el-descriptions>
+            <template v-if="releaseStepsText(releaseResult)">
+              <p class="hint">补偿草稿（**不会自动下发**，要人照着改）：</p>
+              <pre class="config-view">{{ releaseStepsText(releaseResult) }}</pre>
+            </template>
+            <p v-if="releaseResult && !releaseResult.released" class="hint">
+              点一次解除不等于端口复原：给的是草稿，人按草稿下发之后再点一次，配置一致才会标为已释放。
+            </p>
+            <template #footer>
+              <el-button @click="releaseVisible = false">关闭</el-button>
+            </template>
+          </el-dialog>
 
           <section v-show="page === 'wizard'" class="stack wizard-grid">
             <el-card shadow="never" class="wide-card">

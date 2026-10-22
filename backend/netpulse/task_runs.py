@@ -64,6 +64,14 @@ def record_round(session: Session, *, round_id: str, started_at: datetime,
             "switch_id": switch_id,
             "terminal": info.get("terminal"),
             "reason": info.get("reason"),
+            # `detail` 是**归因的唯一线索**，不能再丢掉：同一个 `partial_walk`
+            # 可以是「哪一列、stop_reason 是什么、error 原文是什么」的任意一种，
+            # 而 `walk_column` 的三种失败（超时 / 设备报错 / 触到 row_cap）在
+            # 只有 reason 时长得一模一样（§4.3.3）。
+            # 2026-10-21 的 5 轮里 3172 一直是 `partial_walk`，就因为这里只存了
+            # reason，事后完全查不出是哪一列残了——只能再开探针去猜。
+            # `collect_round._one` 已经把它截到 300 字符，这里原样带出。
+            "detail": info.get("detail"),
         }
         for switch_id, info in sorted(outcome.skipped.items())
     ]

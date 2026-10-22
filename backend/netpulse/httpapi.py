@@ -17,6 +17,7 @@ from netpulse.auth import (
     user_from_session,
     verify_hmac,
 )
+from netpulse.block_records import list_block_records
 from netpulse.db import utcnow
 from netpulse.enforce_service import mode as enforce_mode
 from netpulse.errors import ApiError, StoreDown
@@ -820,6 +821,23 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             except Exception:
                 session.rollback()
                 raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/block-records")
+    async def block_records(request: Request, released: bool | None = None,
+                            switch_id: int | None = None,
+                            limit: int = 200, offset: int = 0):
+        """阻断记录列表，新的在前。**只读**，不连设备也不改库。
+
+        `released` 是库里的释放标记，**不是「端口现在是否还关着」**——那要看执行端的
+        `block_effect`。`dry_run` 之后这里不会多出行（没写库），只有 `apply` 才写。
+        """
+        with Session(engine) as session:
+            _session_user(session, request)
+            data = list_block_records(
+                session, released=released, switch_id=switch_id,
+                limit=limit, offset=offset,
+            )
         return {"code": 0, "message": "ok", "data": data}
 
     @app.post("/api/v1/block-records/{record_id}/false-positive")

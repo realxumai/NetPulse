@@ -44,6 +44,10 @@ class AppTests(unittest.TestCase):
         # 3-3：解除阻断在**内部**接口上（走会话），外部 `unblock` 仍不开——
         # 那要 §8.3 的 scope 与幂等键，不是这一版。
         self.assertIn("/api/v1/block-records/{record_id}/release", paths)
+        # W1-1（2026-10-22）：阻断记录**列表**。在这之前只有 `release` 与
+        # `false-positive` 两个 POST——`apply` 之后运维既核对不了「发了什么命令」，
+        # 也拿不到记录号去解除，只能查库。
+        self.assertIn("/api/v1/block-records", paths)
 
     def test_policy_update_route_is_put(self):
         """2-5：动作升级走 `PUT /policies/{id}`；停用仍是独立的 `POST .../disable`。

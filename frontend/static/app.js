@@ -28,6 +28,16 @@ const messages = {
   confirm_password: "两次输入的新口令不一致",
   device_unreachable: "SNMP 与 SSH 都进不去这台设备",
   ip_range: "IP 范围写法有问题",
+  // 解除阻断的拒绝：都**不是**网络故障，别让人去查交换机。
+  // 这七条是 `release_service` 全部会抛的码，一条不补齐就会在界面上露出一句英文。
+  enforce_off: "阻断执行是关闭的（ENFORCE_MODE=off）。要读设备得先切成 dry_run 或 apply。",
+  block_record: "找不到这条阻断记录",
+  block_record_result: "这条记录没有成功下发过（result 不是 success），没有可解除的东西",
+  block_released: "这条记录已经是已释放状态，不用再解除",
+  snapshot: "这条记录没有可用的阻断前快照，比对不了，不能自动解除",
+  switch_not_writable: "这台交换机不在可写范围（已停用或不是华为），不会连它",
+  port_name: "记录里没有端口名，读不了设备上的这一段配置",
+  current_config: "解除不再接受请求体里的配置原文，服务端自己读设备",
 }
 
 // 把服务端 message 翻成人话。**data 一并传进来**，因为有些错误码光看 code
@@ -66,7 +76,18 @@ createApp({
     const devices = ref([])
     const events = ref([])
     const policies = ref([])
+    // 阻断记录（W1-1）。**只读列表 + 两个动作**（解除、标误判）。
+    // 三个筛选值都直接送后端：`released` 是**库里的释放标记**，不是「端口还关着」。
+    const blockRecords = ref([])
+    const blockFilter = ref({ released: "", switch_id: null })
+    // 解除结果。`mark_released` / `released` / `sendable` 三个布尔**分开显示**：
+    // 合成一句「已解除」会把 `dry_run` 下「配置已一致但库没动」说成成功。
+    const releaseResult = ref(null)
+    const releaseVisible = ref(false)
     const policyForm = ref({ name: "", scope_type: "global", action: "alert", switch_id: null, port_ifindex: null })
+    // 建策略时选的端口。**必须从库里选，不能手打 ifIndex**：
+    // 作用域写错等于把策略挂到另一台设备的另一个口上，而那份清单在界面上看不出来。
+    const policyPorts = ref([])
     const audits = ref([])
     const currentReplicas = ref(null)
     // 登记交换机只填名称、IP、型号，再各选一个档案。community 与 SSH 口令不再手填。
@@ -209,6 +230,38 @@ createApp({
           .some((v) => String(v || "").toLowerCase().includes(q))
       })
     })
+    // 台账表头排序（2026-10-22）。默认 IP 正序与正/反两态由 el-table 的
+    // `default-sort` / `sort-orders` 指定（见 index.html），这里只提供比较键。
+    //
+    // IP **必须按每段数值比**，不能按字符串：字符串序里 "192.127.241.11" 排在
+    // "192.127.241.5" 前面，那样「按 IP 找邻居」这件事就不成立了。段数不同
+    //（IPv6 或脏数据）时短的一方补 0，保证比较是全序、不会返回 NaN。
+    const sortByIp = (a, b) => {
+      const parse = (row) => String(row.ip_address || "").split(".").map((p) => Number(p) || 0)
+      const left = parse(a)
+      const right = parse(b)
+      const len = Math.max(left.length, right.length)
+      for (let i = 0; i < len; i += 1) {
+        const diff = (left[i] || 0) - (right[i] || 0)
+        if (diff) return diff
+      }
+      return 0
+    }
+    // 时间列排序键：解析不了（未探测 / 未采集 / 空值）一律给 0，正序时聚在最前，
+    // 比散落在中间好认。给确定值还避开了 null 与字符串混比的不确定顺序。
+    const timeRank = (value) => {
+      const t = Date.parse(value || "")
+      return Number.isNaN(t) ? 0 : t
+    }
+    // 「顶层」是两列的合成：顶层 > 不做准入 > 普通。
+    const topRank = (row) => (row.is_top ? 2 : 0) + (row.admission_exempt ? 1 : 0)
+    const activeRank = (row) => (row.is_active ? 1 : 0)
+    // 排序配置必须是**稳定引用**。模板里内联写 `{ prop: 'ip_address' }` / `[...]`
+    // 每次重渲染都会生成新对象/数组，而 Element Plus 会 watch `defaultSort`：
+    // 引用一变它就把排序状态重置回 IP 正序——表现是「点表头排序后被悄悄弹回去」。
+    // 这里只创建一次，模板绑 `:default-sort="switchDefaultSort"`。
+    const switchDefaultSort = { prop: "ip_address", order: "ascending" }
+    const switchSortOrders = ["ascending", "descending"]
     const snmpProfileOptions = computed(() => profiles.value.filter((p) => p.kind === "snmp" && p.enabled))
     const sshProfileOptions = computed(() => profiles.value.filter((p) => p.kind === "ssh" && p.enabled))
     // 进度条百分比。**单段操作（total<=1）不给 0**，否则会显示成「0%」然后突然 100%，
@@ -232,7 +285,8 @@ createApp({
       whitelists: { group: "准入", title: "白名单", lead: "一期只做全局绑定。状态只有启用和停用。" },
       devices: { group: "准入", title: "终端台账", lead: "台账来自采集结算。交换机还没接入时，这里是空的。离线阈值和 miss_rounds 不在这个页面修改。" },
       events: { group: "准入", title: "告警", lead: "采集和判定都记在这里。enforce_held 表示动作已经判出，命令没有下发。" },
-      policies: { group: "准入", title: "策略", lead: "同一范围同时只能有一条启用策略。保存和停用都不连接交换机。" },
+      policies: { group: "准入", title: "策略", lead: "同一范围同时只能有一条启用策略。保存和停用都不连接交换机。动作升级用改动作，不要停用再新建——那会换掉 scope_key，审计上分不清是升级还是换了策略。" },
+      blocks: { group: "准入", title: "阻断记录", lead: "只有真正下发过的记录才在这里，dry_run 不写库。解除由服务端读设备后比对快照：配置一致才标释放，不一致只给补偿草稿，不发恢复命令。三个布尔分开看——mark_released 是「配置已一致」，released 是「库里真改了」，sendable 是「草稿能不能照抄」。" },
       audits: { group: "系统", title: "审计", lead: "记录谁在什么时候改了登记、白名单和副本数。口令原文不会出现在这里。" },
       wizard: { group: "系统", title: "采集副本", lead: "W_init 按单次 15 秒占位预填，不是建议副本数。三批 Load 已齐。按 P=60 计，建议副本数是中位数 19，三批对应 15 / 19 / 28。勾选确认后才写入 COLLECT_REPLICAS。应用不会自己启停容器。" },
     }
@@ -502,7 +556,12 @@ createApp({
         if (page.value === "whitelists") whitelists.value = (await api("/api/v1/whitelists")).data
         if (page.value === "devices") devices.value = (await api("/api/v1/devices")).data
         if (page.value === "events") events.value = (await api("/api/v1/events")).data
-        if (page.value === "policies") policies.value = (await api("/api/v1/policies")).data
+        if (page.value === "policies") {
+          policies.value = (await api("/api/v1/policies")).data
+          // 策略表要把 switch_id 显示成人能读的名称，台账已经在这一页拉过时为同一份。
+          if (!switches.value.length) switches.value = (await api("/api/v1/switches")).data
+        }
+        if (page.value === "blocks") await loadBlockRecords()
         if (page.value === "audits") audits.value = (await api("/api/v1/audit-logs")).data
         if (page.value === "wizard") {
           currentReplicas.value = (await api("/api/v1/wizard/replicas/current")).data.value
@@ -1544,11 +1603,28 @@ createApp({
       }
     }
 
+    async function loadPolicyPorts(switchId) {
+      policyPorts.value = []
+      if (!switchId) return
+      try {
+        policyPorts.value = (await api("/api/v1/switches/" + switchId + "/ports")).data
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    // 换交换机就把端口清空：留着上一个台的 ifIndex 会静默指向新台的同号端口。
+    async function onPolicySwitchChange(value) {
+      policyForm.value.port_ifindex = null
+      await loadPolicyPorts(value)
+    }
+
     async function savePolicy() {
       error.value = ""
       try {
         await api("/api/v1/policies", { method: "POST", body: JSON.stringify(policyForm.value) })
         policyForm.value = { name: "", scope_type: "global", action: "alert", switch_id: null, port_ifindex: null }
+        policyPorts.value = []
         await refresh()
       } catch (exc) {
         error.value = exc.message
@@ -1579,6 +1655,125 @@ createApp({
         error.value = exc.message
         await refresh()
       }
+    }
+
+    // ---- 阻断记录（W1-1）----
+
+    async function loadBlockRecords() {
+      error.value = ""
+      const params = new URLSearchParams()
+      // 空串 = 不过滤。**不要送 `released=false` 当「全部」**：
+      // 那会把已释放的记录藏起来，而这一页最常见的用法是「昨天关的那台放了没」。
+      if (blockFilter.value.released !== "") params.set("released", blockFilter.value.released)
+      if (blockFilter.value.switch_id) params.set("switch_id", blockFilter.value.switch_id)
+      params.set("limit", "200")
+      try {
+        blockRecords.value = (await api("/api/v1/block-records?" + params.toString())).data
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    async function releaseBlock(row) {
+      error.value = ""
+      notice.value = ""
+      // **先说清会做什么再动手**：解除要开一次 SSH 读设备，`off` 模式下还会 409。
+      const prompt = "解除记录 " + row.id + "（" + (row.switch_name || row.switch_id) + " / "
+        + row.port_name + "）？\n\n服务端会从设备读当前端口配置，与阻断前的快照比对："
+        + "一致才标已释放；不一致只给补偿草稿，不会自动下发恢复命令。"
+      if (!window.confirm(prompt)) return
+      busy.value = true
+      try {
+        const body = await api("/api/v1/block-records/" + row.id + "/release", { method: "POST" })
+        releaseResult.value = body.data || {}
+        releaseVisible.value = true
+        await loadBlockRecords()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        busy.value = false
+      }
+    }
+
+    async function flagFalsePositive(row) {
+      error.value = ""
+      notice.value = ""
+      const prompt = "把记录 " + row.id + " 标成误判？\n\n"
+        + "这只是给人看的标记：连续误判达到阈值会把端口降级成「只告警」，"
+        + "策略动作不会被改，设备也不会被碰。"
+      if (!window.confirm(prompt)) return
+      try {
+        const body = await api("/api/v1/block-records/" + row.id + "/false-positive", { method: "POST" })
+        const data = body.data || {}
+        notice.value = data.suppressed
+          ? "已标误判，连续 " + data.streak + " 次，该端口已降级为只告警。"
+          : "已标误判，连续 " + (data.streak || 0) + " 次。"
+        await loadBlockRecords()
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    // 策略作用域的人话。库里存的是 `global` / `switch` / `port`，
+    // 直接显示英文会让「这台交换机上那条策略到底管多大范围」看不出来。
+    function scopeText(row) {
+      if (!row) return ""
+      if (row.scope_type === "global") return "全局"
+      if (row.scope_type === "switch") return "交换机 " + (switchNameOf(row.switch_id) || row.switch_id)
+      return "端口 " + (switchNameOf(row.switch_id) || row.switch_id) + " / " + (row.port_ifindex || "?")
+    }
+
+    function switchNameOf(switchId) {
+      const hit = switches.value.find((item) => item.id === switchId)
+      return hit ? hit.name : ""
+    }
+
+    // 解除结果的摘要行。**三个布尔各说一件事**，不合并成一句「成功」。
+    function releaseSummary(data) {
+      if (!data) return ""
+      const mode = data.mode === "apply" ? "apply" : "dry_run"
+      const parts = []
+      parts.push(data.mark_released ? "配置已与快照一致" : "配置仍与快照不同")
+      parts.push(data.released ? "已标为释放" : "库未改动")
+      if (!data.mark_released) {
+        parts.push(data.sendable ? "补偿命令可照抄下发" : "补偿命令不可直接下发（未实测）")
+      }
+      return "[" + mode + " · 来源 " + (data.source === "device" ? "设备读回" : data.source) + "] "
+        + parts.join("；")
+    }
+
+    // 解除接口回的 `reason` 是**判定结论**，不是错误码——但英文同样不该出现在界面上。
+    const RELEASE_REASONS = {
+      config_match: "配置与快照逐项一致，可以标为已释放",
+      config_match_dry_run: "配置与快照一致，但当前是 dry_run：库没有改动",
+      config_differs: "配置与快照不同，只给补偿草稿，不发恢复命令",
+      device_unreachable: "设备连不上，没有读到配置（不代表端口已恢复）",
+      device_read_empty: "设备读回的端口配置是空的，按读失败处理",
+    }
+    // 快照里有、但**没有实测补偿**的字段。它们一出现就 `sendable=false`。
+    const RELEASE_UNTESTED = {
+      link_type: "链路类型",
+      access_vlan: "access VLAN",
+      native_vlan: "PVID",
+      voice_vlan: "voice VLAN",
+    }
+
+    function releaseReasonText(reason) {
+      if (!reason) return ""
+      return RELEASE_REASONS[reason] || reason
+    }
+
+    function releaseUntestedText(data) {
+      const list = (data && data.untested) || []
+      return list.map((key) => RELEASE_UNTESTED[key] || key).join("、")
+    }
+
+    function releaseStepsText(data) {
+      if (!data || !data.steps || !data.steps.length) return ""
+      return data.steps
+        .map((step, index) => (index + 1) + ". " + step.commands.join(" / ")
+          + (step.read_back ? "（读回 " + step.read_back + "）" : ""))
+        .join("\n")
     }
 
     async function preview() {
@@ -1701,7 +1896,8 @@ createApp({
       backupSwitchId, backups, backupOpen, backupText, loadBackups, backupOne, openBackup,
       profiles, profileKind, profileForm, sshProfileForm, snmpProfileOptions, sshProfileOptions,
       snmpVersions, authProtocols, privProtocols, derivedLevel,
-      devices, events, policies, policyForm, audits, currentReplicas, switchForm, portForm, whiteForm, wizard, retire,
+      devices, events, policies, policyForm, policyPorts, onPolicySwitchChange,
+      audits, currentReplicas, switchForm, portForm, whiteForm, wizard, retire,
       manualRound, taskRuns, startManualRound, manualProgressText, runCountsText,
       // 批量登记
       batchForm, batchResult, batchNotice, batchRegister, batchReasonText, previewBatchRange,
@@ -1719,10 +1915,17 @@ createApp({
       rebindVisible, rebindRow, rebindForm, rebindName, openRebind, saveRebind,
       // 台账搜索与筛选
       filteredSwitches, switchQuery, switchStatusFilter, switchSourceFilter, switchStateFilter,
+      // 台账表头排序（默认 IP 正序，正/反两态）
+      sortByIp, timeRank, topRank, activeRank, switchDefaultSort, switchSortOrders,
       // 批量重探
       selectedSwitches, switchTableRef, switchSelectable, onSwitchSelectionChange, clearSwitchSelection, markTops, markExempt,
       probeBatchRunning, probeBatchResult, probeBatchNotice, probeBatchBatchCount, batchProbe,
       PROBE_BATCH_CHUNK, PROBE_BATCH_SECONDS,
+      // 阻断记录（W1-1）
+      blockRecords, blockFilter, loadBlockRecords, releaseBlock, flagFalsePositive,
+      releaseVisible, releaseResult, releaseSummary, releaseStepsText,
+      releaseReasonText, releaseUntestedText,
+      scopeText, switchNameOf,
       // 探测时效与采集时间
       probeAge, fmtCollect, collectStale, eventLabel, savePolicy, disablePolicy, changePolicyAction,
       addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addPort, addWhite, toggleWhite, preview,

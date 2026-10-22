@@ -27,6 +27,7 @@ from netpulse.auth import (
     verify_hmac,
 )
 from netpulse.barrier import RoundGate
+from netpulse.block_records import list_block_records
 from netpulse.collect_round import run_round, start_round
 from netpulse.collect_shell import apply_collect_clock, probe_enabled, snmp_enabled
 from netpulse.collect_store import (
@@ -2520,7 +2521,11 @@ class TaskRunAndManualDmTests(DmFixture, unittest.TestCase):
         with Session(self.engine) as session:
             outcome = _FakeOutcome(
                 {11: "success", 12: "failure", 13: "timeout"},
-                {12: {"terminal": "failure", "reason": "partial_walk"},
+                {12: {"terminal": "failure", "reason": "partial_walk",
+                      # `detail` 必须一起落库：同一个 partial_walk 可能是
+                      # 「哪一列、stop_reason、error 原文」的任意一种（W1-4）。
+                      "detail": "私有MAC 1.3.6.1.4.1.2011.5.25.42.1.1.1.10.1.4 "
+                                "stop_reason=transport_error error='timeout'"},
                  13: {"terminal": "timeout", "reason": "timeout"}},
             )
             data = record_round(
@@ -2539,6 +2544,12 @@ class TaskRunAndManualDmTests(DmFixture, unittest.TestCase):
             self.assertEqual(message["counts"], {"success": 1, "failure": 1, "timeout": 1})
             self.assertEqual([item["reason"] for item in message["failed"]],
                              ["partial_walk", "timeout"])
+            # 归因线索：**没有它，事后只能说「某台 partial_walk」**。
+            self.assertIn("1.3.6.1.4.1.2011.5.25.42.1.1.1.10.1.4",
+                          message["failed"][0]["detail"])
+            self.assertIn("stop_reason=transport_error", message["failed"][0]["detail"])
+            # 没有 detail 的那台不能凭空长出一个字段值之外的错误
+            self.assertIsNone(message["failed"][1]["detail"])
             self.assertEqual(message["duration_sec"], 12.5)
             self.assertTrue(message["settled"])
             self.assertFalse(message["sends"])
@@ -2973,6 +2984,66 @@ class EnforceServiceDbTests(DmFixture, unittest.TestCase):
             self.assertEqual(record.released_at.replace(tzinfo=None), LATER)
             actions = [row.action for row in self._audits(session, "block.release")]
             self.assertEqual(actions.count("block.release"), 2)
+
+    def test_block_record_list_orders_filters_and_joins(self):
+        """阻断记录列表：达梦上真跑 `outerjoin` + 布尔过滤 + 两列排序。
+
+        离线夹具验不出这些：`released == False` 在达梦上必须写成比较而不是 `is_(False)`；
+        `created_at DESC, id DESC` 两列排序在有同秒记录时才能定序；
+        `outerjoin` 是为了让**已停用交换机**的记录仍能读出来（名称缺失即 `None`）。
+        """
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            sid = switch["id"]
+            port = "GigabitEthernet0/0/9"
+            snapshot = PortConfigSnapshot(
+                switch_id=sid, port_ifindex=13, port_name=port,
+                link_type="access", access_vlan=321, admin_status="up",
+                port_role="user", created_at=NOW,
+            )
+            session.add(snapshot)
+            session.flush()
+            # 两条记录同一秒创建：只能靠 `id DESC` 定序。
+            open_row = BlockRecord(
+                switch_id=sid, port_ifindex=13, port_name=port,
+                mac_address=MAC, action_taken="shutdown", cmd_sent="shutdown",
+                snapshot_id=snapshot.id, result="success", released=False,
+                operator=USER, created_at=NOW,
+            )
+            done_row = BlockRecord(
+                switch_id=sid, port_ifindex=14, port_name="GigabitEthernet0/0/10",
+                mac_address=MAC2, action_taken="shutdown", cmd_sent="shutdown",
+                snapshot_id=snapshot.id, result="success", released=True,
+                released_by=USER, released_at=LATER, operator=USER, created_at=NOW,
+            )
+            session.add(open_row)
+            session.add(done_row)
+            session.flush()
+
+            # 全部：两列排序把后插入的那条排前面
+            rows = list_block_records(session, switch_id=sid)
+            self.assertEqual([row["port_ifindex"] for row in rows], [14, 13])
+            self.assertEqual(rows[0]["switch_name"], switch["name"])
+            self.assertTrue(rows[0]["released"])
+            self.assertFalse(rows[1]["released"])
+            self.assertEqual(rows[1]["cmd_sent"], "shutdown")
+
+            # 只看未释放：布尔列必须按比较编译，`is_(False)` 会 `[CODE:-2007]`
+            only_open = list_block_records(session, released=False, switch_id=sid)
+            self.assertEqual([row["id"] for row in only_open], [open_row.id])
+
+            # 分页：offset 跳过第一条
+            paged = list_block_records(session, switch_id=sid, limit=1, offset=1)
+            self.assertEqual([row["id"] for row in paged], [open_row.id])
+
+            # 越界 limit 被夹到上限，不抛异常
+            self.assertEqual(len(list_block_records(session, switch_id=sid, limit=99999)), 2)
+
+            # 交换机停用后记录仍在，名称照读
+            switch_row = session.get(Switch, sid)
+            switch_row.is_active = False
+            session.flush()
+            self.assertEqual(len(list_block_records(session, switch_id=sid)), 2)
 
     def test_enabled_policies_compiles_the_boolean_for_dm(self):
         """`enabled == True` 在达梦上能跑；写成 `is_(True)` 会报 `[CODE:-2007]`。
