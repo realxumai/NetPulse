@@ -1,0 +1,177 @@
+﻿逐列计时（只读 SNMP，不写库、不下发）
+跑法：cd backend; .\.venv\Scripts\python.exe ..\test\2026-10-22-w2-1-side-timing\side_walk_timing.py <switch_id> ...
+
+== 111 241.26|4#3F_ICN V200R010C00SPC600 snmp_l2mam
+  if_name            0.69s rows=   57 completed=True stop=end_of_column
+  if_descr           0.53s rows=   57 completed=True stop=end_of_column
+  if_admin           0.99s rows=   57 completed=True stop=end_of_column
+  if_oper            0.59s rows=   57 completed=True stop=end_of_column
+  if_alias           0.98s rows=   57 completed=True stop=end_of_column
+  arp_phys           0.57s rows=   20 completed=True stop=end_of_column
+  arp_net            0.99s rows=   20 completed=True stop=end_of_column
+  arp_type           0.62s rows=   20 completed=True stop=end_of_column
+  lldp_rem_4         0.99s rows=    4 completed=True stop=end_of_column
+  lldp_rem_5         0.54s rows=    4 completed=True stop=end_of_column
+  lldp_rem_7         0.56s rows=    4 completed=True stop=end_of_column
+  lldp_rem_8         0.87s rows=    4 completed=True stop=end_of_column
+  lldp_rem_9         0.59s rows=    4 completed=True stop=end_of_column
+  lldp_loc_3         0.42s rows=    0 completed=True stop=end_of_column
+  pvid_qbridge       0.51s rows=   52 completed=True stop=end_of_column
+  bridge_ifindex     0.52s rows=   52 completed=True stop=end_of_column
+  ent_class          0.60s rows=   79 completed=True stop=end_of_column
+  ent_serial         0.99s rows=   79 completed=True stop=end_of_column
+  ent_contained_in   0.57s rows=   79 completed=True stop=end_of_column
+  total 13.19s at 2026-10-22T07:20:30.923602+00:00
+
+== 3172 test V200R022C00SPC500 snmp_l2mam
+  if_name            0.14s rows=   57 completed=True stop=end_of_column
+  if_descr           0.13s rows=   57 completed=True stop=end_of_column
+  if_admin           0.13s rows=   57 completed=True stop=end_of_column
+  if_oper            0.13s rows=   57 completed=True stop=end_of_column
+  if_alias           0.14s rows=   57 completed=True stop=end_of_column
+  arp_phys           0.30s rows=    7 completed=True stop=end_of_column
+  arp_net            0.28s rows=    7 completed=True stop=end_of_column
+  arp_type           0.29s rows=    7 completed=True stop=end_of_column
+  lldp_rem_4         0.18s rows=    2 completed=True stop=end_of_column
+  lldp_rem_5         0.18s rows=    2 completed=True stop=end_of_column
+  lldp_rem_7         0.17s rows=    2 completed=True stop=end_of_column
+  lldp_rem_8         0.16s rows=    2 completed=True stop=end_of_column
+  lldp_rem_9         0.15s rows=    2 completed=True stop=end_of_column
+  lldp_loc_3         0.13s rows=    0 completed=True stop=end_of_column
+  pvid_qbridge       0.13s rows=   52 completed=True stop=end_of_column
+  bridge_ifindex     0.12s rows=   52 completed=True stop=end_of_column
+  ent_class          0.15s rows=   83 completed=True stop=end_of_column
+  ent_serial         0.17s rows=   83 completed=True stop=end_of_column
+  ent_contained_in   0.16s rows=   83 completed=True stop=end_of_column
+  total 3.25s at 2026-10-22T07:20:34.174356+00:00
+
+== 821 241.23|4#2F_SBJ V200R008C00SPC500 snmp_l2mam
+  if_name            1.62s rows=   35 completed=True stop=end_of_column
+  if_descr           1.50s rows=   35 completed=True stop=end_of_column
+  if_admin           1.49s rows=   35 completed=True stop=end_of_column
+  if_oper            1.51s rows=   35 completed=True stop=end_of_column
+  if_alias           1.53s rows=   35 completed=True stop=end_of_column
+  arp_phys           1.76s rows=   13 completed=True stop=end_of_column
+  arp_net            1.96s rows=   13 completed=True stop=end_of_column
+  arp_type           2.02s rows=   13 completed=True stop=end_of_column
+  lldp_rem_4         1.29s rows=    3 completed=True stop=end_of_column
+  lldp_rem_5         1.44s rows=    3 completed=True stop=end_of_column
+  lldp_rem_8         1.11s rows=    3 completed=True stop=end_of_column
+  lldp_rem_9         1.46s rows=    3 completed=True stop=end_of_column
+  lldp_loc_3         0.96s rows=    0 completed=True stop=end_of_column
+  pvid_qbridge       1.00s rows=   28 completed=True stop=end_of_column
+  bridge_ifindex     0.60s rows=   28 completed=True stop=end_of_column
+  ent_class          1.00s rows=   39 completed=True stop=end_of_column
+  ent_serial         1.40s rows=   39 completed=True stop=end_of_column
+  ent_contained_in   1.02s rows=   39 completed=True stop=end_of_column
+  total 26.22s at 2026-10-22T07:21:18.581096+00:00
+
+== 822 241.25|10-1#-LiKu V100R006C05 snmp_l2mam
+  if_name            0.71s rows=   13 completed=True stop=end_of_column
+  if_descr           0.87s rows=   13 completed=True stop=end_of_column
+  if_admin           0.72s rows=   13 completed=True stop=end_of_column
+  if_oper            0.71s rows=   13 completed=True stop=end_of_column
+  if_alias           15.06s rows=    0 completed=False stop=timeout  （单包超过 15.0s 未返回）
+  arp_phys           2.49s rows=    2 completed=True stop=end_of_column
+  arp_net            1.85s rows=    2 completed=True stop=end_of_column
+  arp_type           2.80s rows=    2 completed=True stop=end_of_column
+  lldp_rem_4         0.63s rows=    3 completed=True stop=end_of_column
+  lldp_rem_5         0.65s rows=    3 completed=True stop=end_of_column
+  lldp_rem_7         0.62s rows=    3 completed=True stop=end_of_column
+  lldp_rem_8         0.66s rows=    3 completed=True stop=end_of_column
+  lldp_rem_9         0.83s rows=    3 completed=True stop=end_of_column
+  lldp_loc_3         1.40s rows=    9 completed=True stop=end_of_column
+  pvid_qbridge       0.45s rows=    9 completed=True stop=end_of_column
+  bridge_ifindex     0.43s rows=    9 completed=True stop=end_of_column
+  ent_class          0.64s rows=   17 completed=True stop=end_of_column
+  ent_serial         0.48s rows=   17 completed=True stop=end_of_column
+  ent_contained_in   0.44s rows=   17 completed=True stop=end_of_column
+  total 32.44s at 2026-10-22T07:21:51.024171+00:00
+
+== 2797 241.51|17-2#_BZJ3 V200R021C10SPC600 snmp_l2mam
+  if_name            0.23s rows=   32 completed=True stop=end_of_column
+  if_descr           0.25s rows=   32 completed=True stop=end_of_column
+  if_admin           0.23s rows=   32 completed=True stop=end_of_column
+  if_oper            0.30s rows=   32 completed=True stop=end_of_column
+  if_alias           0.25s rows=   32 completed=True stop=end_of_column
+  arp_phys           0.28s rows=   46 completed=True stop=end_of_column
+  arp_net            0.43s rows=   46 completed=True stop=end_of_column
+  arp_type           0.44s rows=   46 completed=True stop=end_of_column
+  lldp_rem_4         0.57s rows=    1 completed=True stop=end_of_column
+  lldp_rem_5         0.22s rows=    1 completed=True stop=end_of_column
+  lldp_rem_7         0.25s rows=    1 completed=True stop=end_of_column
+  lldp_rem_8         0.21s rows=    1 completed=True stop=end_of_column
+  lldp_rem_9         0.21s rows=    1 completed=True stop=end_of_column
+  lldp_loc_3         0.20s rows=    0 completed=True stop=end_of_column
+  pvid_qbridge       0.21s rows=   28 completed=True stop=end_of_column
+  bridge_ifindex     0.27s rows=   28 completed=True stop=end_of_column
+  ent_class          0.19s rows=   55 completed=True stop=end_of_column
+  ent_serial         0.22s rows=   55 completed=True stop=end_of_column
+  ent_contained_in   0.21s rows=   55 completed=True stop=end_of_column
+  total 5.18s at 2026-10-22T07:21:56.208961+00:00
+
+== 2880 241.181|XH303-2 V200R021C01SPC200 snmp_l2mam
+  if_name            0.23s rows=   33 completed=True stop=end_of_column
+  if_descr           0.22s rows=   33 completed=True stop=end_of_column
+  if_admin           0.22s rows=   33 completed=True stop=end_of_column
+  if_oper            0.27s rows=   33 completed=True stop=end_of_column
+  if_alias           0.23s rows=   33 completed=True stop=end_of_column
+  arp_phys           0.28s rows=   22 completed=True stop=end_of_column
+  arp_net            0.41s rows=   22 completed=True stop=end_of_column
+  arp_type           0.44s rows=   22 completed=True stop=end_of_column
+  lldp_rem_4         0.23s rows=    1 completed=True stop=end_of_column
+  lldp_rem_5         0.22s rows=    1 completed=True stop=end_of_column
+  lldp_rem_7         0.22s rows=    1 completed=True stop=end_of_column
+  lldp_rem_8         0.21s rows=    1 completed=True stop=end_of_column
+  lldp_rem_9         0.21s rows=    1 completed=True stop=end_of_column
+  lldp_loc_3         0.15s rows=    0 completed=True stop=end_of_column
+  pvid_qbridge       0.20s rows=   28 completed=True stop=end_of_column
+  bridge_ifindex     0.21s rows=   28 completed=True stop=end_of_column
+  ent_class          0.26s rows=   55 completed=True stop=end_of_column
+  ent_serial         0.24s rows=   55 completed=True stop=end_of_column
+  ent_contained_in   0.20s rows=   55 completed=True stop=end_of_column
+  total 4.65s at 2026-10-22T07:22:00.863791+00:00
+
+== 2889 241.191|XH310# V200R021C01SPC200 snmp_l2mam
+  if_name            0.22s rows=   33 completed=True stop=end_of_column
+  if_descr           0.22s rows=   33 completed=True stop=end_of_column
+  if_admin           0.22s rows=   33 completed=True stop=end_of_column
+  if_oper            0.23s rows=   33 completed=True stop=end_of_column
+  if_alias           0.24s rows=   33 completed=True stop=end_of_column
+  arp_phys           0.36s rows=   10 completed=True stop=end_of_column
+  arp_net            0.39s rows=   10 completed=True stop=end_of_column
+  arp_type           0.40s rows=   10 completed=True stop=end_of_column
+  lldp_rem_4         0.21s rows=    1 completed=True stop=end_of_column
+  lldp_rem_5         0.22s rows=    1 completed=True stop=end_of_column
+  lldp_rem_7         0.23s rows=    1 completed=True stop=end_of_column
+  lldp_rem_8         0.21s rows=    1 completed=True stop=end_of_column
+  lldp_rem_9         0.22s rows=    1 completed=True stop=end_of_column
+  lldp_loc_3         0.14s rows=    0 completed=True stop=end_of_column
+  pvid_qbridge       0.21s rows=   28 completed=True stop=end_of_column
+  bridge_ifindex     0.20s rows=   28 completed=True stop=end_of_column
+  ent_class          0.31s rows=   55 completed=True stop=end_of_column
+  ent_serial         0.57s rows=   55 completed=True stop=end_of_column
+  ent_contained_in   0.20s rows=   55 completed=True stop=end_of_column
+  total 4.97s at 2026-10-22T07:22:05.840947+00:00
+
+== 319 241.21|4#1F_LT V100R006C05 snmp_l2mam
+  if_name            1.77s rows=   23 completed=True stop=end_of_column
+  if_descr           0.81s rows=   23 completed=True stop=end_of_column
+  if_admin           0.74s rows=   23 completed=True stop=end_of_column
+  if_oper            0.76s rows=   23 completed=True stop=end_of_column
+  if_alias           0.74s rows=   23 completed=True stop=end_of_column
+  arp_phys           3.30s rows=    3 completed=True stop=end_of_column
+  arp_net            3.24s rows=    3 completed=True stop=end_of_column
+  arp_type           1.79s rows=    3 completed=True stop=end_of_column
+  lldp_rem_4         0.72s rows=    1 completed=True stop=end_of_column
+  lldp_rem_5         0.69s rows=    1 completed=True stop=end_of_column
+  lldp_rem_7         2.09s rows=    1 completed=True stop=end_of_column
+  lldp_rem_8         0.79s rows=    1 completed=True stop=end_of_column
+  lldp_rem_9         1.20s rows=    1 completed=True stop=end_of_column
+  lldp_loc_3         1.08s rows=   18 completed=True stop=end_of_column
+  pvid_qbridge       1.25s rows=   18 completed=True stop=end_of_column
+  bridge_ifindex     0.82s rows=   18 completed=True stop=end_of_column
+  ent_class          0.63s rows=   26 completed=True stop=end_of_column
+  ent_serial         0.56s rows=   26 completed=True stop=end_of_column
+  ent_contained_in   0.55s rows=   26 completed=True stop=end_of_column
+  total 23.52s at 2026-10-22T07:22:29.366391+00:00

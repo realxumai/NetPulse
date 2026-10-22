@@ -1,0 +1,21 @@
+﻿W2-1 真机采集的墙钟对比（77 台，W=19，ENFORCE_MODE=off，只读 SNMP）
+数据源：task_runs.message 的 per_switch_sec（逐台 mac / side 秒数）
+
+run 480 ok wall=69.295 Σmac=377.5 Σside=547.8 side_max=19.2 n_side=77 failed=0 side_skipped=None
+run 479 ok wall=60.678 Σmac=331.9 Σside=476.8 side_max=17.2 n_side=77 failed=0 side_skipped=None
+run 478 ok wall=64.127 Σmac=330.2 Σside=469.8 side_max=17.0 n_side=77 failed=0 side_skipped=None
+run 477 ok wall=176.335 Σmac=334.1 Σside=2507.7 side_max=60.0 n_side=77 failed=0 side_skipped=1   <-- 首轮：全部档位试采
+run 458 ok wall=176.677 Σmac=330.7 Σside=2537.6 side_max=60.0 n_side=77 failed=0 side_skipped=1   <-- 降频前
+run 337 partial wall=186.345 Σmac=339.6 Σside=2470.9 side_max=60.0 n_side=76 failed=1 side_skipped=1
+
+第二批（服务重启后，档位记录已进 message）：
+run 490 ok wall=63.139 Σmac=333.8 Σside=527.9 side_max=32.2 n_side=77 failed=0
+run 489 ok wall=67.647 Σmac=332.2 Σside=509.6 side_max=36.7 n_side=77 failed=0
+run 488 ok wall=64.126 Σmac=335.4 Σside=487.3 side_max=22.1 n_side=77 failed=0
+
+结论：
+  Σside 降 78-81%（2537.6 -> 470-590），墙钟 176.7 -> 60.7-69.7 秒，进 P=60~90 秒区间
+  Σmac 不变（330-406）——降频只动旁路列
+  side_skipped 从 1 变 0——822 不再每轮撞满 60 秒、整台 19 列全白采
+  首轮仍 176 秒（一档都没试过 -> 全采），这是冷启动的一轮
+  8 轮全部 77/77 成功、零失败
