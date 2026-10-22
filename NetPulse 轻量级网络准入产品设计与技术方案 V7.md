@@ -103,14 +103,14 @@
 > `"<min workers>, <max workers>"`，但 `convert()` 实际是
 > `tuple(reversed(sorted(map(int, value))))`——**两个数会被排序归一化，输入顺序无关**，
 > 返回的是 `(max, min)`。**help 里的顺序与实现相反**，照抄会理解错。
-| Netdisco 与 `SNMP::Info` | Netdisco 为 BSD-3-Clause；`SNMP::Info` 为可商用的 BSD 风格许可 | 不把 Perl 进程嵌进运行时 | MAC、ARP、LLDP、ifIndex 的叶名与方法语义。**Trap：确认不存在于公开仓库（2026-10-14 核）**——`netdisco/netdisco` master 全树 1080 条路径无 trap 文件，`commits?path=bin/netdisco-trapd` 返回**空数组**（该路径从未存在），`netdisco-legacy` 的 `bin/` 下也无 trapd。**该组件只存在于已下线的 SourceForge / Google Code 时代，正式记为"不可考"，V7 不得引用它的做法。** Netdisco 1.3.3 的 README 原文可作反证：*"Netdisco gets all its data, including topology information, with SNMP polls and DNS queries. It does not use CLI access"*。**设备序列号（2026-10-22 核 `SNMP::Info::Entity` 一手源码）**：`entity_derived_serial()` 的判据是「**无父（`entPhysicalContainedIn` 为空/0）或 `entPhysicalClass` 为 chassis**」——并集，命中行的 `entPhysicalSerialNum` 非空即用；都取不到才回退到 `entPhysicalDescr` 正则抠 `serial#: xxx` 形态。本方案**取它的判据语义、不取 descr 正则回退**：现场华为三台的 descr 实测是 `HUAWEI S5720 Routing Switch` 形态，没有 `serial#:` 字样，这条回退在本现场永远不命中；判据还收紧为「`class=chassis(3)` **且** `contained_in=0`」的交集（比它的并集保守），见 §4.3.1。**descr 正则回退还有一条现场反证（2026-10-22）**：S2700 / V100R006 三台上 `entPhysicalDescr` 列 walk **三轮全超时**（同表另三列全通），正则连数据源都拿不到——「取判据语义、不取 descr 回退」从取舍变成了唯一可行 |
+| Netdisco 与 `SNMP::Info` | Netdisco 为 BSD-3-Clause；`SNMP::Info` 为可商用的 BSD 风格许可 | 不把 Perl 进程嵌进运行时 | MAC、ARP、LLDP、ifIndex 的叶名与方法语义。**Trap：确认不存在于公开仓库（2026-10-14 核）**——`netdisco/netdisco` master 全树 1080 条路径无 trap 文件，`commits?path=bin/netdisco-trapd` 返回**空数组**（该路径从未存在），`netdisco-legacy` 的 `bin/` 下也无 trapd。**该组件只存在于已下线的 SourceForge / Google Code 时代，正式记为"不可考"，V7 不得引用它的做法。** Netdisco 1.3.3 的 README 原文可作反证：*"Netdisco gets all its data, including topology information, with SNMP polls and DNS queries. It does not use CLI access"*。**轮询口径（2026-10-22 核官方 wiki `Configuration` 页的 `schedule` 默认值）**：`discoverall: '5 7 * * *'`（设备发现/拓扑**每天一次**）、`arpwalk: min 20`（**每 20 分钟**）、`macwalk: min 50`（**每 50 分钟**）、`nbtwalk: '0 8,13,21 * * *'`、`expire: '30 23 * * *'`。**可借的是它的「同一台设备、不同数据类别、不同周期」这个结构**，不借它的绝对数值——Netdisco 是发现/资产工具（MAC 50 分钟一轮），本方案是准入产品（MAC 必须分钟级），**照抄 50 分钟会让准入失效**。另有一条同源的做法可借：`discover_min_age` / `macsuck_min_age` / `arpnip_min_age` 三个设置都是 *"Sets the minimum amount of time in seconds which must elapse between any two XXX jobs for a device"*——**「每台设备的最小采集间隔」**这个闸门形态，本方案 §4.3.9 的 `side_tiers_done` 与它是同一思路。**设备序列号（2026-10-22 核 `SNMP::Info::Entity` 一手源码）**：`entity_derived_serial()` 的判据是「**无父（`entPhysicalContainedIn` 为空/0）或 `entPhysicalClass` 为 chassis**」——并集，命中行的 `entPhysicalSerialNum` 非空即用；都取不到才回退到 `entPhysicalDescr` 正则抠 `serial#: xxx` 形态。本方案**取它的判据语义、不取 descr 正则回退**：现场华为三台的 descr 实测是 `HUAWEI S5720 Routing Switch` 形态，没有 `serial#:` 字样，这条回退在本现场永远不命中；判据还收紧为「`class=chassis(3)` **且** `contained_in=0`」的交集（比它的并集保守），见 §4.3.1。**descr 正则回退还有一条现场反证（2026-10-22）**：S2700 / V100R006 三台上 `entPhysicalDescr` 列 walk **三轮全超时**（同表另三列全通），正则连数据源都拿不到——「取判据语义、不取 descr 回退」从取舍变成了唯一可行 |
 | netdisco-mibs | 仓库供 Netdisco 以外使用；厂商 MIB 正文仍归厂商 | 只带 PoC 证明需要的 MIB 文件，保留原文版权头 | 不把整库打进镜像。**`huawei/huawei-l2mam-mib.mib` 就是解华为 FDB 索引布局的依据，见 §4.3.1** |
 | PacketFence | GPL-2.0。拷贝 `lib/pf/Switch/*.pm` 会使衍生代码承担 GPL 义务 | 不作为 Python 进程的依赖，不把 `.pm` 放进本仓库 | `_getMacAtIfIndex`、`normalizeTrap`、`_setVlan` 的行为，用 Python 重写。**Trap 相关两条必须记（2026-10-14 逐行核 `lib/pf/Switch.pm` devel，143,589 字符）**：① **它完全没有向交换机下发 Trap 发送侧配置的能力**——全文件只 `use Net::IP` 与 `Net::SNMP`，无 `Net::SSH`、无 Netmiko、无 `sendCommand`，grep `snmp-server host` 零命中；写操作只有 SNMP SET（`ifAdminStatus`、`ifLinkUpDownTrapEnable` = `1.3.6.1.2.1.31.1.1.14`）与 RADIUS。**交换机侧的 trap 目的地是管理员照 `docs/network/networkdevice/*.asciidoc` 手工粘的**。它也没有"per-switch trap 目的地址"这个概念：目的地是**全局单例**（`lib/pf/services/manager/snmptrapd.pm` 的 `getManagementIp()` 拼出 `<管理IP>:162`，端口写死），**只有凭据是 per-switch**——`generateConfig()` 逐台取值后聚合去重，v3 写成 `createUser -e <engineID> <user> <authProto> <authPwd> <privProto> <privPwd>`，v1/v2c 写成 `authCommunity`。② **它与本方案在「Trap 是不是判定依据」上完全相反**：`handleUpTrap` 收到 linkUp 后同步反复调 `_getMacAtIfIndex()` 抓 MAC（最多 `macSearchesMaxNb` 次、合计 120 秒）再判违规——Trap 就是它的采集入口本身。本方案"Trap 只唤醒、判定一律建立在表上"**明确不采用**它的这一条。它的限流做法（`trap.<switchId>.<ifIndex>` 60 秒窗口，配置项 `trap_limit`）可借，见 §3.3 |
 | FreeNAC | 2009 年起维护模式，面向思科 VMPS | 不依赖、不拷贝 | 不采用。发现与 VLAN 改写已由 Netdisco / PacketFence 覆盖 |
 | ntc-templates（TextFSM） | Apache-2.0，锁定版本后依赖 | 只解析华为 VRP 的 CLI 回退文本 | 不用于华为以外的设备，也不用于海康摄像头 |
-| Oxidized | Apache-2.0，Ruby 进程 | 不嵌进运行时。§2.5 已引用它的工时算法 | 凭证预设的**分层优先级**：全局 `vars:` → model/group `vars` → 每节点 `vars_map`，后者由 source 的一列映射而来；source 文件可用 GPG 加密（`gpg: true`）。见 §7.6。**注意该优先级是 5 级不是 3 级**（`docs/Configuration.md` 原文的 *least to most important* 列表含 "model specific options in groups"，同一个模型在不同组里可以有不同 vars）。**Trap：上游没有，2026-10-14 四路核验**——`docs/Inputs.md` 只列 SSH/SCP/FTP/telnet/http/tftp/exec 且零处提 snmp；`git commits --path lib/oxidized/input/snmp.rb`（及 `snmp.rb`、`snmptrap.rb`）**均返回 0 条，这三个文件在 ytti/oxidized 历史上从未存在过**；`oxidized.gemspec` 的依赖里**连 SNMP 库都没有**。**所以"V7 借 Oxidized 接 trap"是错的，不得这样写。** 它只读不写（gemspec 自述 *"software to fetch configuration from network devices and store them"*），配置设备是它照顾不到的场景 |
+| Oxidized | Apache-2.0，Ruby 进程 | 不嵌进运行时。§2.5 已引用它的工时算法 | 凭证预设的**分层优先级**：全局 `vars:` → model/group `vars` → 每节点 `vars_map`，后者由 source 的一列映射而来；source 文件可用 GPG 加密（`gpg: true`）。见 §7.6。**注意该优先级是 5 级不是 3 级**（`docs/Configuration.md` 原文的 *least to most important* 列表含 "model specific options in groups"，同一个模型在不同组里可以有不同 vars）。**轮询口径（2026-10-22 核 `docs/Configuration.md` 原文）**：`interval: 3600`（**配置备份每小时一次**）、`timeout: 20`（单次操作上限）、`timelimit: 300`（整趟抓取 5 分钟上限）、`threads: 30`、`use_max_threads: false`（**线程数按 interval 自动选，不超过上限**）。另有一条与本方案 §4.3.9 同向的做法：`output_store_mode: on_significant` —— *"only to store the configuration when significant changes occurred"*，**内容没变就不落一份**。**可借的是「配置类数据低频 + 没变不存」这个结构**，不借它的绝对数值（本方案的配置备份是人工触发的 SSH 只读，本就不进 beat）。**Trap：上游没有，2026-10-14 四路核验**——`docs/Inputs.md` 只列 SSH/SCP/FTP/telnet/http/tftp/exec 且零处提 snmp；`git commits --path lib/oxidized/input/snmp.rb`（及 `snmp.rb`、`snmptrap.rb`）**均返回 0 条，这三个文件在 ytti/oxidized 历史上从未存在过**；`oxidized.gemspec` 的依赖里**连 SNMP 库都没有**。**所以"V7 借 Oxidized 接 trap"是错的，不得这样写。** 它只读不写（gemspec 自述 *"software to fetch configuration from network devices and store them"*），配置设备是它照顾不到的场景 |
 | NetBox | Apache-2.0，Django 应用 | 不作依赖，本方案不用它的 ORM 或插件体系 | **反面参照**：核心不存设备凭证，`netbox.netbox.netbox_device` 模块没有任何用户名/口令参数，凭证要靠 `netbox-plugin-ansible` 之类的插件或外部 inventory。因此不能照它做成「设备上不带凭证」。**序列号判据是正面参照（2026-10-22 核官方文档 snmp_discovery 的 Device serial 章节）**：取序列号**只认 chassis 行**，部件（module / port）行上的 serial **一律不选**——部件的号（光模块、板卡）被选成整机号，等于把一个不存在的身份写进台账；chassis 行读不到就**留空不猜**。本方案照此实现（§4.3.1 的 `parse_entity_serial`），并把「留空」细化为「**保持原值不覆盖**」，与 model / firmware 并成同一条纪律。**现场反例（2026-10-22，S2700 / V100R006 三台）**：chassis 行 serial 恒空、整机 ESN 在唯一 module 行——按「留空」这三台会放弃真实 ESN，本方案增设**唯一非空 module 回退**（≥2 个 module 仍留空；`display elabel` 的 `[Main_Board] BarCode` 与 module 行逐字相同作证据）。**该回退 NetBox 没有，是自写扩展**，边界与风险见 §4.3.1 |
-| ntopng | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | 每台设备各自保存一份 SNMP 读/写 community 与 v3 九字段，另有 Preferences 里的默认 community 用于预填；CSV/JSON 按固定列序批量导入。批量登记的列序可参照；「逐台各存一份」不采用，见 §7.6。**Trap：无采集能力**——`ntop/ntopng` 的 issue #2903「Add the ability to collect SNMP traps」至今**未实现**，官方文档只有 SNMP 轮询 |
+| ntopng | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | 每台设备各自保存一份 SNMP 读/写 community 与 v3 九字段，另有 Preferences 里的默认 community 用于预填；CSV/JSON 按固定列序批量导入。批量登记的列序可参照；「逐台各存一份」不采用，见 §7.6。**Trap：无采集能力**——`ntop/ntopng` 的 issue #2903「Add the ability to collect SNMP traps」至今**未实现**，官方文档只有 SNMP 轮询。**轮询口径（2026-10-22 核）**：**ntopng 本体没有可借的「按类别分频率的 SNMP 采集」口径**——它的 SNMP 设备采集由**外部 `snmp_collector` 进程**承担（ntopng 仓库 5673 个文件里 `poll` 只命中两个无关文件，没有 Poller 源码），ntopng 自己的 pollers 是 **host / flow 层面**的，与设备侧 SNMP 表无关。**所以本条不借**，§4.3.9 的分档结构借的是 Netdisco 与 SolarWinds（见那两行） |
 | LibreNMS | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | `devices.features` 一列存设备已启用的软件特性，由 OS discovery **一次性写入**，不是每轮重算；discovery YAML 用 `sysObjectID` / `sysDescr` 匹配到 OS 模板后写入 `features`、`version`、`hardware`、`serial`。「能力探测结论落库、采集路径按该列分叉」这个做法**采用**，见 §4.3.1 的 `mac_source`（`unknown` / `snmp` / `snmp_l2mam` / `cli` 四级，探测一次写 `devices.features` 式的单列，K_i 只看派生位 `mac_via_snmp`）。不采用它的轮询框架与告警体系。**Trap 四条（2026-10-14 核 `LibreNMS/Snmptrap/` 与 `doc/Extensions/SNMP-Trap-Handler.md`）**：① **poll 与 trap 是两条独立链路，trap 不触发 poll**——`Dispatcher::handle()` 里只有 `Eventlog::log()` 与 `AlertRules`，无任何 poll/discover 调度；`lnms device:discover` 与 `lnms device:poll` 是两个独立 Job。**这条正面印证本方案 §3.3 第 2 条与 §4.5。** ② **它不管 SNMPv3 的 trap 凭据**——官方文档通篇只给 v2c 的 `authCommunity log,execute,net COMMUNITYSTRING`，`doc/Support/SNMP-Configuration-Examples.md` 的 v3 内容全是设备侧；架构上它读的是 snmptrapd 已解密完的**文本输出**（`Trap.php` 从 `"[UDP: [1.2.3.4]:162]"` 文本正则取源 IP），**engineID discovery 与 USM 解密全在 snmptrapd 进程里**。故**没有可借用的 v3 凭据管理实现**，§21.6 的 v3 接收端配置另按 net-snmp 官方写法，见 §15.10。③ **MIB 自检**（见 §3.2）。④ 告警聚合：一分钟内 N 条合并成 1 条并带计数，可借作 §3.3 的抑制。
 **⑤ 容量判据可借（2026-10-16 核官方 Dispatcher 文档 `Optimization / Worker Count`）**：
 **"Keep Consumed Worker Seconds below Maximum Worker Seconds. If the two values are close
@@ -324,6 +324,15 @@ T_snmp   = 这一轮所有列 walk 的墙钟秒数之和
 ② **常态浪费与极端保护不该压进同一个数**——用上界会让绝大多数正常时段都多跑 13 个副本；
 ③ 坏时段已有专门处置手段（§2.5「积压当天可见」→ 人工加副本），
 不必在**常态**配置里预先买保险。**第 5 条的下调门槛是这条选择的刹车。**
+
+**★ 降频之后这五条的建议值要重算（2026-10-22，W2-1）**：上面五条是在
+「**每轮全采 19 列**」的前提下测出来的（`Load(60)=19.020`、`W_rec=28`）。
+§4.3.9 的旁路列降频把 `Σside` 压掉 78–81%（2537.6 → 470~590 秒），
+**`ΣT` 变了，`Load` 与建议副本数就跟着变**——**19 这个已写入的 `COLLECT_REPLICAS`
+是按旧口径定的，重新采一批逐台耗时之前不要把它当成新口径下的建议值**。
+**降频不改变 §2.5 的算法**（P95、`/0.7`、三批中位数、慢台定义、下调门槛全部照旧），
+**变的是输入**。重算要在**降频后的口径**下采 3 批 A4′ 样本（§15.2 第 2/3 项也还欠着），
+**这是 W5-2 的内容，不在本轮。**
 
 #### 2.5.3 运行时的建议（`task_runs` 24h 窗口）同样要给区间
 
@@ -1655,6 +1664,62 @@ ntopng 那边（§1.6）有 CSV/JSON 按固定列序导入，**本节的批量�
   - **不要把 3 分 52 秒当成 SLA 达成。** 当时 `W` 是回落值 8；随后人工确认写入 `COLLECT_REPLICAS=19` 并复测：**192.5 秒**（比 `W=8` 只快 1.21 倍），且 `ΣT` 反而上涨（MAC 307.1→404.5、旁路 1215.4→2245.3）——**加 `W` 已经到设备侧天花板，不是到 `P=90` 的路**（定案见 §2.5）。离线判据在 `backend/tests/test_collect_concurrency.py`（15 项），它只证明「不是串行」与「不变量没被破坏」，不证明 SLA。
 - **⚠ 整轮持有一个 Session，中途不提交**（读目标、结算、回写端口侧列、写轮次全在同一个事务里）。2026-10-20 实测：轮次运行的 9 分 51 秒里并发跑完整单测，444 项从 **7.2 秒拖到 435.9 秒**，轮次一结束立刻恢复；**只观察到相关性，锁等待与版本链两种解释都未做对照实验**。因此：① **手工轮运行期间不要在同一库上跑批量写操作**（含单测）；② 拆「读 → 取数 → 落库」三段的改法归入 3-1，不要只把 `commit()` 插到中间——`settle` 用的是同一批 `ledger` / `port_views`，提交会让它们过期，逐属性重载比长事务更糟。**3-1 的并发只缩短墙钟，没有拆事务**；事务拆分仍待办，长事务的副作用也仍未定位。
 
+#### 4.3.9 旁路列按档位降频（2026-10-22 新增，W2-1）
+
+**问题**：§4.3.8 记的 3-1 并发改造把整轮从 9 分 51 秒压到 **176.7 秒**（77 台，`W=19`），但那**仍然进不了 §2.1 的 P=60~90 秒**。分解那一轮：`Σmac=330.7s` / **`Σside=2537.6s`**——**旁路列是 MAC 的 7.7 倍**，整轮墙钟由它主导。
+
+**为什么不是「加 W」**：§4.3.8 已记，10-20 复测 `W=8` 232.1 秒 → `W=19` 192.5 秒，只快 1.21 倍而 `ΣT` 反而上涨——**加副本数到不了设备侧的天花板**。10-16 的并发实验也指向同一处（加速比远小于并发比 = 吞吐被打平）。**要进 SLA 只能减少每轮的工作量。**
+
+**逐列实测（2026-10-22，`test/2026-10-22-w2-1-side-timing/`，8 台）**：单列 **0.12–3.3 秒**，19 列累加就是 **2–30 秒**——**列数直接线性决定旁路段的耗时**。两个关键样本：
+
+- **822（S2700 / V100R006C05）**：`if_alias` **恒定超时 15.06 秒**（`completed=False`），其余 18 列正常（总计 32.44 秒）。**它就是每轮撞满 60 秒整台上限、19 列全白采的元凶**（`side_max=60.0`、`side_skipped=1`）。
+- **821（S5700S / V200R008C00SPC500）**：每列 1.0–2.0 秒，19 列 = 26.22 秒——**agent 本身慢**，不是某列坏。
+
+**分档（按「用途 + 变化速度」，不按耗时分；耗时只用来验证档位划得对不对）**：
+
+| 档 | 每 N 轮 | 列 | 依据 |
+|---|---|---|---|
+| **T0** | **1（每轮）** | `if_name` / `if_admin` / `if_oper` | **判定链路的地基**：`admin_status` 是 `block_effect` 的判据（端口是否还关着），`oper_status` 是端口健康与 `suspect_cascade` 的输入，`if_name` 是 `port_name` 的真相来源 |
+| **T1** | 5 | `if_descr` / `if_alias` | 端口描述与别名（员工姓名不脱敏，§十六）。**只用于展示，不参与任何判定**——`if_alias` 在 822 上恒超时，降频它直接省掉那 15 秒 |
+| **T2** | 10 | `arp_phys` / `arp_net` / `arp_type` | ARP → IP 归属（§4.4 通道二）。IP 与 MAC 的绑定以天计 |
+| **T3** | 20 | `lldp_rem_4/5/7/8/9` + `lldp_loc_3` | 拓扑。**既有 LLDP 新鲜度口径是 60 分钟**（§5.5 的 `PRECHECK_TTL`），20 轮与之相容 |
+| **T4** | 60 | `pvid_qbridge` / `bridge_ifindex` / `ent_class` / `ent_serial` / `ent_contained_in` | PVID、桥端口映射、整机序列号，都是慢变量。**序列号「一次写入、不每轮重算」**（NetBox 的 chassis 判据、LibreNMS 的 `devices.features` 同款做法，见 §1.6） |
+
+**间隔是「轮」不是「秒」。** 换算成时间要乘上实际周期 `P`，而 `P` 现在还没定（周期采集未启用，§2.5 的 60/90/180 三个候选）——**在 `P` 定下来之前不要把它当秒数承诺**。
+
+**错开靠 `switch_id` 取模**：同一档里每台设备的采集轮次相差 `switch_id % N`，于是每轮只有约 `总台数 / N` 台要采那一档，**不会出现「所有设备同时到点」的一轮**（那一轮的墙钟和降频前一样，降频就白做了）。实测每轮到点台数：T1 14–16（理论 15）、T2 7–9（理论 7）、T3 4–6（理论 3.85）、T4 0–1（理论 1）。
+
+**「从没试过的档位」这轮必采**：新登记的设备必须有一份完整数据（接口表、ARP、LLDP、序列号），否则台账是空的。**这一条不能靠现有数据判断**（2026-10-22 实测 77 台）：`switch_ports` 有行 = 采过接口表 ✓、`switches.serial_number` 非空 = 采过序列号 ✓，但 **ARP 那档只有 6 台有回填**（回填要求「该 MAC 在台账里且当前就在这台上」）、**LLDP 那档有 3 台本来就没有邻居**（851 / 853 / 2876）。所以用 `switches.side_tiers_done` 显式记「试过哪些档」——**只增不减，记的是「试过」不是「成功」**，试过但没走完的档位仍按自己的 N 轮重试，不会每轮都试。迁移见 `sql/dm8/013_side_tiers.sql`。
+
+**降频的硬承诺是「这轮没问 ≠ 设备上没有」**。落地两处：
+
+1. **`parse_if_table` 的 `if_descr` 改成可选**（与 `if_alias` 同款）。描述列缺席时接口表**不能整张丢掉**——`if_admin` / `if_oper` 是判定链路的地基，丢掉它们等于 `admin_status` / `oper_status` 变旧值，而 `block_effect` 正是读 `admin_status` 判「端口是否还关着」。
+2. **两个描述列都没采到时，`switch_ports.description` 原样保留**。原来的逻辑是「别名没走完就清掉已有注释」，降频后**每一轮都会清**，运维会每隔几轮就丢一次端口注释。
+
+**真机结果（2026-10-22 15:40–15:53，连跑 8 轮）**：
+
+| 轮次 | 墙钟 | `Σside` | `side_max` | `side_skipped` |
+|---|---|---|---|---|
+| 降频前（run 458） | 176.7 s | 2537.6 | 60.0 | 1 |
+| 第 1 轮（**首轮，全部档位试采**） | 176.3 s | 2507.7 | 60.0 | 1 |
+| 第 2 轮 | **64.1 s** | 469.8 | 17.0 | **0** |
+| 第 3 轮 | **60.7 s** | 476.8 | 17.2 | **0** |
+| 第 4 轮 | 69.3 s | 547.8 | 19.2 | **0** |
+| 第 5–8 轮 | **63.1 / 67.6 / 64.1 / 69.7 s** | 487–590 | 17–37 | **0** |
+
+- **`Σside` 降 78–81%**，墙钟 **176.7 → 60.7–69.7 秒**，**进 P=60–90 秒区间**；`Σmac` 不变（330–406）——**MAC 段没被影响**。
+- **`side_skipped` 从 1 变成 0**：822 不再每轮撞满 60 秒、整台 19 列全白采。
+- **首轮仍然 176 秒**（一档都没试过 → 全采）。**这是冷启动的一轮，不是常态**；周期采集场景下每台设备的第一轮会慢一次。
+- **数据完整性（逐口对比，不只看总数）**：跑一轮前后比 `switch_ports` 全部 2469 口——**描述 0 丢失 / 0 变化 / 0 新增**，`admin_status` / `oper_status` **全部 2469 口非空**，唯一变化的是 2820 的 `GE0/0/40`（`up → down`，**设备真的 down 了**）。`lldp_neighbors` 171（降频前 168）、`switch_svis` 166（不变）、`serial_number` 77/77（不变）。
+
+**留痕**：`task_runs.message` 新增 `side_round_no` 与 `side_tiers`（每台本轮采了哪几档）。**只看墙钟看不出「是没采」还是「采得快」**，档位分配才是降频按设计发生的凭据。
+
+**已知边界三条**：
+
+1. **轮次号是进程内计数**（基线从 `task_runs` 的 `collect_snmp` 行数取，重启不重排）。**多副本部署时两个进程各数各的**：同一台可能被两个进程各采一次（多采无害），但**「每 N 轮恰好一次」不再精确**。要精确保证必须改成跨进程的——**这件事要和 §2.4 的 Redis per-host 锁一起做，本轮明确不做**。
+2. **T3（LLDP，20 轮）与 §二十一 的 trunk 追加**有耦合：那条链要求「本轮 LLDP 尚未终态」时返回 `409`，而现在 LLDP 可能 20 轮才刷一次。**§二十一 尚未实现**，届时要一并复核。
+3. **`pvid_qbridge` 与 `bridge_ifindex` 采了但不落库**（`parse_pvid` 从未被产品代码调用，只在单测里被调；`bridge_ifindex` 在 blob 里没有任何消费者）。**它们是纯浪费**，但删列就等于删掉 `parse_pvid` 唯一的输入，所以放进 T4 保留，**待接线**。
+
 ### 4.4 通道三：跨网段 IP 采集与对账（V5-P1-1 修订）
 
 
@@ -2587,6 +2652,13 @@ class SwitchModel(Base):
     # firmware 同一条纪律。实测（111 / 2815 / 407 / 3172 / S2700 三台）见 §4.3.1，
     # 建表迁移 sql/dm8/012_switch_serial.sql（加列不回填，靠批量重探逐台补）。
     serial_number = Column(String(64), nullable=True)
+# 旁路列**已尝试过**的档位，逗号分隔（如 `T0,T1,T2,T3,T4`）。见 §4.3.9。
+# 记的是「试过」不是「成功」：试过但没走完的档位仍按自己的 N 轮重试，
+# 不会每轮都试。只增不减。
+# 为什么必须有这一列：降频要判「哪些档位从没采过」，而现有数据判断不了——
+# ARP 那档只有 6 台有回填（回填要求该 MAC 在台账里且当前就在这台上），
+# LLDP 那档有 3 台本来就没有邻居。迁移 sql/dm8/013_side_tiers.sql。
+    side_tiers_done = Column(String(64), nullable=True)
 # SNMPv3 engineID。**明文，不加密**——它只是 agent 的身份标识，公开可读、公开可猜。
 # ⚠ 2026-10-16 更正：原文写的 `1.3.6.1.2.1.1.5.0` **是 sysName、不是 engineID**；
 #   `snmpEngineID.0` 真身是 `1.3.6.1.6.3.10.2.1.1.1.0`，而**华为 VRP 不实现它**
@@ -2870,6 +2942,8 @@ CREATE TABLE switches (
     -- 整机序列号，探测与旁路列采集回写（ENTITY-MIB chassis 行主判据 + 唯一
     -- 非空 module 回退，判据与实测见 §4.3.1）
     serial_number                   VARCHAR(64),
+    -- 旁路列已尝试过的档位，逗号分隔（§4.3.9 的降频）。迁移 013_side_tiers.sql
+    side_tiers_done                 VARCHAR(64),
     last_collect_time               TIMESTAMP,
     last_backup_time                TIMESTAMP,
     created_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
