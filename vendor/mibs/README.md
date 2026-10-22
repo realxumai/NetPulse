@@ -32,6 +32,7 @@ MIB 正文取自四个来源，按 §1.6 只借语义/取原文、保留原文�
 | `Q-BRIDGE-MIB`、`P-BRIDGE-MIB`、`BRIDGE-MIB`、`RMON-MIB` 等 | netdisco-mibs `rfc/` | 随项目下载 |
 | `LLDP-MIB` | IEEE 802.1 MIB 模块页发布的 `LLDP-MIB-200505060000Z.mib`（= IEEE Std 802.1AB-2005 §12.1，2005-05-06 版） | **直连下载**，该页明写 *"Users may freely reproduce the MIB modules"* |
 | `IF-MIB` | **RFC 2863**（rfc-editor.org）的 MIB 正文 | 从 RFC 正文抽取，**只剔除分页页眉页脚** |
+| `ENTITY-MIB` | **RFC 4133**（rfc-editor.org）的 MIB 正文 | 从 RFC 正文抽取，**只剔除分页页眉页脚**（与 IF-MIB 同一条抽取路径，脚本 `test/2026-10-15-oid-closure/fetch_entity_mib.py`，剔除 59 行、30 种形态逐条打印） |
 | `IANAifType-MIB`、`IANA-ADDRESS-FAMILY-NUMBERS-MIB` | **IANA 注册表**（`www.iana.org/assignments/…`） | 直连下载 |
 
 > **为什么这四份不从 netdisco-mibs 取**：这台机器上整条 GitHub 通路不可用
@@ -58,6 +59,11 @@ MIB 正文取自四个来源，按 §1.6 只借语义/取原文、保留原文�
   后来直连重下**比 sha256 完全一致**（`f6f6d1f00632bfcc…`），那条保留意见已撤销。
 - **`IF-MIB`（从 RFC 2863 抽的）**：**只剔除 RFC 的分页页眉页脚两类行**
   （共 77 行，形态逐条打印在脚本输出里），其余逐行原样保留，**不做任何空白折叠**。
+- **`ENTITY-MIB`（从 RFC 4133 抽的，2026-10-22）**：同一条抽取路径、同两条正则，
+  剔除 59 行；落盘后与 IF-MIB 逐项同构（CR=0、FF=0、首行 `ENTITY-MIB DEFINITIONS ::= BEGIN`、
+  末行 `END`）。**补它的理由**：`switches.serial_number` 的四个 OID
+  （`entPhysicalDescr` / `ContainedIn` / `Class` / `SerialNum`）要有原文可核，
+  而不是往 `KNOWN_UNDOCUMENTED` 里登记——**例外表是给 56813 那种真没有公开 MIB 的子树用的**。
 - **一律不往 MIB 文件里加头部注释**：出处记在本表，文件本身保持原样。
 
 ## 完整性核对：`MANIFEST.sha256`（离线可核，CI 也盯着）
@@ -155,11 +161,15 @@ m.resolve("ifName", defs)            # → 1.3.6.1.2.1.31.1.1.1.1
 python backend/.venv/Scripts/python.exe vendor/mibs/check_closure.py
 ```
 
-当前状态（2026-10-15 更新；目录内文件 **23** 个，2026-10-12 时是 19 个，
-新增 `LLDP-MIB` / `IF-MIB` / `IANAifType-MIB` / `IANA-ADDRESS-FAMILY-NUMBERS-MIB`）：
+当前状态（2026-10-22 更新；目录内文件 **24** 个，2026-10-12 时是 19 个，
+2026-10-15 新增 `LLDP-MIB` / `IF-MIB` / `IANAifType-MIB` / `IANA-ADDRESS-FAMILY-NUMBERS-MIB`，
+2026-10-22 再补 `ENTITY-MIB`——序列号列的四个 OID 要对着原文核）：
 
 - 闭包 **31 个模块**，其中 18 个已落盘，13 个由 PySNMP 自带
-  （`SNMPv2-SMI` / `SNMPv2-TC` / `SNMPv2-CONF` / `IF-MIB` / `ENTITY-MIB` 等）
+  （`SNMPv2-SMI` / `SNMPv2-TC` / `SNMPv2-CONF` / `SNMPv2-MIB` 等）
+- **`IF-MIB` / `ENTITY-MIB` 虽已落盘，`check_closure.py` 仍把它们标 external**
+  ——EXTERNAL 集合的语义是「PySNMP 自带、闭包不要求」，落盘不改变这个事实；
+  落盘的收益在另一处：`test_oid_sources` 的 **OID 原文闭包**从它们的正文逐字核对
 - **所有非 external 的导入符号都能在来源模块里找到定义**
 - 仍有 3 个缺失：`RFC-1212`、`RMON-MIB`、`TOKEN-RING-RMON-MIB`
   （2026-10-12 下载时 GitHub API 触发限流）。这三个是 **`RMON2-MIB` 自己的** 传递依赖，

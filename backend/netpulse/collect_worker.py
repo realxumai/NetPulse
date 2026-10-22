@@ -25,6 +25,7 @@ from netpulse.circuit import circuit_open, next_fail_count
 from netpulse.collect_columns import (
     ColumnIncomplete,
     parse_arp,
+    parse_entity_serial,
     parse_if_table,
     parse_lldp,
     port_comment,
@@ -249,10 +250,10 @@ def collect_side_blobs(switches, *, walker, credentials_for, timeout_sec: float,
 
 
 def apply_side_columns(session, switch_id: int, blob: dict | None, *, now: datetime) -> dict:
-    """接口、SVI、ARP、LLDP。某一列残了就跳过这一列，不把 MAC 轮打成失败。"""
+    """接口、SVI、ARP、LLDP、整机序列号。某一列残了就跳过这一列，不把 MAC 轮打成失败。"""
     report = {
         "if_rows": 0, "svi_rows": 0, "arp_conflicts": 0, "arp_filled": 0,
-        "lldp_rows": 0, "lldp_unrecognized": 0, "skipped": [],
+        "lldp_rows": 0, "lldp_unrecognized": 0, "skipped": [], "serial": None,
     }
     if not blob:
         return report
@@ -287,6 +288,20 @@ def apply_side_columns(session, switch_id: int, blob: dict | None, *, now: datet
     if neighbors is not None:
         report["lldp_unrecognized"] = sum(1 for item in neighbors if item.get("remote_port_unrecognized"))
         report["lldp_rows"] = _replace_lldp(session, switch_id, neighbors, now)
+    # 整机序列号：只有 chassis 行的号才写（判据见 parse_entity_serial）。
+    # 列残只记 skipped、空表与无 chassis 行返回 None——三者都**不动原值**，
+    # 与 model / firmware「不用 None 覆盖」是同一条纪律。
+    try:
+        serial = parse_entity_serial(blob)
+    except ColumnIncomplete as exc:
+        report["skipped"].append(exc.name)
+        serial = None
+    if serial is not None:
+        report["serial"] = serial
+        if session is not None:
+            switch = session.get(Switch, switch_id)
+            if switch is not None and serial != (switch.serial_number or "").strip():
+                switch.serial_number = serial
     return report
 
 
@@ -760,6 +775,7 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
                     "svi_rows": report.get("svi_rows", 0),
                     "arp_filled": report.get("arp_filled", 0),
                     "lldp_rows": report.get("lldp_rows", 0),
+                    "serial": report.get("serial"),
                     "skipped": list(report.get("skipped") or []),
                     "seconds": round(seconds, 3),
                 }

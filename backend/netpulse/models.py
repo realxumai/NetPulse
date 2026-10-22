@@ -124,6 +124,12 @@ class Switch(Base):
     # 用途二：§十八「固件升级后不会自动重探」的比对基线。
     # 认不出时保持原值不动，不用 None 覆盖——与 model 同一条纪律。
     firmware_version = Column(String(32))
+    # 整机序列号。来源 ENTITY-MIB（RFC 4133）chassis 行的 `entPhysicalSerialNum`，
+    # 判据 `entPhysicalClass == 3 且 entPhysicalContainedIn == 0 且 serial 非空`
+    # （部件行的号一律不选）。探测与旁路列采集回写；列残 / 空表 / 无 chassis 行
+    # 保持原值不动——与 model / firmware「不用 None 覆盖」同一条纪律。
+    # 真机实测与参照实现见 V7 §4.3.1、§1.6。
+    serial_number = Column(String(64))
     last_collect_time = Column(DateTime(timezone=True))
     last_backup_time = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True), server_default=_now())

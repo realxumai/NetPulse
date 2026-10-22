@@ -14,6 +14,9 @@ from netpulse.checks import (
     ARP_PHYS,
     ARP_TYPE,
     DOT1Q_PVID,
+    ENT_PHYS_CLASS,
+    ENT_PHYS_CONTAINED_IN,
+    ENT_PHYS_SERIAL,
     IF_ADMIN_STATUS,
     IF_ALIAS,
     IF_DESCR,
@@ -269,6 +272,79 @@ def svi_vlan_id(name: str) -> int | None:
     return int(hit.group(1))
 
 
+ENTITY_SERIAL_COLUMNS = ("ent_class", "ent_serial", "ent_contained_in")
+
+
+def parse_entity_serial(blob: dict) -> str | None:
+    """整机序列号（ENTITY-MIB 的 `entPhysicalSerialNum`）。
+
+    **主判据（缺一不可）**：`entPhysicalClass == chassis(3)` 且
+    `entPhysicalContainedIn == 0` 且 serial 非空：
+
+    - **只认 chassis**：部件行（module / port / fan）上的 serial 是部件自己的号。
+      407（CE，V600R023）实测光模块行有 `A4FBLBM`；111 / 2815 的 MPU module 行
+      还复制了整机号——「这行有号」不代表「这行是整机」。
+    - **再认无父**：chassis 行本该是树根。`SNMP::Info::Entity::entity_derived_serial`
+      的判据是「无父**或** chassis」的并集，这里取交集更保守；真机 111 / 2815 / 407
+      三台上两个条件完全重叠（`class == 3` ⟺ `contained_in == 0`，2026-10-21 实测）。
+    - **serial 非空**：RFC 4133 规定认不出时回零长度串，空串不是序列号。
+
+    **回退（2026-10-22 新增，仅在主判据整表不中时启用）**：chassis 行缺号时，
+    取 **`class == module(9)` 且 serial 非空的行，且恰好 1 行才选**——0 行或
+    ≥2 行都返回 `None`。
+
+    为什么可以放宽（S2700-18TP/9TP，V100R006C05，.21 / .22 / .25 三台实测，
+    `test/2026-10-22-entity-timeout/` 留档）：该固件把整机 ESN 放在**唯一 module
+    行**（主板行），chassis 行 serial 恒空；SSH `display elabel` 的
+    `[Main_Board] BarCode` 与 module 行 serial **逐字相同**
+    （`210235233210J9000367`）——设备自报的同一口径，这就是「module 行 =
+    整机号」的硬证据。而同一张表的 port 行是光模块条码
+    （`EC142100250030` / `S9185078956`，elabel `[Port_2]` 佐证是 1G SFP），
+    **port 永不进回退**——「非空不等于该选」的第二个现场反例。
+
+    保守边界三条：① **恰好 1 个非空 module 行**——框式 / 堆叠的多个 module
+    各是板卡号，≥2 行留空不猜；② port / fan / container 等其他 class 永不进
+    回退；③ **主判据优先**——chassis 有号的设备（111 / 2815 / 407 / 3172）
+    走主判据，回退不改变它们的任何行为。
+
+    参照核查（2026-10-22，AGENTS §1.6 前置步骤）：NetBox snmp-discovery 只认
+    chassis、取不到**留空**；`SNMP::Info::entity_derived_serial` 的并集在这三台
+    上也取不到（chassis 行命中但 serial 空，descrs 正则的数据源
+    `entPhysicalDescr` 在 V100R006 上 walk 三轮全超时，连源都拿不到）。
+    **两家参照都没有这个回退——本回退为自写**，理由即上面的 elabel 证据。
+
+    以下仍返回 `None`，调用方**保持库中原值不动**（与 model / firmware 同纪律）：
+
+    ① 任一列没走完——含整棵子树不响应的设备（3172 实测四列全 `timeout`；
+       **2026-10-22 已复测证明那是瞬时无响应**，次日同参数 0.06s 走完并落库）；
+    ② 走完了但 0 行——设备不实现 `entPhysicalTable`；
+    ③ chassis 缺号且**没有唯一非空 module 行**——如只有 port 行有号
+       （NetBox snmp-discovery 同款策略：不替设备猜一个它没承认的身份）。
+
+    **剩余风险（已记 V7 §4.3.1）**：「chassis 空 + 唯一非空 module 恰是子卡」
+    的组合本现场未实测——若存在会把子卡号当整机号。当前证据下
+    （老固件号在主板 module、新固件号在 chassis）该组合不成立，
+    记风险、不加猜测性过滤。
+
+    **blob 里三列全都没有时静默返回 None**：离线夹具与 `LLDP_LINK_COLUMNS`
+    子集本就不带这三列，那不是「列残了」，不该往 `skipped` 里记。
+    """
+    if not any(name in blob for name in ENTITY_SERIAL_COLUMNS):
+        return None
+    classes = {tail: _int(item) for tail, item in _indexed(_require(blob, "ent_class"))}
+    parents = {tail: _int(item) for tail, item in _indexed(_require(blob, "ent_contained_in"))}
+    rows = [(tail, _text(item).strip())
+            for tail, item in _indexed(_require(blob, "ent_serial"))]
+    for tail, serial in rows:
+        if classes.get(tail) == 3 and parents.get(tail) == 0 and serial:
+            return serial
+    # 回退：chassis 缺号时的唯一非空 module 行（V100R006 三台 + display elabel 实证）
+    fallback = [serial for tail, serial in rows if classes.get(tail) == 9 and serial]
+    if len(fallback) == 1:
+        return fallback[0]
+    return None
+
+
 def encode_varbind(value) -> dict:
     """把 walk 的原始值收成解析器要的字段。
 
@@ -365,6 +441,14 @@ SIDE_COLUMNS = (
     ("lldp_loc_3", LLDP_LOC_PORT_ID),
     ("pvid_qbridge", DOT1Q_PVID),
     ("bridge_ifindex", BRIDGE_BASE_PORT_IFINDEX),
+    # 整机序列号（ENTITY-MIB，RFC 4133）。设备级标量，不是端口表。
+    # 只有 chassis 行（entPhysicalClass=3 且无父）的 serial 才算整机 ESN，
+    # 部件行的一律不选——407（CE，V600R023）实测光模块行带自己的
+    # 部件序列号 `A4FBLBM`，误选就等于把光模块的号安到整机上。
+    # 解析见 parse_entity_serial；列残 / 空表 / 无 chassis 行一律不写。
+    ("ent_class", ENT_PHYS_CLASS),
+    ("ent_serial", ENT_PHYS_SERIAL),
+    ("ent_contained_in", ENT_PHYS_CONTAINED_IN),
 )
 
 

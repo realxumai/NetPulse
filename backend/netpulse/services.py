@@ -750,6 +750,9 @@ def create_switch(
         # 固件版本同样「认不出就留空，不用 None 覆盖」——新建的行本来就是空，
         # 这里写的是探测当场读到的值。它现在是 **shutdown 固件实测白名单**的键（checks.SHUTDOWN_TESTED_FIRMWARES）
         firmware_version=(found or {}).get("firmware"),
+        # 整机序列号同纪律：探测读到 chassis 行的号就写，读不到就是 NULL。
+        # 判据与实测见 collect_columns.parse_entity_serial 与 V7 §4.3.1。
+        serial_number=(found or {}).get("serial"),
         snmp_profile_id=profile.id,
         ssh_profile_id=ssh_profile.id if ssh_profile else None,
         is_active=True,
@@ -798,12 +801,15 @@ def create_switch(
             "name_from": name_from, "name_truncated": truncated, "mac_source": source_value,
             # 固件版本既留在审计里，也落 switches.firmware_version（§7.3）。
             # 后者是 **shutdown 固件实测白名单**的键，见 checks.SHUTDOWN_TESTED_FIRMWARES 与 006_firmware_version.sql
-            "firmware": (found or {}).get("firmware")},
+            "firmware": (found or {}).get("firmware"),
+            # 序列号同 firmware：既留审计，也落 switches.serial_number（012_switch_serial.sql）
+            "serial": (found or {}).get("serial")},
            now, ip_source)
     return {"id": int(saved.id), "name": saved.name, "name_from": name_from,
             "name_truncated": truncated, "ip_address": saved.ip_address,
             "vendor": saved.vendor, "model": saved.model,
             "firmware_version": saved.firmware_version,
+            "serial_number": saved.serial_number,
             "mac_source": source_value,
             "mac_source_checked_at": _iso(saved.mac_source_checked_at),
             "probed": found is not None, "probe_reason": probe_reason,
@@ -827,7 +833,8 @@ def _apply_identity(switch: Switch, found: dict) -> tuple[dict, bool, bool]:
     """
     summary: dict = {"name": None, "name_changed": False, "name_truncated": False,
                      "model": None, "model_changed": False,
-                     "firmware_version": None, "firmware_changed": False}
+                     "firmware_version": None, "firmware_changed": False,
+                     "serial_number": None, "serial_changed": False}
     sys_name = (found.get("sys_name") or "").strip()
     if sys_name and (switch.name or "").strip() == (switch.ip_address or "").strip():
         fitted, truncated = _fit_name(sys_name, switch.ip_address)
@@ -851,6 +858,14 @@ def _apply_identity(switch: Switch, found: dict) -> tuple[dict, bool, bool]:
         switch.firmware_version = firmware
         summary["firmware_version"] = firmware
         summary["firmware_changed"] = True
+
+    # 序列号同纪律「读不到就不动」。值的来源与选取判据（ENTITY-MIB chassis 行，
+    # 部件行的号不选）见 mac_probe._read_serial 与 collect_columns.parse_entity_serial。
+    serial = found.get("serial")
+    if serial and serial != (switch.serial_number or "").strip():
+        switch.serial_number = serial
+        summary["serial_number"] = serial
+        summary["serial_changed"] = True
     return summary, summary["name_changed"], summary["model_changed"]
 
 
@@ -1176,6 +1191,9 @@ def probe_mac_source(
             # 固件版本现在也落 switches.firmware_version（§7.3），理由见 _apply_identity。
             # 顺带补上了 §十八 那条遗留缺的「比对基线」，但「版本一变就自动重探」仍未实现。
             "firmware": found.get("firmware"),
+            # 序列号同 firmware 一条纪律：读不到不覆盖，落 switches.serial_number（§7.3）。
+            "serial": {"to": found.get("serial"),
+                       "changed": bool(identity["serial_changed"])},
         },
         now, ip_source,
     )
@@ -1193,6 +1211,9 @@ def probe_mac_source(
         "firmware": found.get("firmware"),
         "firmware_version": switch.firmware_version,
         "firmware_changed": firmware_changed,
+        "serial": found.get("serial"),
+        "serial_number": switch.serial_number,
+        "serial_changed": bool(identity["serial_changed"]),
         "probed": True,
         "changed": previous != source,
     }
@@ -1282,6 +1303,7 @@ def batch_probe_switches(
     failed = 0
     unchanged = 0
     firmware_filled = 0
+    serial_filled = 0
     for switch_id in ids:
         row = found_rows.get(switch_id)
         if switch_id in skipped:
@@ -1337,6 +1359,10 @@ def batch_probe_switches(
             # 界面上的「本次补上 N 台固件」比「探测成功 N 台」有用得多。
             if data.get("firmware_changed"):
                 firmware_filled += 1
+            # 序列号从空变成有值同样单独计数：10-22 才加的列，存量设备普遍为空，
+            # 「本次补上 N 台序列号」对资产核对比「探测成功 N 台」有用。
+            if data.get("serial_changed"):
+                serial_filled += 1
             results.append({
                 "switch_id": switch_id, "probed": True, "reason": None,
                 "name": data.get("name"),
@@ -1348,6 +1374,9 @@ def batch_probe_switches(
                 "firmware": data.get("firmware"),
                 "firmware_version": data.get("firmware_version"),
                 "firmware_changed": bool(data.get("firmware_changed")),
+                "serial": data.get("serial"),
+                "serial_number": data.get("serial_number"),
+                "serial_changed": bool(data.get("serial_changed")),
                 "name_changed": bool(data.get("name_changed")),
             })
         else:
@@ -1363,6 +1392,7 @@ def batch_probe_switches(
     _audit(session, operator, "switch.batch_probe", "switch", "-",
            {"total": len(ids), "probed": ok, "unchanged": unchanged, "failed": failed,
             "firmware_filled": firmware_filled,
+            "serial_filled": serial_filled,
             "switch_ids": ids},
            now, ip_source)
     return {
@@ -1371,6 +1401,7 @@ def batch_probe_switches(
         "unchanged": unchanged,
         "failed": failed,
         "firmware_filled": firmware_filled,
+        "serial_filled": serial_filled,
         "results": results,
     }
 
@@ -2210,6 +2241,7 @@ def switch_public(row: Switch, profiles: dict[int, CredentialProfile] | None = N
         "vendor": row.vendor,
         "model": row.model,
         "firmware_version": row.firmware_version,
+        "serial_number": row.serial_number,
         "is_active": bool(row.is_active),
         "is_top": bool(row.is_top),
         "admission_exempt": bool(row.admission_exempt),

@@ -324,6 +324,37 @@ class MacSourceRuleTests(unittest.TestCase):
         _apply_identity(switch, {"sys_name": None, "model": None, "firmware": ""})
         self.assertEqual(switch.firmware_version, "V200R022C00SPC500")
 
+    def test_probe_writes_serial_number_and_never_blanks_it(self):
+        """探测把整机序列号写进 `switches.serial_number`，读不到时保持原值不动。
+
+        纪律与 firmware / model 相同：3172 那种 ENTITY 子树不响应的设备（四列全
+        timeout）会带回 `serial=None`，拿它覆盖就分不清「这次没读到」与「设备
+        真没有序列号」，而序列号是台账按件核对的键（报修 / 资产盘点）。
+        """
+        from netpulse.models import Switch
+        from netpulse.services import _apply_identity
+
+        switch = Switch(name="10.0.0.1", ip_address="10.0.0.1")
+        identity, _, _ = _apply_identity(
+            switch, {"sys_name": None, "model": None, "firmware": None,
+                     "serial": "21980106002SJ8602179"})
+        self.assertEqual(switch.serial_number, "21980106002SJ8602179")
+        self.assertTrue(identity["serial_changed"])
+
+        # 读不到：保持原值不动，不用 None / 空串覆盖
+        _apply_identity(switch, {"sys_name": None, "model": None, "firmware": None,
+                                 "serial": None})
+        self.assertEqual(switch.serial_number, "21980106002SJ8602179")
+        _apply_identity(switch, {"sys_name": None, "model": None, "firmware": None,
+                                 "serial": ""})
+        self.assertEqual(switch.serial_number, "21980106002SJ8602179")
+
+        # 同一个值再探一次不算变化，否则每次探测都往审计里写一条假变化
+        summary, _, _ = _apply_identity(
+            switch, {"sys_name": None, "model": None, "firmware": None,
+                     "serial": "21980106002SJ8602179"})
+        self.assertFalse(summary["serial_changed"])
+
     def test_sysname_strips_control_chars_but_keeps_cjk(self):
         """sysName 是 DisplayString，能装任意字节，不像 sysDescr 被限定为可打印 ASCII。
 

@@ -13,6 +13,7 @@ from netpulse.collect_columns import (
     ColumnIncomplete,
     encode_varbind,
     parse_arp,
+    parse_entity_serial,
     parse_if_table,
     parse_lldp,
     parse_pvid,
@@ -261,6 +262,143 @@ class ColumnTests(unittest.TestCase):
         broken = {"if_name": {"completed": False, "stop_reason": "timeout", "values": []}}
         with self.assertRaises(ColumnIncomplete):
             parse_if_table(broken)
+
+
+class EntitySerialTests(unittest.TestCase):
+    """ENTITY-MIB chassis 行判据（2026-10-21 真机 111 / 2815 / 407 实测的三种形态）。
+
+    blob 的形态与 `_walk_side` / `mac_probe._read_serial` 落盘的一致：
+    `{"oid_base", "completed", "values": [{"oid", "int"} | {"hex", "text"}]}`。
+    """
+
+    CLASS = "1.3.6.1.2.1.47.1.1.1.1.5"
+    SERIAL = "1.3.6.1.2.1.47.1.1.1.1.11"
+    PARENT = "1.3.6.1.2.1.47.1.1.1.1.4"
+
+    @classmethod
+    def _column(cls, base, rows, completed=True):
+        return {
+            "oid_base": base, "completed": completed,
+            "stop_reason": "end_of_column" if completed else "timeout",
+            "values": [{"oid": f"{base}.{idx}", **payload} for idx, payload in rows],
+        }
+
+    @classmethod
+    def _blob(cls, classes, serials, parents, *, completed=True):
+        return {
+            "ent_class": cls._column(cls.CLASS, classes, completed),
+            "ent_serial": cls._column(cls.SERIAL, serials, completed),
+            "ent_contained_in": cls._column(cls.PARENT, parents, completed),
+        }
+
+    def test_chassis_row_is_selected_over_parts(self):
+        """407 实测形态：chassis 有整机号、MPU module 复制了同一个号、
+        光模块 port 行有自己的部件号 `A4FBLBM`——只认 chassis 行。"""
+        blob = self._blob(
+            classes=[(16777216, {"int": 3}), (16842753, {"int": 9}),
+                     (16850178, {"int": 10})],
+            serials=[(16777216, {"hex": "344532334230313432373935", "text": "4E23B0142795"}),
+                     (16842753, {"hex": "344532334230313432373935", "text": "4E23B0142795"}),
+                     (16850178, {"hex": "413446424c424d", "text": "A4FBLBM"})],
+            parents=[(16777216, {"int": 0}), (16842753, {"int": 16777216}),
+                     (16850178, {"int": 16842753})],
+        )
+        self.assertEqual(parse_entity_serial(blob), "4E23B0142795")
+
+    def test_port_serials_are_never_selected_without_a_chassis(self):
+        """chassis 缺号、唯一非空行是 port（光模块条码）→ None：port 永不进回退。"""
+        blob = self._blob(
+            classes=[(1, {"int": 10})],
+            serials=[(1, {"hex": "413446424c424d", "text": "A4FBLBM"})],
+            parents=[(1, {"int": 1})],
+        )
+        self.assertIsNone(parse_entity_serial(blob))
+
+    def test_s2700_empty_chassis_falls_back_to_the_sole_module(self):
+        """V100R006 三台真机形态（.21/.22/.25，dump_s2700_rows.txt）：chassis 行
+        serial 恒空、19 位 ESN 在唯一 module 行、port 行带光模块条码
+        `EC142100250030`——回退选 module，port 的号被 class 挡住。
+        `display elabel` 的 [Main_Board] BarCode 与该 module serial 逐字相同。"""
+        blob = self._blob(
+            classes=[(67108867, {"int": 3}), (67108869, {"int": 5}),
+                     (67108873, {"int": 9}), (67240014, {"int": 10}),
+                     (67240078, {"int": 10})],
+            serials=[(67108867, {"hex": "", "text": ""}),
+                     (67108869, {"hex": "", "text": ""}),
+                     (67108873, {"hex": "3231303233353233333231304a39303030333637",
+                                 "text": "210235233210J9000367"}),
+                     (67240014, {"hex": "", "text": ""}),
+                     (67240078, {"hex": "4543313432313030323530303330202020",
+                                 "text": "EC142100250030  "})],
+            parents=[(67108867, {"int": 0}), (67108869, {"int": 67108867}),
+                     (67108873, {"int": 67108869}),
+                     (67240014, {"int": 67108873}), (67240078, {"int": 67108873})],
+        )
+        self.assertEqual(parse_entity_serial(blob), "210235233210J9000367")
+
+    def test_two_nonempty_modules_stay_none(self):
+        """chassis 缺号 + **两个**非空 module（框式/堆叠的板卡号）→ None：
+        哪个 module 都不等于整机，≥2 行留空不猜。"""
+        blob = self._blob(
+            classes=[(1, {"int": 3}), (2, {"int": 9}), (3, {"int": 9})],
+            serials=[(1, {"hex": "", "text": ""}),
+                     (2, {"hex": "41", "text": "MOD-A"}),
+                     (3, {"hex": "42", "text": "MOD-B"})],
+            parents=[(1, {"int": 0}), (2, {"int": 1}), (3, {"int": 1})],
+        )
+        self.assertIsNone(parse_entity_serial(blob))
+
+    def test_empty_chassis_serial_stays_none_even_with_part_serials(self):
+        """chassis 行 serial 为空串（RFC 4133 的「认不出」形态）、部件行有号 → None。"""
+        blob = self._blob(
+            classes=[(1, {"int": 3}), (2, {"int": 10})],
+            serials=[(1, {"hex": "", "text": ""}),
+                     (2, {"hex": "413446424c424d", "text": "A4FBLBM"})],
+            parents=[(1, {"int": 0}), (2, {"int": 1})],
+        )
+        self.assertIsNone(parse_entity_serial(blob))
+
+    def test_chassis_with_a_parent_is_not_the_root(self):
+        """class=3 但 contained_in ≠ 0 → 不当树根。交集判据比 SNMP::Info 的并集保守。"""
+        blob = self._blob(
+            classes=[(1, {"int": 3})],
+            serials=[(1, {"hex": "344532", "text": "4E"})],
+            parents=[(1, {"int": 9})],
+        )
+        self.assertIsNone(parse_entity_serial(blob))
+
+    def test_incomplete_column_is_not_serial(self):
+        """3172 实测形态：ENTITY 子树不响应，列全 timeout → 抛 ColumnIncomplete。"""
+        blob = self._blob(
+            classes=[(1, {"int": 3})], serials=[], parents=[(1, {"int": 0})],
+            completed=False,
+        )
+        with self.assertRaises(ColumnIncomplete) as ctx:
+            parse_entity_serial(blob)
+        self.assertEqual(ctx.exception.name, "ent_class")
+
+    def test_completed_empty_tables_stay_none(self):
+        """走完了但 0 行（设备不实现 entPhysicalTable）→ None，不是空串。"""
+        blob = self._blob(classes=[], serials=[], parents=[])
+        self.assertIsNone(parse_entity_serial(blob))
+
+    def test_blob_without_entity_columns_is_silent(self):
+        """离线夹具与 LLDP_LINK_COLUMNS 子集没有这三列：静默 None，不抛、不记 skipped。"""
+        self.assertIsNone(parse_entity_serial({"if_name": {"completed": True, "values": []}}))
+
+    def test_apply_side_columns_reports_serial_and_skips_the_write_without_session(self):
+        """夹具轮（session=None）也能读出序列号进报告：报值、不写库、不进 skipped。"""
+        blob = EntitySerialTests._blob(
+            classes=[(1, {"int": 3})],
+            serials=[(1, {"hex": "344532334230313432373935", "text": "4E23B0142795"})],
+            parents=[(1, {"int": 0})],
+        )
+        report = apply_side_columns(None, 7, blob, now=NOW)
+        self.assertEqual(report["serial"], "4E23B0142795")
+        # 端口 / ARP / LLDP 列这次没带，它们进 skipped；实体三列**不进**——
+        # 「夹具不带这几列」与「这几列残了」在报告里要能区分开。
+        self.assertEqual(
+            [name for name in report["skipped"] if name.startswith("ent_")], [])
 
     def test_arp_conflict_has_no_vlan(self):
         def cell(oid, **payload):

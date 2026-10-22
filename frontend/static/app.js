@@ -141,7 +141,7 @@ createApp({
     const selectedSwitches = ref([])
     const switchTableRef = ref(null)
     const probeBatchRunning = ref(false)
-    const probeBatchResult = ref({ total: 0, probed: 0, unchanged: 0, failed: 0, firmware_filled: 0, results: [] })
+    const probeBatchResult = ref({ total: 0, probed: 0, unchanged: 0, failed: 0, firmware_filled: 0, serial_filled: 0, results: [] })
     // 中途失败时说的话。**不要塞进 error** —— 「跑完了 18 批、最后 1 批失败」
     // 不是操作错误，渲染成红色报错会让人以为整批白跑了。
     const probeBatchNotice = ref("")
@@ -318,7 +318,7 @@ createApp({
     function clearBatchSummaries() {
       batchResult.value = { total: 0, registered: 0, skipped: 0, failed: 0, results: [] }
       batchNotice.value = ""
-      probeBatchResult.value = { total: 0, probed: 0, unchanged: 0, failed: 0, firmware_filled: 0, results: [] }
+      probeBatchResult.value = { total: 0, probed: 0, unchanged: 0, failed: 0, firmware_filled: 0, serial_filled: 0, results: [] }
       probeBatchNotice.value = ""
       detailOpen.value = false
     }
@@ -1042,6 +1042,15 @@ createApp({
           } else {
             parts.push("这台设备没报出型号，保持原值")
           }
+          // 序列号与固件同纪律：读不到不覆盖。三种结果分开报，
+          // 否则「没读到」和「没变」在界面上长得一模一样。
+          if (d.serial_changed) {
+            parts.push("序列号已记为「" + d.serial_number + "」")
+          } else if (d.serial_number) {
+            parts.push("序列号未变，仍是「" + d.serial_number + "」")
+          } else {
+            parts.push("这台没读出序列号（不提供 ENTITY-MIB 或子树不响应），保持留空")
+          }
           // 名称只在还是 IP 兜底值时才会被接管，人工填的不会被设备名顶掉。
           // 不报这一条，看的人会以为「探测不会动名称」。
           if (d.name_changed) {
@@ -1125,7 +1134,7 @@ createApp({
       probeBatchRunning.value = true;
       // 跨批次累计，**不要**每批都清空——清掉的话界面上只剩最后一批的样子，
       // 会让人以为前面的批次根本没跑过。
-      const merged = { total: 0, probed: 0, unchanged: 0, failed: 0, firmware_filled: 0, results: [] };
+      const merged = { total: 0, probed: 0, unchanged: 0, failed: 0, firmware_filled: 0, serial_filled: 0, results: [] };
       const batches = [];
       for (let i = 0; i < ids.length; i += PROBE_BATCH_CHUNK) {
         batches.push(ids.slice(i, i + PROBE_BATCH_CHUNK));
@@ -1156,6 +1165,9 @@ createApp({
           merged.unchanged += d.unchanged;
           merged.failed += d.failed;
           merged.firmware_filled += d.firmware_filled;
+          // serial_filled 是 2026-10-22 后端才加的字段。后端还没重启时它是 undefined，
+          // 直接累加会变成 NaN——那会把整条摘要行打掉。
+          merged.serial_filled += d.serial_filled || 0;
           merged.results = merged.results.concat(d.results || []);
           probeBatchResult.value = { ...merged };
         }
@@ -1164,7 +1176,8 @@ createApp({
           + "，其中 " + merged.unchanged + " 台各项都没变；"
           + "未探测 " + (merged.total - merged.probed - merged.failed)
           + "，失败 " + merged.failed
-          + "。本次补上固件版本 " + merged.firmware_filled + " 台。";
+          + "。本次补上固件版本 " + merged.firmware_filled + " 台，"
+          + "补上序列号 " + merged.serial_filled + " 台。";
         await refresh();
         clearSwitchSelection();
       } catch (exc) {
@@ -1175,6 +1188,7 @@ createApp({
           probeBatchNotice.value = "已完成 " + probeBatchBatchCount + " 批里的前几批：探测成功 "
             + merged.probed + "，失败 " + merged.failed
             + "，补上固件 " + merged.firmware_filled
+            + "，补上序列号 " + merged.serial_filled
             + "。剩下的批次没跑，再点一次只会重探还没跑过的那几台。";
         }
       } finally {

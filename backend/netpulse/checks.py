@@ -217,6 +217,17 @@ LLDP_REM_SYS_NAME = "1.0.8802.1.1.2.1.4.1.1.9"
 LLDP_LOC_PORT_ID = "1.0.8802.1.1.2.1.3.7.1.3"
 # Q-BRIDGE 的 PVID。索引是桥端口号，要配 dot1dBasePortIfIndex 才能写成 ifIndex。
 DOT1Q_PVID = "1.3.6.1.2.1.17.7.1.4.5.1.1"
+# ENTITY-MIB（RFC 4133）的整机序列号三列。**`vendor/mibs` 里没有这份 MIB**，
+# OID 逐级对着 RFC 4133 原文核过：entityMIB ::= { mib-2 47 }，
+# entityMIBObjects {1} → entityPhysical {1} → entPhysicalTable {1} → entPhysicalEntry {1}，
+# 列号：entPhysicalDescr {2} / entPhysicalContainedIn {4} / entPhysicalClass {5} /
+# entPhysicalSerialNum {11}（physicalIndex 是单段索引）。
+# 选取判据与真机实测（111 / 2815 / 407，2026-10-21）见
+# `collect_columns.parse_entity_serial` 与 V7 §4.3.1，参照实现见 V7 §1.6。
+ENT_PHYS_DESCR = "1.3.6.1.2.1.47.1.1.1.1.2"
+ENT_PHYS_CONTAINED_IN = "1.3.6.1.2.1.47.1.1.1.1.4"
+ENT_PHYS_CLASS = "1.3.6.1.2.1.47.1.1.1.1.5"
+ENT_PHYS_SERIAL = "1.3.6.1.2.1.47.1.1.1.1.11"
 
 
 def derive_security_level(auth_protocol: str | None, priv_protocol: str | None) -> str:

@@ -103,6 +103,32 @@ class OidSourceTests(unittest.TestCase):
                 self.assertEqual(hit[0][1], "LLDP-MIB",
                                  "依据必须是 LLDP-MIB 原文，不能是 ROOTS 常量")
 
+    def test_the_entity_serial_columns_are_traceable_to_the_bundled_rfc4133(self):
+        """整机序列号的四个 OID 必须能从落盘的 `ENTITY-MIB`（RFC 4133）原文里逐字解出。
+
+        这是 2026-10-22 `switches.serial_number` 的取值骨架：chassis 行判据
+        （`entPhysicalClass=3` 且无父）加 serial 列，四个 OID 一个都不许反推。
+        **它们没有走过例外表**—— ENTITY-MIB 是有原文的标准 MIB，直接照 IF-MIB
+        先例把 RFC 4133 抽了进来。对标准 MIB 登记例外等于把「可核」降级成
+        「大概可核」，例外表是给 56813 那种真没有公开 MIB 的子树用的。
+        反过来也守着：原文被删或移位时这条会红，而不是让代码继续拿反推的列号。
+        """
+        expected = {
+            "1.3.6.1.2.1.47.1.1.1.1.2": "entPhysicalDescr",
+            "1.3.6.1.2.1.47.1.1.1.1.4": "entPhysicalContainedIn",
+            "1.3.6.1.2.1.47.1.1.1.1.5": "entPhysicalClass",
+            "1.3.6.1.2.1.47.1.1.1.1.11": "entPhysicalSerialNum",
+        }
+        for oid, name in expected.items():
+            with self.subTest(oid=oid):
+                self.assertNotIn(oid, self.checker.KNOWN_UNDOCUMENTED,
+                                 "有原文的标准 MIB 不要登记成例外")
+                hit = self.index.get(oid)
+                self.assertIsNotNone(hit, f"{oid} 在原文里找不到")
+                self.assertEqual(hit[0][0], name)
+                self.assertEqual(hit[0][1], "ENTITY-MIB",
+                                 "依据必须是 ENTITY-MIB 原文（RFC 4133）")
+
     def test_every_exception_carries_a_reason_not_just_a_name(self):
         """例外表登记的是**为什么没有原文**，不是「暂时没查」。
 

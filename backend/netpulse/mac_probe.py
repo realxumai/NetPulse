@@ -27,6 +27,9 @@ import re
 
 from netpulse.checks import (
     BRIDGE_FDB_PORT,
+    ENT_PHYS_CLASS,
+    ENT_PHYS_CONTAINED_IN,
+    ENT_PHYS_SERIAL,
     FUTUREMATRIX_ENTERPRISE,
     HUAWEI_L2MAM_ENTERPRISE,
     L2MAM_DYN_FDB_PORT,
@@ -65,6 +68,15 @@ SYSOBJECTID = "1.3.6.1.2.1.1.2.0"
 SYSNAME = "1.3.6.1.2.1.1.5.0"
 # 一次读这三个。顺序与 _read_identity 的返回值下标无关——那边按下标取。
 SYSTEM_GROUP = (SYSDESCR, SYSOBJECTID, SYSNAME)
+
+# ENTITY-MIB（RFC 4133）的整机序列号三列。OID 的唯一真源在 checks.py；
+# 列名与 collect_columns.SIDE_COLUMNS 的 ent_* 一致，parse_entity_serial
+# 按这套键名解析——探测与旁路列两条路径共用同一份判据。
+ENTITY_COLUMNS = (
+    ("ent_class", ENT_PHYS_CLASS),
+    ("ent_serial", ENT_PHYS_SERIAL),
+    ("ent_contained_in", ENT_PHYS_CONTAINED_IN),
+)
 
 # 探测每张表的行数上限。超过这个数只说明「有数据」，不必走完。
 ROW_BUDGET = 8
@@ -244,24 +256,84 @@ async def _get_scalars(credentials: dict, oids, timeout: float = 4, retries: int
         engine.close_dispatcher()
 
 
+async def _read_serial(credentials: dict, timeout: float, retries: int) -> str | None:
+    """walk ENTITY-MIB 三列读整机序列号（chassis 行判据，见 collect_columns.parse_entity_serial）。
+
+    预算按传入的 `timeout` 切给三列：每列 `snmp_timeout = max(1.0, timeout / 3)`，
+    正常设备每列一两个包（几十毫秒级，2026-10-21 真机实测），只有不响应 ENTITY
+    子树的设备才会把这份预算耗完。
+
+    **外层 `walk_column` 的 `timeout` 必须严格大于传输层最坏预算**
+    （`snmp_timeout × (1+retries)`，这里取 `per_col×(retries+1) + 1.0`）——
+    同值时外层 `wait_for` 会先掐断，**`retries=1` 的重试一次都发不出去**：
+    2026-10-22 实测两处同款（S2700 .21 的 `ent_contained_in` 首包一丢就记
+    `单包超过 1.34s 未返回`、`requests` 的重试没发生；诊断探针 4.0==4.0 时
+    `requests=0`）。掐掉的另一个代价是 `stop_reason` 语义：外层掐记 `timeout`、
+    传输层无响应记 `error`（V7「两个超时层级」一节），同值会让本该是 `error`
+    的瞬时丢包错报成 `timeout`。放大外层不改传输层单包时长，`retries=0` 的
+    批量路径单包等待不变（传输层自己超时返回 `errorIndication`，不会等外层）。
+
+    **单轮 timeout 是瞬时态，不是该台的能力结论**：3172（V200R022）2026-10-21
+    四列全 `timeout`，2026-10-22 复测同一台、同参数（GETBULK rep=64）0.06s 返回
+    64 行并当场落库 `3G2490033536`。所以这里对超时不做任何「这台不支持」的
+    记忆化，下一轮照常重试——判据见 V7 §4.3.1「四种取不到」第 ① 条。
+
+    **尽力而为**：列残、空表、无 chassis 行、任何异常都返回 `None`——
+    调用方保持库中原值不动，不拿 `None` 覆盖。序列号读不到**不改变探测结论**。
+    """
+    from netpulse.collect_columns import encode_varbind, parse_entity_serial
+    from netpulse.snmp_walk import walk_column
+
+    per_col = max(1.0, timeout / 3)
+    try:
+        userdata = _userdata(credentials)
+        blob: dict = {}
+        for name, base in ENTITY_COLUMNS:
+            sink: list[tuple[str, object]] = []
+
+            def capture(oid, value, sink=sink):
+                sink.append((str(oid), value))
+
+            _rows, report = await walk_column(
+                credentials, userdata, base, method="bulk",
+                # 外层 > 传输最坏预算，让 snmp_retries 真正发得出去（见 docstring）
+                timeout=per_col * (retries + 1) + 1.0,
+                snmp_timeout=per_col, snmp_retries=retries,
+                row_sink=capture,
+            )
+            blob[name] = {
+                "oid_base": base,
+                "completed": bool(report.get("completed")),
+                "stop_reason": report.get("stop_reason"),
+                "values": [{"oid": oid, **encode_varbind(value)} for oid, value in sink],
+            }
+        return parse_entity_serial(blob)
+    except Exception:  # noqa: BLE001 —— 序列号不挡探测主链路
+        return None
+
+
 async def _read_identity(credentials: dict, timeout: float = 4,
                          retries: int = SINGLE_PROBE_RETRIES) -> dict:
-    """一次 GET 读回系统组三个标量。返回 {sys_name, model, firmware, vendor_oid}。
+    """一次 GET 读回系统组三个标量，外加 walk ENTITY-MIB 三列读整机序列号。
+    返回 {sys_name, model, firmware, vendor_oid, serial}。
 
     型号与名称是**两件独立的事**：有的设备报得出型号但不配 sysName
     （sysName 是可写项，默认可以为空），也有反来的。所以清洗分开做，
     不用对方的空值去连带对方。
 
     `timeout` 是给批量快路径用的，批量那边传进来的往往是**剩余预算**而不是 4 秒。
-    `retries` 同 `_has_rows`：批量 0、单台 1。
+    `retries` 同 `_has_rows`：批量 0、单台 1。序列号的三列 walk 共用这份预算，
+    读不到返回 None（`_read_serial`），不影响其余四件的结论。
     """
     raw = await _get_scalars(credentials, SYSTEM_GROUP, timeout=timeout, retries=retries)
     model, firmware = parse_sysdescr(raw.get(SYSDESCR, ""))
+    serial = await _read_serial(credentials, timeout=timeout, retries=retries)
     return {
         "sys_name": parse_sysname(raw.get(SYSNAME, "")),
         "model": model,
         "firmware": firmware,
         "vendor_oid": (raw.get(SYSOBJECTID) or None),
+        "serial": serial,
     }
 
 
@@ -599,8 +671,9 @@ async def _probe_async_fast(credentials: dict, deadline: float,
 def probe(switch_id: int, credentials: dict) -> dict:
     """同步入口。调用方在 Celery worker 里用它（Netmiko 是阻塞库）。
 
-    返回 {"mac_source", "sys_name", "model", "firmware", "vendor_oid"}。
-    sys_name / model / firmware 认不出时是 None，**调用方要保持原值不动，不要拿 None 覆盖**。
+    返回 {"mac_source", "sys_name", "model", "firmware", "vendor_oid", "serial"}。
+    sys_name / model / firmware / serial 认不出时是 None，**调用方要保持原值不动，
+    不要拿 None 覆盖**。
     """
     if not credentials or not credentials.get("ip_address"):
         raise CollectionNotReady("没有可用凭证")

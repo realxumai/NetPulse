@@ -393,6 +393,17 @@
                     </el-tooltip>
                   </template>
                 </el-table-column>
+                <el-table-column label="序列号" min-width="150">
+                  <template #default="scope">
+                    <span v-if="scope.row.serial_number">{{ scope.row.serial_number }}</span>
+                    <!-- 空值多半是还没重探过（这一列 2026-10-22 才加）。取值是 ENTITY-MIB 的
+                         chassis 行，设备不提供或子树不响应时留空，不会拿部件的号来填。 -->
+                    <el-tooltip v-else content="这一列 2026-10-22 才加，存量设备还没有值。选上这几台点「批量探测」即可回填；设备不提供 ENTITY-MIB 时会一直留空。"
+                                placement="top">
+                      <el-tag size="small" type="info" effect="plain">未回填</el-tag>
+                    </el-tooltip>
+                  </template>
+                </el-table-column>
                 <el-table-column label="SNMP 档案" min-width="130">
                   <template #default="scope">
                     <span>{{ scope.row.snmp_profile_name || '—' }}</span>
@@ -459,7 +470,8 @@
                 <span v-if="probeBatchResult.total">
                   批量探测 · 探测 {{ probeBatchResult.probed }} / {{ probeBatchResult.total }}，
                   未探测 {{ probeBatchResult.total - probeBatchResult.probed - probeBatchResult.failed }}，
-                  失败 {{ probeBatchResult.failed }}，补上固件 {{ probeBatchResult.firmware_filled }}
+                  失败 {{ probeBatchResult.failed }}，补上固件 {{ probeBatchResult.firmware_filled }}，
+                  补上序列号 {{ probeBatchResult.serial_filled || 0 }}
                 </span>
                 <div class="sw-summary-ops">
                   <el-button link type="primary" @click="detailOpen = !detailOpen">
