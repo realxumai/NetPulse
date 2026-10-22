@@ -28,6 +28,7 @@ from netpulse.release_service import run_release
 from netpulse.task_runs import recent_runs
 from netpulse.services import (
     confirm_replicas,
+    confirm_period,
     change_own_password,
     batch_register_switches,
     batch_probe_switches,
@@ -52,6 +53,7 @@ from netpulse.services import (
     list_switches,
     list_whitelists,
     preview_replicas,
+    period_state,
     probe_mac_source,
     rebind_switch_credentials,
     replica_state,
@@ -76,8 +78,18 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     app.state.keys = master_keys
     app.state.master_raw = master_raw
     app.state.clock = clock
-    # 手工触发的一轮采集。**只在本进程内互斥**（见 manual_collect 模块头）。
-    manual = ManualCollector(engine, master_keys)
+    # 手工触发的一轮采集。**不注册 beat、不写 `COLLECT_REPLICAS`**，只跑一次。
+    #
+    # **跨进程的一轮互斥（W2-4）**：beat 轮跑在 Celery worker 进程，与本进程
+    # **不共享任何状态**（`runtime.gate` 每次都是新建的）。两轮同时跑的后果
+    # 不是「多采一遍」——**同一轮数据被算两次**，`miss_rounds` 推进两次 →
+    # **在线终端被误判离线**（§4.5）。所以手工轮与 beat 轮共用一把
+    # **跨进程**的全局轮次锁（Redis）；Redis 不可用时回落进程内锁
+    # （**只在单副本部署下安全**）。
+    from netpulse.host_lock import RoundLock, redis_client
+
+    _redis = redis_client()
+    manual = ManualCollector(engine, master_keys, round_lock=RoundLock(_redis))
 
     @app.exception_handler(ApiError)
     async def on_api_error(_request, exc: ApiError):
@@ -555,6 +567,35 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                     confirm=body.get("confirm") is True,
                     n=int(body.get("n") or 0),
                     period_sec=int(body.get("period_sec") or 0),
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/wizard/period")
+    async def wizard_period(request: Request):
+        """当前采集周期 `P`。**只读**。"""
+        with Session(engine) as session:
+            _session_user(session, request)
+        return {"code": 0, "message": "ok", "data": period_state(replicas)}
+
+    @app.post("/api/v1/wizard/period")
+    async def wizard_confirm_period(request: Request):
+        """写采集周期 `P`。**`confirm=true` 才写**（与副本数同一条纪律）。"""
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = confirm_period(
+                    session,
+                    replicas,
+                    operator=user.username,
+                    period_sec=int(body.get("period_sec") or 0),
+                    confirm=body.get("confirm") is True,
                     now=clock(),
                     ip_source=request.client.host if request.client else None,
                 )

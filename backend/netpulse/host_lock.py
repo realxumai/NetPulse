@@ -318,3 +318,78 @@ def next_round_seq(client) -> int | None:
         return int(client.incr(ROUND_SEQ_KEY))
     except Exception:  # noqa: BLE001
         return None
+
+
+# 一轮采集的全局互斥。**与 per-host 锁不同**：它挡的是「两轮采集同时跑」。
+ROUND_LOCK_KEY = "netpulse:collect:round"
+
+
+class RoundLock:
+    """一轮采集的全局互斥（跨进程）。手工轮与 beat 轮**共用**它。
+
+    **为什么必须有**：手工轮跑在 Web 进程、beat 轮跑在 Celery worker 进程，
+    **两者之间没有共享的进程内状态**——`runtime.gate` 每次 `run_collect_round`
+    都是新建的，**手工轮的 barrier 挡不住 beat 轮**。
+    而两轮同时跑的后果不是「多采一遍」：**同一轮的 MAC 数据会被算两次**，
+    `miss_rounds` 推进两次 → **在线终端被误判离线**（§4.5）。
+
+    **降级**：Redis 不可用时回落进程内锁——**只在单副本部署下安全**，
+    这与 per-host 锁的降级是同一条纪律。
+    """
+
+    def __init__(self, client=None):
+        self.client = client
+        self._owner = ""
+        self._held = False
+        self._guard = threading.Lock()
+
+    def try_acquire(self, ttl_sec: int = 180) -> bool:
+        """拿这一轮的全局锁。拿不到就是「上一轮还在跑」。"""
+        if self.client is None:
+            with self._guard:
+                if self._held:
+                    return False
+                self._held = True
+                self._owner = _new_owner()
+            return True
+        owner = _new_owner()
+        try:
+            ok = bool(self.client.set(ROUND_LOCK_KEY, owner, nx=True, ex=int(ttl_sec)))
+        except Exception:  # noqa: BLE001 —— Redis 不可用：回落进程内锁
+            return self._fallback_acquire()
+        if ok:
+            with self._guard:
+                self._owner = owner
+                self._held = True
+            return True
+        return False
+
+    def _fallback_acquire(self) -> bool:
+        with self._guard:
+            if self._held:
+                return False
+            self._held = True
+            self._owner = _new_owner()
+        return True
+
+    def release(self) -> None:
+        with self._guard:
+            owner = self._owner
+            self._owner = ""
+            self._held = False
+        if self.client is None or not owner:
+            return
+        try:
+            self.client.eval(_RELEASE_LUA, 1, ROUND_LOCK_KEY, owner)
+        except Exception:  # noqa: BLE001
+            # 释放失败（Redis 断了）不影响本进程：锁会自己过期。
+            pass
+
+
+# 进程内的一轮互斥单例。**手工轮与 beat 轮共用它**（同一个进程内）。
+_PROCESS_ROUND_LOCK = RoundLock()
+
+
+def process_round_lock() -> RoundLock:
+    """进程内的一轮互斥。**Redis 不可用时的兜底**。"""
+    return _PROCESS_ROUND_LOCK

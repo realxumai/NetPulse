@@ -2215,6 +2215,48 @@ def replica_state(store) -> dict:
     return {"value": store.get()}
 
 
+def period_state(store) -> dict:
+    """当前的采集周期 `P`。**只读**，不写。"""
+    from netpulse.stores import configured_period
+
+    try:
+        stored = store.get_period()
+    except Exception:  # noqa: BLE001 —— 读不到就是没配
+        stored = None
+    return {"period_sec": configured_period(store), "stored": stored}
+
+
+def confirm_period(session: Session, store, *, operator: str, period_sec: int,
+                   confirm: bool, now: datetime, ip_source: str | None = None) -> dict:
+    """写采集周期 `P`。**必须人工确认**（与副本数同一条纪律）。
+
+    范围 `[30, 3600]` 秒：低于 30 秒连一轮都跑不完（现架构的墙钟下限约 65~67 秒），
+    高于 3600 秒（��小时）会让「终端离线」的判定慢到没有意义。
+    """
+    from netpulse.stores import MAX_COLLECT_PERIOD_SEC, MIN_COLLECT_PERIOD_SEC
+
+    if confirm is not True:
+        raise ApiError(400, "confirm")
+    if not isinstance(period_sec, int) or isinstance(period_sec, bool):
+        raise ApiError(400, "period_sec")
+    if period_sec < MIN_COLLECT_PERIOD_SEC or period_sec > MAX_COLLECT_PERIOD_SEC:
+        raise ApiError(400, "period_sec")
+    old = store.get_period()
+    _audit(
+        session,
+        operator,
+        "collect_period.confirm",
+        "collect_period",
+        "netpulse:COLLECT_PERIOD_SEC",
+        {"old": old, "new": period_sec, "source": "wizard"},
+        now,
+        ip_source,
+    )
+    session.flush()
+    store.set_period(period_sec)
+    return {"period_sec": period_sec, "old": old}
+
+
 def _iso(value) -> str | None:
     if value is None:
         return None

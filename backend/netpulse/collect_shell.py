@@ -5,9 +5,11 @@ import os
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from netpulse.host_lock import process_round_lock
 from netpulse.models import Switch
 from netpulse.settlement import touch_last_collect
 from netpulse.snmp_source import MacSource
+from netpulse.stores import configured_period
 
 
 def snmp_enabled() -> bool:
@@ -46,6 +48,7 @@ def tick(
     keys=None,
     on_progress=None,
     workers=None,
+    round_lock=None,
 ) -> dict:
     """一轮采集的入口。开关关着、或开着但没有会话时，都不取数。
 
@@ -53,9 +56,16 @@ def tick(
     |---|---|
     | `snmp_collect_disabled` | `SNMP_COLLECT_ENABLED` 关着（默认）。不是失败。 |
     | `needs_session` | 开关开了，但这次调用没有数据库会话。不 walk。 |
-    | `round_busy` | 上一轮 barrier 还没收齐。不投下一轮。 |
+    | `round_busy` | **上一轮还在跑**（手工轮或 beat 轮）。不投下一轮。 |
     | `no_switches` | 没有华为在册设备。不是采集失败。 |
     | `dispatched` | 这一轮已经在同一次调用里收齐并结算。判定停在告警。 |
+
+    **全局互斥（W2-2 / W2-4）**：beat 轮跑在 Celery worker 进程、手工轮跑在 Web
+    进程，**两者之间没有共享的进程内状态**（`runtime.gate` 每次都是新建的）。
+    而两轮同时跑的后果不是「多采一遍」——**同一轮数据被算两次**，
+    `miss_rounds` 推进两次 → **在线终端被误判离线**（§4.5）。
+    所以这里拿**跨进程的全局轮次锁**（`host_lock.RoundLock`）；拿不到就是
+    `round_busy`。
 
     barrier 留在同一次调用里。当前 Celery 没有 result backend，按交换机拆任务
     会在半轮上结算。`walk_fn` 只在测试里注入；不传就用锁定版 PySNMP。
@@ -68,18 +78,26 @@ def tick(
         return {"dispatched": False, "reason": "needs_session"}
     from netpulse.collect_worker import run_collect_round
 
-    return run_collect_round(
-        session,
-        now=now,
-        keys=keys,
-        walk_fn=walk_fn,
-        column_fn=column_fn,
-        cli_text_fn=cli_text_fn,
-        runtime=runtime,
-        source=source,
-        on_progress=on_progress,
-        workers=workers,
-    )
+    lock = round_lock if round_lock is not None else process_round_lock()
+    ttl = max(180, 2 * configured_period())
+    if not lock.try_acquire(ttl):
+        # **上一轮还在跑**：不排队、不叠加，也不写轮次记录（那不是一轮）。
+        return {"dispatched": False, "reason": "round_busy"}
+    try:
+        return run_collect_round(
+            session,
+            now=now,
+            keys=keys,
+            walk_fn=walk_fn,
+            column_fn=column_fn,
+            cli_text_fn=cli_text_fn,
+            runtime=runtime,
+            source=source,
+            on_progress=on_progress,
+            workers=workers,
+        )
+    finally:
+        lock.release()
 
 
 def apply_collect_clock(session: Session, outcomes: dict[int, str], now) -> set[int]:

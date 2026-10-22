@@ -17,7 +17,13 @@ app.conf.beat_schedule = {}
 
 
 def beat_schedule() -> dict:
-    """默认空。只有 `SNMP_COLLECT_ENABLED=1` 才登记 60 秒一次的任务。
+    """默认空。只有 `SNMP_COLLECT_ENABLED=1` 才登记周期采集任务。
+
+    **周期用配置里的 `P`**（`COLLECT_PERIOD_SEC`，默认 90 秒），**不写死 60**：
+    2026-10-22 的 W5-2 实测（20 轮真机、77/77 零失败）给出整轮墙钟中位 **62.4 秒**，
+    而每轮有 **14.6~18.8 秒的固定开销**（结算 + 落库 + 事务 + barrier，不随副本数变），
+    所以 `P=60` 在现架构下达不到（墙钟下限约 65~67 秒）。`P=90` 有 21~28 秒余量。
+    见 V7 §2.5.2「降频后的重算结果」。
 
     导入本模块不连库。任务真正执行时才在开关打开的情况下建会话。
     """
@@ -25,13 +31,26 @@ def beat_schedule() -> dict:
 
     if not snmp_enabled():
         return {}
+    from netpulse.stores import configured_period
+
+    period = configured_period()
     return {
         "collect-huawei": {
             "task": "netpulse.collect_tick",
-            "schedule": 60.0,
+            # **beat 的间隔就是 `P`**。上一轮还没跑完时，下一次任务会拿到
+            # 全局轮次锁失败 → 记 `round_busy` 并跳过（**不排队、不叠加**）。
+            "schedule": float(period),
             "options": {"queue": "collect"},
         }
     }
+
+
+# **★ 修掉一个既有缺陷（2026-10-22，W2-4）**：原来这里写的是
+# `app.conf.beat_schedule = {}`，而 `beat_schedule()` 函数**从来没有被调用过**——
+# 所以即使 `SNMP_COLLECT_ENABLED=1`，**beat 也从不注册任何任务**，
+# 周期采集根本不会自动跑。「函数存在」不等于「函数被用上」，
+# 这类缺陷只有在真开 beat 时才暴露。
+app.conf.beat_schedule = beat_schedule()
 
 
 def _public(result: dict) -> dict:
@@ -45,19 +64,35 @@ def _public(result: dict) -> dict:
 
 @app.task(name="netpulse.collect_tick")
 def collect_tick():
+    """周期采集的一轮（beat 投的）。
+
+    **★ 必须自己加载主密钥（2026-10-22，W2-4 修掉）**：原来这里调
+    `tick(session=session, enabled=True)` **没有传 `keys`**，
+    于是 worker 没有解密凭证的密钥 → **77 台全部失败**（`TypeError: 'NoneType'
+    object is not iterable`，`wall=0.361` 秒）。
+    **这条路径此前从没跑过**——因为 `app.conf.beat_schedule` 是空的，beat 从不注册任务。
+    「函数存在」与「函数被用上」是两件事，**「手工轮跑得通」也不等于「beat 轮跑得通」**：
+    手工轮由 Web 进程带着 `keys` 启动，beat 轮是另一个进程、另一套初始化。
+
+    `load_master()` 读的是**按 `__file__` 算出来的绝对路径**
+    （`backend/.runtime/master.key`），**不依赖进程的工作目录**——
+    所以 worker 从哪儿起都能读到同一把钥匙。
+    """
     from netpulse.collect_shell import snmp_enabled
 
     if not snmp_enabled():
         return _public(tick(enabled=False))
     from sqlalchemy.orm import Session
 
+    from netpulse.crypto import load_keys
     from netpulse.db import make_engine
-    from netpulse.main import load_password
+    from netpulse.main import load_master, load_password
 
     engine = make_engine(load_password())
     try:
         with Session(engine) as session:
-            result = tick(session=session, enabled=True)
+            result = tick(session=session, enabled=True,
+                          keys=load_keys(load_master().decode("ascii")))
             session.commit()
     finally:
         engine.dispose()

@@ -24,14 +24,27 @@ from netpulse.errors import ApiError
 
 
 class ManualCollector:
-    """进程内的手工轮状态机。同一时刻只允许一轮。"""
+    """进程内的手工轮状态机。同一时刻只允许一轮。
 
-    def __init__(self, engine, keys, runner=None):
+    **两把锁（2026-10-22，W2-4）**：
+    ① 本类的 `_lock` —— 同一进程内**手工轮**之间的互斥（原有）；
+    ② **跨进程的全局轮次锁**（`host_lock.RoundLock`）—— 手工轮与 **beat 轮**之间的互斥。
+
+    ② 是必需的：beat 轮跑在 Celery worker 进程，**与本进程不共享任何状态**
+    （`runtime.gate` 每次 `run_collect_round` 都是新建的），
+    而两轮同时跑的后果不是「多采一遍」——**同一轮数据被算两次**，
+    `miss_rounds` 推进两次 → **在线终端被误判离线**（§4.5）。
+    """
+
+    def __init__(self, engine, keys, runner=None, round_lock=None):
         self._engine = engine
         self._keys = keys
         # 单测注入假 runner；生产不传，走 `run_collect_round`。
         self._runner = runner
         self._lock = threading.Lock()
+        # **跨进程的一轮互斥**。默认用进程内的那个（Redis 不可用时的兜底），
+        # 生产上由 `create_app` 换成带 Redis 的实例。
+        self._round_lock = round_lock
         self._state: dict = {
             "running": False,
             "round_id": None,
@@ -90,6 +103,22 @@ class ManualCollector:
              ip_source: str | None) -> None:
         from netpulse.services import _audit
 
+        # **跨进程的一轮互斥**：beat 轮可能正在跑。拿不到就整轮不跑，
+        # 状态写成 `round_busy`——**不排队、不叠加**。
+        lock = self._round_lock
+        if lock is None:
+            from netpulse.host_lock import process_round_lock
+
+            lock = process_round_lock()
+        from netpulse.stores import configured_period
+
+        if not lock.try_acquire(max(180, 2 * configured_period())):
+            with self._lock:
+                self._state["running"] = False
+                self._state["phase"] = "done"
+                self._state["error"] = "round_busy"
+                self._state["result"] = {"dispatched": False, "reason": "round_busy"}
+            return
         try:
             with Session(self._engine) as session:
                 targets = collect_targets(session)
@@ -125,6 +154,7 @@ class ManualCollector:
             with self._lock:
                 self._state["error"] = f"{type(exc).__name__}: {exc}"
         finally:
+            lock.release()
             with self._lock:
                 self._state["running"] = False
                 self._state["phase"] = "done"
