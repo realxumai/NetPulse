@@ -1886,8 +1886,21 @@ ntopng 那边（§1.6）有 CSV/JSON 按固定列序导入，**本节的批量�
 ② `lldp_peer`（**user 口上有 LLDP 邻居的 17 个很可能是互联口被误标**）；
 ③ `voice_vlan_in_config`（**只能从 `config_backups` 原文解析**——库列恒空）。
 **复核工作量排序**（口数最多的台）：818（97 口）、406（55）、819（55）、3172（53）、111（52）。
-**一条要记住的缺口**：**1851 个 `user` 口没有端口描述**——人工判断缺依据，只能靠「接的是什么设备」推断；
-而 **10-20 被测试误标的 161 个 `unknown → user` 混在这 2054 个里，报表分不出来**，要单独清。
+**一条要记住的缺口**：**1851 个 `user` 口没有端口描述**——人工判断缺依据，只能靠「接的是什么设备」推断。
+
+**★ 那 161 个误标已定案为「无法定位」（2026-10-22 复核，W3-2 第一步）**。五条取证路径全部走完：
+① 逐口 `port.role` 审计 530 条**全在 10-19 03:01~08:10、事故后零条**；
+② 事故那条汇总审计（`updated=163`）**不存在**——现存唯一一条汇总审计是 `updated=1957`、时间 10-19 07:25:01，属**正常的全网标记**，不是事故（搜 `detail` 含 `163` 零命中）；
+③ `switch_ports` **没有** `created_at` / `updated_at`，无法给端口行定时间锚点；
+④ 07:25 之后**没有新增端口**（无新交换机；仅有的两次 `batch_register` 都是 `registered: 0, failed: 4`）；
+⑤ 「`link_type` 从 trunk 变 access」**被否定**——用 10-19 02:02~03:41 采的配置原文（早于 07:25）解析，2054 个 `user` 口配置侧全为 access(1283)/NULL(771)，**trunk 0 个**；
+**外加一条时间窗证据**：07:25 ~ 事故之间审计里只有 `port.role`(260 条，即 08:10 的 trusted 批次) 与 `admission_exempt`(4 条)，**没有任何采集轮、没有任何 `link_type` 写入**。
+**10-20「不做猜测性回滚」的判断经复核确认正确**——猜错会把 1893 个已确认口一起降级，而没有任何证据能划出那 161 个的边界。
+
+**真正的待办全集是另一个数**：**2054 个 `user` 口里 1888 个从未被人工逐口确认**（只有 166 个有逐口审计）。
+161 只是这 1888 里的一小部分，且**与其余在数据上无法彼此区分**（都是机器批量设置的产物）。
+复核底稿已换成 **`test/2026-10-22-w3-2-role-confirm/`**（新增 `human_confirmed` / `last_role_audit_at` / `review_priority` 三列）：
+**P1 = 634 个「机器设置且口上有终端」的 `user` 口**，最该先看。详见该目录 `NOTES.md`。
 
 **已知边界三条**：
 
@@ -1994,6 +2007,11 @@ now - last_collect_time > 2 × P  →  switches.status = stale，事件类型 st
 1. **`trunk` / `hybrid` 不自动阻断**（`reason=skipped_not_access`）。有 `port trunk allow-pass vlan` 的口同样排除。
    判据是「**没有 trunk 特征**」而不是「`link_type == 'access'`」：**VRP 上 access 是默认值，`display current-configuration` 常常不打印 `port link-type access`**，全库 917 个 `link_type IS NULL` 的口绝大多数就是这种默认 access 口；要求显式 `access` 会把它们全误伤。端口行缺失（没纳管）同样不给阻断资格。
    **为什么这道闸必须有**：10-20 有一次测试事故把 161 个 `unknown` 端口标成了 `user`；一条 `global` 的 `shutdown` 策略遇上被误标成 `user` 的下联 trunk，关掉就是整段下游断网。
+   **★ 2026-10-22 复核（W3-2 第一步）的两条结论**：
+   - 那 161 个**无法定位**（五条取证路径全部走完，见 §4.3.9 与 `test/2026-10-22-w3-2-role-confirm/NOTES.md`）；10-20「不做猜测性回滚」的判断经复核确认正确。
+   - **但结构性验证表明最坏场景的载体在当前数据里不存在**：`user` 口里 `link_type` 为 trunk/hybrid 的 **0 个**、带 trunk 特征（`allowed_vlans` 非空）的 **0 个**，而 47 个 `uplink` + 47 个 `downlink` **全是 trunk 且一个都没混进 `user`**。**所以那 161 个即使全是误标也不可能是下联 trunk**。
+   - **真正的风险面是另一件事**：**634 个「机器批量设置、口上还挂着真实终端」的 `user` 口从没被人工确认过**（§5.2.1）。
+   **闸不能因此删掉**：判据靠的是「当前恰好没有 trunk 混进 user」，那是**数据现状不是结构保证**；设备换了、角色重标了，它就是唯一的拦阻。
 2. **带 voice VLAN 的口不自动阻断**。**库里的 `switch_ports.voice_vlan` 目前恒为空**（没有任何解析器写它），所以判据只能读**设备原文**——`display current-configuration interface <port>` 里出现 `voice-vlan`（`undo voice-vlan` 这类撤销行不算）。PC + 话机共口关断会把话机一起踢下线。
    **★ 这批设备一台都没有 voice VLAN（2026-10-22 独立核实）**：78 份配置原文里
    **含 `voice-vlan` 的行 0 条、含 `voice` 任意子串的行也是 0 条**（不是解析漏了——
@@ -2078,6 +2096,16 @@ now - last_collect_time > 2 × P  →  switches.status = stale，事件类型 st
 - **一台一台放开的顺序与判据**（每台各自统计，不看全网合计数）：
   1. 先确认这台采得到：`switches.is_active=1`、`mac_source` 不是 `unknown`、`last_collect_time` 在 `2 × P` 内（§4.5）；
   2. 再确认这台的口标全了：`role='user'` 是**人工确认过的**（新纳管端口默认 `unknown`，§5.1）；`suspect_cascade` 的口要么调 `mac_count_threshold`、要么改 `trusted`；**一键标记接口虽已支持按 `switch_id` 限定（2026-10-20），但它只按链路类型判断，不能代替逐口确认**——`access` 口上挂着小交换机、哑终端、打印机时，标成 `user` 就等于允许阻断它；
+     **★「人工确认过」的可机检凭据（2026-10-22 定）**：该口**有逐口 `port.role` 审计**。机器批量标记（`mark_access_ports_user`，含 10-19 全网那次 1957 个与 10-20 事故那 161 个）**只写一条汇总审计、不写逐口审计**，所以「有没有逐口审计」恰好把「人工逐口确认」与「机器批量设置」分开。当前 2469 口的交叉表：
+     | role | 人工确认 | 机器设置 | 合计 |
+     |---|---|---|---|
+     | **user** | **166** | **1888** | 2054 |
+     | trusted | 254 | 0 | 254 |
+     | uplink | 47 | 0 | 47 |
+     | downlink | 47 | 0 | 47 |
+     | management | 4 | 0 | 4 |
+     | unknown | 0 | 63 | 63 |
+     三条结论：① **除 `user` 与 `unknown` 外所有角色都已被人工逐口确认过**；② 那 63 个机器设置的 `unknown` 是**正确的**（59 trunk + 4 管理口，本就该被 `is_access_user_port` 排除）；③ **W3-2 要逐台确认的全集是那 1888 个 `user` 口，其中 634 个口上有终端（P1，最该先看）**。复核底稿 `test/2026-10-22-w3-2-role-confirm/` 的 `human_confirmed` 列就是这条要求的落地——逐台用 `POST /switches/{id}/port-roles` 确认后，该口下次导出即变 P3；
   3. 用 `action='alert'` 的策略跑够观察轮次，看 `detection_events` 里这台的 `unauthorized` / `mac_flap` / `skipped_protected` / `skipped_cascade` 各多少条；
   4. 观察期内 `skipped_protected` 仍占 `unauthorized` 的多数，说明角色没梳理完，**不升级**；`mac_flap` 频繁的台先不升级（抖动那一轮本来就禁止阻断，第 4 条）；
   5. 升级到 `isolate_vlan` 前另查固件（第 6 条）：不在已实测清单里就是 `shutdown`，**这一点必须写进变更单**，否则运维会以为做的是"保留二层可达的隔离"。
@@ -5130,6 +5158,12 @@ DM8 的 `VARCHAR(n)` 按字节还是按字符，由实例参数 `LENGTH_IN_CHAR`
 
 ## 十八、 已知限制与遗留问题
 
+- **★ 端口角色数据未复核（2026-10-22，W3-2 第一步）：那 161 个误标定案为「无法定位」，真正的待办是 1888 个 `user` 口从未被人工逐口确认。**
+  - **161 个误标无法定位（五条取证路径全部走完）**：① 逐口 `port.role` 审计 530 条**全在 10-19 03:01~08:10、事故后零条**；② 事故那条汇总审计（`updated=163`）**不存在**——现存唯一汇总审计是 `updated=1957`、10-19 07:25:01 的**正常全网标记**（搜 `detail` 含 `163` 零命中）；③ `switch_ports` **没有** `created_at` / `updated_at`，无法定时间锚点；④ 07:25 后**无新增端口**（无新交换机，仅有的两次 `batch_register` 都是 `registered: 0, failed: 4`）；⑤ 「`link_type` 从 trunk 变 access」**被否定**（用 10-19 02:02~03:41 采的配置原文解析，2054 个 `user` 口全为 access(1283)/NULL(771)、**trunk 0 个**）；**外加时间窗证据**：07:25~事故之间只有 `port.role`(260 条 trusted 批次) 与 `admission_exempt`(4 条)，**无任何采集轮、无任何 `link_type` 写入**。**10-20「不做猜测性回滚」的判断经复核确认正确**——猜错会把 1893 个已确认口一起降级，而没有任何证据能划出那 161 个的边界。取证详见 `test/2026-10-22-w3-2-role-confirm/NOTES.md`。
+  - **结构性验证：事故最坏场景的载体在当前数据里不存在。** `user` 口里 `link_type` 为 trunk/hybrid 的 **0 个**、带 trunk 特征（`allowed_vlans` 非空）的 **0 个**；47 个 `uplink` + 47 个 `downlink` **全是 trunk 且一个都没混进 `user`**。**所以那 161 个即使全是误标也不可能是下联 trunk**——§5.1 那道 `skipped_not_access` 闸拦的是「将来可能混进 trunk」，不是「现在已有 trunk」，**闸不能因此删掉**（判据靠的是数据现状，不是结构保证）。
+  - **真正的待办全集是 1888 个 `user` 口**：2054 个 `user` 口里只有 **166 个有逐口 `port.role` 审计**（「人工确认过」的唯一可机检凭据），**1888 个是机器批量设置的**（10-19 全网标记 1957 个 + 10-20 事故 161 个 + 注册默认值，**三者在数据上无法彼此区分**）。交叉表：`trusted` 254 / `uplink` 47 / `downlink` 47 / `management` 4 **全部已人工确认**；63 个机器设置的 `unknown` 是**正确的**（59 trunk + 4 管理口，本就该被 `is_access_user_port` 排除）。**除 `user` 与 `unknown` 外所有角色都已确认过。**
+  - **复核底稿与优先级**：`test/2026-10-22-w3-2-role-confirm/`（`confirm_all.csv` **2469 行** + 77 个按台文件，相对 W3-1 新增 `human_confirmed` / `last_role_audit_at` / `review_priority` 三列）。**P1 = 634 个「机器设置且口上有终端」的 `user` 口**（`oper_status=up` 的 733 个大部分在其中）——**阻断一旦误发就是真实断网**，最该先看；P1 口数最多的台：2820(29)、2822(28)、2819(24)、2874(23)、2821(22)。
+  - **当前不构成上线阻塞，但 `apply` 打开前必须过完这一关**：`ENFORCE_MODE` 默认 `off`、5 条策略全 `enabled=0`，所以这 1888 个口**暂时不可能被阻断**；§5.2.1 要求「角色要人工确认过的」，`human_confirmed` 列就是这条要求的落地——逐台用 `POST /switches/{id}/port-roles` 确认后，该口下次导出即变 P3。**另有 1851 个 `user` 口没有端口描述**（§4.3.9），人工判断缺依据，只能靠「接的是什么设备」推断。
 - **★ Trap destination 下发（§21.6）：十项实测已验、三项待验，方案本身不再有未知项。** 2026-10-14 在 `.27`（S5735S-S48T4X-A / **V200R022C00SPC500**）真机下发验证，**完整语法、`undo` 形态、Trap 侧联动、版本必填、读回字段全部锁定**，逐条见 §15.10.1、§21.6.2、§21.6.3、§21.6.5。
   - **已验（10 项）**：① `inform` 形态存在且 `params securityname <user> v3 privacy` 为完整必填形态；② `agent-engine` 类参数不存在；③ 端口默认 **162**；④ `undo` 必须**截断到用户名**（照抄正向完整形式报 `Too many parameters`）；⑤ 配 target-host **自动把 Trap 侧对应版本置 `enable`**，撤销后自动恢复——**不存在「单独开 Trap 侧 v3」这条命令**；⑥ 读回字段表完整；⑦ 漏写版本**被拒而非静默降级**；⑧ PySNMP 的 INFORM 侧「一条 usmUser 收全网」本地闭环通过；⑨ 密钥类型三种 mode 等价；⑩ 全网 77 台扫描**零台**配过 target-host。
   - **待验（3 项，均不阻塞方案）**：
