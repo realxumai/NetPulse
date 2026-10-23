@@ -1,0 +1,19 @@
+﻿review_priority,human_confirmed,last_role_audit_at,switch_id,switch_name,ip_address,firmware_version,port_ifindex,port_name,role,link_type,access_vlan,native_vlan,allowed_vlans,description,admin_status,oper_status,mac_count,mac_count_now,lldp_peer,voice_vlan_in_config,suspect_cascade,enforce_suppressed,last_poll_time
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,5,Ethernet0/0/1,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/1 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,6,Ethernet0/0/2,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/2 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,7,Ethernet0/0/3,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/3 Interface",up,up,1,1,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,8,Ethernet0/0/4,user,access,190,,,Camera_JiJiaChongDianPeng,up,up,1,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,9,Ethernet0/0/5,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/5 Interface",up,up,1,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,10,Ethernet0/0/6,user,access,300,,,to_sanzuobiao_MES148,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,11,Ethernet0/0/7,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/7 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,12,Ethernet0/0/8,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/8 Interface",up,up,1,1,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,13,Ethernet0/0/9,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/9 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,14,Ethernet0/0/10,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/10 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,15,Ethernet0/0/11,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/11 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,16,Ethernet0/0/12,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/12 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,17,Ethernet0/0/13,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/13 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,18,Ethernet0/0/14,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/14 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,19,Ethernet0/0/15,user,access,300,,,"HUAWEI, Quidway Series, Ethernet0/0/15 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,20,Ethernet0/0/16,user,,,,,"HUAWEI, Quidway Series, Ethernet0/0/16 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:35:09,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,21,GigabitEthernet0/0/1,uplink,trunk,,,190 241 300 to 301,TO_4#2F_SBJ-G27,up,up,268,0,241.23|4#2F_SBJ / GigabitEthernet0/0/27 / 48:d5:39:1f:57:18,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 06:47:51,820,241.22|4#1F_JY,192.127.241.22,V100R006C05,22,GigabitEthernet0/0/2,user,,,,,"HUAWEI, Quidway Series, GigabitEthernet0/0/2 Interface",up,down,0,0,,,,,2026-10-22T09:46:39.982135

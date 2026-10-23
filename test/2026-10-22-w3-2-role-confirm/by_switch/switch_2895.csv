@@ -1,0 +1,30 @@
+﻿review_priority,human_confirmed,last_role_audit_at,switch_id,switch_name,ip_address,firmware_version,port_ifindex,port_name,role,link_type,access_vlan,native_vlan,allowed_vlans,description,admin_status,oper_status,mac_count,mac_count_now,lldp_peer,voice_vlan_in_config,suspect_cascade,enforce_suppressed,last_poll_time
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,4,MEth0/0/1,unknown,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,7,GigabitEthernet0/0/1,user,access,10,,,Hik_Ser10.1master,up,up,0,1,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,8,GigabitEthernet0/0/2,user,access,10,,,Hik_ser_10.1slave,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,9,GigabitEthernet0/0/3,user,access,10,,,Hik_Ser10.2master,up,up,0,1,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,10,GigabitEthernet0/0/4,user,access,10,,,Hik_Ser10.2slave,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,11,GigabitEthernet0/0/5,user,access,180,,,to_9411_SXF-BOX,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P1,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,12,GigabitEthernet0/0/6,user,access,177,,,to_9411,up,up,1,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,13,GigabitEthernet0/0/7,user,access,177,,,to_9411,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,14,GigabitEthernet0/0/8,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,15,GigabitEthernet0/0/9,user,access,177,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,16,GigabitEthernet0/0/10,user,access,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P1,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,17,GigabitEthernet0/0/11,user,access,182,,,MiniPC-Lan2-9208-Test,up,up,1,1,00:e0:0a:ad:06:68,,,,2026-10-22T09:46:39.982135
+P1,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,18,GigabitEthernet0/0/12,user,access,10,,,MiniPC-Lan1-9208-Admin,up,up,1,1,00:e0:0a:ad:06:67,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,19,GigabitEthernet0/0/13,user,access,180,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,20,GigabitEthernet0/0/14,user,access,180,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,21,GigabitEthernet0/0/15,user,access,180,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,22,GigabitEthernet0/0/16,user,access,178,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,23,GigabitEthernet0/0/17,user,access,180,,,SXF-BOX-4#MES01,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,24,GigabitEthernet0/0/18,user,access,180,,,SXF-BOX-4#MES02,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,25,GigabitEthernet0/0/19,user,access,180,,,SXF-BOX-4#MES03,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,26,GigabitEthernet0/0/20,user,access,180,,,SXF-BOX-4#MES04,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,27,GigabitEthernet0/0/21,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,28,GigabitEthernet0/0/22,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,29,GigabitEthernet0/0/23,user,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P1,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,30,GigabitEthernet0/0/24,user,access,255,,,to Firewall,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,31,XGigabitEthernet0/0/1,unknown,trunk,,,181 241,jg,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,32,XGigabitEthernet0/0/2,unknown,trunk,,,181 241,jg1,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,33,XGigabitEthernet0/0/3,user,,,,,-->301,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P2,,,2895,241.254|XH-HX|KeBao,192.128.241.254,V200R022C00SPC500,34,XGigabitEthernet0/0/4,user,,,,,-->301,up,up,0,0,,,,,2026-10-22T09:46:39.982135

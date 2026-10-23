@@ -1,0 +1,98 @@
+﻿review_priority,human_confirmed,last_role_audit_at,switch_id,switch_name,ip_address,firmware_version,port_ifindex,port_name,role,link_type,access_vlan,native_vlan,allowed_vlans,description,admin_status,oper_status,mac_count,mac_count_now,lldp_peer,voice_vlan_in_config,suspect_cascade,enforce_suppressed,last_poll_time
+P3,yes,2026-10-19 08:10:24,818,8.2|Router,192.127.8.2,V200R022C00SPC500,4,Ethernet0/0/0,management,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,8,GigabitEthernet2/0/0,trusted,access,93,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,9,GigabitEthernet2/0/1,trusted,access,255,,,to_vpn_xg_intr01_ge02,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,10,GigabitEthernet2/0/2,trusted,access,1016,,,to_netpower_fwq_127.253.253,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,11,GigabitEthernet2/0/3,trusted,access,1014,,,to_npfwq_127.253.221,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,12,GigabitEthernet2/0/4,trusted,,,,,MirrorPort,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,13,GigabitEthernet2/0/5,trusted,access,7,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,14,GigabitEthernet2/0/6,trusted,access,7,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,15,GigabitEthernet2/0/7,trusted,access,7,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,16,GigabitEthernet2/0/8,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,17,GigabitEthernet2/0/9,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,18,GigabitEthernet2/0/10,trusted,trunk,,,2 to 4094,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,19,GigabitEthernet2/0/11,trusted,access,102,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,20,GigabitEthernet2/0/12,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,21,GigabitEthernet2/0/13,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,22,GigabitEthernet2/0/14,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,23,GigabitEthernet2/0/15,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,24,GigabitEthernet2/0/16,trusted,,,,,HX to gongkongfw,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,25,GigabitEthernet2/0/17,trusted,,,,,HX to gongkongfw,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,26,GigabitEthernet2/0/18,trusted,,,,,HX to gongkongfw,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,27,GigabitEthernet2/0/19,trusted,,,,,HX to shujufw,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,28,GigabitEthernet2/0/20,trusted,,,,,HX to shujufw,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,29,GigabitEthernet2/0/21,trusted,,,,,HX to shujufw,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,30,GigabitEthernet2/0/22,trusted,access,100,,,HX to SOCFW,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,31,GigabitEthernet2/0/23,trusted,access,103,,,HX to bianjieFW,up,up,1,1,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,32,MultiGE2/1/0,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,33,MultiGE2/1/1,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,34,MultiGE2/1/2,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,35,MultiGE2/1/3,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,36,MultiGE2/1/4,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,37,MultiGE2/1/5,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,38,MultiGE2/1/6,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,39,MultiGE2/1/7,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,40,MultiGE2/1/8,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,41,MultiGE2/1/9,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,42,MultiGE2/1/10,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,43,MultiGE2/1/11,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,44,MultiGE2/1/12,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,45,MultiGE2/1/13,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,46,MultiGE2/1/14,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,47,MultiGE2/1/15,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,48,MultiGE2/1/16,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,49,MultiGE2/1/17,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,50,MultiGE2/1/18,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,51,MultiGE2/1/19,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,52,MultiGE2/1/20,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,53,MultiGE2/1/21,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,54,MultiGE2/1/22,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,55,MultiGE2/1/23,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,56,XGigabitEthernet1/0/0,trusted,,,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,57,XGigabitEthernet1/0/1,trusted,,,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,58,XGigabitEthernet1/0/2,trusted,,,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,59,XGigabitEthernet1/0/3,trusted,,,,,,up,up,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,60,XGigabitEthernet1/0/4,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,61,XGigabitEthernet1/0/5,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,62,XGigabitEthernet1/0/6,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,63,XGigabitEthernet1/0/7,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,64,XGigabitEthernet1/0/8,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,65,XGigabitEthernet1/0/9,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,66,XGigabitEthernet1/0/10,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,67,XGigabitEthernet1/0/11,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,68,XGigabitEthernet1/0/12,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,69,XGigabitEthernet1/0/13,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,70,XGigabitEthernet1/0/14,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,71,XGigabitEthernet1/0/15,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,72,XGigabitEthernet1/0/16,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,73,XGigabitEthernet1/0/17,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,74,XGigabitEthernet1/0/18,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,75,XGigabitEthernet1/0/19,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,76,XGigabitEthernet1/0/20,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,77,XGigabitEthernet1/0/21,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,78,XGigabitEthernet1/0/22,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,79,XGigabitEthernet1/0/23,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,80,GigabitEthernet1/1/0,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,81,GigabitEthernet1/1/1,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,82,GigabitEthernet1/1/2,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,83,GigabitEthernet1/1/3,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,84,GigabitEthernet1/1/4,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,85,GigabitEthernet1/1/5,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,86,GigabitEthernet1/1/6,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,87,GigabitEthernet1/1/7,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,88,GigabitEthernet1/1/8,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,89,GigabitEthernet1/1/9,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,90,GigabitEthernet1/1/10,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,91,GigabitEthernet1/1/11,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,92,GigabitEthernet1/1/12,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,93,GigabitEthernet1/1/13,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,94,GigabitEthernet1/1/14,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,95,GigabitEthernet1/1/15,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,96,GigabitEthernet1/1/16,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,97,GigabitEthernet1/1/17,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,98,GigabitEthernet1/1/18,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,99,GigabitEthernet1/1/19,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,100,GigabitEthernet1/1/20,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,101,GigabitEthernet1/1/21,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,102,GigabitEthernet1/1/22,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
+P3,yes,2026-10-19 08:10:19,818,8.2|Router,192.127.8.2,V200R022C00SPC500,103,GigabitEthernet1/1/23,trusted,,,,,,up,down,0,0,,,,,2026-10-22T09:46:39.982135
