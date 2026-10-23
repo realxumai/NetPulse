@@ -10,6 +10,13 @@
 
 ## [未发布]
 
+- **2026-10-23 11:08:13** **端口名列禁止换行（端口角色 / 终端 / 告警 / 阻断记录四页）——「每台交换机端口几乎都是乱的」排查定案：数据没坏，是显示断词误读**。**零后端改动、不改库、不连设备**。
+  - **用户报障**：端口角色页看到每台交换机的端口「几乎都是乱的」，怀疑采集把数据写坏，提出必要时清空重新采。**排查结论：数据不用修，更不能清**——三方对账全干净：库 ↔ 配置原文（77 台最新备份、2428 个接口块）端口名缺 0 / `link_type` 不符 0 / `access_vlan` 不符 0，反向「库有配置无」0；库 ↔ 台账 509 行 `ifIndex` ↔ 端口名 0 不符；319 / 820 逐口对照与配置一致（trunk 正确停在 `unknown` / `uplink`，没混进 `user`）；同台端口名重复 0、空名 0、无 Vlanif 混入；`last_poll_time` 全冻结 2026-10-22 09:46，审计之后零写操作。
+  - **真正的成因是前端显示**：Element Plus `.el-table .cell` 默认 `white-space:normal; overflow-wrap:break-word`，端口名超出列宽就**在任意字符处断词**——`GigabitEthernet0/0/10` 的尾数 `0` 断到下一行，界面读起来成了 `GigabitEthernet0/0/1`，与相邻的真 `0/0/1` 混在一起，逐台看就是「端口名乱了」。
+  - **修法**：四页「端口」列统一加 `class-name="col-port-name"` + `show-overflow-tooltip`（组件库对带 tooltip 的列自带 `white-space:nowrap`），`app.css` 加 `.el-table td.col-port-name .cell { white-space: nowrap; overflow-wrap: normal }` 兜底并写明成因注释。**宁可省略号 + hover 出全名，也不许断词**——断词造成的是「相邻两个端口名」的误读，比省略号危险。列宽顺带调整：端口角色 160→190、终端/告警 120→160（`XGigabitEthernet0/0/1` 全长 21 字符 + padding ≈ 182px）。
+  - **为什么没清库重采**：`switch_ports.role` 里有 **518 个人工逐口确认**（254 trusted / 47 uplink / 47 downlink / 4 management / 166 user），清空全部回 `unknown`；且 `link_type` / `access_vlan` 来自配置备份、**不由采集回写**，清空后回 NULL 直到下次备份，期间 `skipped_not_access` trunk 闸与 voice VLAN 闸**失去判据**——比现状危险得多。重采拿到的是同样的 ifTable 数据，角色只会回到原点还倒退。
+  - **排查中附带发现（未处理，待定）**：319 / 820 各 15 个口的「注释」是设备出厂 ifDescr 默认串 `HUAWEI, Quidway Series, Ethernet0/0/X Interface`——`port_comment()` 只拦「与端口名相同」，没拦这个形态；另 111 有 1 个 `to_Weixiujian` 是真注释、只是配置备份过期。这批不属于本次报障，是否清理待拍板。
+
 - **2026-10-23 10:16:18** **★ W3-2 第二步：P1 634 口按证据分四档，人工要盯的行从 634 压到 2（`p1_decision.csv`）**。**只读取证 + 导出，不改库、不连设备**（`ENFORCE_MODE` 仍为默认 `off`，零代码改动）。
   - **为什么先做证据分类**：逐台确认是**人工判断**，但 634 个 P1 行里绝大多数**没有任何可区分的证据**（描述仅 59/634 有值、`device_ledger.device_type` / `vendor_oui` **321 条全 null**）——对这些行做「人工判断」只能是走过场。先按证据分档，把人工要盯的行压缩到**证据与 `user` 相互矛盾**的少数口，剩下的确认才可能是有意义的判断而不是盖章。
   - **证据面实测**：`lldp_neighbors.matched_switch_id` 是**唯一强证据**（对端是不是已登记交换机）；邻居 `remote_sys_name` / `remote_port_desc` 能认出「对端是交换机型号」或「西门子 PLC」；描述是弱证据；台账两列不可用。
