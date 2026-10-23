@@ -740,7 +740,7 @@
               <el-empty v-if="!ports.length" description="这台交换机还没有采集到端口"></el-empty>
               <el-table v-else :data="filteredPorts" row-key="port_ifindex" @selection-change="onPortSelection">
                 <el-table-column type="selection" width="42"></el-table-column>
-                <el-table-column prop="port_name" label="端口" min-width="160"></el-table-column>
+                <el-table-column prop="port_name" label="端口" min-width="190" class-name="col-port-name" show-overflow-tooltip></el-table-column>
                 <el-table-column prop="description" label="注释" min-width="180" show-overflow-tooltip></el-table-column>
                 <el-table-column label="角色" width="100">
                   <template #default="scope"><el-tag :type="roleType(scope.row.role) || undefined" :class="linkTone(scope.row.role)" effect="plain">{{ roleText(scope.row.role) }}</el-tag></template>
@@ -842,7 +842,7 @@
                 <el-table-column prop="miss_rounds" label="miss_rounds" width="120"></el-table-column>
                 <el-table-column prop="current_switch_id" label="交换机" width="100"></el-table-column>
                 <el-table-column prop="current_port_ifindex" label="ifIndex" width="100"></el-table-column>
-                <el-table-column prop="current_port_name" label="端口" min-width="120"></el-table-column>
+                <el-table-column prop="current_port_name" label="端口" min-width="160" class-name="col-port-name" show-overflow-tooltip></el-table-column>
                 <el-table-column prop="whitelist_status" label="白名单" width="110"></el-table-column>
                 <el-table-column prop="last_seen" label="最后看到" min-width="160"></el-table-column>
               </el-table>
@@ -860,7 +860,7 @@
                 </el-table-column>
                 <el-table-column prop="severity" label="级别" width="90"></el-table-column>
                 <el-table-column prop="mac_address" label="MAC" min-width="150"></el-table-column>
-                <el-table-column prop="port_name" label="端口" min-width="120"></el-table-column>
+                <el-table-column prop="port_name" label="端口" min-width="160" class-name="col-port-name" show-overflow-tooltip></el-table-column>
                 <el-table-column prop="port_role" label="角色" width="110"></el-table-column>
                 <el-table-column prop="detail" label="详情" min-width="180"></el-table-column>
               </el-table>
@@ -1012,7 +1012,7 @@
                 <el-table-column label="交换机" min-width="180">
                   <template #default="scope">{{ scope.row.switch_name || scope.row.switch_id }}</template>
                 </el-table-column>
-                <el-table-column prop="port_name" label="端口" min-width="180"></el-table-column>
+                <el-table-column prop="port_name" label="端口" min-width="180" class-name="col-port-name" show-overflow-tooltip></el-table-column>
                 <el-table-column prop="mac_address" label="MAC" min-width="150"></el-table-column>
                 <el-table-column prop="action_taken" label="动作" width="100"></el-table-column>
                 <el-table-column prop="result" label="结果" width="90"></el-table-column>

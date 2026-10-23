@@ -141,6 +141,15 @@ button, input, textarea { font-family: inherit; }
 .error { color: var(--np-danger); font-size: 13px; }
 .el-table { --el-table-header-bg-color: #f7f8fa; --el-table-header-text-color: #4e5969; }
 .el-table .cell { font-variant-numeric: tabular-nums; }
+/* 端口名列一律不许换行（2026-10-23 报障）：el-table 默认 white-space:normal +
+   overflow-wrap:break-word，GigabitEthernet0/0/10 超宽时尾数 0 断到下一行，
+   界面上被读成 GigabitEthernet0/0/1——断词造成的是「相邻两个端口名」的误读。
+   宁可省略号 + hover 出全名（show-overflow-tooltip），也不许断词。
+   td.col-port-name 由各表的 class-name 打上，覆盖 element-plus 的 .cell 规则。 */
+.el-table td.col-port-name .cell {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
 .el-empty { padding: 28px 0; }
 .quick-nav { display: none; }
 .el-select, .el-input-number { width: 100%; }
