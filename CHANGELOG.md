@@ -10,6 +10,11 @@
 
 ## [未发布]
 
+- **2026-10-27 03:01:36** **新增 `scripts/netpulse_manager.ps1` + `netpulse_manager.bat` 服务管理交互菜单，移除被取代的排障备忘 `scripts/有用的脚本.txt`**（纯脚本变动，无后端/前端代码改动，未连设备）。`ENFORCE_MODE` 不受影响。
+  - **起因**：原来 `scripts/有用的脚本.txt` 里的三条排障备忘（`netpulse.ps1 status/restart`、`server.err.log` 路径）散在一个文本文件里，没有一键入口。新脚本把它收敛成一个 PowerShell 交互菜单（启动/状态/重启/停止/前台/日志查看六选一），`.bat` 作为双击入口，菜单用 PowerShell 实现避开 .bat 中文编码坑。
+  - **删除旧备忘是有意的**：新脚本菜单选项 6「查看最近日志」已经覆盖了「错误日志在 `server.err.log`」这条信息；旧文件内容（含 `server.out.log` 是访问日志的区别）实际已冗余。提交前未把这条区分合进新脚本日志说明里——后续若有人需要该区别，应在 `Show-Log` 输出处补一行注释。
+  - **未做**：未替旧文件里那条信息做冗余保留；未改 `netpulse.ps1` 本体。
+
 - **2026-10-26 17:05:18** **端口角色页新增「状态」列（shutdown / up / 无链路 / 未采集）；`suggest_role` 补第四条提示 `noconfig`**（`services.list_ports`、`running_config.suggest_role`、`app.js`、`index.html` 改动；留档 `test/2026-10-26-port-shutdown/`）。`ENFORCE_MODE=off`，只读库、未连设备改配置。
   - **起因**：上一轮剩下的 329 条 `mac_flap` 全指向 `2797 GigabitEthernet0/0/23`。用户判断「这个口没配置参数，应是误插了一根网线，或曾用作 trunk 后弃用去掉了配置但没拔线」，要求给处理办法，并在端口角色页加一列 shutdown 状态。
   - **查出来的结论要改方向：这个口不是废弃口，是 2797 现在唯一的上联，不能关。** 证据链：① 2797 `GE0/0/24`（if29）有完整 trunk 配置、`allowed_vlans = 189 to 191 241 300 to 301`，但 **`oper=down`、`mac_count=0`**；② 23 口 `link_type` / `access_vlan` / `allowed_vlans` **全 NULL**、`admin=up/oper=up`、**345 个 MAC**；③ LLDP 对端是 853 `241.37|17-2#_ZL` 的 `GE0/0/1`，它的 `allowed_vlans` 与 2797 的 24 口**逐字相同**、`role=downlink`、853 又从自己的 `GE0/0/24` 上行。⇒ **线从 24 口挪到了 23 口，trunk 配置留在 24 口**。23 口是出厂默认 hybrid（PVID 1），所以进来的 345 个 MAC 全是 VLAN 1 的，而那 10 个 VLAN 190/191 的 access 终端很可能现在出不去——这不是白名单定位问题，是一台接入交换机上的业务断点。
