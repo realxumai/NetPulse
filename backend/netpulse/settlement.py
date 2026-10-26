@@ -3,6 +3,8 @@
 import math
 from dataclasses import dataclass, field
 
+from netpulse.portname import is_aggregate_port
+
 MAC_AGING_SEC = 300
 
 
@@ -29,6 +31,12 @@ class LedgerRow:
     current_switch_id: int | None = None
     current_port_ifindex: int | None = None
     current_port_name: str | None = None
+    #: 「这一轮把旧位置清掉了，要写进库」。
+    #: **不能靠「三个位置列都是 `None`」表达清空**——`persist_round` 对 `current_switch_id
+    #: 为 `None` 的处理是「不动」（那是 `mac_flap` 的语义：不知道在哪，但别抹掉上次知道的）。
+    #: 清空是**另一个意思**：那个位置被证明不成立（口是干道/上联/管理口），必须抹掉。
+    #: 两者混成一个 `None` 会让「清空」永远落不了库。
+    location_cleared: bool = False
 
 
 @dataclass
@@ -57,12 +65,43 @@ class SettleOutcome:
     cascade: dict[tuple[int, int], bool] = field(default_factory=dict)
 
 
-# 上联朝核心，下联朝下游交换机。两端都不是终端位置。
-_SWITCH_LINKS = frozenset({"uplink", "downlink"})
+# 朝上游 / 朝下游 / 管理口：**三种都不是终端位置**。
+# 上联朝核心，下联朝下游交换机，管理口是设备自己的带外口（`MEth`）。
+_NON_TERMINAL_ROLES = frozenset({"uplink", "downlink", "management"})
 
 
-def _non_uplink(items: list[Sighting]) -> list[Sighting]:
-    return [item for item in items if item.role not in _SWITCH_LINKS]
+def is_terminal_place(*, role: str | None, port_name: str | None) -> bool:
+    """这个口能不能当终端接入口（`device_ledger.current_port_*` 的候选）。
+
+    **两条判据，缺一不可**：
+
+    ① **角色**：`uplink` / `downlink` / `management` 一律不是。
+       `management` 是 2026-10-26 补的——此前它不在排除集里，`MEth0/0/1` 上的
+       MAC（设备自己的带外口邻居）会被当成终端位置写进台账。
+    ② **名字**：聚合/干道口（`Eth-Trunk<N>` / `Bridge-Aggregation<N>` …）一律不是。
+       理由见 `portname.py`：干道会把成百上千个下游 MAC 学在自己名下，
+       2895 一条 `Eth-Trunk1` 上就有 218 个。**这一类口此前连端口表都没有行**，
+       所以只能按名字判——`role` 那一路对它永远返回 `unknown`。
+
+    **`unknown` 仍然算终端位置**，这是刻意的：纳管新交换机的第一轮，端口角色一个
+    都还没标，按 `unknown` 拒绝等于「新设备第一轮一律无位置」。真正的上联口在
+    `unknown` 状态下确实会误判，那是 §5.2「端口角色标注完整率」的问题，
+    由人工标角色解决（实测：标完之后同一批 MAC 有 66% 定位成功），
+    不能用「`unknown` 一律不算」来掩盖——那会把 766 个 `link_type IS NULL` 的
+    默认 access 口一起废掉。
+
+    **不判断 `trusted`**：`trusted` 是「不做准入的接入端口」，终端真的接在那儿
+    （2895 的 `GE0/0/1~4` 挂着 4 台视频存储），它必须是合法位置。
+    """
+    if (role or "unknown") in _NON_TERMINAL_ROLES:
+        return False
+    return not is_aggregate_port(port_name)
+
+
+def terminal_places(items: list["Sighting"]) -> list["Sighting"]:
+    """一批 sightings 里能当终端位置的。**同一 MAC 的候选只剩一个才算定位成功。**"""
+    return [item for item in items if is_terminal_place(role=item.role, port_name=item.port_name)]
+
 
 
 def port_mac_counts(sightings: list[Sighting], success_ids: set[int]) -> dict[tuple[int, int], int]:
@@ -120,7 +159,7 @@ def settle(
             row = LedgerRow(mac=mac)
             outcome.rows[mac] = row
             outcome.history.append({"mac": mac, "change_type": "appear"})
-        places = _non_uplink(seen)
+        places = terminal_places(seen)
         switches = {item.switch_id for item in places}
         row.miss_rounds = 0
         row.status = "online"
@@ -145,8 +184,11 @@ def settle(
             # （只有 role='user' 才可能阻断），缺了它整条链就只能整体放行。
             #
             # `place` 为 None 有两种情形，**都不可阻断**，由判定层分别记原因：
-            #   ①  sightings 全在 uplink 上（`_non_uplink` 滤空）→ reason=uplink_only；
-            #   ②  同一台交换机上多个非 uplink 端口同时出现 → reason=multi_port_same_switch。
+            #   ①  sightings 全在「非终端口」上（`terminal_places` 滤空）→ reason=uplink_only；
+            #       「非终端口」= 上联 / 下联 / 管理口 / 聚合干道（判据 `is_terminal_place`）。
+            #       干道那一路 2026-10-26 才补：2895 的 `Eth-Trunk1` 上压着 218 个 MAC，
+            #       在此之前它们既被当成终端位置（写错台账），又被判 `mac_flap`（不准阻断）。
+            #   ②  同一台交换机上多个终端端口同时出现 → reason=multi_port_same_switch。
             # 早先 `enqueue_enforce` 一律写 False，而**没有一个非 uplink 端口的 MAC
             # 会因此被判定层看见**，等于「uplink 上的未授权 MAC 只写告警」这条
             # 语义压根没人执行。现在把位置交出去，由判定层按角色分流。
@@ -175,6 +217,41 @@ def settle(
             outcome.history.append({"mac": row.mac, "change_type": "disappear"})
         elif row.miss_rounds >= limit:
             row.status = "offline"
+
+    # ---- 自愈：位置指向一个「不可能是终端口」的口，就把它抹掉
+    #
+    # **为什么必须做**：`mac_flap` 分支刻意「不改 `current_port_*`」，而「只在干道上
+    # 被看到」的 MAC 也一样不改——于是**一旦写错过，那个错值不会再被任何一轮覆盖**。
+    # 现场就是这样：2895 的 `Eth-Trunk1` 上 98 条白名单设备停在「汇聚交换机」，
+    # 后续每一轮都因为「干道 + 接入口两处都看到」判成 `mac_flap` 而保持旧值。
+    #
+    # **放在两个循环之后**：`miss_rounds` 那一段要用「本轮之前的位置」判断该不该
+    # 推进离线计数，先清掉会让这些行悄悄退出离线判定。
+    #
+    # **只清「明确不是终端口」的**（上联/下联/管理口/干道），不动 `unknown`：
+    # 角色临时读不到时把位置清掉，下一次又要等一轮才写回来，界面会一闪一闪。
+    port_index = {(item.switch_id, item.port_ifindex): item for item in (ports or [])}
+    if port_index:
+        for row in outcome.rows.values():
+            if row.current_switch_id is None:
+                continue
+            port = port_index.get((row.current_switch_id, row.current_port_ifindex))
+            if port is None:
+                # 端口行不存在 → **不猜**。可能只是这台设备的端口表还没采到，
+                # 拿「查不到」当「不是终端口」会把正常位置清掉。
+                continue
+            if is_terminal_place(role=port.role, port_name=port.port_name):
+                continue
+            outcome.history.append({
+                "mac": row.mac, "change_type": "unlocated",
+                "switch_id": row.current_switch_id,
+                "port_ifindex": row.current_port_ifindex,
+                "port_name": row.current_port_name,
+            })
+            row.current_switch_id = None
+            row.current_port_ifindex = None
+            row.current_port_name = None
+            row.location_cleared = True
 
     outcome.cascade = recompute_cascade(ports or [], sightings, success_ids)
     return outcome

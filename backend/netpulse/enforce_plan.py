@@ -57,6 +57,7 @@ from netpulse.checks import (
     BLOCK_ACTIONS,
     MAX_BLOCKS_PER_SWITCH_PER_ROUND,
 )
+from netpulse.portname import is_aggregate_port
 from netpulse.running_config import name_keys
 
 # 唯一可能被阻断的端口角色。白名单式护栏，**不在这里加第二个**。
@@ -121,8 +122,17 @@ def is_access_port(port) -> bool:
        （10-20 测试事故把 161 个 `unknown` 标成了 `user`）。
 
     `port` 为 `None`（端口行缺失）时返回 `False`——没确认的口不给阻断资格。
+
+    **聚合/干道口（`Eth-Trunk<N>` 等）一律 `False`**（2026-10-26，W3-4）。它们的
+    `link_type` 我们从来没采过（恒为 `NULL`），上面那两条 trunk 判据对它们**完全失效**；
+    而一条干道上压着几十上百个下游 MAC（2895 的 `Eth-Trunk1` 上是 218 个），
+    一旦有人把它标成 `user`，一条 `shutdown` 就是整片区域掉线。
+    这类口现在会进端口表（`port_kind` 返回 `aggregate`，`role` 仍是 `unknown`），
+    所以这道护栏是**第二道**保险，不是唯一一道。
     """
     if port is None:
+        return False
+    if is_aggregate_port(getattr(port, "port_name", None)):
         return False
     link_type = (getattr(port, "link_type", None) or "").strip().lower()
     if link_type in ("trunk", "hybrid"):
@@ -276,7 +286,8 @@ def _decide(event, *, ports, policies, open_blocks, block_effect,
     #     一条 `global` 的 shutdown 策略不该把被误标成 `user` 的下联 trunk 关掉。
     if not is_access_port(port):
         return Decision(**base, kind=KIND_SKIP, reason="skipped_not_access",
-                        detail=f"link_type={getattr(port, 'link_type', None)!r}")
+                        detail=(f"link_type={getattr(port, 'link_type', None)!r} "
+                                f"port_name={getattr(port, 'port_name', None)!r}"))
 
     # ②c 端口名自检（2026-10-21）：**下发用的名字必须进得了这台设备的接口视图**。
     #     判据是**设备自己配置原文里的块名**（`display current-configuration` 下那行

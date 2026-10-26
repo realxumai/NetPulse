@@ -282,6 +282,14 @@ def persist_round(session: Session, outcome, *, now: datetime,
             target.current_switch_id = row.current_switch_id
             target.current_port_ifindex = row.current_port_ifindex
             target.current_port_name = row.current_port_name
+        elif getattr(row, "location_cleared", False):
+            # **清空要单独走这一支**（2026-10-26，W3-4）：上面那支把「None」理解成
+            # 「这轮不知道在哪，别动旧值」（mac_flap 的语义），所以清空没法靠 None 表达。
+            # 走到这里说明 settle 判定「那个位置的口不是终端口（干道/上联/管理口）」，
+            # 旧值必须抹掉，否则它会像 2895 那样永远停在一台汇聚交换机上。
+            target.current_switch_id = None
+            target.current_port_ifindex = None
+            target.current_port_name = None
         target.is_authorized = mac in authorized
         if target.first_seen is None:
             target.first_seen = now

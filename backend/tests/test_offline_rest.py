@@ -13,6 +13,7 @@ from netpulse.false_positive import consecutive_false_positives
 from netpulse.inform_engine import inform_engine_ok
 from netpulse.load_inject import classify_durations, host_lock_wait
 from netpulse.policies import scope_key_for
+from netpulse.portname import is_aggregate_port
 from netpulse.settlement import Sighting
 from netpulse.snapshots import snapshot_from_cli
 from netpulse.trunk_path import uplink_plan
@@ -37,6 +38,26 @@ class ColumnKindTests(unittest.TestCase):
         neighbors = parse_lldp(blob)
         self.assertTrue(any(item["remote_port_id"] for item in neighbors)
                         or any(item["remote_port_unrecognized"] for item in neighbors))
+
+    def test_aggregate_ports_are_their_own_kind(self):
+        """聚合口要进端口表（`aggregate`），否则判定层连它的名字都拿不到。
+
+        见 V7 §4.5 与 `netpulse/portname.py`：2895 的 `Eth-Trunk1` 上压着 218 个 MAC，
+        口径为 `skip` 时端口表没有这一行 → `role=unknown` → 被当成终端位置。
+        """
+        self.assertEqual(port_kind("Eth-Trunk1"), "aggregate")
+        self.assertEqual(port_kind("Bridge-Aggregation12"), "aggregate")
+        # 子接口同样是干道上的逻辑口
+        self.assertEqual(port_kind("Eth-Trunk1.100"), "aggregate")
+        # 物理口与 Vlanif 的旧口径不能跟着变
+        self.assertEqual(port_kind("GigabitEthernet0/0/5"), "port")
+        self.assertEqual(port_kind("10GE1/0/1"), "port")
+        self.assertEqual(port_kind("Vlanif179"), "svi")
+        # 名字没带编号的不是接口名，不猜
+        self.assertEqual(port_kind("Eth-Trunk"), "skip")
+        self.assertTrue(is_aggregate_port("Eth-Trunk1"))
+        self.assertFalse(is_aggregate_port(None))
+        self.assertFalse(is_aggregate_port("GE0/0/1"))
 
 
 class RuleTests(unittest.TestCase):

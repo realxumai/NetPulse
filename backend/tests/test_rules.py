@@ -23,7 +23,16 @@ from netpulse.errors import ApiError
 from netpulse.fingerprint import request_fingerprint
 from netpulse.guard import chosen_action, may_block, phase1_enforce_jobs
 from netpulse.mac import normalize_mac
-from netpulse.settlement import LedgerRow, PortState, Sighting, offline_miss_rounds, settle, touch_last_collect
+from netpulse.portname import is_aggregate_port
+from netpulse.settlement import (
+    LedgerRow,
+    PortState,
+    Sighting,
+    is_terminal_place,
+    offline_miss_rounds,
+    settle,
+    touch_last_collect,
+)
 from netpulse.sign import sign
 from netpulse.snmp_source import (
     CollectionNotReady,
@@ -151,6 +160,80 @@ class SettlementTests(unittest.TestCase):
         seen.append(Sighting(1, 5, "GE0/0/5", "user", "aa:bb:cc:dd:ee:10"))
         out = settle([], seen, {1}, period_sec=60, whitelisted=set(macs), ports=ports)
         self.assertTrue(out.cascade[(1, 5)])
+
+
+class TerminalPlaceTests(unittest.TestCase):
+    """「哪个口能当终端位置」。见 V7 §4.5 与 `netpulse/portname.py` 的现场数据。
+
+    这组判据守的是一个会**静默写错台账**的缺陷（2026-10-26 现场）：
+    汇聚交换机的 `Eth-Trunk1` 不在端口表里，`role` 只能是 `unknown`，
+    于是干道上的 218 个 MAC 全被当成「这个终端就在汇聚交换机上」。
+    """
+
+    def test_place_rules(self):
+        self.assertTrue(is_terminal_place(role="user", port_name="GigabitEthernet0/0/5"))
+        # `unknown` 仍算位置：纳管新交换机第一轮一个角色都没标，
+        # 按 unknown 拒绝等于新设备第一轮一律无位置（见 is_terminal_place 的说明）。
+        self.assertTrue(is_terminal_place(role="unknown", port_name="GE0/0/9"))
+        # `trusted` 是「不做准入的接入口」，终端真的接在那儿。
+        self.assertTrue(is_terminal_place(role="trusted", port_name="GigabitEthernet0/0/2"))
+        for role in ("uplink", "downlink", "management"):
+            self.assertFalse(is_terminal_place(role=role, port_name="GigabitEthernet0/0/24"))
+        # 名字一条就够，不看角色：干道的 role 永远只能是 unknown。
+        self.assertFalse(is_terminal_place(role="unknown", port_name="Eth-Trunk1"))
+        self.assertFalse(is_terminal_place(role="user", port_name="Bridge-Aggregation12"))
+
+    def test_trunk_sighting_is_not_a_second_place(self):
+        """干道 + 接入口同时看到 → **不是 mac_flap**，就在接入口。
+
+        现场反例：`bc:5e:33:c3:be:78` 在 407 `GE1/0/8`（user）与 2895 `Eth-Trunk1`
+        同时出现，改之前被判 `mac_flap`（且永远不准阻断），改之后应定位到 407。
+        """
+        mac = "bc:5e:33:c3:be:78"
+        row = LedgerRow(mac=mac)
+        seen = [Sighting(407, 8, "GE1/0/8", "user", mac),
+                Sighting(2895, 42, "Eth-Trunk1", "unknown", mac)]
+        out = settle([row], seen, {407, 2895}, period_sec=60, whitelisted={mac})
+        got = out.rows[mac]
+        self.assertEqual(got.current_switch_id, 407)
+        self.assertEqual(got.current_port_ifindex, 8)
+        self.assertEqual(out.events, [])
+
+    def test_only_trunk_seen_means_no_location_and_no_block(self):
+        """只在干道上看到 → 无位置，未授权也只告警（**不能阻断干线**）。"""
+        mac = "24:32:ae:e4:6a:7b"
+        seen = [Sighting(2895, 42, "Eth-Trunk1", "unknown", mac)]
+        out = settle([], seen, {2895}, period_sec=60)
+        self.assertIsNone(out.rows[mac].current_switch_id)
+        self.assertEqual(out.events[0]["event_type"], "unauthorized")
+        self.assertEqual(out.events[0]["reason"], "uplink_only")
+        self.assertFalse(out.events[0]["enqueue_enforce"])
+
+    def test_stale_location_on_trunk_is_cleared(self):
+        """位置指向干道 → 清空并留 `unlocated` 历史（否则错值永远骑在上面）。"""
+        mac = "24:32:ae:e4:6a:7b"
+        row = LedgerRow(mac=mac, current_switch_id=2895, current_port_ifindex=42,
+                        current_port_name=None)
+        ports = [PortState(2895, 42, "unknown", port_name="Eth-Trunk1")]
+        out = settle([row], [], {2895}, period_sec=60, ports=ports)
+        got = out.rows[mac]
+        self.assertIsNone(got.current_switch_id)
+        self.assertIsNone(got.current_port_ifindex)
+        self.assertTrue(got.location_cleared)
+        cleared = [item for item in out.history if item["change_type"] == "unlocated"]
+        self.assertEqual(len(cleared), 1)
+        # **历史里留下的是「被抹掉的那个位置」**，不然没人知道它原来指向哪儿。
+        self.assertEqual(cleared[0]["switch_id"], 2895)
+        self.assertEqual(cleared[0]["port_ifindex"], 42)
+
+    def test_unknown_port_row_is_not_judged(self):
+        """端口行查不到 → **不猜、不清**。可能只是这台设备的端口表还没采到。"""
+        mac = "aa:bb:cc:dd:ee:09"
+        row = LedgerRow(mac=mac, current_switch_id=7, current_port_ifindex=99)
+        out = settle([row], [], {7}, period_sec=60, ports=[])
+        self.assertEqual(out.rows[mac].current_switch_id, 7)
+        self.assertFalse(out.rows[mac].location_cleared)
+
 
 
 class BarrierTests(unittest.TestCase):

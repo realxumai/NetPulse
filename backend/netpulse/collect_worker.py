@@ -535,13 +535,19 @@ def _update_ports(session, switch_id: int, interfaces: list[dict], blob: dict, n
 
     `link_type` 还没从 `port link-type` 读到。按列上已有的 `access` 决定写哪一列，
     会把没采到的链路类型说成 access，再把 trunk 的 PVID 写进 `access_vlan`。
+
+    **聚合口（`Eth-Trunk<N>` / `Bridge-Aggregation<N>`）也建行**（2026-10-26，W3-4）。
+    它们过去被 `port_kind` 判成 `skip`，端口表里没有行 → `settle` 拿不到 `role`，
+    干道上的 MAC 就被当成「终端位置」，白名单的「所在交换机 IP」落到汇聚/网关交换机。
+    建行的目的只是**让名字存在**，`role` 一律 `unknown`（采集不写角色，V7 §5.2）；
+    挡阻断靠 `enforce_plan.is_access_port` 对聚合口的显式排除。
     """
     del blob
     if session is None or not interfaces:
         return 0
     touched = 0
     for row in interfaces:
-        if port_kind(row["port_name"]) != "port":
+        if port_kind(row["port_name"]) not in ("port", "aggregate"):
             continue
         port = session.scalars(
             select(SwitchPort).where(

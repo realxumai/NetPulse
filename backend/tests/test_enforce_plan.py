@@ -60,9 +60,10 @@ class Policy:
 
 
 def port(switch_id=1, ifindex=7, role="user", *, cascade=False, suppressed=False,
-         threshold=5, link_type=None, allowed_vlans=None):
+         threshold=5, link_type=None, allowed_vlans=None, name=None):
     return PortState(switch_id=switch_id, port_ifindex=ifindex, role=role,
-                     mac_count_threshold=threshold, suspect_cascade=cascade,
+                     port_name=name, mac_count_threshold=threshold,
+                     suspect_cascade=cascade,
                      enforce_suppressed=suppressed,
                      link_type=link_type, allowed_vlans=allowed_vlans)
 
@@ -276,6 +277,21 @@ class PortTypeGuardTests(unittest.TestCase):
             "aa:bb:cc:dd:ee:01")
         self.assertFalse(decision.enqueues)
         self.assertEqual(decision.reason, "skipped_protected")
+
+    def test_an_aggregate_port_is_never_blocked(self):
+        """聚合/干道口永不下发（2026-10-26，W3-4）。
+
+        `Eth-Trunk<N>` 的 `link_type` 我们从来没采过（恒 `NULL`），上面那两条 trunk
+        判据对它**完全失效**；而一条干道上压着几十上百个下游 MAC（2895 的
+        `Eth-Trunk1` 上是 218 个）。**即使有人把它标成 `user`，也一条命令都不发。**
+        """
+        for name in ("Eth-Trunk1", "Bridge-Aggregation12"):
+            with self.subTest(name=name):
+                decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
+                                ports=[port(link_type=None, name=name)]).for_mac(
+                                    "aa:bb:cc:dd:ee:01")
+                self.assertFalse(decision.enqueues)
+                self.assertEqual(decision.reason, "skipped_not_access")
 
 
 class PortNameGuardTests(unittest.TestCase):

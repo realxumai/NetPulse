@@ -30,6 +30,7 @@ from netpulse.checks import (
     LLDP_REM_SYS_NAME,
 )
 from netpulse.mac import normalize_mac
+from netpulse.portname import is_aggregate_port
 from netpulse.snmp_source import BRIDGE_BASE_PORT_IFINDEX
 
 # 接口名来自 ifName。Vlanif 是三层口，进 switch_svis，不进可阻断端口表。
@@ -267,9 +268,20 @@ def parse_lldp(blob: dict) -> list[dict]:
 
 
 def port_kind(name: str) -> str:
-    """`port` 进端口表，`svi` 只记 VLAN 号，其余（环回、NULL）丢掉。"""
+    """`port` 与 `aggregate` 进端口表，`svi` 只记 VLAN 号，其余（环回、NULL）丢掉。
+
+    **`aggregate` 是 2026-10-26 加的（W3-4，V7 §4.5）**：`Eth-Trunk<N>` 这类干道口
+    以前一律 `skip`，端口表里就没有行，`settle` 判位置时拿到的是 `role='unknown'`，
+    于是干道上的 MAC 被当成「终端位置」——白名单里大量设备的「所在交换机 IP」落到
+    汇聚/网关交换机，根因就在这里（现场数据见 `netpulse/portname.py`）。
+
+    进表之后它仍然是 `role='unknown'`（**采集不写角色**），只是**有名字了**，
+    判定层才有办法按名字把它排除出「终端位置」。
+    """
     if _VLANIF.match(name or ""):
         return "svi"
+    if is_aggregate_port(name):
+        return "aggregate"
     if _PHYS_PORT.match(name or ""):
         return "port"
     return "skip"
