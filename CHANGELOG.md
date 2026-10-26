@@ -10,6 +10,165 @@
 
 ## [未发布]
 
+- **2026-10-26 17:05:18** **端口角色页新增「状态」列（shutdown / up / 无链路 / 未采集）；`suggest_role` 补第四条提示 `noconfig`**（`services.list_ports`、`running_config.suggest_role`、`app.js`、`index.html` 改动；留档 `test/2026-10-26-port-shutdown/`）。`ENFORCE_MODE=off`，只读库、未连设备改配置。
+  - **起因**：上一轮剩下的 329 条 `mac_flap` 全指向 `2797 GigabitEthernet0/0/23`。用户判断「这个口没配置参数，应是误插了一根网线，或曾用作 trunk 后弃用去掉了配置但没拔线」，要求给处理办法，并在端口角色页加一列 shutdown 状态。
+  - **查出来的结论要改方向：这个口不是废弃口，是 2797 现在唯一的上联，不能关。** 证据链：① 2797 `GE0/0/24`（if29）有完整 trunk 配置、`allowed_vlans = 189 to 191 241 300 to 301`，但 **`oper=down`、`mac_count=0`**；② 23 口 `link_type` / `access_vlan` / `allowed_vlans` **全 NULL**、`admin=up/oper=up`、**345 个 MAC**；③ LLDP 对端是 853 `241.37|17-2#_ZL` 的 `GE0/0/1`，它的 `allowed_vlans` 与 2797 的 24 口**逐字相同**、`role=downlink`、853 又从自己的 `GE0/0/24` 上行。⇒ **线从 24 口挪到了 23 口，trunk 配置留在 24 口**。23 口是出厂默认 hybrid（PVID 1），所以进来的 345 个 MAC 全是 VLAN 1 的，而那 10 个 VLAN 190/191 的 access 终端很可能现在出不去——这不是白名单定位问题，是一台接入交换机上的业务断点。
+  - **处理办法（写在 NOTES，未代做）**：A 把线插回 24 口（配置现成，风险最低），确认业务恢复后**再**关 23 口并写 `description` 防呆；B 不能去现场就把 24 口的 `port link-type trunk` + `allow-pass vlan 189 to 191 241 300 to 301` 搬到 23 口，**放行列表照抄、不许凭印象写**，搬完再关 24 口。**任何情况下都不能先关 23 口**：管理面（VLAN 1 untagged）很可能也在上面，关掉只能上 console。改完配置把 23 口标 `uplink`，剩下的 329 条 `mac_flap` 预期清零。
+  - **「状态」列一格给两个状态，不给两列**：`shutdown`（管理态 down）/ `up`（管理 up + 运行 up）/ `无链路`（管理 up 但物理不通）/ `未采集`（`last_poll_time` 空）。只显示 `admin_status` 会漏掉「线还插着、口也没关、只是没人配过」这一类——2797 这个口正是这一类。`last_poll_time` 必须一起给：`set_port_role` 能在采集之前建行，那种行的 `admin_status` 是模型默认值 `up`，不区分就把「没采过」画成「up」。
+  - **`suggest_role` 第四条分支 `noconfig`**：原来三条分支都要求 `link_type` 有值，于是「没配置但活着」的口在建议列上完全隐形（角色列只写「未确认」、链路列只写「未写明」，都不刺眼）。新增 `if not link_type and (suspect or mac_count > 5)` ⇒ `reason='noconfig'`，**`role=None`，只给提示不选边**（朝上朝下要看拓扑）。前端文案带上 MAC 数与对端，并给一个动作（「这根线该不该在」）。这类口同时不进「标为用户」候选——不是怕被阻断（下一轮 `suspect_cascade` 会挡），是别把级联疑点刷成噪音。
+  - **没动的两处，都是刻意的**：没有替用户改设备配置、也没改这台交换机的 `role`（换线还是搬配置是现场决定，改错方向是把唯一出口关掉）；`enforce_plan.is_access_port()` 没加新判据（`guard.chosen_action` 已经用 `suspect_cascade` 拦截，`role != "user"` 本来也不可阻断，再加是重复）。
+  - **测试**：后端全量 **605 通过**（改前 602，新增 3：`PortStatusViewDmTests` 2 条、`test_blank_link_type_with_many_macs_is_flagged` 1 条）；新增 `check_port_status.js` **13** 条（真跑 `portStatus` / `suggestionText` 两个函数，不是文本匹配）；页面结构 **16**、页面逻辑 **38**、`check_port_guard.js` **3** 全部不变。
+  - **已知缺口（写在 NOTES，未做）**：「一对 trunk 两端放行列表一致、但一端 down 一端 up」这个模式系统里没有任何提示，本次是人肉比对 `allowed_vlans` 看出来的。库里有全部输入，可在端口角色页顶部加一条提示条，不影响判定。
+
+- **2026-10-26 16:41:57** **修「白名单里很多设备的『所在交换机 IP』写成汇聚/网关交换机」——根因是聚合口（`Eth-Trunk<N>`）从来没进过端口表**（`netpulse/portname.py` 新增、`collect_columns` / `collect_worker` / `settlement` / `collect_store` / `enforce_plan` / `app.js` 改动、V7 §4.5 补写；留档 `test/2026-10-26-location-aggregate/`）。`ENFORCE_MODE=off`，两轮真机采集只读设备 + 写库，77/77 成功。
+  - **根因（不是角色标错，是这一类口连行都没有）**：`port_kind()` 只认物理口名，`Eth-Trunk1` 被判 `skip` ⇒ `switch_ports` 里没有这一行 ⇒ `settle` 读到 `role='unknown'` ⇒ 它的「非上行口」判据（当时只看 `role in ('uplink','downlink')`）把它当成**终端接入口**。活体 walk 取证：2895（`241.254|XH-HX|KeBao`，`is_top=1`）`ifIndex 42 = Eth-Trunk1`，FDB 里 **218 条 MAC** 落在它上面；全网点 6 台交换机、**290 条 MAC** 落在未登记的聚合口上（406/818/819/2894/2895/3173）。
+  - **为什么错值能停一周**：`mac_flap` 分支刻意「不改 `current_port_*`」（不知道在哪时不能瞎写），而「接入口 + 干道两处都看到」恰好每轮都判 `mac_flap` ⇒ **写过一次的错值不会被任何后续轮次覆盖**。修复前白名单 **102 条**落在汇聚机（其中 98 条在干道上），`mac_flap` 累计 34227 条 / 838 个 MAC。
+  - **三件事缺一不可**：① **聚合口进端口表**（`port_kind` 新增 `aggregate`，`_update_ports` 建行），`role` 仍是 `unknown`——**「采集可以给出建议，但不能写 `role`」没有松动**，建行只为让名字存在；② **判定层按名字排除**（新增 `netpulse/portname.py::is_aggregate_port`，`settlement.is_terminal_place(role, port_name)`），**不新增 `role` 取值**；③ **错值自愈**（当前位置指向非终端口 ⇒ 清空 + `device_location_history(change_type='unlocated')`，`persist_round` 加 `location_cleared` 分支——清空不能用 `None` 表达，那在那边是 `mac_flap` 的「别动旧值」）。
+  - **顺手补的两处**：`management` 也纳入「不是终端位置」（`MEth0/0/1` 上的 MAC 原先会被写成终端位置）；`enforce_plan.is_access_port()` 对聚合口一律 `False`（`Eth-Trunk` 的 `link_type` 我们从来没采过，原来的 trunk 判据对它完全失效；这是第二道保险，不是唯一一道）。前端聚合口不进「标为用户」候选，建议列显示「聚合口：N 个 MAC，不做准入，也不作终端位置」。
+  - **实测（16:31 与 16:33 连跑两轮）**：白名单落在汇聚机 **102 → 5 条**（剩下 5 条逐条核对都是 2895 自己 `GE0/0/1~16` 上真实接入的终端），落 `uplink`/`downlink`/`management` **2 → 0**，落未登记端口 **100 → 0**，`mac_flap` **574 → 329** 条/轮；位置历史 `move` 105 / `unlocated` 86。抽样：`bc:5e:33:c3:be:78` 2895→**407 `GE1/0/8`**、`24:97:ed:1b:d8:02`→**2890 `GE0/0/11`**、`24:32:ae:e4:6a:7b`→**2889 `GE0/0/2`**。
+  - **剩余 329 条 `mac_flap` 已定位到另一个成因，且不是代码问题**：`2797 241.51|17-2#_BZJ3` 的 `GigabitEthernet0/0/23`，`role=unknown` / `link_type=NULL` / **`mac_count=345`**，LLDP 对端是 853 `GE0/0/1`（在册）——一个没标角色的上联口。**本次没有替用户改这个 `role`**（哪个口朝上朝下是现场事实，判错的方向是把该阻断的口放过）；端口角色页标 `uplink`/`downlink`，或点一次「按 LLDP 梳理上联和下联」即可，标完预期 `mac_flap` 降到接近 0。
+  - **测试**：后端全量 **602 通过**（改前 592，新增 10：`TerminalPlaceTests` 6 条、`port_kind` 聚合口 1 条、`enforce_plan` 聚合口 1 条、达梦往返 2 条）。顺带修了达梦夹具一个真缺陷：`_wipe` **从来不清理 `device_location_history`**，同一个 MAC 连跑两遍会攒出双倍历史行。页面 16 / 38 不变，新增 `check_port_guard.js` 3 条。
+  - **已知影响**：端口表会多出 16 行 `Eth-Trunk`（`role=unknown`、`mac_count` 是干道上的真实 MAC 数，端口页会显示，这是有意的可见性）；`unlocated` 是 `device_location_history.change_type` 的新取值，没有代码按它分支。
+
+- **2026-10-26 16:08:33** **白名单列表两个列名去掉「最近」**（`frontend/static/index.html`，纯文案改动，无逻辑变化）。`ENFORCE_MODE=off`，未连设备。
+  - `最近交换机 IP` → **`所在交换机 IP`**，`最近端口` → **`所在端口`**。
+  - **改的理由不是措辞偏好，是它和数据的语义对不上。** 这两列取的是 `device_ledger.current_switch_id` / `current_port_name`，即**当前**定位结果、每轮采集覆盖写；系统里**没有历史位置表**。写「最近」会让人以为旁边还留着一条轨迹，进而去问「上一台交换机是哪台」——这个问题现在答不了。空值也因此是「从没定位成功」，不是「最后一次没采到」。
+  - **列宽不用动**：`所在交换机 IP` 与 `最近交换机 IP` 同为 5 字 + 空格 + `IP`，`所在端口` 与 `最近端口` 同为 4 字，`min-width` 130 / 170 保持不变，不会新出现截断。
+  - 同步改了三处会误导后来人的旧提法：`index.html` 里两处解释「终端 IP 与交换机 IP 是两件事」的注释、`app.js` 里 `compareIpText` 的注释与表单字段说明。
+  - 结构校验新增 1 条（15 → **16**）：断言两个 `label` 精确等于新列名，并断言 `label="最近交换机 IP"` / `label="最近端口"` 不再出现——**改回去就会红**。页面逻辑仍 **38**。
+
+- **2026-10-26 16:03:41** **新增 V7 §二十三「可靠性与失效影响面」**（纯代码/文档核对，无改动、未连设备）。评估留档 `test/2026-10-26-reliability-evaluation/`。
+  - **要留下的是这条结论，不是那张表**：**本方案所有失败路径都单向收敛到"不动手"**——采集失败/丢弃/超时/熔断 ⇒ `miss_rounds` 不增不减；Redis 不可用 ⇒ 读可降级、**写必须拒绝**；锁续租失败 ⇒ 停止写设备；角色不是 `user` / `unknown` / cascade / trunk / 端口名不匹配 / 固件不在白名单 ⇒ 一律只写 `detection_events` 不下发。所以**NetPulse 挂了不会误伤网络**，副作用是"少做"。
+  - **爆炸半径有硬上限**：`checks.MAX_BLOCKS_PER_SWITCH_PER_ROUND = 5`，单台单轮最多 5 个阻断决策，超出只写 `skipped_quota`。另外两道自动停火：误判连续 3 次（可被策略 `max_consecutive_false` 覆盖）自动把端口标 `enforce_suppressed`（**只改端口不改策略动作**），以及人工的 `enforce_suppressed`。
+  - **组件挂掉矩阵八行里"对网络数据面"全是 0**。唯一真实影响面是**挂之前已 `shutdown` 且未解除的端口**（解除入口不可用），恢复两条路：**SSH 手工 `undo shutdown`**（必须用 §5.6 第 ⑥ 条的设备视图端口名，407 要短名 / 2815 要全名）或**重启该交换机**——§15.4 已动态验证「不保存配置 ⇒ reboot 后端口精确回到基线」，这是最强兜底，也是阻断任务一律不许 `save` 的理由。
+  - **本次找到的最大缺口：静默失效没有主动出口。** 超 `2 × P` 会写 `collect_stale`，前端也有「采集过期」文案，但**全代码库 grep `webhook` / `smtp` / `notify` / `notification` 零命中**——只有人主动打开告警页才看得到。与 §4.3「成功的空表静默把在线终端打成离线」同族：**错在没人看见，不是没记录**。
+  - **三个缺口（按性价比）**：① `block_records` 每行给「离线解除卡片」（恢复命令原文 + 交换机 IP + 设备视图端口名 + 「未保存配置，重启可复原」），只在展示层改动，把"NetPulse 挂了但端口还关着"从事故降级成手册操作；② 静默失效加主动出口（至少页头横幅，任一设备超 `2 × P` 即显示）；③ 二期投产前用 `dry_run` 复核 `enforce_suppressed` 与 8 条固件白名单在 `apply` 下真的生效。
+  - **与 §二十二 互相印证**：旁路架构下"NetPulse 挂了"对网络面影响恒为 0；改成 RADIUS 判决型后同一个"挂了"变成全网新接入被拒。**这条要留在文档里，否则后人会把"轮询慢、要等 P 秒"当成纯缺点，进而换一个把故障面放大到全网的方案。**
+
+- **2026-10-26 15:52:25** **新增 V7 §二十二「为什么不引入 802.1X / RADIUS 判决型改造」+ §1.6 补 FreeRADIUS 行**（纯文档定案，无代码改动、未连设备）。评估全文留档 `test/2026-10-26-8021x-evaluation/`。
+  - **起因与定案**：用户问「现在全靠轮询，能不能引入 802.1X 让交换机主动上报」。定案是**可以接，但不按"用主动上报替掉轮询"做，更不按"让 RADIUS 判决能否接入"做**。不做 L2（MAB+动态 VLAN）/ L3（完整 802.1X）；若要动只做 L1（MAB-as-event-source），且必须过 §22.5 三条闸门。
+  - **§22.1 概念纠正（这条不记，后人一定再问一遍）**：**802.1X 不上报任何东西，RADIUS 才上报**。交换机在 802.1X 里只做中继与强制执行；真正送事件的是 `Accounting-Request`（RFC 2866）。所以「让交换机主动上报」= **NetPulse 自己变成 RADIUS 服务器** = 从旁路观测改成串联在接入路径上，撞 §二十 第 4 条「不引入第二套协议栈或代理」。
+  - **§22.2 是最要紧的一条，也是"轮询不是技术欠债"的根据**：本方案判定核心是**缺席证明**不是出现检测——`miss_rounds` 证明的是**完备性**（某 MAC 连续 N 轮不在任何表上），完备性只能由全网成功快照给出。Trap 走 UDP 会丢、RADIUS Accounting（UDP 1813）的 Stop 也会丢，拔网线/断电时 Stop 根本不发。**故引入任何上报机制后轮询都不能停**，能加速的只有"出现"这一半。另外「想要精确变化时刻」已有答案：§4.3 的 `ifLastChange` 给 0.01 秒精度且不依赖 Trap。
+  - **§22.3 收益边界写死**：**MAB 不会让识别更可信。** MAB 的键是 MAC，本方案的键也是 MAC——同一份不可信的证据。L1 唯一增量是"更快知道"。不许把 L1 包装成安全能力增强。
+  - **§22.4 不做 L2/L3 的六条判据**：① 违反不可回退约束第 ① 条（未认证＝默认阻断，且比 `shutdown` 更彻底：连告警都产生不了）；② 会把采集链路自己废掉（未通过者不进 MAC 表，§4.3 主通道失去输入）；③ **本现场实测反例**——2894 `GE0/0/30` 下挂非网管 PoE 交换机 `DS-3E0510P-110W-E` + 6 个摄像头，华为文档要求中间二层交换机做 EAPOL 二层透传，**非网管交换机配不了 ⇒ 6 个摄像头直接掉线**，而它正是 §5.1 拍板保护的对象；④ 可用性——RADIUS 挂＝全网新接入被拒，逃生＝放行＝NAC 失效，且华为 V600R022C00 文档明写"某些客户端新上线时无法拥有逃生权限"，而本方案 §2.4 连 Redis 抖动都要停下发；⑤ 白名单当天才 293→910、1888 个 `user` 口待确认，L2/L3 误判代价是"这栋楼上不了网"且无恢复入口；⑥ **NAC 统一/传统模式切换在 V200R007C00 及之后会自动保存配置并重启**，本现场 12 种固件里 11 种在此范围，另 407 是 YunShan OS 不是 VRP 且无 access 口。
+  - **§1.6 补 FreeRADIUS 行**（按 AGENTS.md「发现该表没有但功能相关的成熟项目要按同一口径补进」）：服务器 **GPL-2.0-or-later**、客户端库 BSD、`libradius` LGPL-2.1（freeradius.org 组件说明 / OIN Linux System Definition / Wikipedia 三处一致）⇒ 按 GPL 边界**不作依赖、不拷源码**，只借 Accounting 状态机与 `Calling-Station-Id`(31) / `NAS-Port-Id`(87) / `Framed-IP-Address`(8) / `Acct-Terminate-Cause`(49) 四个属性语义（RFC 2866 / RFC 3580）。§1.6 自写范围那段后追加了 RADIUS 三选一落点：PacketFence 不采用（判决型、方向相反）、FreeRADIUS 只借语义、Cisco ISE / FortiNAC / ClearPass 只作完整形态对照不作依赖。
+  - **§22.6 前置必测项（实测前不得写成确定值）**：12 种固件各自的 NAC 模式与 MAB 支持度、Accounting 是否带 `Framed-IP-Address`、`NAS-Port-Id` 端口名格式是否符合 §5.6 第 ⑥ 条（407 要短名 / 2815 要全名）、`authen-server-down` 逃生的实际生效范围。**潜在收益也标为待实测**：若带 `Framed-IP-Address`，可补 §5.3.1 里 286/293 条 IP 靠 `l3_reverse` 反查的短板；主机名 0/930 也可能从 DHCP snooping 绑定表补上——两条都不得先写进设计。
+
+- **2026-10-26 15:44:12** **按 `mac.csv` 把白名单从 293 条扩充到 910 条，并给已有记录补全资产字段**（纯数据操作，无代码改动）。`ENFORCE_MODE=off`，未连设备。
+  - **输入**：`mac.csv`（GBK 编码，917 数据行，9 列恰好覆盖白名单全部人工属性：`MAC地址 / 主机名 / 设备名 / 类型 / 设备型号 / 部门 / 位置 / 备注 / 资产编码`）。
+  - **清洗结果**：1 行 MAC 非法（行 385 `30of-0e00-2230`，`o` 疑为 `0`，与上一轮同一行）→ 跳过待确认；6 组同 MAC 重复行按「逐字段取第一个非空」合并 → **910 个唯一 MAC**。
+  - **比对**：910 中 **293 条已存在**（正是上一轮 W3-3 导入的那批，`source=manual` / `status=active`），**617 条新增**；库内有而 CSV 没有的 **0 条**，即上一批是这次名单的真子集。
+  - **已有 293 条：只填空，不覆盖非空。** 共补入 **951 个字段值**（`device_name` 269 / `device_type` 273 / `device_model` 169 / `location` 93 / `remark` 57 / `department` 34 / `hostname` 28 / `asset_code` 28）。**冲突 0 条**——没有任何已有值会被 CSV 改掉，所以「不覆盖」这条规则本次没有造成数据丢失，属于纯增益。
+  - **新增 617 条**：`source=manual`、`status=active`、`bind_type=global`，与既有记录同一口径；`owner` 不填（CSV 无此列，293 条旧记录上的 `owner='W3-3 用户名单 2026-10-26'` 保持不动，那是上一批的批次标记而非真实使用人）。
+  - **实现走 service 层**（`create_manual_whitelist` / `update_manual_whitelist`），单事务、失败整体回滚；审计操作者 `asset-import-20261026`，写入 **`whitelist.create` 617 条 + `whitelist.update` 293 条**，0 失败。
+  - **安全含义要写清楚**：白名单是**准入授权**，不是资产台账。这次操作等于把放行范围从 293 台扩大到 910 台；名单里 617 台是新面孔，其中一部分在台账里尚未定位（上一轮统计的 D 档「台账未定位」与 C 档「台账查无」就落在这一批里）。
+  - 复核：库内 **910** 条（`manual`/`active`/`global` 三项全数一致），字段填充率 `device_name 85% / device_type 78% / device_model 69% / location 25% / remark 19% / hostname 15% / department 5% / asset_code 5%`，与 CSV 去重后的统计逐项吻合。回归后端 **592**、页面逻辑 **38**、结构校验 **15** 全绿（无代码改动，用于确认既有测试不依赖库内条数）。
+  - **2026-10-26 16:01:51 补正**：行 385 的 `30of-0e00-2230` 经用户确认应为 `300f-0e00-2230`（`o` → `0`），已按 `30:0f:0e:00:22:30` 补入，主机名 `MES035`（该行除主机名外其余 8 列皆空）。白名单 **910 → 911**，审计 `whitelist.create` **617 → 618**，带主机名的记录 **142 → 143**。同一 MAC 的变体先前已核对不在库中，未产生重复。6 组同 MAC 重复行的「逐字段取第一个非空」处理经用户确认保留。
+
+- **2026-10-26 14:56:52** **白名单列表加「主机名」列**（`sql/dm8/015_whitelist_hostname.sql` + `models.py` + `checks.py` + `services.py` + 前端三件）。`ENFORCE_MODE=off`，未连设备。
+  - **是人工字段，不是台账字段。** `device_ledger.hostname` 虽然存在，但建库至今 **930 行全为 NULL**，且 `collect_store.py` 明确声明不写它（那里写的是「由 IP 采集通道与人工维护」——而终端主机名的采集通道至今没接）。交换机 ARP 表只给 MAC↔IP，要拿终端主机名必须接 DHCP lease / DNS PTR / NetBIOS 其中一条，三条都不在当前范围。
+  - **因此不做「台账回落」**（不像 `ip_address` / `last_switch_ip` 那样从 `device_ledger` 现查）。关键不是少一次 JOIN，而是：一旦回落，编辑弹窗里是空框、列表上却有值，用户会以为「保存没生效」。等终端主机名采集真正落地时，按 IP 那套（`hostname` + `hostname_source` 两个字段）重构，不先埋半截。
+  - **与 `device_name` 是两个字段，不合并不互相覆盖**：主机名是机器自报的名字（`FIN-PC-003`），设备名是运维起的名字（「三楼财务打印机」）。新增单测 `test_hostname_and_device_name_do_not_overwrite_each_other` 守这条；`CHAR_CAP` 加 `hostname: 100`（→ `VARCHAR(300)`，本实例按字节计），超长 `400`。
+  - **空值不加 `—`**：`—` 是给采集观测列（IP / 交换机 IP / 端口）用的，那里空白会被误读成「没采到」；人工字段和设备名 / 型号 / 位置一样留白。
+  - 列序插在「IP 地址」与「设备名」之间；搜索框提示「设备名 / 型号」改为「主机名 / 设备名」，输入框 400 → **440px**（加一个词后「资产编码」的「码」被截掉——**提示被裁只能靠截图发现**，第二次踩同一个坑）。
+
+- **2026-10-26 14:41:08** **首页给 `app.js` / `app.css` 的引用加文件时间戳**（`backend/netpulse/httpapi.py` + `backend/tests/test_app.py`）。`ENFORCE_MODE=off`，未连设备。
+  - **起因是一个「改了但看不到」的报告**：白名单加「IP 地址」列后用户刷新仍然看不到该列。核对结果是服务端全对（`curl` 拿到的 `index.html` 里有这一列、`app.js` 导出了 `ipHint`、接口 15/15 条都带 `ip_address`），问题在浏览器侧。
+  - **`no-cache` 管不了「根本不发请求」**：它只保证「请求了就必须回源校验」，而已打开的标签页、前进/后退、恢复会话都不发请求，页面上跑的仍是几小时前的 `app.js`。这类「新旧两代文件配在一起」的故障还不是空白报错——模板引用的属性不存在，整块 section 可能直接渲染失败。
+  - 做法：`GET /` 与 `/index.html` 改为读盘后把 `"/app.css"` `"/app.js"` 改写成 `?v=<文件 mtime>` 再返回。文件一改 URL 就变，浏览器没有新 URL 的副本，绕不过去。
+  - **`/vendor/` 下的引用不动**：第三方库是锁定版本，跟着时间戳走等于每次都全量重下，把长缓存的意义抹掉。单测守这条边界。
+
+- **2026-10-26 14:35:22** **白名单列表加「IP 地址」列**（`backend/netpulse/services.py` + 前端三件）。`ENFORCE_MODE=off`，未连设备。
+  - **数据来源是台账，不新建列**：`device_ledger.ip_address`，随 `list_whitelists` 的现有 `LEFT JOIN` 一并取回。IP 与「最近交换机 IP / 端口」同属采集观测事实，白名单上存副本必然与台账分叉——沿用 §2.4 的单一真相原则。
+  - **附带 `ip_source` / `ip_observed_at`，前端做成悬浮提示**：IP 的可信度不是均质的。`snmp` = ARP 采自终端所在的那台交换机（最硬）；`l3_reverse` = 从别的三层交换机 ARP 反查来的，地址可能已经漂给别人。看到对不上的 IP 时，这是判断该不该信的第一条线索。**放悬浮而不是单开一列**：绝大多数行不需要看它。
+  - **列序 `MAC → IP 地址 → 设备名`**：终端 IP 与「最近交换机 IP」同一行并排最容易看错，所以一个叫「IP 地址」、一个叫「最近交换机 IP」，且终端 IP 紧贴 MAC——「这台是谁」和「它叫什么地址」是同一个问题的一半。
+  - **排序按每段数值比**（复用 `compareIpText`，与交换机 IP 同一条规则）：字符串序会把 `.10` 排到 `.9` 前面，那样「按 IP 找邻居」就不成立。空 IP 当空串比、正序时聚在最前，显示 `—`。
+  - **关键词搜索覆盖终端 IP**：输一段地址，终端 IP 与最近交换机 IP 两列都会命中。搜索框 340 → 400px——提示里加了 IP 之后 340 会把「/ 资产编码」截掉半截。
+  - **`PATCH /whitelists/{mac}` 拒绝 `ip_address` / `ip_source` / `ip_observed_at`**（`WHITELIST_IMMUTABLE_FIELDS`）：观测事实人改不了，收进来就会出现与台账分叉的副本。
+  - **真实数据**：293 条白名单里 **289 条有 IP**（`l3_reverse` 286 / `snmp` 3 / 无 4）。也就是说这列不是装饰——现场 98.6% 的行能直接看到地址。
+  - **回归**：页面逻辑 **32 → 37 通过**（新增 IP 数值排序、空值聚前、`ipHint` 文案与空值、`.100` 只由终端 IP 命中）；结构校验 **8 → 11 通过**（列存在与列序、`sortable`/`ipHint`/`—` 绑定、提示文案）；后端 **588 → 590 全绿**（新增 `test_list_derives_terminal_ip_from_ledger`、`test_patch_rejects_ip_keys`）。
+
+- **2026-10-26 14:22:03** **白名单页去掉重复标题：删掉卡片标题栏，「加入白名单」回到页头右侧**。纯前端（`index.html` / `app.css`），`ENFORCE_MODE=off`，未连设备。
+  - **问题**：页头 `h2` 已经是「白名单」，卡片标题栏又写一遍「白名单」，两个同名标题直接上下叠着。这页只有一张卡，所以卡头既不区分区块、也不提供计数（计数在分页条），**它唯一实际作用就是给按钮找个位置**。
+  - **为什么当初会这么放**：上一轮把按钮从独立动作条挪进卡头时，理由是「挂在页头会被读成整页开关」。这条顾虑在只有一张卡的页面上不成立——这个按钮事实上就是全页唯一的写入口。另外 `.page-head` 一直是 `justify-content: space-between` 两栏布局，右侧槽从来没被用过，本来就是留给页面级动作的。
+  - **做法**：按钮移到页头右侧，加类 `.page-action`，`v-if="page === 'whitelists'"` 收窄到本页；整条 `<template #header>` 与 `.card-head` 样式一并删除，卡片直接从查询条件开始。**空表时按钮仍可用**（按钮在页头，不受 `v-else` 影响），空表文案补上入口指引。
+  - **其余页面不动**：`告警 12`、`审计 89`、`终端 46` 这些卡头带计数，还在提供信息，删掉是丢东西。
+  - **窄屏**：页头竖排时按钮用 `align-self: stretch` 铺满一行（`width: 100%` 也可行——`el-button` 自带 `border-box`，实测两者同宽；选 stretch 是因为它不经过盒模型，将来改 padding 不会横向溢出）。实测：`btn 456.0px [24.0..480.0] | head 456.0px | viewport 504 | box border-box | alignSelf stretch`。
+  - **净收益**：少一条 52px 横栏，标题与查询条之间不再隔一层；一屏只剩一个「白名单」。
+  - **回归**：页面逻辑 **32/32 通过**；新增 `test/2026-10-26-w3-3-whitelist-seed/check_page_structure.js` **8/8 通过**（标签闭合、白名单区块无 `#header`/`.card-head` 残留、`openWhiteAdd` 全模板只绑定一次且落在 `.page-head` 内、空表入口仍在）；后端无改动（仍 588）；无头 Edge 1440 / 430 两档截图目视确认。
+
+- **2026-10-26 14:10:26** **白名单页体验调整（5 项）：去页头阶段文案、默认页长 50→20、「加入白名单」移入卡片标题栏、删掉标题栏重复计数、筛选条数挪到「重置」后并改为按需显示**。纯前端，`ENFORCE_MODE=off`，未连设备。
+  - **去掉的两句都是阶段说明，不是操作提示**：「状态只有启用和停用」界面上筛选下拉和状态标签已经在说；「一期只做全局绑定」是路线图用词，对操作者没有可执行信息。**但「全局生效」这条是真实的安全提示，不能一起删**——所以把它挪进「加入白名单」对话框顶部：页头是对**浏览**的人说的，而浏览没有风险，真正有风险的是按下「加入」那一刻。措辞落到后果上（「在任意一台交换机的任意端口都放行，不只是这一台」）。
+  - **`一期 · 只登记` 是全站公用标签（在 `page-head` 里，不在白名单区块内），本次一并去掉**，因此所有页面的页头都不再有这个标签。如果只想在别的页面保留，需要改成按页开关——当前判断是没有保留价值（它是阶段标记，不是运行态信息）。
+  - **默认页长 50 → 20**：判据是「一屏一页」。50 行 × 约 40px ≈ 2000px 必然要滚，分页的意义本来就是「一屏一批」，要滚就白分了。页长选项仍是 20/50/100/200。
+  - **「加入白名单」从独立动作条移进卡片标题栏右侧**。原来那行 `sw-actions` 只有这一个按钮、独占一行；移进来省约 44px 首屏，同时把「这是这张表的写入口」这层意思表达出来——挂在页头会被读成整页动作。
+  - **删掉标题栏「白名单 293 / 293」**：与分页条「共 293 条」重复，而且两处一旦不一致（截断或筛选）会让人以为是两个不同的总数。
+  - **「共 293 条 · 筛选后 293 条」改为「筛选出 47 / 293 条」并挪到「重置」后，且只在有筛选时出现**。没筛选时它就是分页条那句的复制品——刚删掉一处重复，不能在工具条里加回来。给的是**比例**而非两个并列数字，避免读成「47 加 293」。
+  - **顺带修一个空段问题**：`pageMeta.lead` 为空时 `<p>` 会留下带下边距的空元素，标题与卡片之间多一条看不见的缝，已加 `v-if`。
+  - **回归**：页面逻辑 **32/32 通过**（新增默认页长 20、末页余数 17 行、筛选条数按需显示三项断言；页长变更后页数/序号断言同步改为 7 页 / 第 3 页从 41 起）；后端单测 **588 全绿**（本轮无后端改动）；JS 语法、Vue 模板编译、HTML 标签闭合、区块结构断言全过。
+
+- **2026-10-26 13:58:27** **白名单页改造成常规查询列表：表格上方查询条件、表头正/反排序（作用全集）、跨页连续序号、分页；后端补 `GET /api/v1/whitelists?limit=N`**。`ENFORCE_MODE=off`，未连设备。
+  - **为什么**：293 条一屏排下来，现场要做「按状态筛出停用的」「按资产编码找某一台」「按交换机 IP 看这一台接了哪些终端」，全靠肉眼滚。原来的页面连序号和分页都没有。
+  - **筛选 / 排序 / 分页全在前端做，不新增查询接口**：几百条规模下一次全量取回，本地切页和搜索是零延迟；服务端分页会变成「每敲一个字回后端一次」。代价是「筛选只作用于已载入部分」，所以撞到上限必须显式告警——**静默的筛选比没有筛选更危险**（看上去筛的是全集）。
+  - **三步顺序不可换：先筛 → 再对全集排序 → 最后切页**。列上写 `sortable="custom"`，**不能交给 el-table 自己排**：它只排当前页那几十行，翻页后重排，表现就是「点表头没反应」。`sort-orders` 只给正 / 反两态，取消排序的唯一入口是「重置」（第三态回到入库顺序，与「取消 = 重置」语义冲突）。
+  - **`limit` 参数夹到 `1..5000`，非整数 `422`**（不静默回落默认值）。服务层默认上限 1000 → 5000 并抽成常量。真实数据实测：默认 293、`limit=20` 严格等于全量前 20、`limit=0` 夹到 1、`limit=999999` 夹到 5000、`limit=abc` → `422`、未登录 → `401`。
+  - **分页做成可写 `computed` + 夹子**：停用一条或把页长改大后 `page` 会越过总页数，越界页渲染成空表，看上去像「数据没了」。条件一变、排序一变、页长一变都回第 1 页。序号**跨页连续**（第 2 页从 51 开始）。重置要同时清四个条件、`clearSort()` 清表头箭头、回第 1 页。
+  - **新增页面级验证手段**：`test/2026-10-26-w3-3-whitelist-seed/test_whitelist_list.js` 用最小 Vue 桩**直接加载线上 `app.js`** 跑 30 项断言（默认序、跨页序号、越界夹取、关键词跨字段、四类筛选、排序作用的范围、IP 按数值段比、并列按 id 兜底、重置、空数据与边界），**测的是生产那份代码而不是影子副本**，避免「复制一份逻辑单独测」那种自欺。**30/30 通过**。
+  - **后端单测 587 → 588 全绿**（新增 `limit` 截尾语义：列表按 `id DESC`，`limit` 只截尾不截头——否则「刚加完的白名单看不见」）。
+
+- **2026-10-26 11:42:18** **白名单页补 6 个字段：设备型号 / 位置 / 最近一次所在交换机 IP / 最近一次所在交换机端口 / 资产编码 / 备注，并新增 `PATCH /api/v1/whitelists/{mac}` 编辑入口**。`ENFORCE_MODE=off`，未连设备。
+  - **为什么**：白名单原来只到「设备名 / 类型 / 部门 / 使用人」，现场按资产台账核对时这四项对不上 CMDB。**型号与类型必须分列**——类型是 PC / 打印机这类**分类**，型号是 `S5735S-S48T4X-A` 这类**规格**，合成一列后按类型统计必然被型号值污染；**位置与部门正交**——「属于研发部」和「放在 3F 东区 305」是两个独立事实。
+  - **落表还是现算，这里做了区分**：`device_model` / `location` / `asset_code` / `remark` **落表**（`sql/dm8/014_whitelist_attrs.sql`，`VARCHAR(300/300/150/600)`，字符容量按 `CHAR_CAP × 3`）；「最近一次所在交换机 IP / 端口」**不落表**，由 `list_whitelists` 现查现拼 `whitelists LEFT JOIN device_ledger LEFT JOIN switches`。理由：位置是采集观测事实，真相在 `device_ledger`（每轮刷新），存副本会立刻与台账分叉（同 §5.1「下发不回写 `switch_ports`」的单一真相思路）；`asset_code` **不加 UNIQUE**——换机沿用编码是常态，本地加约束会挡住正常运维。
+  - **接口**：新增 `PATCH /api/v1/whitelists/{mac}`，**PATCH 语义只改请求里出现的键**。`mac_address` / `bind_type` / `bindings` / `status` / `source` / `approval_ticket_id` / `last_switch_ip` / `last_switch_port` 出现一律 `400`，**不静默忽略**（静默忽略会让调用方以为改成功了）。**值没变不写审计**，避免反复保存堆出空改动。空白值在服务层归一成 `NULL`（空串是「确认了没有」，`NULL` 是「没录」）。
+  - **顺带修一个静默截断**：`list_whitelists` 的 `limit` 由 200 改 **1000**。白名单涨到 293 条后，页面只显示 200 条**且没有任何提示**——现场会以为剩下 93 条没导入成功。
+  - **界面**：表格 14 列（MAC 与操作列固定两端），新增「编辑」按钮 + 编辑弹窗（只装 8 个资产字段，MAC 以标题展示不给输入框）；位置为空显示 `—` **不显示「未知」**（空白本身就是答案）。前端**不把整行 spread 进请求体**——行里带 `status` / `last_switch_ip`，整行发过去后端必 `400`，保存会永远失败。
+  - **验证**：单测 **587 项全绿**（581 → 587，新增 `WhitelistAttrDmTests` 6 项：字段往返、空白转 NULL、PATCH 只改提交键、无变化不写审计、拒绝身份/状态键、超长 400、位置来自台账且未定位时为 `null`）。**达梦实库**：`ALTER` 四列后 293 行完好；HTTP 实测 `GET` 返回 293 条含全部新字段（293 条都有台账位置）、`PATCH` 写中文读回一致、改 `status` 返回 `400`、不存在 MAC 返回 `404`，验证后已把联调值清回 `NULL`。
+  - **V7 回写**：新增 §5.3.1（资产属性与「最近位置」的来源、三条规则）、§7.4 建表语句补四列、§8.3 接口表补 `PATCH` 行、§8.7 补「白名单页的列与编辑」三条约定与「白名单列表 1000 行」的例外说明。
+
+- **2026-10-26 10:46:55** **★ per-host 锁 `LOCK_TTL_SEC` 由 75 上调为 300，修掉「redis 锁模式每轮成片丢设备」；补单测 + 修一条被 293 条真实白名单打红的达梦测试**。`ENFORCE_MODE=off`，采集只读 SNMP、零下发。
+  - **改动**：`backend/netpulse/host_lock.py` 的 `LOCK_TTL_SEC = 75` → **300**，并改正 docstring/注释（原写「= COLLECT_TIMEOUT_SEC + 15」，这个公式在时钟跳变面前是错的）。**判据不是「等于某个数」，是 `TTL > 采集超时 + 一次时钟跳变窗口`**。
+  - **依据（2026-10-26 复测）**：这台开发机的 Redis（Docker Desktop/WSL2）时钟比宿主慢 **116.7 秒**、周期性回跳（`PTTL` 看得到 `116.5s` 的跳变）；**`TTL=75` 的键 3 秒后就变成 `-2`（已过期）**，而 **`TTL=300` 的键 8 秒内正常递减（`299999 → 291981`）**。75 < 116.7 会被整片打穿，300 > 116.7 + 60（采集超时），前跳后仍余 183 秒。
+  - **代价**：持锁进程崩溃后锁最多占 5 分钟才自动释放（单副本无感；多副本故障恢复变慢）——换来不再每轮丢十几台。**若将来调大 `COLLECT_TIMEOUT_SEC`，必须复核 `TTL > 超时 + 跳变窗口`**（单测会拦）。轮次锁 `RoundLock` 的 TTL 是 180（>116.7），不动。
+  - **真机验证（默认 redis 锁，未设 memory）**：改后一轮 **72/77 成功、`per-host lock renew failed` 0 台**（改前同一模式下一轮 **15 台**被丢）；另 5 台是设备侧 `partial_walk` SNMP 超时，与锁无关。366 条待定位 MAC 本轮定位 **250**（改前 187）。
+  - **单测**：新增 `test_ttl_covers_the_observed_clock_jump`（断言 `TTL > COLLECT_TIMEOUT_SEC + 117` 且 `>= RENEW_INTERVAL_SEC*10`），原 `test_renew_interval_and_ttl_match_the_spec` 的硬编码 75 改为 300。**单测 581 项全绿**。
+  - **顺带修一条被真实数据打红的测试**：`test_dm.py::test_expired_or_disabled_whitelist_is_not_authorized` 原断言 `authorized == {MAC}`，假设库里白名单为空——2026-10-26 导入 293 条真实白名单后必红。改成「有效的在、过期/停用/非 global 的不在」+ `count_non_global_bindings >= 1`。**这是测试依赖生产数据的老毛病**（同 2026-10-20 A1 的「事件表为空」）。
+  - **V7 回写**：§2.4 落地形态表「拿锁」行改为 `EX 300`，并在「时钟跳变」段后新增 2026-10-26 定案。
+
+- **2026-10-26 10:28:36** **★ 验证「标上联口角色」对 366 条定位的效果：0 → 241/366（66%）定位成功；剩余 125 条仍 `mac_flap` 但已排除「上联口误标」**。`ENFORCE_MODE=off`，两轮采集均只读 SNMP、未下发命令。V7 §4.5 已回写。
+  - **前提**：用户已把 59 个 `role=unknown` 的 trunk 口重新标注——核对结果 **56 个已改（24 uplink + 32 downlink）、3 个仍 unknown（`mac_count=0`，影响很小）**。采集前 366 条仍全部未定位（ledger 是上轮的旧值，需重采才生效）。
+  - **两轮实测对比**（同一批 366 条）：
+    - 第 1 轮（默认 Redis 锁）：只 **59/77 成功**，**15 台 `per-host lock renew failed` 被丢**（`not_ready`）→ 定位 **187/366**。
+    - 第 2 轮（`NETPULSE_HOST_LOCK=memory`，单副本安全）：**76/77 成功**（仅 2797 `partial_walk`）→ 定位 **241/366（66%）**，涉及 21 台。
+    - **所以「定位率」受采集完整率直接影响**——15 台一丢，定位率从 66% 掉到 51%。
+  - **★ 剩余 125 条的成因已排除「上联口误标」**：`role=user/trusted` 且 `mac_count>=20` 的口为 **0 个**（59 口标注后接入口都是真实的）。这 125 条仍 `mac_flap`（最近事件即本轮 `02:26:05`），`status=online`、`miss_rounds=0`、位置历史全 `appear`、无 `switch_id`。OUI 高度集中：`bc:5e:33` 60 条 / `e0:ca:3c` 24 条 / `24:32:ae` 16 条 / `24:97:ed` 9 条——指向**真环路 / 非网管交换机一拖多 / 无线漫游**（同厂商设备跨台可见），非角色标注问题。
+  - **★ 再次暴露 Redis 锁的运维问题**：默认 `redis` 锁模式下 15 台成片 `per-host lock renew failed`（2026-10-22 已查明是这台开发机 Redis 时钟跳变）。**单副本生产环境建议 `NETPULSE_HOST_LOCK=memory`，或修 Redis 宿主机 NTP**——否则每轮丢十几台，定位率与 `miss_rounds` 都受影响（丢的那轮不推进 `miss_rounds`，是保守的）。
+  - **结论**：用户「access 口优先」的直觉方向对，但**排序不用改**——`settle` 本就用「非上行口」合并；真正缺的是**上联口的 `role` 标注完整率**。V7 §4.5 第 2 条已补这条实测注记。
+  - **留档**：`test/2026-10-26-w3-3-whitelist-seed/`（`relocate_redis_mode.csv` / `relocate_after.csv` / `analyze_unlocated.py` / `q_mislabel.py`）。
+
+- **2026-10-26 09:55:11** **★ W3-3 第一批落地：用户直接提供 917 条名单，A 类 293 条写入全局白名单（白名单 0 → 293）；并查实「366 条未定位」的根因是 59 个 `role=unknown` 的 trunk 上联口漏网，不是 access/uplink 排序问题**。`ENFORCE_MODE` 仍为默认 `off`，未对任何设备下发命令。
+  - **改走「用户名单优先」路径**：用户直接给整理好的 MAC 名单，不再走「机器导出候选 → 人工逐行勾选」。处理链路 `917 → 1 条格式非法 → 916 → 去重 6 条 → 910 唯一 MAC`。**格式非法**：`30of-0e00-2230`（`30of` 含字母 o，疑似应为 `300f`），未入库。**重复 6 条**已合并。
+  - **分类（910 条）**：A 可直接建 293（台账在 + 绑 user 口） / D 台账未定位 366 / C 台账查无 242 / D 非 user 口 9（含 1 条全零 MAC `00:00:00:00:b5:04`，819 DataCenter，待核实）；B 已存在 0（白名单原为 0 行）。
+  - **已建 293 条**：走服务层 `create_manual_whitelist`（不直插库），`source=manual`、`owner=W3-3 用户名单 2026-10-26`、`operator=W3-3-import-20261026`；逐条 commit，成功 293 / 跳过 0 / 失败 0；审计 `whitelist.create` 293 条；白名单行数 **0 → 293**（`whitelists` 按 source 分组仅 `manual: 293`）。**导入脚本支持 `--dry-run`**（先校验后写）。
+  - **★ 366 条「未定位」根因（推翻了「上联口数据应让位给 access 口」的排序假设）**：`detection_events` 里这 366 条**全是 `mac_flap`、unauthorized 0 条**，`device_location_history` 全是 `appear` 且带 switch_id 的 0 条。真因是 **59 个 `role=unknown` 且 `link_type=trunk` 的口**，`mac_count` 达 193–338（上联/级联口，学会了整栋楼 MAC），而 `settlement._non_uplink` 只排除 `role in ('uplink','downlink')`，**这 59 个口没被排除** → 同一 MAC 同时出现在终端 access 口与未标上联口 → 跨台 → 判 `mac_flap` → 不定位。**所以「access 口优先」改不了这 366 条，把 59 个口标成 `uplink` 才能**（清单 `test/2026-10-26-w3-3-whitelist-seed/unknown_trunk_ports.csv`，59 口 / 32 台）。**这条尚未回写 V7**——待 59 口角色确认或实测 A/B 后再写进 §2.4 / §4.5 并复核。
+  - **待确认 251 条**（C 242 + 非 user 口 9）：C 类 39 个 OUI 里多数在台账有同厂商设备（`24:97:ed` 台账 32 条、`bc:5e:33` 263 条、`e0:ca:3c` 85 条），说明是同厂商的另一批、从没被采到（很可能在未登记交换机上或已撤走），非外来厂商。
+  - **留档**：`test/2026-10-26-w3-3-whitelist-seed/`（`compare_detail.csv` / `buildable.csv` / `to_confirm.csv` / `c_oui_group.csv` / `unknown_trunk_ports.csv` / `import_whitelist.py` 等），NOTES.md 已记本次处理。
+
+- **2026-10-26 09:33:01** **W3-3 白名单种子详细工作计划落盘（`test/2026-10-26-w3-3-whitelist-seed/`）**。**只读代码核对 + 落计划文档，零代码改动、不改库、不连设备**（`ENFORCE_MODE` 仍默认 `off`）。
+  - **查清三处代码事实（计划据实写，不凭印象）**：① 白名单判定只认 `whitelists` 表 `status=active + bind_type=global + 未过期`（`collect_store.py:167-173`），`settlement.settle` 里 `mac not in allowed` 才写 `unauthorized`；② `whitelist_bindings` 表在但**两个创建入口（`services.py:2101 create_whitelist` / `:2381 create_manual_whitelist`）都写死 `bind_type != 'global' or bindings → 400 bindings`**，故本期只做全局种子、不做 switch/port 级绑定；③ `device_name/device_type/department/owner` 四字段**可选**（`checks.py:262 require_chars` 对 `None` 放行），台账大量 NULL 不会挡批量建。
+  - **两条既有事实补进计划作为判据边界**：`device_ledger.is_authorized` 是**死字段**（白名单判定不读它，导出仅展示不筛）；候选**绝不能从 `unauthorized` 事件取**（方向相反）。
+  - **一个数据窗口约束**：真机首采约 10-19、今天 10-26，`first_seen`/`disappear`/`mac_flap` 最早记录不足 7 天，候选判据的「连续 N 天在线」`N` 默认取 3、先出直方图再定，不能想当然写 30 天。
+  - **计划要点**：候选判据 S1–S5（绑 user 口 / 存在够久 / 当前在线 / 无 flap / 中间没断过）AND 关系，各带严格版与放宽版；Step 0 摸底直方图 → Step 1 人工定参 → Step 2 只读导出 CSV → Step 3 人工逐行勾选（**机器给证据、人做最终判断，不代签**）→ Step 4 走服务层 `create_manual_whitelist` 批量导入（不直插库，保 409 保护与审计）→ Step 5 真机只读验证「加白后 unauthorized 消失」。回退用 `PUT /api/v1/whitelists/{mac}/status` 置 `inactive`，不物理删行。
+
+- **2026-10-26 08:33:21** **★ A/B 两口定案 + `downlink` 判据放宽为「朝向下游交换机、不看 `link_type`」——PoE 下挂非网管交换机的口怎么做准入**。**本次只改文档**（V7 §5.1、AGENTS.md、NOTES.md），**角色库改动由人工在界面提交，尚未落库**；`ENFORCE_MODE` 仍为默认 `off`、零代码改动。
+  - **现场事实（2894 `241.253|XH-HJ|301#` `GE0/0/30`，ifIndex 35）**：`link_type=access` / `access_vlan=179`、描述 `to_202#JK`、口上 6 个 MAC、`mac_count=6 > 阈值 5` → `suspect_cascade=1`；LLDP 对端是**未登记的非网管 PoE 交换机** `DS-3E0510P-110W-E`（`Ge9`），后面接 6 个 PoE 摄像头。业务要求**这串也要准入**，但端口级 `shutdown` = 非网管交换机与 6 个摄像头**一起掉电**，粒度不可接受。
+  - **拍板结果**：2894:35 → **`downlink`**；2797 `GE0/0/23`（**ifIndex 28**，LLDP 对上已登记 853 `Gi0/0/1`、口上 335 MAC）→ **`uplink`**；顺带跑一次 `orient-links`（预演确认**只动 2 口**：2612 `Gi0/0/24` unknown→`uplink`、853 `Gi0/0/1` unknown→`downlink`，顶层已配 406/2895 不会报 `no_top`）。**2797:28 的方向是拓扑算的不是拍的**：把该口临时喂进观察集合跑多源最短路，得 `(2797,28)=uplink`、`(853,7)=downlink`。
+  - **★ 更正一条无效建议（`p1_decision.csv` 的 `suggested_action` 与 NOTES 第七节）**：A 档那句「或跑 `orient-links`」**对 2797 `GE0/0/23` 无效**——`services.mark_clear_link_roles` **只收 `link_type in ('trunk','hybrid')`**，而该口 `link_type` 为 NULL（VRP 默认 access 不打印 `port link-type`），**进不了观察集合**，只能人工单独改。这同时解释了「为什么此前 47 个 `downlink` 全是 trunk」：机器推导产不出 access 下联口。
+  - **`downlink` ≠ 不做准入（防误读，本次写进 V7 §5.1 与 AGENTS.md）**：`unauthorized` 在结算层只看白名单（`settlement.settle` 的 `mac not in allowed`），**与 `port.role`、与 `switches.admission_exempt` 都无关**——标 `downlink` 只让 `enforce_plan._decide` 走 `KIND_SKIP` 不投递阻断，**告警与台账位置照常产生**。过去容易被读成「标了非 user 就不管了」，这次显式写死。
+  - **为什么不能留 `user` 靠 `suspect_cascade` 兜底**：它每轮按当前 MAC 数重算，摄像头掉到 5 个就自动解除，是边缘保护不是护栏；而 **2894 的固件 `V200R021C00SPC100` 已在 `checks.SHUTDOWN_TESTED_FIRMWARES` 8 条内**（2026-10-21 实测 2873 那台），**这台具备真关断能力**——护栏只剩角色 / 豁免 / cascade / 策略 / `ENFORCE_MODE`。
+  - **6 个 MAC 先不加白（用户拍板，白名单后置）**，两条原因：① **一期只有全局白名单**——`whitelists` 无 switch/port 列，两个创建入口（`services.py:2101` / `:2381`）都写死 `bind_type != "global" or bindings` → `400 bindings`，模型层 `WhitelistBinding` + `binding_violation_events`（`collect_worker.py:1067` 每轮调用）**在但无任何入口可建**，所以「只有这 6 个 MAC 可在这台用」做不到，只能做到「这 6 个全局合法、别的 MAC 在这口出现就告警」；② **该口当前 0 条带位置的 `unauthorized`、台账 0 行指向 2894:35**（最近一轮 10-22 09:46），而 `mac_count=6` 是本轮 FDB 按口计数——**说明这口的告警链本身可能没在产出带位置事件**，成因三候选（`mac_flap` 全库 33665 条、`multi_port_same_switch`/`uplink_only` 落进 1876 条无 `switch_id` 的 `unauthorized`、该台 `collect_stale` 25 条）**都没排除**，不查清就加白等于对一个从不告警的口做优化。**6 个 MAC 取到后一条只读 SQL 即可定死**。
+  - **2894 的 `admission_exempt=1` 保留（用户拍板）**：豁免只挡阻断投递、不挡告警（该台已正常产生 23 条 `unauthorized` + 23 条 `skipped_protected(detail=admission_exempt=1)`）；取消前该台 36 口尚未复核，至少 3 处待看——`XGE0/0/4` 是 `user` 但描述 `-->KeBaoZhongXing` 像上联、`GE0/0/26` / `GE0/0/28` 描述 `!!!TEST!!!`、`Gi0/0/3` 每轮 unauthorized（现为 `unknown`）。
+  - **回写位置**：V7 §5.1 表行改为「朝下游交换机的口（**不看 `link_type`**，access 下联也算）」并新增一整段现场定案与理由；AGENTS.md 护栏条同步改写（含「标 downlink 不等于不做准入」）；`test/2026-10-22-w3-2-role-confirm/NOTES.md` 更正第七节那句无效的 `orient-links` 建议、补 853 侧预演结果与 `47/47 → 47/48` 注记、回写表加一行。
+
 - **2026-10-23 11:08:13** **端口名列禁止换行（端口角色 / 终端 / 告警 / 阻断记录四页）——「每台交换机端口几乎都是乱的」排查定案：数据没坏，是显示断词误读**。**零后端改动、不改库、不连设备**。
   - **用户报障**：端口角色页看到每台交换机的端口「几乎都是乱的」，怀疑采集把数据写坏，提出必要时清空重新采。**排查结论：数据不用修，更不能清**——三方对账全干净：库 ↔ 配置原文（77 台最新备份、2428 个接口块）端口名缺 0 / `link_type` 不符 0 / `access_vlan` 不符 0，反向「库有配置无」0；库 ↔ 台账 509 行 `ifIndex` ↔ 端口名 0 不符；319 / 820 逐口对照与配置一致（trunk 正确停在 `unknown` / `uplink`，没混进 `user`）；同台端口名重复 0、空名 0、无 Vlanif 混入；`last_poll_time` 全冻结 2026-10-22 09:46，审计之后零写操作。
   - **真正的成因是前端显示**：Element Plus `.el-table .cell` 默认 `white-space:normal; overflow-wrap:break-word`，端口名超出列宽就**在任意字符处断词**——`GigabitEthernet0/0/10` 的尾数 `0` 断到下一行，界面读起来成了 `GigabitEthernet0/0/1`，与相邻的真 `0/0/1` 混在一起，逐台看就是「端口名乱了」。

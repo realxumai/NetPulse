@@ -107,6 +107,7 @@
 | netdisco-mibs | 仓库供 Netdisco 以外使用；厂商 MIB 正文仍归厂商 | 只带 PoC 证明需要的 MIB 文件，保留原文版权头 | 不把整库打进镜像。**`huawei/huawei-l2mam-mib.mib` 就是解华为 FDB 索引布局的依据，见 §4.3.1** |
 | PacketFence | GPL-2.0。拷贝 `lib/pf/Switch/*.pm` 会使衍生代码承担 GPL 义务 | 不作为 Python 进程的依赖，不把 `.pm` 放进本仓库 | `_getMacAtIfIndex`、`normalizeTrap`、`_setVlan` 的行为，用 Python 重写。**Trap 相关两条必须记（2026-10-14 逐行核 `lib/pf/Switch.pm` devel，143,589 字符）**：① **它完全没有向交换机下发 Trap 发送侧配置的能力**——全文件只 `use Net::IP` 与 `Net::SNMP`，无 `Net::SSH`、无 Netmiko、无 `sendCommand`，grep `snmp-server host` 零命中；写操作只有 SNMP SET（`ifAdminStatus`、`ifLinkUpDownTrapEnable` = `1.3.6.1.2.1.31.1.1.14`）与 RADIUS。**交换机侧的 trap 目的地是管理员照 `docs/network/networkdevice/*.asciidoc` 手工粘的**。它也没有"per-switch trap 目的地址"这个概念：目的地是**全局单例**（`lib/pf/services/manager/snmptrapd.pm` 的 `getManagementIp()` 拼出 `<管理IP>:162`，端口写死），**只有凭据是 per-switch**——`generateConfig()` 逐台取值后聚合去重，v3 写成 `createUser -e <engineID> <user> <authProto> <authPwd> <privProto> <privPwd>`，v1/v2c 写成 `authCommunity`。② **它与本方案在「Trap 是不是判定依据」上完全相反**：`handleUpTrap` 收到 linkUp 后同步反复调 `_getMacAtIfIndex()` 抓 MAC（最多 `macSearchesMaxNb` 次、合计 120 秒）再判违规——Trap 就是它的采集入口本身。本方案"Trap 只唤醒、判定一律建立在表上"**明确不采用**它的这一条。它的限流做法（`trap.<switchId>.<ifIndex>` 60 秒窗口，配置项 `trap_limit`）可借，见 §3.3 |
 | FreeNAC | 2009 年起维护模式，面向思科 VMPS | 不依赖、不拷贝 | 不采用。发现与 VLAN 改写已由 Netdisco / PacketFence 覆盖 |
+| **FreeRADIUS** | **服务器 GPL-2.0-or-later，客户端库 BSD，`libradius` LGPL-2.1**（2026-10-26 核 freeradius.org 组件说明、OIN Linux System Definition、Wikipedia 三处一致） | **不作依赖、不拷源码**，与 PacketFence / ntopng / LibreNMS 同样处理（GPL 边界） | **本行 2026-10-26 补入**——它是「802.1X / MAB 引入可行性」评估时发现的表内缺口：表内原有项目里只有 PacketFence 涉及 RADIUS，而它是 GPL-2.0、不能作依赖。**只借语义**：RADIUS Accounting 的 `Start` / `Stop` / `Interim-Update` 状态机，以及 `Calling-Station-Id`(31，MAC) / `NAS-Port-Id`(87，端口名) / `Framed-IP-Address`(8) / `Acct-Terminate-Cause`(49) 四个属性的用法，依据 RFC 2866 与 RFC 3580。**不借它的服务器、策略语言与数据库 schema**：本方案 §22.3 定案不用 RADIUS 作判决器，只需要一个 UDP 1813 的 Accounting 接收端，报文格式简单、自写即可，不进依赖树。**注意它恰恰是判决型 NAC 的 RADIUS 实现**（认证结果决定能否接入），与本方案 L1 的「只当事件源、不当判决器」方向相反，见 §二十二 |
 | ntc-templates（TextFSM） | Apache-2.0，锁定版本后依赖 | 只解析华为 VRP 的 CLI 回退文本 | 不用于华为以外的设备，也不用于海康摄像头 |
 | Oxidized | Apache-2.0，Ruby 进程 | 不嵌进运行时。§2.5 已引用它的工时算法 | 凭证预设的**分层优先级**：全局 `vars:` → model/group `vars` → 每节点 `vars_map`，后者由 source 的一列映射而来；source 文件可用 GPG 加密（`gpg: true`）。见 §7.6。**注意该优先级是 5 级不是 3 级**（`docs/Configuration.md` 原文的 *least to most important* 列表含 "model specific options in groups"，同一个模型在不同组里可以有不同 vars）。**轮询口径（2026-10-22 核 `docs/Configuration.md` 原文）**：`interval: 3600`（**配置备份每小时一次**）、`timeout: 20`（单次操作上限）、`timelimit: 300`（整趟抓取 5 分钟上限）、`threads: 30`、`use_max_threads: false`（**线程数按 interval 自动选，不超过上限**）。另有一条与本方案 §4.3.9 同向的做法：`output_store_mode: on_significant` —— *"only to store the configuration when significant changes occurred"*，**内容没变就不落一份**。**可借的是「配置类数据低频 + 没变不存」这个结构**，不借它的绝对数值（本方案的配置备份是人工触发的 SSH 只读，本就不进 beat）。**Trap：上游没有，2026-10-14 四路核验**——`docs/Inputs.md` 只列 SSH/SCP/FTP/telnet/http/tftp/exec 且零处提 snmp；`git commits --path lib/oxidized/input/snmp.rb`（及 `snmp.rb`、`snmptrap.rb`）**均返回 0 条，这三个文件在 ytti/oxidized 历史上从未存在过**；`oxidized.gemspec` 的依赖里**连 SNMP 库都没有**。**所以"V7 借 Oxidized 接 trap"是错的，不得这样写。** 它只读不写（gemspec 自述 *"software to fetch configuration from network devices and store them"*），配置设备是它照顾不到的场景 |
 | NetBox | Apache-2.0，Django 应用 | 不作依赖，本方案不用它的 ORM 或插件体系 | **反面参照**：核心不存设备凭证，`netbox.netbox.netbox_device` 模块没有任何用户名/口令参数，凭证要靠 `netbox-plugin-ansible` 之类的插件或外部 inventory。因此不能照它做成「设备上不带凭证」。**序列号判据是正面参照（2026-10-22 核官方文档 snmp_discovery 的 Device serial 章节）**：取序列号**只认 chassis 行**，部件（module / port）行上的 serial **一律不选**——部件的号（光模块、板卡）被选成整机号，等于把一个不存在的身份写进台账；chassis 行读不到就**留空不猜**。本方案照此实现（§4.3.1 的 `parse_entity_serial`），并把「留空」细化为「**保持原值不覆盖**」，与 model / firmware 并成同一条纪律。**现场反例（2026-10-22，S2700 / V100R006 三台）**：chassis 行 serial 恒空、整机 ESN 在唯一 module 行——按「留空」这三台会放弃真实 ESN，本方案增设**唯一非空 module 回退**（≥2 个 module 仍留空；`display elabel` 的 `[Main_Board] BarCode` 与 module 行逐字相同作证据）。**该回退 NetBox 没有，是自写扩展**，边界与风险见 §4.3.1 |
@@ -150,6 +151,12 @@ optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**�
 > **不借两条而本方案更严**：它**没有**"读回比对通过才算成功"的门禁（本方案 §21.4 第 3–4 条有），它的配置审批**默认关闭**（*"any NCM user with the WebUploader role or higher… with no approval necessary"*，本方案 §21.2 规则 1 强制 dry-run 先行）。**⚠ 不得引用的说法**：当前官方文档里**没有任何一页**说过 trap 不可靠、需轮询兜底或两者会不一致，"trap 不可靠"是 RFC 层面的事实，**不是 SolarWinds 的书面结论**。**⚠ 不得照抄**：**NPM 根本没有"trap 触发一次 poll"这条链路**（全站 8078 条 URL 无此描述，唯一的即时轮询是人工 `Poll Now`），本方案 §3.3 第 2 条的加速语义**是自写**，不是抄它 |
 
 自写范围只留这些项目没有、或与本方案冲突的部分：`miss_rounds` 结算、端口角色护栏、`suspect_cascade`、`scope_key`、阻断前快照、误判抑制、对外幂等，**凭证档案的引用与解析语义**（§7.6），**MAC 采集路径的按型号分叉与能力探测**（§4.3），以及 §二十一 的上联 trunk 追加与 **§21.6 的 Trap destination 批量下发**。Netdisco 只发现链路，不改配置；没有可整段搬进来的「沿上联给每个 trunk 追加一个 VLAN」模块。这些不从 PacketFence 的 RADIUS、802.1X 或 captive portal 搬过来。
+
+> **RADIUS / 802.1X 这一族的三选一落点（2026-10-26 定案，理由见 §二十二）**：
+> **PacketFence** = **不采用**（它是判决型 NAC，RADIUS 决定能否接入，与本方案方向相反；GPL-2.0）。
+> **FreeRADIUS** = **只借用语义，不拷贝源码**（Accounting 状态机与四个属性用法，按 RFC 2866 / RFC 3580）。
+> **Cisco ISE / FortiNAC / Aruba ClearPass** = **不采用**，只作「完整形态 NAC 长什么样」的对照——
+> 它们能做到 EAP-TLS + 终端合规检查 + 设备画像，前提是终端可管，本现场不满足（§22.4 第 3 条）。
 
 **§21.6 的 Trap destination 批量下发是自写，依据如下（本条按「查不到也要留痕」的规矩记录，2026-10-14）**：已逐项核过 §1.6 表内全部十二个项目，**没有任何一个有向交换机下发 Trap 发送侧配置的实现**——PacketFence 零 SSH 能力（逐行核 `lib/pf/Switch.pm`）、LibreNMS 无此功能、Netdisco 的 trap 组件不可考、Oxidized 只读且上游无 trap 输入、ntopng 连 trap 采集都没有（issue #2903 未实现）、NetBox 不碰设备配置、ntopng/PacketFence/LibreNMS 三家均只提供 snmptrapd 接收侧。商业侧 SolarWinds 把这件事划给 NCM（独立付费产品），且其 NPM 文档明确要求管理员 *"refer to the documentation supplied by the vendor"* 手工配。**故本节为自写**。自写时借的是三样东西，都不是代码：SolarWinds 的批量形态（勾选节点 + Execute Script）、它的默认不保存 + 显式勾选、以及 net-snmp 官方 wiki 的 v3 接收端凭据语法。
 
@@ -543,7 +550,7 @@ worker 仍要跑完这些 walk，只是它们不占 SSH 的 `K`。
 |---|---|
 | **两层锁都要拿** | **进程内锁 + Redis 锁**。进程内那层挡住**同一个进程**里的两条路径（采集轮与阻断下发）同时动一台设备；Redis 那层挡住跨进程。**只拿 Redis 是不够的**——见下面「锁键存在 ≠ 锁有效」 |
 | **键** | `netpulse:hostlock:{switch_id}`，值是**持有者标识**（进程号 + 随机后缀） |
-| **拿锁** | `SET key owner NX EX 75`（`LOCK_TTL = COLLECT_TIMEOUT_SEC + 15` = 75） |
+| **拿锁** | `SET key owner NX EX 300`（`LOCK_TTL_SEC = 300`；2026-10-26 由 75 上调，理由见下方「时钟跳变」） |
 | **释放** | **Lua 脚本**比对 owner 再 `DEL`。**owner 必须用「自己拿到锁时那一个」，不能现读 Redis**——现读会拿到**别人的 owner**（续租失败之后锁已被别人拿走），拿它去 `DEL` 就是**删掉别人的锁**，于是两台设备同时被采集 |
 | **续租** | **Lua 脚本**比对 owner 再 `EXPIRE`。**独立定时任务**每 10 秒一次（执行 SNMP / Netmiko 的线程正卡在 socket 上，醒不过来） |
 | **续租失败** | **停止写设备**（§2.4 第 4 条）。**判据是「失败过就一直算失败」**，不能只看当前这一次 |
@@ -583,6 +590,10 @@ worker 仍要跑完这些 walk，只是它们不占 SSH 的 `K`。
 原因就是上面那条时钟跳变——**一次跳变（116.7 秒 > 75 秒 TTL）把当时所有带 TTL 的
 锁键同时变成已过期**并被 `activeExpireCycle` 批量删除，于是**那一刻正在采集的设备
 成片续租失败**。
+
+> **★ 2026-10-26 定案：`LOCK_TTL_SEC` 由 75 上调为 300。** 复测这台开发机，Redis（Docker Desktop / WSL2）时钟比宿主慢 **116.7 秒**、周期性回跳：`TTL=75` 的键 **3 秒后就变成 `-2`**（已过期），而 `TTL=300` 的键 8 秒内正常递减（`PTTL 299999 → 291981`）。**75 < 116.7 会被整片打穿，300 > 116.7 + 60（采集超时）**，一次前跳后仍余 183 秒；续租每 10 秒，正常不会被误释放。
+> 代价：**持锁进程崩溃后锁最多占 5 分钟才自动释放**（单副本无感，多副本故障恢复变慢）——换来的是「不再每轮成片丢设备」。
+> **⚠ 若将来调大 `COLLECT_TIMEOUT_SEC`，必须复核 `LOCK_TTL_SEC > 超时 + 跳变窗口`**，单测 `test_ttl_covers_the_observed_clock_jump` 会拦住。轮次锁 `RoundLock` 的 TTL 是 180 秒（> 116.7），不受影响。
 
 **这仍然是对的**，而且**代价是数据缺口不是误判**：
 被丢的那些设备这一轮**没有数据** → `miss_rounds` **不推进**（§4.5 的纪律）→
@@ -1945,8 +1956,23 @@ ntopng 那边（§1.6）有 CSV/JSON 按固定列序导入，**本节的批量�
 
 一次全网调度使用一个 `round_id`。本轮结束后，只根据**本轮采集成功的交换机**结算：
 
-1. MAC 只出现在一台交换机的非上行口：`miss_rounds = 0`，`status = online`，更新 `current_switch_id` 与端口。位置变化时写 `device_location_history`（`appear` / `move`）。
-2. 同一轮出现在两台及以上交换机的非上行口：记 `mac_flap`，`miss_rounds = 0`，**不改** `current_port_*`，**不投递** `enforce`。
+1. MAC 只出现在一台交换机的**终端口**：`miss_rounds = 0`，`status = online`，更新 `current_switch_id` 与端口。位置变化时写 `device_location_history`（`appear` / `move`）。
+2. 同一轮出现在两台及以上交换机的**终端口**：记 `mac_flap`，`miss_rounds = 0`，**不改** `current_port_*`，**不投递** `enforce`。
+
+> **「终端口」的判据是 `settlement.is_terminal_place(role, port_name)`：角色不是 `uplink`/`downlink`/`management`，且接口名不是聚合/干道口。** 三者都不是终端位置，**但都不看 `link_type`**（VRP 上 access 是默认值，靠 `link_type` 会把 917 个 `NULL` 口全误伤）。未标角色的上联口（`link_type=trunk` 且 `mac_count` 远高于普通接入口）仍会被当成终端口参与合并——这一条只能靠人标 `role`，判据本身不能替人做结论。
+>
+> 实测（2026-10-26）：**59 个 `role=unknown` 的 trunk 口**（32 台，`mac_count` 193–338）造成 **366 个 MAC 长期停在 `mac_flap`、`current_switch_id` 恒空**（`device_location_history` 全是 `appear`、无 `switch_id`）。人工标注为 `uplink`/`downlink` 后，同一批 MAC 在 **76/77 成功的那一轮里 241/366（66%）定位成功**；另一轮因 15 台 Redis 锁续租失败被丢（`per-host lock renew failed`）只有 187/366。**所以端口角色标注的完整率直接决定定位率**，`role=unknown` 的 trunk 口应优先复核（清单 `test/2026-10-26-w3-3-whitelist-seed/unknown_trunk_ports.csv`）。
+>
+> **★ 聚合/干道口（`Eth-Trunk<N>` 等）不是终端口，这一条不能靠标角色解决（2026-10-26，W3-4）。** `port_kind()` 原先把非物理口一律判 `skip`，**`Eth-Trunk1` 这样的口在 `switch_ports` 里根本没有行**——`role` 只能读成 `unknown`，人也无处可标。后果是汇聚交换机干道上的 MAC 被当成「这个终端就在汇聚机上」：现场 2895（`241.254|XH-HX|KeBao`，`is_top=1`）的一条 `Eth-Trunk1` 上压着 **218 个 MAC**，白名单 **102 条**的「所在交换机 IP」写成了这台汇聚机；同一批 MAC 又因为「接入口 + 干道两处都看到」被判 `mac_flap`（都不准阻断）。全网点同一次只读 walk 里，**6 台交换机、290 个 MAC** 落在未登记的聚合口上（406 / 818 / 819 / 2894 / 2895 / 3173）。
+> 现在的做法三件事，缺一不可：
+> 1. **聚合口进端口表**（`port_kind` 返回 `aggregate`，`_update_ports` 建行），**`role` 仍是 `unknown`**——「采集可以给出建议，但不能写 `role`」（§5.2）没有松动，建行只为让**名字**存在；
+> 2. **判定层按名字排除**（`is_terminal_place` / `netpulse/portname.py` 的 `is_aggregate_port`），不新增 `role` 取值；
+> 3. **错值自愈**：台账当前位置若指向一个已被证明是「非终端口」的口，结算把它**清空**并写一行 `device_location_history(change_type='unlocated')`。**这一步必需**——`mac_flap` 分支刻意「不改 `current_port_*`」，所以写过一次的错值不会被任何后续轮次覆盖，2895 那 98 条就是这样停了整整一周。
+>
+> 实测（2026-10-26 16:31/16:33 连跑两轮，77/77 成功）：白名单落在汇聚机的 **102 → 5 条**（剩下的 5 条是 2895 自己 `GE0/0/1~16` 上真实接入的终端，`trusted`/`user` 口，本就该在那），`mac_flap` **574 → 329** 条/轮；位置历史里 `move` 105 条（被搬到真正的接入口）、`unlocated` 86 条（没有接入口证据，空白）。抽样复核：`bc:5e:33:c3:be:78` 由 2895 改为 **407 `GE1/0/8`**、`24:97:ed:1b:d8:02` 改为 **2890 `GE0/0/11`**、`24:32:ae:e4:6a:7b` 改为 **2889 `GE0/0/2`**。
+>
+> 剩余 **329 条仍 `mac_flap`**（`role=unknown` 的 trunk 口那一类），成因指向真环路 / 非网管交换机一拖多 / 无线漫游，待按原始 `sightings` 进一步查。**「access 口优先于上联口」这条排序不需要改**——`settle` 本就用终端口合并，缺的是上联口的 `role` 标注。
+
 3. 本轮所有成功表里都没有，且 `current_switch_id` 属于本轮成功采集的交换机：`miss_rounds += 1`（同一 `round_id` 只加一次）。
 4. `current_switch_id` 指向的交换机本轮没有成功结果（失败、丢弃、超时或熔断）：该 MAC 的 `miss_rounds` **不增不减**。这些交换机不更新 `last_collect_time`。终态的定义在 §3.1。
 
@@ -1987,11 +2013,31 @@ now - last_collect_time > 2 × P  →  switches.status = stale，事件类型 st
 |---|---|
 | `user` | ✅ 可（且需策略显式放开） |
 | `uplink` | ❌ 永不。只指朝上游、朝核心的那一端 |
-| `downlink` | ❌ 永不。朝下游交换机的 trunk。不是终端位置，也不是 trunk 追加的起点 |
+| `downlink` | ❌ 永不。朝下游交换机的口（**不看 `link_type`**，access 下联也算）。不是终端位置，也不是 trunk 追加的起点 |
 | `trusted` | ❌ 永不 |
 | `phone` / `ap` | ❌ 永不（承载 PoE 与话机，关断影响面大） |
 | `management` | ❌ 永不。管理以太网，不做准入，也不当上联 |
 | `unknown` | ❌ 永不，**降级为 `alert`** |
+
+**`downlink` 不看 `link_type`（2026-10-26 人工拍板）。** 判据是「这口朝向下游交换机」，
+**trunk 与 access 下联都算**。现场定案的是 2894 `GE0/0/30`：`link_type=access` / `access_vlan=179`，
+LLDP 对端是**未登记的非网管 PoE 交换机** `DS-3E0510P-110W-E`，口上挂 6 个 PoE 摄像头，描述 `to_202#JK`。
+
+标它要的是**「端口级 `shutdown` 永不发生」**（关掉 = 非网管交换机与 6 个摄像头一起掉电），
+而这**不损失任何准入能力**：`unauthorized` 在结算层只看白名单（`settlement.settle` 的 `mac not in allowed`），
+**与 `port.role`、与 `switches.admission_exempt` 都无关**——告警与台账位置照常产生。
+**不要把它读成「标了 downlink 就不告警了」**：`role` 只决定 `enforce_plan._decide` 走
+`KIND_SKIP`（不投递阻断），告警那条线不受影响。
+
+- **为什么不能留 `user` 靠 `suspect_cascade` 兜底**：它每轮按当前 MAC 数重算（该口 6 > 阈值 5 才触发），
+  摄像头掉到 5 个就自动解除，**是边缘保护不是护栏**；而 2894 的固件 `V200R021C00SPC100`
+  **已在 `checks.SHUTDOWN_TESTED_FIRMWARES` 8 条内**（2026-10-21 实测 2873 那台），
+  **这台具备真关断能力**——护栏只剩角色 / 豁免 / cascade / 策略 / `ENFORCE_MODE` 四五道。
+- **为什么此前 47 个 `downlink` 全是 trunk**：`orient-links`（`services.mark_clear_link_roles`）
+  **只收 `link_type in ('trunk','hybrid')`**，机器推导产不出 access 下联口；
+  access 下联只能人工点名改。这也意味着**脚本给 A 档写的「或跑 orient-links」对
+  2797 `GE0/0/23`（`link_type` 为 NULL）无效**，那口必须单独人工改——见
+  `test/2026-10-22-w3-2-role-confirm/NOTES.md`。
 
 **整台不做准入是交换机标记，不是端口角色。** `switches.admission_exempt` 默认否，只由人在登记页勾选，不根据名称、描述或「服务器」字样推断。用途是服务器区这类整台排除。开发时注意这四条，缺一条就会把服务器区重新卷进准入：
 
@@ -2034,9 +2080,11 @@ now - last_collect_time > 2 × P  →  switches.status = stale，事件类型 st
 **单台单轮上限（2026-10-21 新增）**：同一台交换机**单轮**最多投递 5 个阻断决策（`checks.MAX_BLOCKS_PER_SWITCH_PER_ROUND`）。超出的记 `skipped_quota`，**只写 `detection_events`，不写 `block_records`、不下发命令**，下一轮重新判定。
 **为什么需要**：`isolate_vlan` 时代靠预检天然限流，`shutdown` 没有这道闸；一次误判、或一条作用域配错的策略，就可能把整台打满。**不设上限等于没有最后一道保险。**
 
-`management` 是管理端口。华为 `MEth` 接口名（如 `MEth0/0/1`）只产生建议，确认后才写入。描述里的「管理」不参与。它永不 `shutdown`、永不 `isolate_vlan`，也不当 §二十一 的上联起点。结算仍保留这个口上的 MAC。下一轮采集不覆盖已经标过的角色。PacketFence 把不想管的口写进 `uplink` 排除名单，Netdisco 按接口名忽略或禁止端口控制；这里不把管理口并进 `uplink`，因为上联还参与终端位置剔除和 trunk 追加。
+`management` 是管理端口。华为 `MEth` 接口名（如 `MEth0/0/1`）只产生建议，确认后才写入。描述里的「管理」不参与。它永不 `shutdown`、永不 `isolate_vlan`，也不当 §二十一 的上联起点。结算仍保留这个口上的 MAC。下一轮采集不覆盖已经标过的角色。PacketFence 把不想管的口写进 `uplink` 排除名单，Netdisco 按接口名忽略或禁止端口控制；这里不把管理口并进 `uplink`，因为上联还参与终端位置剔除和 trunk 追加。**管理口和上联/下联一样不是终端位置**（2026-10-26 补：`MEth` 上的 MAC 原先会被写成「终端就在这台交换机上」）。
 
-采集可以给出建议，但不能写 `role`。trunk 或 hybrid 且 LLDP 的 `sysName` 精确对上唯一一台在册交换机时，只提示「连着这台交换机」。人在交换机页把一台或多台标成顶层（`switches.is_top`）。这些顶层靠路由互联，LLDP 图里不必有它们之间的边，距离都是 0。点「按 LLDP 梳理上联和下联」时，从全部顶层做多源最短路：离最近的顶层更远的一端是 `uplink`，更近的一端是 `downlink`。本机 `lldpLocPortId` 为空、端口号末段又同时落在 GE 和 XGE 上时，用对端 `lldpRemPortId` 报出的端口名补这条边，名字恰好对上一个口才补。距离相同（顶层互连或同一层横联）不改，从任何顶层都走不到的不改。没有顶层时拒绝，不退回叶子规则。已是 `user` / `phone` / `ap` / `trusted` / `management` 的口也不改。另有「一键设置用户角色」：在册华为的物理口里，`link_type` 为 `access` 或空的标成 `user`。`trunk` / `hybrid` 和 `MEth` 不动。`switches.admission_exempt` 的交换机整台跳过，端口角色即使已是 `user` 也不投递阻断。这是人在登记页标记的，不按名称推断。采集、备份和 LLDP 仍包括这些交换机。一键设置是人点按钮才写入，采集仍不把 access 自动标成用户。`downlink` 与 `uplink` 一样不作为终端位置，但 §二十一 的追加起点仍然必须是 `uplink`。trunk 上 MAC 数超过 5 或已标 `suspect_cascade`、又没有对上在册邻居时，只标「待确认级联」。access 和没写 `port link-type` 的口不建议 `user`。PacketFence 的 `uplink` 名单是「这些口不做准入」，Netdisco 把发现到对端设备的口标成 uplink 以免终端 MAC 记错端口；两边都不是「链路两端都朝上游」。这里人确认之后才写入。
+**聚合/干道口（`Eth-Trunk<N>` / `Bridge-Aggregation<N>` / `Ip-Trunk<N>`）单独一类：进端口表，但不作为终端位置，也不参与任何阻断**（2026-10-26，W3-4，根因与实测见 §4.5）。它原先被 `port_kind` 判 `skip`、连行都没有，所以**它的 `role` 只能是 `unknown`，人也无处去标**——这正是「白名单里很多设备的所在交换机 IP 是汇聚/网关」的成因。现在的口径：`port_kind` 返回 `aggregate`（`collect_columns`）→ `_update_ports` 建行、**`role` 保持 `unknown`**（上面那句「采集可以给出建议，但不能写 `role`」对它同样成立）→ 判定层按**接口名**排除（`settlement.is_terminal_place` / `enforce_plan.is_access_port`，实现只有一份：`netpulse/portname.py` 的 `is_aggregate_port`）→ 前端「标为用户」候选里也不出现它。「一键设置用户角色」按 `port_kind=='port'` 过滤，天然跳过它们。**不要**改成「给聚合口写一个 `uplink` 角色」：干道也可能朝服务器区，那是替人做结论；也不要因为它进了端口表就以为它可以被阻断——`Eth-Trunk` 的 `link_type` 我们从来没采过，`trunk` 那两道判据对它完全失效。
+
+采集可以给出建议，但不能写 `role`。trunk 或 hybrid 且 LLDP 的 `sysName` 精确对上唯一一台在册交换机时，只提示「连着这台交换机」。人在交换机页把一台或多台标成顶层（`switches.is_top`）。这些顶层靠路由互联，LLDP 图里不必有它们之间的边，距离都是 0。点「按 LLDP 梳理上联和下联」时，从全部顶层做多源最短路：离最近的顶层更远的一端是 `uplink`，更近的一端是 `downlink`。本机 `lldpLocPortId` 为空、端口号末段又同时落在 GE 和 XGE 上时，用对端 `lldpRemPortId` 报出的端口名补这条边，名字恰好对上一个口才补。距离相同（顶层互连或同一层横联）不改，从任何顶层都走不到的不改。没有顶层时拒绝，不退回叶子规则。已是 `user` / `phone` / `ap` / `trusted` / `management` 的口也不改。另有「一键设置用户角色」：在册华为的物理口里，`link_type` 为 `access` 或空的标成 `user`。`trunk` / `hybrid` 和 `MEth` 不动。`switches.admission_exempt` 的交换机整台跳过，端口角色即使已是 `user` 也不投递阻断。这是人在登记页标记的，不按名称推断。采集、备份和 LLDP 仍包括这些交换机。一键设置是人点按钮才写入，采集仍不把 access 自动标成用户。`downlink` 与 `uplink` 一样不作为终端位置，但 §二十一 的追加起点仍然必须是 `uplink`。trunk 上 MAC 数超过 5 或已标 `suspect_cascade`、又没有对上在册邻居时，只标「待确认级联」。access 和没写 `port link-type` 的口不建议 `user`。**没写 `port link-type` 却学到超过阈值的 MAC 时，提示「没配链路却学到 N 个 MAC：这根线该不该在」，仍然不选上联还是下联**（2026-10-26 加）。这一类原先在建议列上完全隐形——角色列只写「未确认」、链路列只写「未写明」，两条都不刺眼，而它恰恰是最该被人看一眼的：成因通常是老 trunk 口的配置被删掉了（口回到出厂 hybrid、网线没人拔），或者线换到了别的口而配置留在了原口。典型案例 `2797 GE0/0/23`：`link_type` 空、345 个 MAC、`admin=up/oper=up`，而同机的 `GE0/0/24` 有完整 trunk 配置（`allowed_vlans` 与 LLDP 对端逐字相同）却 `oper=down`——线挪了、配置没跟过去（见 `test/2026-10-26-port-shutdown/NOTES.md`）。这类口同样不进「标为用户」候选：不是怕被阻断（`suspect_cascade` 会挡），是别把级联疑点刷成噪音。端口角色页的端口表把 `admin_status` 与 `oper_status` **合成一列**显示（`shutdown` / `up` / `无链路` / `未采集`，2026-10-26 加）：只显示 `admin_status` 会漏掉「线还插着、口也没关、只是没人配过」这一类，而它正是上一句那种口的样子——`2797 GE0/0/23` 显示的就是 `up`。`last_poll_time` 为空时显示「未采集」：`set_port_role` 能在采集之前建行，那种行的 `admin_status` 是模型默认值 `up`，不区分就会把「没采过」画成「up」，运维照着假结论去关口。PacketFence 的 `uplink` 名单是「这些口不做准入」，Netdisco 把发现到对端设备的口标成 uplink 以免终端 MAC 记错端口；两边都不是「链路两端都朝上游」。这里人确认之后才写入。
 
 ### 5.2 动作分级与策略选择（V6-P1-3）
 
@@ -2122,6 +2170,27 @@ now - last_collect_time > 2 × P  →  switches.status = stale，事件类型 st
 | `bind_type=port` | 放行 | **放行但记 `binding_violation` 事件并告警，不阻断** |
 
 设计取舍：绑定外**不阻断**。理由是便携设备跨工位接入是常态，绑定更多是资产管理诉求而非安全诉求；若绑定外即阻断，误伤率会高到无法运营。若后续确需强制绑定，应作为独立策略项并默认关闭。
+
+#### 5.3.1 资产属性与「最近位置」的来源（2026-10-26）
+
+白名单页补了四项资产属性，**它们只描述设备，不参与任何判定**——判定只看 `mac_address` + `status` + `valid_to`（§4.5、§5.1），所以填错型号不会导致误阻断，不填也不会导致漏阻断：
+
+| 字段 | 与既有字段的区别 | 为什么必须分开 |
+|---|---|---|
+| `device_model`（型号） | 与 `device_type`（类型）不同 | 类型是 PC / 打印机这类**分类**，型号是 `S5735S-S48T4X-A` 这类**规格**。合成一列后，按类型统计必然被型号值污染 |
+| `location`（位置） | 与 `department`（部门）不同 | 「属于研发部」和「放在 3F 东区 305」是两个独立事实，可以只知道一个 |
+| `asset_code`（资产编码） | 无对应项 | 资产台账主键。**唯一性不在本库保证**：换机沿用编码是常态，加 `UNIQUE` 会在换机时先撞约束 |
+| `remark`（备注） | 无对应项 | 「临时借用」「待报废」这类没有列能表达的事 |
+
+**「所在交换机 IP / 端口」不在 `whitelists` 上存列。** 它是采集观测事实，真相是 `device_ledger.current_switch_id` / `current_port_name`，每轮采集刷新。在白名单上存一份副本会立刻与台账分叉——同 §5.1「端口下发的变更不回写 `switch_ports`」的单一真相思路。所以列表接口现查现拼 `LEFT JOIN`，并且**这两个字段不接受写入**。**终端 IP（`device_ledger.ip_address`，2026-10-26 加进列表）是同一类东西，同一处理**：现查不落列、只读、空值就是没采到。它额外带 `ip_source`（`snmp` = ARP 采自终端所在交换机；`l3_reverse` = 从别的三层交换机 ARP 反查，地址可能已漂走）与 `ip_observed_at` 两个凭据字段，**因为 IP 的可信度不是均质的**，看到对不上的地址时要能判断该不该信。
+
+三个由此确定的规则：
+
+1. **空白一律记 `NULL`，不记空串。** 空串是「人确认了这里没有」，`NULL` 是「没录」；手工入口只能表达「填了 / 没填」，所以请求里的空白串在服务层归一成 `NULL`（见 014 迁移脚本注释）。
+2. **位置为空不补「未知」。** 台账没有行、或从没定位成功（`current_switch_id` 为空，即 §4.5 的 `mac_flap` 那类）时就是空——**空白是答案**。补一个「未知」会让运维以为系统知道但没显示。
+3. **改这些字段不触发重新判定。** 它们不参与判定，保存后下一轮采集的行为完全不变；**唯一会改变判定结果的写口仍然只有 `/status`**。
+
+编辑入口是 `PATCH /api/v1/whitelists/{mac}`（§8.7），**只改请求里出现的键**，且对 `mac_address` / `bind_type` / `bindings` / `status` / `source` / `approval_ticket_id` 和两个位置字段一律 `400`——**不静默忽略**（静默忽略会让调用方以为改成功了）。改 MAC 等于换一台设备，不是「编辑」；状态有专门入口，两处都能改会让审计里出现 `whitelist.update` 与 `whitelist.status` 两种动作，追溯时说不清「这次停用是谁改的」。**值没变不写审计**：反复保存同一个表单不该堆出一串空改动。
 
 ### 5.4 单端口多 MAC 保护（V5-P2-1 修订）
 
@@ -3236,6 +3305,23 @@ CREATE TABLE whitelists (
     device_type        VARCHAR(150),
     department         VARCHAR(150),
     owner              VARCHAR(150),
+    -- 资产属性（2026-10-26 加，迁移脚本 sql/dm8/014_whitelist_attrs.sql）。
+    -- `device_model` 是型号（S5735S-S48T4X-A），与 `device_type`（PC / 打印机
+    -- 这类分类）不是一回事，混成一列会让分类字段被型号值污染。
+    -- `location` 是物理位置（楼栋 / 楼层 / 工位），与 `department` 正交。
+    -- `asset_code` 的**唯一性不在本库保证**：换机沿用编码是常态，
+    -- 本地加 UNIQUE 会在换机时先撞约束，把正常运维挡在门外。
+    device_model       VARCHAR(300),
+    location           VARCHAR(300),
+    asset_code         VARCHAR(150),
+    remark             VARCHAR(600),
+    -- 主机名（2026-10-26 加，迁移脚本 sql/dm8/015_whitelist_hostname.sql）。
+    -- **与 `device_name` 不是一回事**：主机名是机器自报的名字（FIN-PC-003），
+    -- 设备名是运维起的名字（「三楼财务打印机」）。**只能人工登记**：终端主机名
+    -- 从交换机 ARP 读不到，DHCP / DNS / NetBIOS 三条通道都还没接，台账
+    -- `device_ledger.hostname` 建库至今全空且采集不写它。**因此不做台账回落**，
+    -- 理由见 §8.3（回落会让编辑弹窗是空框、列表却有值）。
+    hostname           VARCHAR(300),
     bind_type          VARCHAR(20) DEFAULT 'global',
     status             VARCHAR(20) DEFAULT 'active',
     valid_from         TIMESTAMP,
@@ -3915,6 +4001,7 @@ POST /api/v1/external/ports/unblock
 | GET、POST | `/api/v1/switches/{id}/ports` | 列端口、手工写角色 |
 | ~~POST~~ | ~~`/api/v1/switches/{id}/ports/{ifindex}/precheck`~~ | **2026-10-21 随 `isolate_vlan` 退场，端点已删除**（§5.2）。原语义：隔离 VLAN 预检（§5.5.1），body `{"vlan_id": N}`，只读设备、只写该端口的三列。**设计与留档见 §5.5 / §5.5.1 / §15.9.2** |
 | GET、POST | `/api/v1/whitelists` | 界面上的全局白名单。`source=manual`，不走外部幂等键 |
+| PATCH | `/api/v1/whitelists/{mac}` | 补资产属性（`hostname` / `device_model` / `location` / `asset_code` / `remark` 等 9 个字段）。**PATCH 语义：只改请求里出现的键**，不传的字段保持原值。`mac_address` / `bind_type` / `bindings` / `status` / `source` / `approval_ticket_id` / `last_switch_ip` / `last_switch_port` 出现即 `400`——改 MAC 等于换设备，状态有自己的入口，位置是采集观测事实。**值没变不写审计** |
 | PUT | `/api/v1/whitelists/{mac}/status` | 界面上启用或停用 |
 | GET | `/api/v1/devices` | 台账列表。没有采集时为空 |
 | GET | `/api/v1/events` | 告警列表。只读 |
@@ -3926,7 +4013,9 @@ POST /api/v1/external/ports/unblock
 | POST | `/api/v1/block-records/{id}/release` | 页面上的「解除」。服务端读设备后比对快照（§5.6.2） |
 | POST | `/api/v1/block-records/{id}/false-positive` | 页面上的「标误判」。不改策略动作、不碰设备 |
 
-列表最多返回 200 行。静态页面在 `frontend/static`，Vue 3.5.43 与 Element Plus 2.14.7 用各自锁定包里的浏览器构建。Vis-network 不在这一期。
+列表最多返回 200 行。**白名单例外：默认 1000 行，`limit` 可调到 5000**（2026-10-26：白名单涨到 293 条后，200 行的上限把后 93 条静默截掉，页面只显示 200 条且没有任何提示）。`GET /api/v1/whitelists?limit=N` 的 `N` 会被夹到 `1..5000`；非整数返回 `422`（不静默当默认值——那样调用方会以为自己的参数生效了）。前端固定按 5000 取，取回条数撞到上限时页面显式告警（见 §8.7 白名单列表条）。静态页面在 `frontend/static`，Vue 3.5.43 与 Element Plus 2.14.7 用各自锁定包里的浏览器构建。Vis-network 不在这一期。
+
+**白名单页上的「所在交换机 IP / 端口」不落在 `whitelists` 表里。** 它是采集观测事实，真相是 `device_ledger.current_switch_id` / `current_port_name`，每轮采集刷新；在白名单上存一份副本会立刻与台账分叉（同 §5.1「端口下发的变更不回写 `switch_ports`」的单一真相思路）。列表接口现查现拼 `whitelists LEFT JOIN device_ledger LEFT JOIN switches`，台账没有行、或从没定位成功（`current_switch_id` 为空，即 `mac_flap` 那类）时这两个字段是 `null`——**空白是答案，不是缺陷**，不要补「未知」之类的猜测。同理，这两个字段不接受 `PATCH` 写入。**终端 IP 同理，同样取自台账的 `device_ledger.ip_address`，也同样是 `null` 表示这一轮没采到**（2026-10-26 加）。它是**同一行的第三样观测事实**，不是资产属性：人不能填、不能改，`PATCH` 一并 `400`。
 
 **「资产 → 凭证档案」页**新增在「交换机」之前，分 SNMP 与 SSH 两个分组。SNMP 分组的表单是名称、说明、版本、读 community、写 community；选 `v3` 时读 community 与写 community 两项禁用并置空（§7.6.9.6），改为展开 v3 用户、auth 协议、auth 密钥、priv 协议、priv 密钥。auth 协议只给 `MD5` / `SHA`，priv 协议给 `DES`（标注不推荐）/ `3DES` / `AES-128` / `AES-192` / `AES-256`。**安全级别不单独做输入框**，由已填的 auth/priv 组合推导后在表单下方显示当前级别（`noAuthNoPriv` / `authNoPriv` / `authPriv`），让操作者看见结论而不给出一个能填错的输入项（§7.6.9.2）。SSH 分组的表单是名称、说明、端口、用户名、口令。列表显示引用交换机数与 `revision`，并提供「停用」和「解析到设备」两个动作。「解析到设备」要二次确认，确认框里写明受影响的交换机数量。
 
@@ -3939,6 +4028,27 @@ POST /api/v1/external/ports/unblock
 3. **补偿草稿只显示、不提供发送按钮**。`shutdown` 的补偿 `undo shutdown` 在实测清单内可照抄，PVID / trunk 放行的补偿没有实测，草稿不可发送。点一次解除给草稿、人照着改完再点一次，配置一致才 `released=true`——这条要写在对话框里。
 4. **`reason` 与 `untested` 都要翻成人话**。`config_differs` / `device_unreachable` / `device_read_empty` 是判定结论不是网络故障，直接透英文会把运维引去查交换机。解除链路上会抛的七个错误码（`enforce_off` / `block_record` / `block_record_result` / `block_released` / `snapshot` / `switch_not_writable` / `port_name`）**必须逐条有中文文案**，漏一条界面上就露出一句英文。
 5. **策略表单里的交换机与端口必须从台账里选**（W1-3）。手打 `switch_id` / `ifIndex` 会把策略挂到另一台设备的另一个口上，而那种错建完之后从界面上完全看不出来。换交换机要清空已选端口，否则上一个台的 `ifIndex` 会静默指向新台的同号端口。策略表的「范围」列也显示成「全局 / 交换机 <名称> / 端口 <名称> / <ifIndex>」，不显示 `global` / `switch` / `port` 这类枚举值。
+
+**白名单页的列与编辑（2026-10-26 新增，同日加终端 IP 列与主机名列）。** 表格按「先认设备、再看位置、最后看状态」排列：`MAC → IP 地址 → 主机名 → 设备名 → 类型 → 型号 → 位置 → 部门 → 使用人 → 资产编码 → 所在交换机 IP → 所在端口 → 备注 → 状态 → 来源 → 操作`，MAC 列与操作列固定在两端，中间横向滚动。**`IP 地址` 与 `所在交换机 IP` 是两件事**：前者是终端自己的地址，后者是它挂在哪台交换机上；同一行并排最容易看错，所以列名分开写、终端 IP 紧贴 MAC（「这台是谁」与「它叫什么地址」是同一个问题的一半）。IP 取自 `device_ledger.ip_address`，按每段数值排序，空值显示 `—`。**`主机名` 与 `设备名` 也是两件事**：主机名是机器自报的名字（`FIN-PC-003`），设备名是运维给这台设备起的名字（「三楼财务打印机」）——前者能对上系统里的账号与设备登记，后者能对上人。两列都留，谁有就显示谁，**谁也不许覆盖谁**。**定位两列用「所在」不用「最近」**（2026-10-26 改）：它们取的是 `device_ledger.current_switch_id` / `current_port_name`，即**当前**定位结果、每轮采集覆盖；写「最近」会让人以为系统里还存着一条历史轨迹——历史表并不存在，只有最新一次。空值是「从没定位成功」，不是「最后一次没采到」。约定三条：
+
+1. **新建与编辑共用同一组 9 个资产字段**（`hostname` / `device_name` / `device_type` / `device_model` / `location` / `department` / `owner` / `asset_code` / `remark`），但只有一个「编辑」入口改它——创建成功后不需要再跑一次编辑。新增表单里的「交换机 IP / 端口」是**只读提示文字，不是输入框**：手填一个位置进去会立刻与台账分叉，而且填错的地方从界面上看不出来。
+2. **编辑弹窗只装那 9 个字段**，MAC 以标题形式展示、不给输入框。**前端也不要把整行 `spread` 进请求体**——行里带着 `status` / `last_switch_ip`，后端对这两个键一律 `400`，整行发过去会让「保存」永远失败。
+3. **位置为空显示 `—`，不显示「未知」**。理由同 §5.3.1 第 2 条：空白本身就是答案。
+
+**主机名只能人工登记，不做「台账回落」（2026-10-26）。** `whitelists.hostname` 是新增的人可维护字段（`sql/dm8/015_whitelist_hostname.sql`），**不像 `ip_address` / `last_switch_ip` 那样从 `device_ledger` 现查**。三条理由：① `device_ledger.hostname` 虽然存在，但建库至今 **930 行全为空**，`collect_store.py` 明确声明不写它，回落等于永远拿不到值；② 终端主机名从交换机 ARP 表里读不到（ARP 只给 MAC↔IP），要自动获取必须接 DHCP lease、DNS PTR 或 NetBIOS 其中一条，**当前三条都没接**；③ 更关键的是**一致性问题**——一旦回落，编辑弹窗里是空框、列表上却有值，用户会以为「保存没生效」，这比空着更难解释。等终端主机名采集真正落地时，按 IP 那套做法重构（`hostname` + `hostname_source` 两个字段一起返回，并给来源悬浮提示），而不是现在先埋一个半截的回落。**空值不加 `—`**：`—` 是给采集观测列用的（IP / 交换机 IP / 端口），那里空白会被误读成「没采到」；人工字段和设备名 / 型号 / 位置一样留白。
+
+**白名单列表改成常规查询列表（2026-10-26 新增）**：表格上方一条查询条件（关键词 / 状态 / 来源 / 定位 + 重置），首列序号，表头可点正/反排序，底部带总数、页长、页码跳转。约定五条：
+
+1. **一次全量取回、本地筛选 / 排序 / 分页**，不新增查询接口。做成服务端分页的话，每敲一个字就要回后端一次，几百条规模下反而更慢；做法与台账页（`filteredSwitches`）一致。代价是「筛选只作用于已载入的部分」，所以**撞到 5000 上限必须显式告警**（`whiteTruncated`），否则筛选和排序看上去是在全集上做的，其实是残缺的。
+2. **三步顺序不能换：先筛 → 再对全集排序 → 最后切页。** 先把数据切成 50 行再排，排出来的只是「这 50 行内部的顺序」，翻一页又重新排一次——那正是「点表头排序没反应」的经典成因。所以列上写 `sortable="custom"`，**不能交给 el-table 自己排**。
+3. **`sort-orders` 只给正 / 反两态，不提供「第三次点击取消排序」**（与台账页同一条约定）。第三态取消后回到的是入库顺序，与页面其它地方的「取消 = 重置」语义冲突。取消排序的唯一入口是「重置」。
+4. **序号跨页连续**（第 2 页从 21 开始），不按页重排；页长选项 20 / 50 / 100 / 200，**默认 20**。判据是「一屏一页」：50 行 × 约 40px ≈ 2000px 必然要滚，那样分页就白分了——分页的前提是这一页能整体看完。
+5. **条件一变就回第 1 页**；页码做成可写 `computed` 并用夹子拉回最后一页——停用一条、或把页长改大会让 `page` 越过总页数，越界那页渲染成空表，看上去像「数据没了」。重置要同时清空四个条件、清表头箭头（`clearSort()`，只改 `whiteSort` 不够，箭头是 el-table 自己的状态）并回到第 1 页。
+6. **一个数字只说一次。** 标题栏原先的「白名单 293 / 293」已删——分页条已经给「共 293 条」，两处并存时一旦两个数不一样（比如截断或筛选），运维会以为是两个不同的总数。同理，工具条里的「筛选出 47 / 293 条」**只在有筛选时出现**：没筛选时它就是分页条那句的复制品。出现时给的是**比例**而不是两个并列数字，一眼能读成「293 里剩下的 47」，不会被读成「47 加 293」。
+7. **页面标题只说一次；「加入白名单」按钮挂页头右侧。**（2026-10-26 修订，原约定是挂卡片标题栏）原先卡片标题栏也写「白名单」，与页头 `h2` 逐字重复——这一页只有这一张卡，两个同名标题直接上下叠着，读起来像两块不同的东西各叫同一个名字。当初把按钮放进卡头的实际理由只是「给它找个位置」，而页头的两栏布局（`justify-content: space-between`）本来就是给页面级动作留的槽，此前一直空着。现在按钮回到页头右侧（`.page-action`，`v-if` 收窄到白名单页），整条卡头删除，卡片直接从查询条件开始，省掉一条 52px 横栏。**早前「挂在页头会被读成整页开关」的顾虑不成立**：白名单页只有这一张表，这个按钮事实上就是全页唯一的写入口。其余页面的卡头保留不动——它们的卡头带计数（「告警 12」「审计 89」），仍在提供信息，删掉反而丢东西。窄屏下页头竖排，按钮用 `align-self: stretch` 铺满一行；用 `width: 100%` 也行（`el-button` 自带 `border-box`），但拉伸不经过盒模型，将来改 padding 不会突然横向溢出。
+8. **「全局生效」这条提示从页头挪进「加入白名单」对话框顶部。** 页头那句「一期只做全局绑定」是对**浏览**的人说的，而浏览没有风险；真正有风险的是按下「加入」的那一刻。措辞落到具体后果（「在任意一台交换机的任意端口都放行，不只是这一台」），不用「全局绑定」这种术语。页头不再有导语，`pageMeta.lead` 为空时模板要 `v-if` 掉那个 `<p>`，否则留一条看不见的空缝。
+
+**前端静态资源引用带文件时间戳（2026-10-26 新增，`httpapi` 的 `_ui_index`）。** `GET /` 与 `/index.html` 读盘后把 `"/app.css"` `"/app.js"` 改写成 `?v=<文件 mtime>` 再返回，其余文件仍走 `StaticFiles`。起因是一个「改了但看不到」的现场报告：白名单加「IP 地址」列之后，服务端完全正确（`curl` 拿到的 `index.html` 里有这一列、`app.js` 导出了 `ipHint`、接口每条都带 `ip_address`），用户在浏览器里却看不到。`Cache-Control: no-cache` 只保证「请求了就必须回源校验」，**管不了「根本不发请求」**——已打开的标签页、前进 / 后退、恢复会话都不会重发请求，页面上跑的仍是旧的 `app.js`。而没有构建步骤的项目里 `index.html` 与 `app.js` 是两个独立请求，靠全局属性名约定耦合，**新旧两代文件配在一起的表现是「整块列表空白」而不是一句刺眼的报错**，很容易被误判成后端挂了。带上时间戳后，文件一改 URL 就变，浏览器手里没有新 URL 的副本，绕不过去。**`/vendor/` 下的引用一律不动**：那是锁定版本的第三方库，跟着时间戳走等于每次全量重下，把长缓存的意义抹掉——单测 `test_index_links_carry_a_file_stamp` 同时守这两面。
 
 **台账列表默认按 IP 正序，表头可点正/反排序（2026-10-22 新增）。** 约定三条：① 初始排序是 **IP 正序**，而不是 `id` 正序——`id` 是入库顺序，运维在台账里找一台设备的第一句话通常是「这台 IP 在哪一行」；② 表头点击只在**升序 / 降序两态**之间切换，**不提供「第三次点击取消排序」**：取消后回到的是 `GET /switches` 的返回顺序（`id` 序），与「默认 IP 正序」互相矛盾，多一个状态只会让表看起来乱；③ **IP 必须按每段数值比较**，不能按字符串——字符串序里 `192.127.241.11` 排在 `192.127.241.5` 前面，那样「按 IP 找邻居」就不成立。其余列的空值排序键统一取最小值（字符串空串、时间戳 0），未探测 / 未采集的行正序时聚在最前，比散落在中间好认；「顶层」这类合成列按 `顶层 > 不做准入 > 普通` 定序。排序是**纯前端**行为：不新增接口，不改 `GET /api/v1/switches` 的返回顺序，也不影响批量选择的集合（选择按 `row-key` 而不是按行号）。
 
@@ -5727,3 +5837,200 @@ undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityna
 本节的保存**不能被 §5 的阻断任务复用**，`ops` 任务不得调用阻断，阻断任务不得调用本节。`shutdown` / `isolate_vlan` 仍然不保存配置（§5.2 的最后一道兜底不受本节影响）。
 
 **本节不改任何端口配置、不改 VLAN、不改 trunk、不动 `role`。** 它只写 SNMP agent 相关配置，且只影响 Trap 的去向。
+
+---
+
+## 二十二、 为什么不引入 802.1X / RADIUS 判决型改造（2026-10-26 评估定案）
+
+**起因**：「现在全靠主动轮询，能不能引入 802.1X，让交换机主动把设备变动发给服务器？」
+**定案**：**可以接，但不按"用主动上报替掉轮询"来做，更不按"让 RADIUS 判决能否接入"来做。**
+评估全文与一手材料留档在 `test/2026-10-26-8021x-evaluation/`（该目录按 `test/` 约定可随时清理，判据以本节为准）。
+
+### 22.1 先纠正一个概念：802.1X 不上报，RADIUS 才上报
+
+802.1X（EAPOL）是**认证**协议：supplicant（终端）↔ authenticator（交换机）↔ authentication server（RADIUS）。
+交换机只做中继与强制执行，**它不产生"上报"**。真正把终端变动送到服务器的是 **RADIUS**
+（RFC 2865 认证 + RFC 2866 计费）：交换机作为 NAS 发 `Access-Request` 与 `Accounting-Request`
+（`Acct-Status-Type` = `Start` / `Stop` / `Interim-Update`）。
+
+**推论：要让"交换机主动上报"，NetPulse 必须自己变成 RADIUS 服务器。**
+这不是加一个监听器，而是把产品从**旁路观测**改成**串联在接入路径上**——
+§二十 第 4 条「不引入第二套协议栈或代理」就是为这类改动设的闸门，本条不予放行。
+
+MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1X 时的退路"，
+用 **MAC 当用户名与密码**——见 §22.3 的收益边界。
+
+### 22.2 轮轮询不是技术欠债，它是判定模型的前提（最重要的一条）
+
+**本方案的判定核心是"缺席证明"，不是"出现检测"。** §4.5 的 `miss_rounds` 回答的是
+「这个 MAC 连续 N 轮没出现在**任何一台**交换机的 MAC 表里 ⇒ 它下线了」。
+这证明的是**完备性**，不是新鲜度；完备性只能由一次覆盖全网的成功快照给出。
+
+事件流在原理上给不了完备性：
+
+- Trap 走 UDP，会丢包，Listener 重启窗口内事件永久丢失（§4.1 第 2 条）；
+- RADIUS Accounting 同样走 UDP 1813，**Stop 报文丢了就永远不知道终端走了**；
+  更麻烦的是**终端直接拔网线、接入交换机断电**这类场景，设备根本来不及发 Stop。
+
+> **★ 故：引入任何主动上报机制之后，轮询都不能停。**
+> 能拿到的增量只有「出现」这一半被加速，「消失」那一半仍然只能靠轮询兜底。
+> 这与 §4.1「为什么不能只靠 SNMP Trap」是同一条判据，只是换了上游协议，结论不变。
+
+顺带：**"想要精确的变化时刻"这个诉求，本方案已经有答案了**——§4.3 的 `ifLastChange`
+（`1.3.6.1.2.1.2.2.1.9`，77/77 台采到）给的是精确到 0.01 秒的时刻，且**完全不依赖 Trap 或 RADIUS**。
+
+### 22.3 分层与收益边界
+
+| 层 | 做什么 | 接入结果 | 定案 |
+|---|---|---|---|
+| L0 | §21.6 的 Trap destination 下发 + §3.2 接收 | 不变 | 已在计划内，**保持三期**（Trap 只加速"出现"，且实测 `.27` 不发） |
+| **L1** | **MAB-as-event-source**：NetPulse 做 RADIUS，MAB 请求**恒返回 Accept**、不改 VLAN，只消费 Accounting 事件 | **不变**（fail-open） | **唯一值得评估的一层**，三条闸门见 §22.5 |
+| L2 | MAB + 动态 VLAN 授权（未登记者进隔离 VLAN） | **变** | **不做** |
+| L3 | 完整 802.1X（EAP-TLS，终端装证书/客户端） | **变** | **不做** |
+
+> **★ L1 的收益边界必须写死：MAB 不会让识别更可信。**
+> MAB 的识别键是 MAC，本方案的识别键也是 MAC——**同一份不可信的证据**。
+> L1 的唯一增量是「更快知道」，不是「更可信」。要"更可信"只有 L3 的证书（EAP-TLS），
+> 而 L3 在本现场不可行（§22.4 第 3 条）。**不许把 L1 包装成"安全能力增强"。**
+
+### 22.4 不做 L2 / L3 的六条判据
+
+1. **直接违反不可回退约束第 ① 条**：默认动作是 `alert`，**永远不要引入默认阻断**。
+   L2/L3 的未认证状态就是默认阻断，且比 `shutdown` 更彻底——`shutdown` 至少终端进过 MAC 表、
+   有 `block_records`、有解除接口；802.1X 未认证则是**从一开始就进不来、学不到、也产生不了告警**。
+   "先看得见、再决定阻断"被反转成"看不见就进不来"。
+2. **会把现有采集链路自己废掉**：三通道、`miss_rounds`、白名单、端口角色、误判抑制全部建立在
+   "看得见"之上。严格认证后未通过者不进 MAC 表，**§4.3 主通道直接失去输入**——一期 + 二期成果一并拆掉。
+3. **本现场有实测反例**：2894 `GE0/0/30`（`link_type=access`，`access_vlan=179`）的 LLDP 对端是
+   **非网管 PoE 交换机 `DS-3E0510P-110W-E`，口上挂 6 个 PoE 摄像头**（§5.1，2026-10-26 拍板为 `downlink`）。
+   华为 S300/S500/S2700/S5700/S6700 V200R023C10 配置指南原文：
+   *"802.1x认证场景中，如果使能802.1x认证的交换机和用户之间存在二层交换机，
+   则需要在二层交换机上配置802.1x认证报文二层透明传输功能，否则用户无法认证成功。"*
+   **非网管交换机配不了透传 ⇒ 那 6 个摄像头在 L2/L3 下直接掉线**；而这正是 §5.1 特意保护的对象。
+   海康摄像头不采集、不支持 supplicant（§1.6、§九）；打印机、哑终端同理（§5.6）。
+   **终端侧不可行是硬伤，L3 做不到全网覆盖。**
+4. **可用性**：RADIUS 挂 ⇒ 全网新接入被拒。逃生机制存在
+   （`authentication event authen-server-down action authorize`，及 `authen-fail` /
+   `pre-authen` / `client-no-response` 的优先级链），但两点不成立：
+   ① **逃生 = 放行 = NAC 失效**，故障时表现与今天一样；
+   ② 华为 CloudEngine S5700/S6700 V600R022C00 文档原文：*"对于有线用户进行802.1X认证，
+   当RADIUS服务器Down时，**某些客户端新上线时无法拥有逃生权限**"*。
+   对照 §2.4：**Redis 不可用时本方案"读可降级、写必须拒绝"**——
+   一个连 Redis 抖动都要停下发的产品，不适合放在"全网能否上网"的位置上。
+5. **数据准备未就位，而失误代价高一个数量级**：白名单当天才从 293 条扩到 910 条、
+   1888 个 `user` 口待人工确认。`apply` 误判的代价是"误关一个口"（有记录、有解除接口、有误判标记）；
+   L2/L3 误判的代价是**"这栋楼的人上不了网"**，且没有对应恢复入口。
+6. **切换 NAC 模式可能要重启设备**：同一份华为文档原文——*"V200R007C00及之后版本，
+   传统模式与统一模式相互切换后，设备会自动保存配置文件并重启"*（缺省模式自 V200R005C00 起为统一模式）。
+   本现场 12 种固件里 11 种是 V200R007C00 之后。另 **407（`V600R023C00SPC500`）是 YunShan OS、不是 VRP，
+   且一个 access 口都没有**，不在适用面内。
+
+### 22.5 若将来要做 L1，必须同时满足的三条闸门
+
+1. **恒 Accept**：`Access-Request` 一律返回 Accept，**不返回任何 VLAN / ACL 授权属性**，
+   接入结果与今天完全一致（fail-open 语义）。
+2. **设备侧配逃生**：逐台 `authentication event authen-server-down action authorize`，
+   逃生权限 = 现有 VLAN，即"故障即回到今天"。
+3. **轮询不停**：Accounting 事件**只作加速输入**，**不进 §4.5 的 `miss_rounds` 结算**。
+   `source_channel` 已有 `trap/poll/scan` 三值（§7.3）；若要落事件就扩这一列，
+   **不得为事件流另建第二套真相源**。
+
+### 22.6 前置必测项（挂 §十五，实测前不得写成确定值）
+
+本现场 12 种固件的下列事实**均未在真机上实测**，任何设计都不得先假定：
+
+- 逐台 `display authentication mode`（统一 / 传统）——确认有没有需要切换模式因而要重启的设备；
+- 12 种固件各自的 NAC 能力是否可用（尤其 `V100R006C05` 与 `V200R008C00SPC500`）；
+- 单个接入口的 MAB 实测：Accounting Start/Stop 是否带 `Framed-IP-Address`；
+- `NAS-Port-Id` 报出的端口名格式，是否等于 §5.6 第 ⑥ 条要求的"设备接口视图里的那个名字"
+  （**407 要短名 `GE1/0/1`、2815 要全名 `GigabitEthernet0/0/18`**，错一口整条链就废）；
+- `authen-server-down` 逃生在这批固件上的实际生效范围。
+
+**潜在收益（明确标注为"待实测"，不是承诺）**：Accounting 若带 `Framed-IP-Address`，
+可补上 §5.3.1 里"终端 IP 286/293 靠 `l3_reverse` 反查、地址可能已漂走"这块短板；
+终端主机名（`device_ledger.hostname` 至今 **0/930**）同样有可能从 DHCP snooping 绑定表补上。
+**这两条在实测前不得写进任何设计。**
+
+---
+
+## 二十三、 可靠性与失效影响面（2026-10-26 评估）
+
+评估全文留档 `test/2026-10-26-reliability-evaluation/`（按 `test/` 约定可随时清理，判据以本节为准）。
+本次**只做代码与文档核对，未连设备**。
+
+### 23.1 失效方向是单向的：只朝"少做"倒
+
+本节要留下来的是这条结论，而不是那张表：**本方案所有失败路径都收敛到"不动手"这一侧。**
+
+- 采集失败 / 丢弃 / 超时 / 熔断 ⇒ `miss_rounds` **不增不减**，不刷新 `last_collect_time`（§3.1、§4.5）；
+- Redis 不可用 ⇒ **读可降级、写必须拒绝**——没有跨进程锁就不能下发（§2.4）；
+- per-host 锁续租失败 ⇒ **停止写设备**（§2.4）；
+- 端口角色不是 `user`、`unknown`、`suspect_cascade`、`skipped_not_access`、
+  `skipped_port_name_mismatch`、固件不在白名单 ⇒ 一律**不投递、不下发、只写 `detection_events`**（§5.2 第 4 条）。
+
+**所以"NetPulse 挂了"不会误伤网络。** 副作用是它会**少做**——少做的那部分靠 §23.4 的哨兵发现。
+
+### 23.2 爆炸半径有硬上限
+
+`checks.MAX_BLOCKS_PER_SWITCH_PER_ROUND = 5`：**同一台交换机同一轮最多投递 5 个阻断决策**，
+超出只写 `skipped_quota` 告警。叠加角色护栏（只有 `role = user`）与策略覆盖面之后，
+单轮实际阻断口数远低于「65 台 × 5」。**这是按端口数封顶，不是按信心封顶。**
+
+另有两道自动停火：
+
+- **误判自动停火**：同一 `policy_id + switch_id + port_ifindex` 上连续 3 次被标误判
+  （阈值可被策略的 `max_consecutive_false` 覆盖）⇒ 自动把该端口标 `enforce_suppressed`，
+  **只改端口，不改策略动作**（`false_positive.py`）。
+- **人工停火**：`enforce_suppressed` 可人工置位；`ENFORCE_MODE` 三档默认 `off`，**不设就不连设备**。
+
+### 23.3 组件挂掉的影响矩阵
+
+部署是 6 个独立组件：api / worker-collect / worker-enforce / beat / trap-listener / nginx。
+
+| 挂掉的组件 | 对网络数据面 | 对管控能力 | 是否误伤 |
+|---|---|---|---|
+| nginx / api | **0** | 界面与 API 不可用；**worker 独立，采集与阻断照常** | 否 |
+| worker-collect | **0** | 台账停止刷新、不再发现新终端；`miss_rounds` 不动 | **否**（不推进 = 不会把在线终端判成离线） |
+| worker-enforce | **0** | 不再新增阻断；**已下发的阻断保持不变** | 否 |
+| beat | **0** | 周期采集不再投递（后果同上），手工轮仍可点 | 否 |
+| Redis | **0** | 采集降级为进程内锁仍可跑；**阻断下发被拒绝** | 否 |
+| 达梦 DM8 | **0** | 无法落库与结算，阻断计划无法生成 | 否 |
+| trap-listener | **0** | 丢掉"唤醒"这一路；判定本来就建立在轮询快照上（§4.1、§22.2） | 否 |
+| **全部挂** | **0** | **唯一问题：挂之前已 `shutdown` 且未解除的端口，解除入口不可用** | 否 |
+
+**唯一真实的网络面影响**：已下发且未解除的 `shutdown` 端口。恢复两条路，
+其中第二条已在真机上动态验证过：
+
+1. 运维 SSH 手工 `undo shutdown`（**必须用 §5.6 第 ⑥ 条的设备接口视图端口名**——
+   407 要短名 `GE1/0/1`、2815 要全名 `GigabitEthernet0/0/18`，写错直接 `Wrong parameter`）；
+2. **重启那台交换机**——§15.4 已动态验证：下发 `shutdown` 且**不保存配置** ⇒ `reboot` 约 120 秒后
+   SSH 恢复 ⇒ 端口**精确回到基线**。这是本方案最强的一道兜底，也是阻断任务一律不许 `save` 的理由（§5.2）。
+
+### 23.4 最危险的失效不是宕机，是"陈旧"
+
+宕机看得见，陈旧看不见。超过 `2 × P` 会写 `collect_stale` 事件（`collect_health.py`），
+前端也有「采集过期」文案——**但全代码库 grep `webhook` / `smtp` / `notify` / `notification`
+零命中，没有任何主动通知出口**，只有人主动打开告警页才会发现。
+
+这与 §4.3 那条「成功的空表会静默把在线终端打成离线」是同一族问题：**错在没人看见，不是没记录。**
+
+### 23.5 三个缺口（按性价比排序）
+
+1. **已阻断端口缺「离线解除卡片」**：`block_records` 的每一行应直接给出恢复命令原文 +
+   交换机 IP + **设备视图端口名** + 「未保存配置，重启可复原」。只在展示层改动，
+   把"NetPulse 挂了但端口还关着"从事故降级成手册操作。
+2. **静默失效要有主动出口**：至少页头横幅（任一设备超过 `2 × P` 即显示），webhook 列为后续。
+   判据与 SolarWinds NPM 同向（它把持续轮询错误 10 分钟转成 Critical 状态）。
+3. **投产前用 `dry_run` 复核两道闸**：`enforce_suppressed`（含误判自动置位）与 8 条固件白名单
+   在 `apply` 下真的生效。二期投产是从 `off` 切 `apply`，先按 §5.2.1 逐台开。
+
+### 23.6 与 §二十二 的互相印证
+
+§22.4 第 4 条「RADIUS 挂 ⇒ 全网新接入被拒」，本节给了它的正面实证：
+**旁路架构下"NetPulse 挂了"对网络数据面的影响恒为 0（矩阵八行全是 0）；
+一旦改成 RADIUS 判决型，同一个"挂了"就变成全网新接入被拒**，且逃生等于放行（NAC 失效），
+华为文档还明写某些客户端拿不到逃生权限。
+
+**这条必须留在文档里**：否则后人容易把"轮询慢、要等 `P` 秒"当成纯缺点，
+进而换一个把故障面放大到全网的方案。**旁路 + 默认 `alert` 换来的不只是"不误伤"，
+还有"这个系统自己不可靠时也不会连累网络"。**

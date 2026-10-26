@@ -1,0 +1,4 @@
+后续排障常用
+- 查状态：scripts\netpulse.ps1 status
+- 重启：scripts\netpulse.ps1 restart
+- 日志：Get-Content backend\.runtime\server.err.log -Tail 30（server.out.log 是访问日志）

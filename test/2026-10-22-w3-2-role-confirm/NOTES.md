@@ -92,7 +92,7 @@ V7 §5.1 记的最坏场景是「一条 `global` 的 `shutdown` 策略遇上被�
 | `user` 口里 `link_type` 为 trunk/hybrid 的 | **0 个** |
 | `user` 口里带 trunk 特征（`allowed_vlans` 非空）的 | **0 个** |
 | 47 个 `uplink` 全为 trunk | **47/47** |
-| 47 个 `downlink` 全为 trunk | **47/47** |
+| 47 个 `downlink` 全为 trunk | **47/47**（**2026-10-26 起为 47/48**：2894 `GE0/0/30` 成为第一个 access 的 `downlink`，见 §六 与 V7 §5.1） |
 
 **含义**：那 161 个即使全是误标，也**不可能是下联 trunk**——最坏场景的载体不存在。
 `user` 口全部是 access(1283) 或 NULL(771)（VRP 默认 access 不打印 `port link-type`）。
@@ -162,6 +162,8 @@ V7 §5.1 记的最坏场景是「一条 `global` 的 `shutdown` 策略遇上被�
   但这是**边缘保护**：`suspect_cascade` 每轮按当前 MAC 数重算，MAC 数掉到阈值以下就解除，
   届时它会变成「`user` + 无保护」。**角色本身要改，不能靠这个护栏兜底。**
 - 对端 853 的 `Gi0/0/1` 是 `role=unknown` + trunk，本来就不可阻断（这侧没标错）。
+  **2026-10-26 预演**：它会被 `orient-links` 标成 `downlink`（`link_type=trunk` 在范围内，
+  多源最短路给出 `(853,7)=downlink`），同批还会把 2612 `Gi0/0/24` unknown→`uplink`。
 
 ### B 档：通往下挂未登记交换机
 
@@ -189,8 +191,20 @@ V7 §5.1 记的最坏场景是「一条 `global` 的 `shutdown` 策略遇上被�
 ## 七、W3-2 后续怎么做（本底稿的用法）
 
 1. **先摘 A/B 两档（2 个口）**：2797 `GE0/0/23`、2894 `GE0/0/30` 的证据反对 `user`，
-   **不确认为 user**——人工改 `uplink`/`downlink`/`trusted`（2797 也可跑 `orient-links` 梳理），
-   改完写逐口审计即变 P3。
+   **不确认为 user**——人工改 `uplink`/`downlink`/`trusted`，改完写逐口审计即变 P3。
+   **2026-10-26 已拍板**：2797 `GE0/0/23`（**ifIndex 28**）→ `uplink`；
+   2894 `GE0/0/30`（**ifIndex 35**）→ `downlink`（下挂非网管 PoE 交换机带 6 个摄像头，
+   端口级 `shutdown` = 整串掉电；**标 downlink 不减少告警**，`unauthorized` 只看白名单）。
+
+   > ★ **更正：原文「2797 也可跑 `orient-links` 梳理」是错的。**
+   > `services.mark_clear_link_roles` **只收 `link_type in ('trunk','hybrid')`**，
+   > 而 2797 `GE0/0/23` 的 `link_type` 为 **NULL**（VRP 默认 access 不打印 `port link-type`），
+   > **根本进不了观察集合**——这一口必须人工单独改，`orient-links` 救不了它。
+   > 实跑 `orient-links` 只会改 2 口：2612 `Gi0/0/24` unknown→`uplink`、
+   > 853 `Gi0/0/1` unknown→`downlink`（顶层 `is_top` 已配 406 / 2895，不会报 `no_top`）。
+   > **但 2797:28 的方向是拓扑算出来的、不是拍的**：只读预演（多源最短路）给
+   > `(2797,28)=uplink`、`(853,7)=downlink`——要把该口临时喂进观察集合才轮得到它，
+   > 所以最终仍以人工点名提交为准。
 2. **C 档 9 个可直接确认**：证据支持 user。
 3. **D 档 623 个逐台看**：逐台打开 `by_switch/switch_<id>.csv`，只看 `review_priority=P1`
    且 `evidence_class=D_no_evidence` 的行，按现场知识判断。
@@ -215,6 +229,7 @@ V7 §5.1 记的最坏场景是「一条 `global` 的 `shutdown` 策略遇上被�
 | **1888 个 `user` 口从未人工确认**；交叉表（其他角色已全确认） | **已回写** §5.2.1 与 §18 |
 | 复核优先级口径（P1=634 个 `user` 口）与按台排序 | **已回写** §4.3.9 |
 | **P1 证据四档分类**（A=1 / B=1 / C=9 / D=623）；A/B 档是「证据反对 user」的口 | **已回写** §18（W3-2 条目第二步） |
+| **A/B 两口定案**（2797:28→`uplink`、2894:35→`downlink`）；**`downlink` 判据改「朝向下游交换机」、不看 `link_type`**；**`orient-links` 只收 trunk/hybrid、对 2797 `GE0/0/23` 无效**；`suspect_cascade` 不是护栏、2894 固件已入册 | **已回写** V7 §5.1 与 AGENTS.md（2026-10-26） |
 
 ## 清理条件
 
