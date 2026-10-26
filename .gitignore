@@ -6,3 +6,10 @@ dm8/netpulse.pwd
 dm8/.env
 dm8/dm.key
 dm8/dm8_data/
+
+# 离线部署用的容器镜像 tar（dm8 1.4G + redis 16M）。二进制大包，进仓库会让
+# clone/push 不可用，且镜像本身可由 Dockerfile/registry 重建。
+docker-images/
+
+# 本机 AI 助手（WorkBuddy）的会话记忆目录。属于单机工具状态，不是项目产物。
+.workbuddy/
