@@ -242,6 +242,20 @@ def suggest_role(
         }
     if link_type == "trunk" and (suspect or mac_count > 5):
         return {"role": None, "reason": "cascade", "peer": None}
+    # **没写 link-type 却学到大量 MAC**（2026-10-26 加）。前三条都要 `link_type`，
+    # 于是一个「没有配置、但链路活着」的口在建议列上完全隐形——而它恰恰是最该被
+    # 处理的一批。2797 `GE0/0/23` 就是这一类：`link_type` 空、`access_vlan` 空、
+    # 345 个 MAC、LLDP 对端在册。成因通常是**老 trunk 口的配置被删掉了**（口回到
+    # 出厂 hybrid，网线没人拔），或者一根误插/遗留的级联网线。
+    #
+    # **只给提示，不选边（`role=None`）**：朝上朝下要靠人看 LLDP 与拓扑，
+    # 这里给不出结论，给一个「去查这根线」的动作就够了。
+    if not link_type and (suspect or mac_count > 5):
+        return {
+            "role": None,
+            "reason": "noconfig",
+            "peer": matched[0].get("remote_sys_name") if matched else None,
+        }
     return None
 
 

@@ -189,6 +189,30 @@ class Whitelist(Base):
     device_type = Column(String(150))
     department = Column(String(150))
     owner = Column(String(150))
+    # 资产属性（2026-10-26 加，见 sql/dm8/014_whitelist_attrs.sql）。
+    # `device_model` 是型号（S5735S-S48T4X-A），与 `device_type`（PC / 打印机
+    # 这类分类）不是一回事；`location` 是物理位置，与 `department` 正交；
+    # `asset_code` 的**唯一性不在本库保证**（换机沿用编码是常态，加 UNIQUE 会挡运维）。
+    #
+    # **「最近一次所在交换机 IP / 端口」不在这张表**：那是采集观测事实，
+    # 真相在 `device_ledger.current_switch_id` / `current_port_name`，白名单上
+    # 存副本必然与台账分叉。列表接口现查现拼（`services.list_whitelists`）。
+    device_model = Column(String(300))
+    location = Column(String(300))
+    asset_code = Column(String(150))
+    remark = Column(String(600))
+    # 主机名（2026-10-26 加，见 sql/dm8/015_whitelist_hostname.sql）。
+    #
+    # **与 `device_name` 是两个东西，不要合并**：`device_name` 是运维给这台
+    # 设备起的名字（「三楼财务打印机」），主机名是机器自报的名字
+    # （`FIN-PC-003`）。前者只有人知道，后者理论上设备自己知道。
+    #
+    # **这一列目前只能人工登记，没有自动来源**——`device_ledger.hostname`
+    # 虽然存在，但全表 930 行为空，且 `collect_store` 明确不写它。终端主机名
+    # 从交换机 ARP 里读不到，要拿得接 DHCP lease / DNS PTR / NetBIOS 其中一条，
+    # 当前都没接（见 §5.3.1）。**所以不做「台账回落」**：能回落的话，编辑弹窗
+    # 里是空框、列表上有值，看起来像保存失败。
+    hostname = Column(String(300))
     bind_type = Column(String(20), default="global")
     status = Column(String(20), default="active")
     valid_from = Column(DateTime(timezone=True))

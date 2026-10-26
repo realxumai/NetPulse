@@ -1,4 +1,4 @@
-const { createApp, ref, computed, onMounted, onUnmounted, nextTick } = Vue
+const { createApp, ref, computed, watch, onMounted, onUnmounted, nextTick } = Vue
 
 const messages = {
   login: "用户名或口令不正确",
@@ -131,7 +131,61 @@ createApp({
     const backups = ref([])
     const backupOpen = ref(false)
     const backupText = ref("")
-    const whiteForm = ref({ mac_address: "", device_name: "", device_type: "", department: "", owner: "" })
+    // 资产属性（型号 / 位置 / 资产编码 / 备注）。2026-10-26 加：
+    // 白名单页原来只有设备名/类型/部门/使用人，对不上资产台账。
+    // 「所在交换机 IP / 端口」**不在这里**，也不可写——它来自采集台账，
+    // 由后端 LEFT JOIN `device_ledger` 现算（`services.list_whitelists`）。
+    const whiteForm = ref({
+      mac_address: "",
+      hostname: "",
+      device_name: "",
+      device_type: "",
+      device_model: "",
+      location: "",
+      department: "",
+      owner: "",
+      asset_code: "",
+      remark: "",
+    })
+    const emptyWhiteForm = () => ({
+      mac_address: "",
+      hostname: "",
+      device_name: "",
+      device_type: "",
+      device_model: "",
+      location: "",
+      department: "",
+      owner: "",
+      asset_code: "",
+      remark: "",
+    })
+    // 编辑弹窗。**只装 8 个可改的资产属性**：MAC、状态、位置两项都不放进来，
+    // 放进来就等于给「改错键」开了一条后门（后端也会 400）。
+    const whiteEdit = ref({})
+    const whiteEditVisible = ref(false)
+    // 白名单列表的查询条件、排序与分页（2026-10-26）。
+    // **一次全量取回、本地筛选 / 排序 / 分页**：几百条时切页和搜索是零延迟，
+    // 每敲一个字就回后端查一次反而更慢。做法与台账页（filteredSwitches）一致。
+    // 代价是「筛选只作用于已载入的部分」，所以取回条数撞到上限时必须明说
+    // （`whiteTruncated`），不能让人以为看到的就是全部。
+    const whiteLimit = 5000
+    const whiteTruncated = ref(false)
+    const whiteQuery = ref("")
+    const whiteStatusFilter = ref("")
+    const whiteSourceFilter = ref("")
+    const whiteLocatedFilter = ref("")
+    const whitePage = ref(1)
+    // 默认页长 20（2026-10-26 从 50 改为 20）。判据是「一屏一页」：50 行 × 约 40px
+    // ≈ 2000px，必然要滚，那样分页就白分了——分页的前提是「这一页能整体看完」。
+    const whitePageSize = ref(20)
+    const whitePageSizes = [20, 50, 100, 200]
+    // 排序键 `{prop, order}` 由表头点击（`@sort-change`）写入，实际排序在
+    // app.js 里做（见 `whiteRowsSorted`）。**不能交给 el-table 自己排**：
+    // 它只排当前这一页的那几十行，翻页后重新开始，看着像排序没生效。
+    const whiteSort = ref({ prop: "", order: "" })
+    const whiteSortOrders = ["ascending", "descending"]
+    const whiteTableRef = ref(null)
+    const whiteAddVisible = ref(false)
     const wizard = ref({ n: 20, period_sec: 60, w_init: null, value: 8, confirm: false, capacity: null })
     // 手工触发的一轮（计划 2-2）与最近轮次（2-3）。
     const manualRound = ref(null)
@@ -213,7 +267,19 @@ createApp({
     const plainUserCandidates = computed(() => ports.value.filter((row) => {
       if (row.role !== "unknown") return false
       if (/^MEth\d/i.test(row.port_name || "")) return false
+      // 聚合/干道口不进「标为用户」候选（2026-10-26）。这类口一个口压着几十上百个下游
+      // MAC（2895 的 Eth-Trunk1 上是 248 个），标成用户等于把它交给阻断判定；
+      // 后端 `enforce_plan.is_access_port` 也会拒，但**按钮上就不该给出这个选项**。
+      if (/^(Eth-Trunk|Bridge-Aggregation|Ip-Trunk|Vbdif)\d/i.test(row.port_name || "")) return false
       if (row.suggestion && row.suggestion.role === "management") return false
+      // **「没写链路类型却学到一堆 MAC」的口也不进候选**（2026-10-26）。
+      // 这类口看着最像终端口——不是 trunk、不是聚合口、role 还是 unknown——但它后面
+      // 挂着 345 个 MAC（2797 `GE0/0/23`）。标成用户不会真被阻断（下一轮
+      // `suspect_cascade` 会挡住），但「一键标用户」把它卷进去，等于把一堆级联疑点
+      // 刷成噪音，还让「已标用户」这个数看起来更像覆盖率。
+      // 判据用后端的 `suggestion.reason`，不在这里重算阈值：阈值是端口级的
+      // （`mac_count_threshold`，办公区可能配 3），前端拿不到。
+      if (row.suggestion && row.suggestion.reason === "noconfig") return false
       return row.link_type !== "trunk" && row.link_type !== "hybrid"
     }))
     // 台账过滤。搜名称 / IP / 型号 / 档案名——运维找人时最常按的就是这几样，
@@ -236,10 +302,11 @@ createApp({
     // IP **必须按每段数值比**，不能按字符串：字符串序里 "192.127.241.11" 排在
     // "192.127.241.5" 前面，那样「按 IP 找邻居」这件事就不成立了。段数不同
     //（IPv6 或脏数据）时短的一方补 0，保证比较是全序、不会返回 NaN。
-    const sortByIp = (a, b) => {
-      const parse = (row) => String(row.ip_address || "").split(".").map((p) => Number(p) || 0)
-      const left = parse(a)
-      const right = parse(b)
+    // 空值按 0 处理（正序时聚在最前），白名单的「所在交换机 IP」也复用这一条。
+    const compareIpText = (leftValue, rightValue) => {
+      const parse = (value) => String(value || "").split(".").map((p) => Number(p) || 0)
+      const left = parse(leftValue)
+      const right = parse(rightValue)
       const len = Math.max(left.length, right.length)
       for (let i = 0; i < len; i += 1) {
         const diff = (left[i] || 0) - (right[i] || 0)
@@ -247,6 +314,7 @@ createApp({
       }
       return 0
     }
+    const sortByIp = (a, b) => compareIpText(a.ip_address, b.ip_address)
     // 时间列排序键：解析不了（未探测 / 未采集 / 空值）一律给 0，正序时聚在最前，
     // 比散落在中间好认。给确定值还避开了 null 与字符串混比的不确定顺序。
     const timeRank = (value) => {
@@ -262,6 +330,83 @@ createApp({
     // 这里只创建一次，模板绑 `:default-sort="switchDefaultSort"`。
     const switchDefaultSort = { prop: "ip_address", order: "ascending" }
     const switchSortOrders = ["ascending", "descending"]
+    // ---- 白名单：筛选 → 排序 → 分页（2026-10-26）----
+    // 三步顺序不能换：先筛掉不要的，再对**全集**排序，最后切出当前页。
+    // 若先把数据切成 20 行再排序，排出来的只是「这 20 行内部的顺序」，
+    // 翻一页又重新排一次——那正是「点表头排序没反应」的经典成因。
+    const whiteFiltered = computed(() => {
+      const q = whiteQuery.value.trim().toLowerCase()
+      return whitelists.value.filter((row) => {
+        if (whiteStatusFilter.value && (row.status || "active") !== whiteStatusFilter.value) return false
+        if (whiteSourceFilter.value && (row.source || "") !== whiteSourceFilter.value) return false
+        // 「定位」= 采集台账能不能指出这台在哪台交换机的哪个口。
+        // 空值是答案（`mac_flap` 那类定不下来），不是「未知待补」。
+        if (whiteLocatedFilter.value === "located" && !row.last_switch_ip) return false
+        if (whiteLocatedFilter.value === "unlocated" && row.last_switch_ip) return false
+        if (!q) return true
+        return [
+          row.mac_address, row.hostname, row.device_name, row.device_type, row.device_model,
+          row.location, row.department, row.owner, row.asset_code, row.remark,
+          row.ip_address, row.last_switch_ip, row.last_switch_port,
+        ].some((value) => String(value || "").toLowerCase().includes(q))
+      })
+    })
+    // 逐字段的比较规则。**空值不做特殊处理**：当空串比，正序时自然聚在最前，
+    // 比散落在中间好认（与台账页时间列同一条约定）。
+    const compareWhiteField = (left, right, prop) => {
+      // 两个 IP 列都按每段数值比（`192.127.241.9` 在 `.10` 前面）。终端 IP 与
+      // 交换机 IP 走同一条规则：运维按 IP 找人，字符串序会把 .10 排到 .9 前面。
+      if (prop === "ip_address") return compareIpText(left.ip_address, right.ip_address)
+      if (prop === "last_switch_ip") return compareIpText(left.last_switch_ip, right.last_switch_ip)
+      if (prop === "status") return (left.status === "active" ? 1 : 0) - (right.status === "active" ? 1 : 0)
+      // 中文按拼音比（zh-CN 排序规则）；按码位比出来的顺序在人看来是乱的。
+      return String(left[prop] || "").localeCompare(String(right[prop] || ""), "zh-CN")
+    }
+    const whiteRowsSorted = computed(() => {
+      const { prop, order } = whiteSort.value
+      const rows = whiteFiltered.value.slice()
+      if (!prop || !order) return rows
+      const dir = order === "descending" ? -1 : 1
+      // 同值时按 id 兜底，保证顺序确定：否则每次重算的并列项可能换位置。
+      return rows.sort((a, b) => (dir * compareWhiteField(a, b, prop)) || (a.id - b.id))
+    })
+    const whiteTotal = computed(() => whiteRowsSorted.value.length)
+    const whiteMaxPage = computed(() => Math.max(1, Math.ceil(whiteTotal.value / whitePageSize.value)))
+    // 当前页做成可写 computed，用夹子把越界页码拉回最后一页：停用一条记录、
+    // 或把页长改小之后，page 可能超过总页数，越界那页会渲染成空表——
+    // 看上去像「数据没了」。
+    const whiteCurrentPage = computed({
+      get: () => Math.min(whitePage.value, whiteMaxPage.value),
+      set: (value) => { whitePage.value = value },
+    })
+    const whiteRows = computed(() => {
+      const start = (whiteCurrentPage.value - 1) * whitePageSize.value
+      return whiteRowsSorted.value.slice(start, start + whitePageSize.value)
+    })
+    // 序号列。**跨页连续**（第 2 页从 51 开始），不是每页都从 1 重来。
+    const whiteRowIndex = (index) => (whiteCurrentPage.value - 1) * whitePageSize.value + index + 1
+    const whiteFilterActive = computed(() => Boolean(
+      whiteQuery.value.trim() || whiteStatusFilter.value || whiteSourceFilter.value || whiteLocatedFilter.value,
+    ))
+    function resetWhiteFilters() {
+      whiteQuery.value = ""
+      whiteStatusFilter.value = ""
+      whiteSourceFilter.value = ""
+      whiteLocatedFilter.value = ""
+      // 清掉表头箭头。只改 whiteSort 不够：箭头是 el-table 自己的状态，
+      // 不清就会显示「按某列降序」而数据其实已回到入库倒序。
+      if (whiteTableRef.value) whiteTableRef.value.clearSort()
+      whiteSort.value = { prop: "", order: "" }
+      whitePage.value = 1
+    }
+    function onWhiteSortChange(info) {
+      whiteSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      whitePage.value = 1
+    }
+    // 条件一变就回第一页：停在第 5 页看新的筛选结果，多半是一片空白。
+    watch([whiteQuery, whiteStatusFilter, whiteSourceFilter, whiteLocatedFilter, whitePageSize], () => {
+      whitePage.value = 1
+    })
     const snmpProfileOptions = computed(() => profiles.value.filter((p) => p.kind === "snmp" && p.enabled))
     const sshProfileOptions = computed(() => profiles.value.filter((p) => p.kind === "ssh" && p.enabled))
     // 进度条百分比。**单段操作（total<=1）不给 0**，否则会显示成「0%」然后突然 100%，
@@ -282,7 +427,12 @@ createApp({
       switches: { group: "资产", title: "交换机", lead: "只登记华为。填 IP 后各选一个档案，名称与型号留空则由设备自报的 sysName / sysDescr 补全。登记前会先探测一次，进不去的设备不会进台账。顶层交换机由人标记，可以有多台，它们靠路由相连。不做准入也由人标记，用于服务器区整台排除，采集和 LLDP 仍保留。" },
       ports: { group: "资产", title: "端口角色", lead: "只有标成用户的端口以后才可能被阻断。上联是朝上游的口，下联是朝下游交换机的口，两边都不做准入。LLDP 只能看出两边相连，要自己选上联或下联。管理端口按接口名建议。建议不会自己写入。" },
       backups: { group: "资产", title: "配置备份", lead: "备份来自 display current-configuration。同一台配置没变就不会再存一份。读成功的同时会按原文修正链路、access VLAN 和 trunk 放行列表。" },
-      whitelists: { group: "准入", title: "白名单", lead: "一期只做全局绑定。状态只有启用和停用。" },
+      // 白名单页没有导语（2026-10-26 去掉「一期只做全局绑定。状态只有启用和停用。」）。
+      // 那两句是阶段说明，不是操作提示：状态只有启用/停用，界面上筛选下拉和标签已经在说；
+      // 「一期只做全局绑定」是路线图用词，对操作者没有可执行信息，只会占掉标题右侧一行。
+      // **但「全局生效」这条要在动手加白的那一刻说**，所以它挪到了「加入白名单」对话框里——
+      // 浏览列表不需要知道，按下「加入」才需要。
+      whitelists: { group: "准入", title: "白名单", lead: "" },
       devices: { group: "准入", title: "终端台账", lead: "台账来自采集结算。交换机还没接入时，这里是空的。离线阈值和 miss_rounds 不在这个页面修改。" },
       events: { group: "准入", title: "告警", lead: "采集和判定都记在这里。enforce_held 表示动作已经判出，命令没有下发。" },
       policies: { group: "准入", title: "策略", lead: "同一范围同时只能有一条启用策略。保存和停用都不连接交换机。动作升级用改动作，不要停用再新建——那会换掉 scope_key，审计上分不清是升级还是换了策略。" },
@@ -297,12 +447,23 @@ createApp({
     }
 
     function suggestionText(row) {
+      // 聚合口先说清它为什么出现在这张表里：它不进「标为用户」候选，
+      // 也不作为终端位置（后端 `is_terminal_place` 只看名字就排除它）。
+      if (/^(Eth-Trunk|Bridge-Aggregation|Ip-Trunk|Vbdif)\d/i.test(row.port_name || "")) {
+        return "聚合口：" + (row.mac_count || 0) + " 个 MAC，不做准入，也不作终端位置"
+      }
       const item = row.suggestion
       if (!item) return ""
       if (item.reason === "meth") return "建议管理端口"
       if (item.reason === "interswitch") return "连着 " + (item.peer || "交换机") + "，朝上游标上联，朝下游标下联"
       if (item.reason === "lldp") return "建议上联" + (item.peer ? " · " + item.peer : "")
       if (item.reason === "cascade") return "待确认级联"
+      // 「没配置但活着」的口（2026-10-26）。前端这一格是它唯一会现形的地方：
+      // 角色列只会写「未确认」，链路列只会写「未写明」，都不刺眼。
+      if (item.reason === "noconfig") {
+        return "没配链路却学到 " + (row.mac_count || 0) + " 个 MAC"
+          + (item.peer ? "（对端 " + item.peer + "）" : "") + "：这根线该不该在"
+      }
       return ""
     }
 
@@ -322,6 +483,32 @@ createApp({
       if (role === "uplink") return "tag-uplink"
       if (role === "downlink") return "tag-downlink"
       return ""
+    }
+
+    // 端口状态（2026-10-26 加，端口角色页的「状态」列）。
+    //
+    // 为什么要把管理态和运行态压进同一格：**只看 `shutdown` 会漏掉真正麻烦的那一类**。
+    // 一个口有下面三种情况，处理办法完全不同：
+    //   1. `shutdown`（管理态 down）—— 已经有人关过了，不用再动；
+    //   2. `up` + `oper=up` —— 口活着、**而且没配置也活着**，说明网线插着且对端在跑。
+    //      2797 的 `GE0/0/23` 就是这一类：`link_type` 空、`access_vlan` 空、345 个 MAC、
+    //      LLDP 对端在册。它是「弃用没拔线」还是「漏配的级联」，得靠这一格才看得出来；
+    //   3. `up` + `oper=down` —— 没关但链路不通，线可能已经拔了，只是没人 `shutdown`。
+    //
+    // `last_poll_time` 为空只可能是**采集之前手工建的行**（`set_port_role`），
+    // 那种行的 `admin_status` 是模型默认值 `up`，不是设备事实，必须单列出来，
+    // 否则「没采过」会被画成「up」，运维照着这个结论去关口就是拿假数据做决定。
+    function portStatus(row) {
+      if (!row || !row.last_poll_time) {
+        return { text: "未采集", type: "info", tip: "接口表还没采到这台，管理态和运行态都不是设备事实" }
+      }
+      const admin = row.admin_status || "up"
+      const oper = row.oper_status || "unknown"
+      const tip = "管理态 " + admin + " · 运行态 " + oper
+      if (admin === "down") return { text: "shutdown", type: "warning", tip: tip + "（配置里关了这个口）" }
+      if (admin === "testing") return { text: "testing", type: "info", tip }
+      if (oper === "up") return { text: "up", type: "success", tip }
+      return { text: "无链路", type: "info", tip: tip + "（没关，但物理链路不通）" }
     }
 
     async function api(path, options) {
@@ -553,7 +740,13 @@ createApp({
         }
         if (page.value === "ports" && portSwitchId.value) await loadPorts()
         if (page.value === "backups" && backupSwitchId.value) await loadBackups()
-        if (page.value === "whitelists") whitelists.value = (await api("/api/v1/whitelists")).data
+        if (page.value === "whitelists") {
+          // 固定传上限：取回条数等于上限，就说明后面可能还有，页面要提示
+          // 「筛选只作用于已载入部分」——不能默默少显示几万条里的后一半。
+          const rows = (await api("/api/v1/whitelists?limit=" + whiteLimit)).data
+          whitelists.value = rows
+          whiteTruncated.value = rows.length >= whiteLimit
+        }
         if (page.value === "devices") devices.value = (await api("/api/v1/devices")).data
         if (page.value === "events") events.value = (await api("/api/v1/events")).data
         if (page.value === "policies") {
@@ -997,6 +1190,24 @@ createApp({
       if (Number.isNaN(d.getTime())) return "—"
       const p = (n) => String(n).padStart(2, "0")
       return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+    }
+
+    // ---- 白名单 IP 列的悬浮提示（2026-10-26）----
+    // 提示里说的是**这个 IP 从哪来、什么时候看到的**，取值来自后端
+    // `list_whitelists` 一并返回的 `ip_source` / `ip_observed_at`。
+    //
+    // 为什么要给这层提示：**IP 的可信度不是均质的**。`snmp` 表示 ARP 就采自
+    // 这台终端所在的那台交换机，最硬；`l3_reverse` 表示这个 IP 是从别的三层
+    // 交换机 ARP 里反查来的（终端在 A 交换机、网关在 B 交换机时只能这么查），
+    // 地址可能已经漂给了别人。看到对不上的 IP 时，这是判断「该不该信」的第一条
+    // 线索。**放悬浮而不单开一列**：绝大多数行不需要看它，多一列只是挤。
+    const ipSourceText = { snmp: "同台交换机 ARP", l3_reverse: "跨交换机 ARP 反查" }
+    function ipHint(row) {
+      if (!row || !row.ip_address) return ""
+      const parts = []
+      if (ipSourceText[row.ip_source]) parts.push("来源：" + ipSourceText[row.ip_source])
+      if (row.ip_observed_at) parts.push("观测于 " + fmtTime(row.ip_observed_at))
+      return parts.join(" · ")
     }
 
     // 探测结论的时效。**超过这个天数就标黄提示该重探**——
@@ -1578,11 +1789,68 @@ createApp({
       }
     }
 
+    function openWhiteAdd() {
+      error.value = ""
+      whiteForm.value = emptyWhiteForm()
+      whiteAddVisible.value = true
+    }
+
     async function addWhite() {
       error.value = ""
       try {
         await api("/api/v1/whitelists", { method: "POST", body: JSON.stringify(whiteForm.value) })
-        whiteForm.value = { mac_address: "", device_name: "", device_type: "", department: "", owner: "" }
+        whiteForm.value = emptyWhiteForm()
+        whiteAddVisible.value = false
+        // 清掉筛选 / 排序并回第一页：入库顺序是「新在前」，只有这样
+        // 刚加的那条才一定看得见。否则停在某个筛选结果里，加完屏幕没变化，
+        // 用户会以为没成功再点一次（然后撞 409）。
+        resetWhiteFilters()
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    function openWhiteEdit(row) {
+      error.value = ""
+      whiteEdit.value = {
+        mac_address: row.mac_address,
+        hostname: row.hostname || "",
+        device_name: row.device_name || "",
+        device_type: row.device_type || "",
+        device_model: row.device_model || "",
+        location: row.location || "",
+        department: row.department || "",
+        owner: row.owner || "",
+        asset_code: row.asset_code || "",
+        remark: row.remark || "",
+      }
+      whiteEditVisible.value = true
+    }
+
+    async function saveWhiteEdit() {
+      error.value = ""
+      const form = whiteEdit.value
+      // 只发 8 个可改字段。**不要顺手把整行 spread 进来**：行里带着
+      // `status` / `last_switch_ip`，后端对这两个键一律 400（改状态走专门入口，
+      // 位置是采集观测事实），整行发过去会让「保存」永远失败。
+      const body = {
+        hostname: form.hostname,
+        device_name: form.device_name,
+        device_type: form.device_type,
+        device_model: form.device_model,
+        location: form.location,
+        department: form.department,
+        owner: form.owner,
+        asset_code: form.asset_code,
+        remark: form.remark,
+      }
+      try {
+        await api("/api/v1/whitelists/" + encodeURIComponent(form.mac_address), {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        })
+        whiteEditVisible.value = false
         await refresh()
       } catch (exc) {
         error.value = exc.message
@@ -1898,6 +2166,13 @@ createApp({
       snmpVersions, authProtocols, privProtocols, derivedLevel,
       devices, events, policies, policyForm, policyPorts, onPolicySwitchChange,
       audits, currentReplicas, switchForm, portForm, whiteForm, wizard, retire,
+      whiteEdit, whiteEditVisible, openWhiteEdit, saveWhiteEdit,
+      // 白名单查询条件 / 排序 / 分页（2026-10-26）
+      whiteQuery, whiteStatusFilter, whiteSourceFilter, whiteLocatedFilter,
+      whitePage, whitePageSize, whitePageSizes, whiteCurrentPage, whiteMaxPage,
+      whiteSort, whiteSortOrders, whiteTableRef, whiteRows, whiteTotal, whiteRowIndex,
+      whiteFilterActive, whiteFiltered, whiteTruncated, whiteAddVisible, openWhiteAdd,
+      resetWhiteFilters, onWhiteSortChange, ipHint,
       manualRound, taskRuns, startManualRound, manualProgressText, runCountsText,
       // 批量登记
       batchForm, batchResult, batchNotice, batchRegister, batchReasonText, previewBatchRange,
@@ -1905,7 +2180,7 @@ createApp({
       // 登记对话框、过程状态、台账高度
       registerVisible, registerTab, openRegister, detailOpen, clearBatchSummaries,
       progress, progressPercent, ledgerTableHeight,
-      passwordDialog, roles, activeSwitches, portSwitches, pageMeta, roleType, linkTone, login, logout, onUserCommand, changePassword, go,
+      passwordDialog, roles, activeSwitches, portSwitches, pageMeta, roleType, linkTone, portStatus, login, logout, onUserCommand, changePassword, go,
       addProfile, resolveProfile, deactivateProfile,
       // 改档案
       editProfileVisible, editProfileRow, editProfileKind, editProfileForm,

@@ -59,6 +59,7 @@ from netpulse.models import (
     BlockRecord,
     CredentialProfile,
     DeviceLedger,
+    DeviceLocationHistory,
     DetectionEvent,
     PortConfigSnapshot,
     Switch,
@@ -90,7 +91,9 @@ from netpulse.services import (
     list_api_clients,
     list_credential_profiles,
     list_events,
+    list_ports,
     list_switches,
+    list_whitelists,
     mark_access_ports_user,
     probe_mac_source,
     rebind_switch_credentials,
@@ -99,6 +102,7 @@ from netpulse.services import (
     set_port_role,
     set_whitelist_status,
     update_credential_profile,
+    update_manual_whitelist,
 )
 from netpulse.stores import FileReplicaStore, MemoryNonce
 from netpulse.settlement import Sighting
@@ -238,6 +242,11 @@ class DmFixture:
             # 落库写的告警行也归本测试清。shared 开发库里还有别人的行，
             # 所以只按**本测试用的 MAC** 删，不按时间窗。
             session.query(DetectionEvent).filter(DetectionEvent.mac_address.in_(COLLECT_MACS)).delete(synchronize_session=False)
+            # 位置历史同理（2026-10-26 补）：这张表以前**从没被清过**，同一个 MAC
+            # 在 `discover` 连跑两遍就会攒出两倍的历史行——「清空位置留了几行历史」
+            # 这类断言会变成一个与病因无关的假失败。
+            session.query(DeviceLocationHistory).filter(
+                DeviceLocationHistory.mac_address.in_(COLLECT_MACS)).delete(synchronize_session=False)
             switch_ids = list(session.scalars(select(Switch.id).where(Switch.ip_address.in_(IP_RANGE))))
             if switch_ids:
                 # 3-2 的落库判据会写快照 / 阻断记录 / 漂移事件。**按本测试的交换机清**，
@@ -813,6 +822,251 @@ class DmTests(DmFixture, unittest.TestCase):
                     now=NOW,
                 )
         self.assertEqual(mismatch.exception.status, 400)
+
+
+class WhitelistAttrDmTests(DmFixture, unittest.TestCase):
+    """白名单资产属性（主机名 / 型号 / 位置 / 资产编码 / 备注）与位置派生。
+
+    2026-10-26 加。要守住的四件事：
+      ① 新字段能存能取，且**空白归一成 NULL**（空串与 NULL 是两个意思）；
+      ② PATCH 只改请求里出现的键，别把没提交的字段清掉；
+      ③ `mac_address` / `status` / `bind_type` 这类键一律 `400`，**不静默忽略**；
+      ④ 「最近一次所在交换机 IP / 端口」来自台账，**白名单上不存副本**。
+    """
+
+    def _create(self, session, mac=MAC, **attrs):
+        body = {"mac_address": mac}
+        body.update(attrs)
+        return create_manual_whitelist(session, operator=USER, body=body, now=NOW)
+
+    def test_asset_attrs_roundtrip_and_blank_becomes_null(self):
+        with Session(self.engine) as session:
+            self._create(
+                session,
+                mac=MAC,
+                hostname="FIN-PC-003",
+                device_name="研发笔记本",
+                device_model="ThinkPad T14",
+                location="3F 东区 305 工位",
+                asset_code="ZC-2026-0001",
+                remark="临时借用",
+                owner="   ",
+            )
+            session.commit()
+        with Session(self.engine) as session:
+            stored = session.scalars(select(Whitelist).where(Whitelist.mac_address == MAC)).one()
+            self.assertEqual(stored.hostname, "FIN-PC-003")
+            self.assertEqual(stored.device_model, "ThinkPad T14")
+            self.assertEqual(stored.location, "3F 东区 305 工位")
+            self.assertEqual(stored.asset_code, "ZC-2026-0001")
+            self.assertEqual(stored.remark, "临时借用")
+            # 只有空格 = 没填，记 NULL；空串与 NULL 混用会让「确认了没有」分不出来
+            self.assertIsNone(stored.owner)
+            row = [item for item in list_whitelists(session) if item["mac_address"] == MAC][0]
+            self.assertEqual(row["hostname"], "FIN-PC-003")
+            self.assertEqual(row["device_model"], "ThinkPad T14")
+            self.assertEqual(row["asset_code"], "ZC-2026-0001")
+
+    def test_hostname_and_device_name_do_not_overwrite_each_other(self):
+        """主机名与设备名是两件事，谁也不许盖掉谁。
+
+        `hostname` 是机器自报的名字（`FIN-PC-003`），`device_name` 是运维起的
+        名字（「三楼财务打印机」）。两个都可能是空的、也都可以只知其一，
+        合并成一列会让「设备自己叫什么」和「我们管它叫什么」互相覆盖。
+
+        这条同时守一个更细的点：**PATCH 的字段遍历是按 `WHITELIST_ATTR_FIELDS`
+        逐键做的**，`hostname` 加进那个元组之后，没提交它的请求不该把它清掉。
+        """
+        with Session(self.engine) as session:
+            self._create(session, mac=MAC, hostname="FIN-PC-003", device_name="三楼财务打印机")
+            session.commit()
+        with Session(self.engine) as session:
+            update_manual_whitelist(
+                session, operator=USER, mac=MAC, body={"device_name": "四楼财务打印机"}, now=LATER
+            )
+            session.commit()
+        with Session(self.engine) as session:
+            stored = session.scalars(select(Whitelist).where(Whitelist.mac_address == MAC)).one()
+            self.assertEqual(stored.device_name, "四楼财务打印机")
+            self.assertEqual(stored.hostname, "FIN-PC-003", "改设备名不该把主机名清掉")
+
+    def test_patch_only_touches_submitted_keys(self):
+        with Session(self.engine) as session:
+            self._create(session, mac=MAC, device_name="研发笔记本", device_model="旧型号", remark="原备注")
+            session.commit()
+        with Session(self.engine) as session:
+            # 只提交 asset_code：其余一个都不许动
+            update_manual_whitelist(
+                session, operator=USER, mac=MAC, body={"asset_code": "ZC-9"}, now=LATER
+            )
+            session.commit()
+        with Session(self.engine) as session:
+            stored = session.scalars(select(Whitelist).where(Whitelist.mac_address == MAC)).one()
+            self.assertEqual(stored.asset_code, "ZC-9")
+            self.assertEqual(stored.device_name, "研发笔记本")
+            self.assertEqual(stored.device_model, "旧型号")
+            self.assertEqual(stored.remark, "原备注")
+            audits = self._audits(session, "whitelist.update")
+            self.assertEqual(len(audits), 1)
+            detail = json.loads(audits[0].detail)
+            self.assertEqual(list(detail["changed"]), ["asset_code"])
+            self.assertEqual(detail["changed"]["asset_code"], {"from": None, "to": "ZC-9"})
+
+    def test_patch_without_real_change_writes_no_audit(self):
+        """反复保存同一个表单不该在审计里堆空改动。"""
+        with Session(self.engine) as session:
+            self._create(session, mac=MAC, device_model="ThinkPad T14")
+            session.commit()
+        with Session(self.engine) as session:
+            update_manual_whitelist(
+                session, operator=USER, mac=MAC, body={"device_model": "ThinkPad T14"}, now=LATER
+            )
+            session.commit()
+        with Session(self.engine) as session:
+            self.assertEqual(self._audits(session, "whitelist.update"), [])
+
+    def test_patch_rejects_identity_and_status_keys(self):
+        """改 MAC = 换设备；改状态走专门入口；位置是只读。
+
+        静默忽略比报错更糟：调用方会以为改成功了。
+        """
+        with Session(self.engine) as session:
+            self._create(session, mac=MAC, device_model="旧型号")
+            session.commit()
+        for body, expected in (
+            ({"mac_address": MAC2}, "mac_address"),
+            ({"status": "disabled"}, "status"),
+            ({"bind_type": "port"}, "bind_type"),
+            ({"bindings": [{"switch_id": 1, "port_ifindex": 1}]}, "bindings"),
+            ({"last_switch_ip": "10.0.0.1"}, "last_switch_ip"),
+        ):
+            with Session(self.engine) as session:
+                with self.assertRaises(ApiError) as caught:
+                    update_manual_whitelist(session, operator=USER, mac=MAC, body=body, now=LATER)
+                self.assertEqual(caught.exception.status, 400)
+                self.assertEqual(caught.exception.message, expected)
+
+    def test_patch_rejects_over_length_field(self):
+        with Session(self.engine) as session:
+            self._create(session, mac=MAC)
+            session.commit()
+        with Session(self.engine) as session:
+            with self.assertRaises(ApiError) as caught:
+                update_manual_whitelist(
+                    session, operator=USER, mac=MAC, body={"remark": "x" * 201}, now=LATER
+                )
+            self.assertEqual(caught.exception.message, "remark")
+
+        # 主机名单独卡一次：100 字符上限是新加的，`CHAR_CAP` 漏了这个键的话
+        # 超长值会一路写到库里，直到达梦按字节截断（或直接报错）才暴露。
+        with Session(self.engine) as session:
+            with self.assertRaises(ApiError) as caught:
+                update_manual_whitelist(
+                    session, operator=USER, mac=MAC, body={"hostname": "h" * 101}, now=LATER
+                )
+            self.assertEqual(caught.exception.message, "hostname")
+
+    def test_list_derives_position_from_ledger(self):
+        """位置两项来自 `device_ledger`，白名单上没有这一列。
+
+        台账没有行 / 从没定位成功（`current_switch_id` 为空）时必须是 `None`，
+        **不能拿白名单自己的字段编一个位置出来**。
+        """
+        with Session(self.engine) as session:
+            switch = self._switch(session, ip=IP_A)
+            self._create(session, mac=MAC, device_model="ThinkPad T14")
+            self._create(session, mac=MAC2)
+            session.add(
+                DeviceLedger(
+                    mac_address=MAC,
+                    current_switch_id=switch["id"],
+                    current_port_ifindex=9,
+                    current_port_name="GE0/0/9",
+                    status="online",
+                )
+            )
+            # MAC2 只出现在多个口上、定不下来（mac_flap 那类）：有台账行但没位置
+            session.add(DeviceLedger(mac_address=MAC2, current_switch_id=None, status="online"))
+            session.commit()
+        with Session(self.engine) as session:
+            rows = {item["mac_address"]: item for item in list_whitelists(session)}
+            self.assertEqual(rows[MAC]["last_switch_ip"], IP_A)
+            self.assertEqual(rows[MAC]["last_switch_port"], "GE0/0/9")
+            self.assertIsNone(rows[MAC2]["last_switch_ip"])
+            self.assertIsNone(rows[MAC2]["last_switch_port"])
+
+    def test_list_derives_terminal_ip_from_ledger(self):
+        """终端 IP 与位置同源：都取 `device_ledger`，白名单上不存副本。
+
+        三种状态必须分得开，别混成一个「空」：
+          - 没台账行 → `ip_address` 是 `None`（白名单存在、这台终端还没被采集到）；
+          - 有 IP → 值 + `ip_source` + `ip_observed_at` 一起给出，前端靠后两个
+            判断这个地址该不该信（`snmp` 同台 ARP 最硬，`l3_reverse` 是跨交换机
+            反查来的，地址可能已经漂给别人）；
+          - 有台账行但从没观测到 IP → `ip_address` 与 `ip_observed_at` 都是 `None`。
+        """
+        observed = datetime(2026, 10, 26, 9, 22, 31)
+        with Session(self.engine) as session:
+            self._create(session, mac=MAC)
+            self._create(session, mac=MAC2)
+            session.add(
+                DeviceLedger(
+                    mac_address=MAC,
+                    ip_address="192.127.241.37",
+                    ip_source="l3_reverse",
+                    ip_observed_at=observed,
+                    status="online",
+                )
+            )
+            # MAC2 有台账行，但这一轮没采到 IP
+            session.add(DeviceLedger(mac_address=MAC2, current_port_name="GE0/0/7", status="online"))
+            session.commit()
+        with Session(self.engine) as session:
+            rows = {item["mac_address"]: item for item in list_whitelists(session)}
+            self.assertEqual(rows[MAC]["ip_address"], "192.127.241.37")
+            self.assertEqual(rows[MAC]["ip_source"], "l3_reverse")
+            self.assertEqual(rows[MAC]["ip_observed_at"], "2026-10-26T09:22:31Z")
+            self.assertIsNone(rows[MAC2]["ip_address"])
+            self.assertIsNone(rows[MAC2]["ip_observed_at"])
+
+    def test_patch_rejects_ip_keys(self):
+        """IP 是采集观测事实，人改不了——收进来就会出现与台账分叉的副本。"""
+        with Session(self.engine) as session:
+            self._create(session, mac=MAC)
+            session.commit()
+        for key, value in (
+            ("ip_address", "10.0.0.9"),
+            ("ip_source", "snmp"),
+            ("ip_observed_at", "2026-10-26T00:00:00Z"),
+        ):
+            with Session(self.engine) as session:
+                with self.assertRaises(ApiError) as caught:
+                    update_manual_whitelist(
+                        session, operator=USER, mac=MAC, body={key: value}, now=LATER
+                    )
+                self.assertEqual(caught.exception.status, 400)
+                self.assertEqual(caught.exception.message, key)
+
+    def test_list_is_newest_first_and_limit_cuts_from_the_tail(self):
+        """列表按入库倒序（`id DESC`），`limit` 只截尾。
+
+        前端把「筛选 / 排序 / 分页」都放在内存里做，靠的就是这一份稳定的
+        初始顺序；`limit` 若从头截，最新加的白名单会「加完看不见」。
+
+        断言**只看本用例插入的 MAC**：库里还有当天导入的真实白名单
+        （293 条），拿全表当期望值的话，这个测试会随生产数据变化而红——
+        2026-10-26 已经因为同样的事红过一次（见 `test_dm.py` 白名单授权用例）。
+        """
+        with Session(self.engine) as session:
+            for mac in (MAC, MAC2, MAC3):
+                self._create(session, mac=mac)
+            session.commit()
+        with Session(self.engine) as session:
+            full = list_whitelists(session)
+            mine = [row["mac_address"] for row in full if row["mac_address"].startswith("aa:bb:cc:81:00:")]
+            self.assertEqual(mine, [MAC3, MAC2, MAC])
+            # limit 取的是**开头**（最新）那一截，不是结尾
+            self.assertEqual(list_whitelists(session, limit=2), full[:2])
 
 
 class MacSourceDmTests(DmFixture, unittest.TestCase):
@@ -2190,9 +2444,15 @@ class CollectPersistDmTests(DmFixture, unittest.TestCase):
             session.commit()
 
             authorized = effective_authorized_macs(session, now=NOW)
-            self.assertEqual(authorized, {MAC})
-            self.assertEqual(count_non_global_bindings(session, now=NOW), 1,
-                             "非 global 的绑定白名单条数要能报出来，不能静默当不存在")
+            # **不假设库里只有本测试插入的白名单**：共享开发库里有生产导入的真实白名单
+            # （2026-10-26 起 `whitelists` 有 293 条 source=manual）。断言「等于 {MAC}」
+            # 会被这些真实行打红——只断言「有效的那条在、过期/停用/非 global 的不在」。
+            self.assertIn(MAC, authorized, "有效的全局白名单应被授权")
+            self.assertNotIn(MAC2, authorized, "过期白名单不能授权")
+            self.assertNotIn(MAC3, authorized, "停用白名单不能授权")
+            self.assertNotIn(MAC4, authorized, "非 global 绑定不能进全局授权集合")
+            self.assertGreaterEqual(count_non_global_bindings(session, now=NOW), 1,
+                                    "非 global 的绑定白名单条数要能报出来，不能静默当不存在")
 
     def test_flap_mac_keeps_no_owner_so_it_never_goes_offline(self):
         """两台交换机同时看到 = `mac_flap`，**不给归属**，于是永远不会被判离线。
@@ -2268,6 +2528,96 @@ class CollectPersistDmTests(DmFixture, unittest.TestCase):
             row = session.scalars(select(Switch).where(Switch.id == created["id"])).one()
             self.assertEqual(row.mac_source, "unknown")
             self.assertIn(row.id, {target.id for target in collect_targets(session)})
+
+    def test_a_trunk_port_does_not_take_the_location(self):
+        """干道口 + 接入口同时看到 → **位置落在接入口**，且不判 `mac_flap`（2026-10-26，W3-4）。
+
+        改之前：`Eth-Trunk1` 连端口行都没有，`role` 只能是 `unknown`，
+        `settle` 把它当第二个「非上行口」→ `mac_flap` → **不定位、不准阻断**。
+        现场这一条把 2895（汇聚）一条干道上的 218 个 MAC 全拖成了抖动。
+        """
+        with Session(self.engine) as session:
+            access = self._switch(session, name="接入", ip=IP_A)
+            core = self._switch(session, name="汇聚", ip=IP_B)
+            access_id, core_id = int(access["id"]), int(core["id"])
+            self._port(session, access_id, 7, name="GE0/0/7")
+            # 干道行的 role 只能是 unknown（采集不写角色），靠名字排除
+            self._port(session, core_id, 42, name="Eth-Trunk1", role="unknown")
+            session.commit()
+
+            def fetch(switch_id):
+                if switch_id == access_id:
+                    return [Sighting(access_id, 7, "GE0/0/7", "user", MAC)]
+                return [Sighting(core_id, 42, "Eth-Trunk1", "unknown", MAC)]
+
+            outcome, _ = self._round(session, RoundGate(), switch_ids={access_id, core_id},
+                                     fetch=fetch)
+            flap = [item for item in outcome.settled.events
+                    if item["event_type"] == "mac_flap"]
+            self.assertEqual(flap, [], "干道口不该产生 mac_flap")
+            row = self._ledger(session, MAC)
+            self.assertEqual(int(row.current_switch_id), access_id)
+            self.assertEqual(int(row.current_port_ifindex), 7)
+
+    def test_a_location_on_a_trunk_is_cleared_in_the_db(self):
+        """旧位置指向干道 → **落库清空**（不能只清内存）。
+
+        `persist_round` 原来把 `current_switch_id is None` 理解成「这轮不知道在哪，
+        别动旧值」（`mac_flap` 的语义），所以清空根本落不了库——这里就是钉住这一条：
+        清空要单独走 `location_cleared` 那一支，并且留一行 `unlocated` 位置历史。
+        """
+        with Session(self.engine) as session:
+            core = self._switch(session, name="汇聚", ip=IP_B)
+            core_id = int(core["id"])
+            self._port(session, core_id, 42, name="Eth-Trunk1", role="unknown")
+            session.add(DeviceLedger(mac_address=MAC, current_switch_id=core_id,
+                                     current_port_ifindex=42, current_port_name=None,
+                                     status="online", miss_rounds=0))
+            session.commit()
+
+            self._round(session, RoundGate(), table={core_id: []})
+            row = self._ledger(session, MAC)
+            self.assertIsNone(row.current_switch_id)
+            self.assertIsNone(row.current_port_ifindex)
+            history = session.scalars(
+                select(DeviceLocationHistory)
+                .where(DeviceLocationHistory.mac_address == MAC,
+                       DeviceLocationHistory.change_type == "unlocated")).all()
+            self.assertEqual(len(history), 1)
+            self.assertEqual(int(history[0].switch_id), core_id)
+            self.assertEqual(int(history[0].port_ifindex), 42)
+
+    def test_aggregate_ports_get_a_row_without_a_role(self):
+        """旁路列的接口表要为聚合口建行，**`role` 保持 `unknown`**（2026-10-26，W3-4）。
+
+        建行是为了让名字存在——判定层才有办法按名字把干道排除出「终端位置」。
+        **不能顺手把 `Eth-Trunk<N>` 写成 `uplink`**：干道也可能朝服务器区，
+        「采集可以给出建议，但不能写 `role`」（V7 §5.2）是硬约束。
+        """
+        from netpulse.checks import IF_ADMIN_STATUS, IF_NAME, IF_OPER_STATUS
+        from netpulse.collect_worker import apply_side_columns
+
+        def column(base, rows):
+            return {"oid_base": base, "completed": True, "stop_reason": "end_of_column",
+                    "values": [{"oid": f"{base}.{index}", **value}
+                               for index, value in rows]}
+
+        blob = {
+            "if_name": column(IF_NAME, [
+                (42, {"text": "Eth-Trunk1", "text_encoding": "utf-8"}),
+                (7, {"text": "GigabitEthernet0/0/1", "text_encoding": "utf-8"})]),
+            "if_admin": column(IF_ADMIN_STATUS, [(42, {"int": 1}), (7, {"int": 1})]),
+            "if_oper": column(IF_OPER_STATUS, [(42, {"int": 1}), (7, {"int": 1})]),
+        }
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            report = apply_side_columns(session, switch_id, blob, now=NOW)
+            session.commit()
+            self.assertEqual(report["if_rows"], 2, "聚合口没进端口表")
+            trunk = self._port_row(session, switch_id, 42)
+            self.assertEqual(trunk.port_name, "Eth-Trunk1")
+            self.assertEqual(trunk.role, "unknown")
 
 
 class PolicyAndRoleDmTests(DmFixture, unittest.TestCase):
@@ -2496,6 +2846,71 @@ class PolicyAndRoleDmTests(DmFixture, unittest.TestCase):
                 mark_access_ports_user(session, operator=USER, now=NOW, switch_ids="12")
             self.assertEqual(caught.exception.status, 400)
             self.assertEqual(caught.exception.message, "switches")
+
+
+class PortStatusViewDmTests(DmFixture, unittest.TestCase):
+    """端口角色页的「状态」列（2026-10-26）。
+
+    `admin_status` / `oper_status` 一直在采（`admin_status` 还是 `block_effect`
+    的判据，见 V7 §5.2 第 5 条），但 `list_ports` 从来没往外给过，
+    于是「这个口关没关、线还在不在」只能 SSH 上去 `display interface` 才知道。
+    起点是 2797 的 `GE0/0/23`——`admin=up` + `oper=up` + 一个配置参数都没有 +
+    345 个 MAC，判它能不能关缺的正是这两列。
+    """
+
+    def test_status_columns_are_exposed(self):
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            for ifindex, name, admin, oper, polled in (
+                (5, "GigabitEthernet0/0/1", "up", "up", NOW),
+                (6, "GigabitEthernet0/0/2", "down", "down", NOW),
+                (7, "GigabitEthernet0/0/3", "up", "down", None),
+            ):
+                session.add(SwitchPort(
+                    switch_id=switch["id"], port_ifindex=ifindex, port_name=name,
+                    admin_status=admin, oper_status=oper, last_poll_time=polled,
+                ))
+            session.commit()
+            rows = {item["port_ifindex"]: item for item in list_ports(session, switch["id"])}
+            # 活着的口，而且「没配置也活着」——2797 GE0/0/23 就是这一格
+            self.assertEqual(rows[5]["admin_status"], "up")
+            self.assertEqual(rows[5]["oper_status"], "up")
+            self.assertEqual(rows[5]["last_poll_time"], NOW.isoformat())
+            # 配置里 shutdown 的口。与 `block_effect` 用的是同一个判据，不能各读一份
+            self.assertEqual(rows[6]["admin_status"], "down")
+            self.assertEqual(rows[6]["oper_status"], "down")
+            # **没采过的行**（`set_port_role` 在采集之前建的）：两个状态都是模型默认值，
+            # 不是设备事实。只有 `last_poll_time` 为 None 能把这类行认出来，
+            # 前端据此显示「未采集」而不是「up」。
+            self.assertIsNone(rows[7]["last_poll_time"])
+            self.assertEqual(rows[7]["admin_status"], "up")  # 这是 default，不是真值
+
+    def test_status_is_not_invented_by_the_api(self):
+        """列表接口**原样给库里的值**，不做「NULL 就当 up」的补全。
+
+        ⚠ 补一个说明：这条守的是**接口层**，不是数据库层。`admin_status` 的
+        Column 默认值是 `up`，ORM 插入时显式传 `None` 也会被填成 `up`
+        （本用例第一版试图造一行 NULL 来断言，结果插入即变 `up`，断言必挂），
+        所以库里根本造不出 NULL。能表达「不知道」的只有 `last_poll_time`：
+        它为 None 就是没采过，前端据此显示「未采集」。
+        因此这里退一步守**有值的照抄**——`down` 不许被抹成 `up`，
+        它是 `block_effect` 判断「这个口还关着吗」的同一个字段。
+        """
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            session.add(SwitchPort(
+                switch_id=switch["id"], port_ifindex=9, port_name="GigabitEthernet0/0/9",
+                admin_status="down", oper_status="down", last_poll_time=NOW,
+            ))
+            session.commit()
+            row = next(
+                item for item in list_ports(session, switch["id"])
+                if item["port_ifindex"] == 9
+            )
+            self.assertEqual(row["admin_status"], "down")
+            self.assertEqual(row["oper_status"], "down")
 
 
 class _FakeOutcome:

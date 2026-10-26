@@ -106,9 +106,19 @@
           <header class="page-head">
             <div>
               <h2>{{ pageMeta.title }}</h2>
-              <p>{{ pageMeta.lead }}</p>
+              <!-- 有的页没有导语（2026-10-26：白名单页的导语已去掉）。
+                   不加 v-if 会留一个带下边距的空 <p>，标题和下面的卡片之间多出
+                   一条看不见的缝，看着像样式坏了。 -->
+              <p v-if="pageMeta.lead">{{ pageMeta.lead }}</p>
             </div>
-            <el-tag effect="plain" type="info">一期 · 只登记</el-tag>
+            <!-- 页面级动作槽（2026-10-26）。页头本来就是 space-between 的两栏，
+                 但此前没有任何页面用到右侧，于是白名单页的「加入白名单」被塞进了
+                 **卡片标题栏**——那栏的标题同样写「白名单」，一屏里出现两个同名标题，
+                 谁管谁说不清。按钮现在回到它该在的位置：标题在左、动作在右。
+                 这张卡是白名单页的唯一一张卡，这个按钮事实上就是整页唯一的写入口，
+                 不存在「挂在页头会被读成整页开关」的歧义。 -->
+            <el-button v-if="page === 'whitelists'" class="page-action"
+                       type="primary" @click="openWhiteAdd">＋ 加入白名单</el-button>
           </header>
           <el-alert v-if="error" class="page-error" :title="error" type="error" show-icon :closable="false"></el-alert>
           <el-alert v-if="notice" class="page-error" :title="notice" type="info" show-icon :closable="false"></el-alert>
@@ -741,6 +751,13 @@
               <el-table v-else :data="filteredPorts" row-key="port_ifindex" @selection-change="onPortSelection">
                 <el-table-column type="selection" width="42"></el-table-column>
                 <el-table-column prop="port_name" label="端口" min-width="190" class-name="col-port-name" show-overflow-tooltip></el-table-column>
+                <!-- 状态列（2026-10-26 加）。**放在端口名右边**，因为它和名字一样是
+                     「这个口是什么」的一部分，而角色、链路是「人怎么用它」。
+                     一格同时给管理态和运行态，理由见 app.js 的 portStatus：
+                     只看 shutdown 看不出「口活着但没配过」这一类（2797 GE0/0/23）。 -->
+                <el-table-column label="状态" width="104">
+                  <template #default="scope"><el-tag :type="portStatus(scope.row).type" effect="plain" :title="portStatus(scope.row).tip">{{ portStatus(scope.row).text }}</el-tag></template>
+                </el-table-column>
                 <el-table-column prop="description" label="注释" min-width="180" show-overflow-tooltip></el-table-column>
                 <el-table-column label="角色" width="100">
                   <template #default="scope"><el-tag :type="roleType(scope.row.role) || undefined" :class="linkTone(scope.row.role)" effect="plain">{{ roleText(scope.row.role) }}</el-tag></template>
@@ -794,40 +811,155 @@
           </section>
 
           <section v-show="page === 'whitelists'" class="stack">
+            <!-- 这张卡**没有标题栏**（2026-10-26 删）。
+                 原先卡头写「白名单」，与页头 h2 的「白名单」逐字重复，而白名单页
+                 只有这一张卡，两个同名标题上下叠着，看上去像两块不同的东西各叫同一个名字。
+                 卡头在这里唯一实际作用是给「加入白名单」找个位置，那个位置已还给页头右侧。
+                 连带好处：整页少一条 52px 的横栏，标题与查询条件之间不再隔一层。
+                 卡头里有计数（如「告警 12」）的页面不动——那边卡头还在提供信息。 -->
             <el-card shadow="never">
-              <template #header>加入白名单</template>
-              <el-form label-position="top" @submit.prevent="addWhite">
-                <el-row :gutter="16">
-                  <el-col :xs="24" :md="8"><el-form-item label="MAC"><el-input v-model="whiteForm.mac_address" placeholder="aa:bb:cc:dd:ee:ff"></el-input></el-form-item></el-col>
-                  <el-col :xs="24" :md="8"><el-form-item label="设备名"><el-input v-model="whiteForm.device_name"></el-input></el-form-item></el-col>
-                  <el-col :xs="24" :md="8"><el-form-item label="类型"><el-input v-model="whiteForm.device_type"></el-input></el-form-item></el-col>
-                  <el-col :xs="24" :md="8"><el-form-item label="部门"><el-input v-model="whiteForm.department"></el-input></el-form-item></el-col>
-                  <el-col :xs="24" :md="8"><el-form-item label="使用人"><el-input v-model="whiteForm.owner"></el-input></el-form-item></el-col>
-                </el-row>
-                <el-button type="primary" native-type="submit">加入</el-button>
-              </el-form>
-            </el-card>
-            <el-card shadow="never">
-              <template #header>白名单 <span class="count">{{ whitelists.length }}</span></template>
-              <el-empty v-if="!whitelists.length" description="还没有白名单"></el-empty>
-              <el-table v-else :data="whitelists">
-                <el-table-column prop="mac_address" label="MAC" min-width="160"></el-table-column>
-                <el-table-column prop="device_name" label="设备名" min-width="120"></el-table-column>
-                <el-table-column prop="device_type" label="类型" width="120"></el-table-column>
-                <el-table-column prop="department" label="部门" width="120"></el-table-column>
-                <el-table-column prop="owner" label="使用人" width="120"></el-table-column>
-                <el-table-column label="状态" width="100">
+              <el-empty v-if="!whitelists.length"
+                        description="还没有白名单，点右上角「加入白名单」登记第一条"></el-empty>
+              <template v-else>
+                <!-- 查询条件。**留在表格上方、不做成独立卡片**：它就是表格的一部分
+                     （理由同 `.table-tools` 的注释）。搜索框覆盖的是运维真正会输的
+                     那些值——MAC、IP、设备名、型号、位置、使用人、资产编码。
+                     **2026-10-26 把「IP」并成一项**：终端 IP 与所在交换机 IP 都在这份
+                     数据里，输一段地址两列都会命中，没必要在提示里分两句说、把字挤成
+                     两行。交换机 IP 这个说法仍然成立，只是不再单独占位。
+                     条件一变就回第一页（app.js 的 watch），否则停在第 5 页看新结果
+                     多半是一片空白。 -->
+                <div class="table-tools">
+                  <!-- 宽度 340 → 400 → 440（2026-10-26 两次）。**每次改完提示文案都必须
+                       截图看一眼**：340px 时加 IP 把「/ 资产编码」截掉半截，400px 时
+                       再加「主机名」又截掉「码」字，两次都是目视才发现的，断言测不出
+                       「提示被裁」——文字还在 DOM 里，只是渲染时被切掉。
+                       **2026-10-26 再加主机名，用「主机名」换掉了「型号」**：
+                       提示只有一行，七个词已经是上限，再堆就得换行或者截断。
+                       换掉型号而不是位置 / 资产编码，是因为按型号找设备远比按
+                       主机名少——型号一搜一大片，主机名基本是一台一个。
+                       型号照样能搜，提示不是能力清单（部门、备注也一直没列）。
+                       `max-width: 100%` 是给窄屏兜底——440px 在手机上比内容区还宽。 -->
+                  <el-input v-model="whiteQuery" clearable style="width: 440px; max-width: 100%"
+                            placeholder="搜 MAC / IP / 主机名 / 设备名 / 位置 / 使用人 / 资产编码">
+                    <template #prefix><span class="tool-icon">⌕</span></template>
+                  </el-input>
+                  <el-select v-model="whiteStatusFilter" placeholder="状态" clearable style="width: 130px">
+                    <el-option label="启用" value="active"></el-option>
+                    <el-option label="停用" value="disabled"></el-option>
+                  </el-select>
+                  <el-select v-model="whiteSourceFilter" placeholder="来源" clearable style="width: 140px">
+                    <el-option label="手工加入" value="manual"></el-option>
+                    <el-option label="接口写入" value="api"></el-option>
+                  </el-select>
+                  <el-select v-model="whiteLocatedFilter" placeholder="定位" clearable style="width: 140px">
+                    <el-option label="已定位" value="located"></el-option>
+                    <el-option label="未定位" value="unlocated"></el-option>
+                  </el-select>
+                  <el-button :disabled="!whiteFilterActive" @click="resetWhiteFilters">重置</el-button>
+                  <!-- 筛选结果条数，紧跟在「重置」后面（2026-10-26）。**只在筛选时出现**：
+                       没筛选时「共 293 条」与分页条的「共 293 条」是同一个数，
+                       刚按需求把标题栏那个重复数字删掉，再在工具条里加回来就白删了。
+                       出现时给的是比例而不是两个并列数字，「47 / 293 条」一眼能看出
+                       是「293 里剩下的 47」，不会被读成「47 加 293」。 -->
+                  <span v-if="whiteFilterActive" class="filter-tally">筛选出 {{ whiteTotal }} / {{ whitelists.length }} 条</span>
+                </div>
+                <!-- 截断告警。**只在真的可能少数据时出现**（取回条数撞到上限）。
+                     不提示的话，筛选与排序看上去是在「全部」上做的，其实是残缺的。 -->
+                <el-alert v-if="whiteTruncated" type="warning" :closable="false" class="page-hint">
+                  已载入 {{ whitelists.length }} 条（单次读取上限），后面的记录没有取回；
+                  筛选、排序、分页只作用于已载入的这部分。
+                </el-alert>
+                <!-- 排序用 `sortable="custom"`：由 app.js 对**全集**排序后再分页。
+                     交给 el-table 自己排的话，它只排当前这一页的几十行，翻页后又
+                     重新排一次，表现就是「点了表头没反应」。
+                     `sort-orders` 只在列级生效，且只给正/反两态——第三态「取消」
+                     会回到入库顺序，与这里「取消 = 重置」的语义冲突。 -->
+                <el-table :data="whiteRows" ref="whiteTableRef" row-key="id"
+                          empty-text="没有匹配的记录" @sort-change="onWhiteSortChange">
+                  <el-table-column type="index" label="#" width="64" align="right" fixed="left"
+                                   :index="whiteRowIndex"></el-table-column>
+                <el-table-column prop="mac_address" label="MAC" min-width="160" fixed="left"
+                                 sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                <!-- 终端 IP（2026-10-26 加）。**与右边「所在交换机 IP」是两件事**：
+                     这一列是终端自己的地址，右边那列是它挂在哪台交换机上。
+                     两个都在同一行时最容易看错，所以列名一个写「IP 地址」、
+                     一个写「所在交换机 IP」，并且把终端 IP 紧贴 MAC——「这台是谁」
+                     和「它叫什么地址」是同一个问题的一半。
+                     数据同样来自台账（`device_ledger.ip_address`），白名单上不存副本。
+                     悬浮提示给来源与观测时间：`l3_reverse` 是从别的交换机 ARP 反查来的，
+                     地址可能已经漂给别人，看到对不上的 IP 时靠它判断该不该信。 -->
+                <el-table-column prop="ip_address" label="IP 地址" min-width="135"
+                                 sortable="custom" :sort-orders="whiteSortOrders">
                   <template #default="scope">
-                    <el-tag :type="scope.row.status === 'active' ? 'success' : 'info'" effect="plain">{{ scope.row.status === 'active' ? '启用' : '停用' }}</el-tag>
+                    <span :title="ipHint(scope.row)">{{ scope.row.ip_address || '—' }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="source" label="来源" width="110"></el-table-column>
-                <el-table-column label="" width="80" fixed="right">
-                  <template #default="scope">
-                    <el-button link type="primary" @click="toggleWhite(scope.row)">{{ scope.row.status === 'active' ? '停用' : '启用' }}</el-button>
-                  </template>
-                </el-table-column>
-              </el-table>
+                <!-- 主机名（2026-10-26 加）。**与紧邻的「设备名」是两件事**：
+                     主机名是机器自报的名字（FIN-PC-003），设备名是运维给这台设备
+                     起的名字（「三楼财务打印机」）。前者能对上系统里的账号和设备
+                     登记，后者能对上人。两列都留，谁有就显示谁。
+                     **这一列目前只能人工登记**：终端主机名从交换机 ARP 里读不到，
+                     台账 `device_ledger.hostname` 建库至今全为空、采集通道也不产出，
+                     所以要自动填充得另接 DHCP lease / DNS PTR / NetBIOS。空着显示
+                     `—` 是如实呈现，不要在前端补「未知」。 -->
+                <el-table-column prop="hostname" label="主机名" min-width="150" show-overflow-tooltip
+                                 sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                  <el-table-column prop="device_name" label="设备名" min-width="130" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                  <el-table-column prop="device_type" label="类型" width="120" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                  <el-table-column prop="device_model" label="设备型号" min-width="140" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                  <el-table-column prop="location" label="位置" min-width="150" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                  <el-table-column prop="department" label="部门" width="110" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                  <el-table-column prop="owner" label="使用人" width="110" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                  <el-table-column prop="asset_code" label="资产编码" min-width="130" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                  <!-- 列名用「所在」而不是「最近」（2026-10-26 改）：这两个字段取的是
+                       `device_ledger.current_switch_id` / `current_port_name`，即**当前**
+                       定位结果，每轮采集覆盖。写「最近」会让人以为旁边还存着一份历史轨迹，
+                       而系统里并没有历史表——只有最新一次。空值是「从没定位成功」，
+                       不是「最后一次没采到」。 -->
+                  <el-table-column prop="last_switch_ip" label="所在交换机 IP" min-width="130"
+                                   sortable="custom" :sort-orders="whiteSortOrders">
+                    <template #default="scope">{{ scope.row.last_switch_ip || '—' }}</template>
+                  </el-table-column>
+                  <el-table-column prop="last_switch_port" label="所在端口" min-width="170" class-name="col-port-name"
+                                   show-overflow-tooltip sortable="custom" :sort-orders="whiteSortOrders">
+                    <template #default="scope">{{ scope.row.last_switch_port || '—' }}</template>
+                  </el-table-column>
+                  <el-table-column prop="remark" label="备注" min-width="150" show-overflow-tooltip></el-table-column>
+                  <el-table-column prop="status" label="状态" width="90"
+                                   sortable="custom" :sort-orders="whiteSortOrders">
+                    <template #default="scope">
+                      <el-tag :type="scope.row.status === 'active' ? 'success' : 'info'" effect="plain">{{ scope.row.status === 'active' ? '启用' : '停用' }}</el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="source" label="来源" width="100"
+                                   sortable="custom" :sort-orders="whiteSortOrders"></el-table-column>
+                  <el-table-column label="" width="120" fixed="right">
+                    <template #default="scope">
+                      <el-button link type="primary" @click="openWhiteEdit(scope.row)">编辑</el-button>
+                      <el-button link type="primary" @click="toggleWhite(scope.row)">{{ scope.row.status === 'active' ? '停用' : '启用' }}</el-button>
+                    </template>
+                  </el-table-column>
+                </el-table>
+                <!-- 分页。页长选项给 20/50/100/200，**默认 20**（2026-10-26 从 50 改为 20）：
+                     默认页长要能一屏放下、不用滚动就能看全一页，「50 行 × 40px ≈ 2000px」
+                     必然要滚，而分页的意义本来就是「一屏一批」。序号跟着页码连续，不按页重排。 -->
+                <div class="table-pager">
+                  <el-pagination background
+                                 layout="total, sizes, prev, pager, next, jumper"
+                                 :total="whiteTotal"
+                                 :page-sizes="whitePageSizes"
+                                 v-model:current-page="whiteCurrentPage"
+                                 v-model:page-size="whitePageSize"></el-pagination>
+                </div>
+              </template>
             </el-card>
           </section>
 
@@ -1202,6 +1334,58 @@
     <el-dialog v-model="backupOpen" title="配置原文" width="760px">
       <p class="hint">原文里有设备上的密钥密文。只在这里查看。</p>
       <pre class="config-view">{{ backupText }}</pre>
+    </el-dialog>
+
+    <!-- 加入白名单。与「编辑」共用同一批字段，但这里是**新建**：
+         MAC 必填且决定了唯一性（重复会 409），所以放第一格。
+         交换机 IP / 端口不在这里填——它们来自采集台账，加白后自动带出。 -->
+    <el-dialog v-model="whiteAddVisible" title="加入白名单" width="760px" destroy-on-close>
+      <!-- 「全局生效」这条原先挂在页头（「一期只做全局绑定」）。挂在页头等于对**浏览**的人
+           说，而浏览没有风险；真正有风险的是按下「加入」的那一刻，所以挪到对话框顶部。
+           措辞落到具体后果上：不是「全局绑定」这种术语，而是「哪台哪个口都放行」。 -->
+      <el-alert type="warning" :closable="false" show-icon class="page-hint"
+                title="全局生效：加白后在任意一台交换机的任意端口都放行，不只是这一台。临时机、访客机不要加进来。"></el-alert>
+      <el-form label-position="top" @submit.prevent="addWhite">
+        <el-row :gutter="16">
+          <el-col :xs="24" :md="8"><el-form-item label="MAC"><el-input v-model="whiteForm.mac_address" placeholder="aa:bb:cc:dd:ee:ff"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="主机名"><el-input v-model="whiteForm.hostname" placeholder="FIN-PC-003"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="设备名"><el-input v-model="whiteForm.device_name"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="类型"><el-input v-model="whiteForm.device_type" placeholder="PC / 打印机 / 摄像头"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="设备型号"><el-input v-model="whiteForm.device_model" placeholder="ThinkPad T14 / S5735S"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="资产编码"><el-input v-model="whiteForm.asset_code"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="部门"><el-input v-model="whiteForm.department"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="使用人"><el-input v-model="whiteForm.owner"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="16"><el-form-item label="位置"><el-input v-model="whiteForm.location" placeholder="3F 东区 305 工位"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="24"><el-form-item label="备注"><el-input v-model="whiteForm.remark" type="textarea" :rows="2" placeholder="临时借用 / 待报废 / 无资产标签"></el-input></el-form-item></el-col>
+        </el-row>
+        <p class="hint">型号与类型是两件事：类型是分类，型号是规格。交换机 IP 和端口不用填，加白后由采集台账自动带出。</p>
+      </el-form>
+      <template #footer>
+        <el-button @click="whiteAddVisible = false">取消</el-button>
+        <el-button type="primary" @click="addWhite">加入</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="whiteEditVisible" :title="'编辑白名单 · ' + (whiteEdit.mac_address || '')" width="720px" destroy-on-close>
+      <p class="hint">MAC 不可改：换 MAC 等于换一台设备，请删旧建新。状态请用列表里的「停用 / 启用」。</p>
+      <el-form label-position="top">
+        <el-row :gutter="16">
+          <el-col :xs="24" :md="8"><el-form-item label="主机名"><el-input v-model="whiteEdit.hostname" placeholder="FIN-PC-003"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="设备名"><el-input v-model="whiteEdit.device_name"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="类型"><el-input v-model="whiteEdit.device_type"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="设备型号"><el-input v-model="whiteEdit.device_model"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="部门"><el-input v-model="whiteEdit.department"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="使用人"><el-input v-model="whiteEdit.owner"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="资产编码"><el-input v-model="whiteEdit.asset_code"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="24"><el-form-item label="位置"><el-input v-model="whiteEdit.location" placeholder="3F 东区 305 工位"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="24"><el-form-item label="备注"><el-input v-model="whiteEdit.remark" type="textarea" :rows="2" placeholder="临时借用 / 待报废 / 无资产标签"></el-input></el-form-item></el-col>
+        </el-row>
+      </el-form>
+      <p class="hint">交换机 IP 和端口由采集台账带出，只读。终端挪走后这里不会立刻变，要等下一次定位成功。</p>
+      <template #footer>
+        <el-button @click="whiteEditVisible = false">取消</el-button>
+        <el-button type="primary" @click="saveWhiteEdit">保存</el-button>
+      </template>
     </el-dialog>
 
     <el-dialog v-model="retire.open" title="停用交换机" width="420px">

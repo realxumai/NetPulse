@@ -83,6 +83,34 @@ class RunningConfigTests(unittest.TestCase):
         two = peer + [{"remote_sys_name": "other", "matched_switch_id": 10}]
         self.assertIsNone(suggest_role("GE0/0/8", "trunk", 1, False, two))
 
+    def test_blank_link_type_with_many_macs_is_flagged(self):
+        """没写 link-type 却学到大量 MAC 的口：前三条分支都不命中，会**完全隐形**。
+
+        2797 `GigabitEthernet0/0/23` 就是这一类——`link_type` 空、`access_vlan` 空、
+        345 个 MAC、LLDP 对端在册。成因通常是**老 trunk 口的配置被删掉了**（口回到
+        出厂 hybrid，网线没人拔），或者一根误插 / 遗留的级联线。它既不是 trunk
+        也不是 access，在建议列上一片空白，运维根本注意不到。
+
+        **只给提示，不选边**（`role is None`）：朝上朝下要看拓扑和 LLDP，
+        这里给不出结论，给一个「去查这根线」的动作就够了。
+        """
+        peer = [{"remote_sys_name": "17-2#_BZJ3", "matched_switch_id": 2797}]
+        got = suggest_role("GigabitEthernet0/0/23", None, 345, False, peer)
+        self.assertEqual(got["reason"], "noconfig")
+        self.assertIsNone(got["role"])
+        self.assertEqual(got["peer"], "17-2#_BZJ3")
+        # 一对一：这条分支不该顶掉前面三条
+        self.assertEqual(suggest_role("GE0/0/8", "trunk", 20, False, peer)["reason"], "interswitch")
+        self.assertEqual(suggest_role("GE0/0/9", "trunk", 12, False, [])["reason"], "cascade")
+        # 没邻居也照样提示，只是 peer 为空——「查到没有对端」本身也是结论
+        self.assertEqual(suggest_role("GE0/0/23", None, 345, False, [])["reason"], "noconfig")
+        self.assertIsNone(suggest_role("GE0/0/23", None, 345, False, [])["peer"])
+        # 正常的裸 access 口（1 个 MAC）不许被误报
+        self.assertIsNone(suggest_role("GE0/0/1", None, 1, False, []))
+        self.assertIsNone(suggest_role("GE0/0/1", None, 5, False, []))
+        # 写明了 access 的也不走这条（那是「配置在，人没标」，不是「配置没了」）
+        self.assertIsNone(suggest_role("GE0/0/1", "access", 345, False, []))
+
     def test_access_and_blank_link_type_are_user_ports_except_meth(self):
         self.assertTrue(is_access_user_port("GigabitEthernet0/0/1", "access"))
         self.assertTrue(is_access_user_port("GE0/0/2", None))

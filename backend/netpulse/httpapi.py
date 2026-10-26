@@ -52,6 +52,7 @@ from netpulse.services import (
     list_ports,
     list_switches,
     list_whitelists,
+    WHITELIST_LIST_LIMIT,
     preview_replicas,
     period_state,
     probe_mac_source,
@@ -67,6 +68,7 @@ from netpulse.services import (
     set_port_roles,
     set_whitelist_status,
     update_credential_profile,
+    update_manual_whitelist,
 )
 
 
@@ -677,10 +679,20 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             return {"code": 0, "message": "ok", "data": list_ports(session, switch_id)}
 
     @app.get("/api/v1/whitelists")
-    async def whites(request: Request):
+    async def whites(request: Request, limit: int | None = None):
+        """全量列表 + `limit` 覆盖值。
+
+        `limit` 只做**向下**限制（1..`WHITELIST_LIST_LIMIT`），不能借参数把
+        上限抬上去；传 0 或负数夹到 1，传超上限夹到上限。前端固定传上限值，
+        这样「取回条数 == 上限」就是「可能还有更多」的可靠信号。
+        """
+        if limit is None:
+            room = WHITELIST_LIST_LIMIT
+        else:
+            room = max(1, min(limit, WHITELIST_LIST_LIMIT))
         with Session(engine) as session:
             _session_user(session, request)
-            return {"code": 0, "message": "ok", "data": list_whitelists(session)}
+            return {"code": 0, "message": "ok", "data": list_whitelists(session, limit=room)}
 
     @app.post("/api/v1/whitelists")
     async def add_manual_white(request: Request):
@@ -712,6 +724,31 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                     operator=user.username,
                     mac=mac,
                     status=body.get("status") or "",
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.patch("/api/v1/whitelists/{mac}")
+    async def manual_white_update(mac: str, request: Request):
+        """补白名单的资产属性（型号 / 位置 / 资产编码 / 备注）。
+
+        PATCH 语义：只改请求里出现的键。`mac_address`、`bind_type`、`status`
+        等一律 `400`（见 `services.update_manual_whitelist` 的说明）。
+        """
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = update_manual_whitelist(
+                    session,
+                    operator=user.username,
+                    mac=mac,
+                    body=body,
                     now=clock(),
                     ip_source=request.client.host if request.client else None,
                 )
@@ -935,7 +972,33 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         return {"code": 0, "message": "ok", "data": replica_state(replicas)}
 
     if static_dir:
+        from pathlib import Path
+
+        from fastapi.responses import HTMLResponse
         from fastapi.staticfiles import StaticFiles
+
+        _root = Path(static_dir)
+
+        # **首页把 app.js / app.css 的引用改写成带文件时间戳的 URL**（2026-10-26）。
+        #
+        # 起因：给白名单加了「IP 地址」列之后，用户刷新页面仍然看不到——服务端是
+        # 对的（`curl` 拿到的 index.html 里就有这一列），问题在浏览器那一侧。
+        # `no-cache` 只保证「每次请求都回源校验」，**不保证「会去请求」**：
+        # 已经打开的标签页、前进/后退、恢复会话都不会重发请求，页面上跑的仍是
+        # 几小时前的 app.js，而模板引用的是新的属性名，两代文件配在一起就是
+        # 「列没出现」或者「整块列表空白」，且控制台未必报错。
+        #
+        # 带时间戳的 URL 把「要不要拿新的」变成 URL 的一部分：文件一改版本串就变，
+        # 浏览器手里没有这个新 URL 的副本，怎么打开都是新的。只改写这**两个**文件
+        # ——`vendor/` 下是锁定版本，不该跟着变（见下面的缓存策略）。
+        @app.get("/", include_in_schema=False)
+        @app.get("/index.html", include_in_schema=False)
+        async def _ui_index():
+            html = (_root / "index.html").read_text(encoding="utf-8")
+            for asset in ("app.css", "app.js"):
+                stamp = int((_root / asset).stat().st_mtime)
+                html = html.replace(f'"/{asset}"', f'"/{asset}?v={stamp}"')
+            return HTMLResponse(html)
 
         # 应用自己的三个文件**必须每次回源校验**，vendor/ 则可以长缓存。
         #

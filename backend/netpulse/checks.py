@@ -9,6 +9,16 @@ CHAR_CAP = {
     "department": 50,
     "owner": 50,
     "device_type": 50,
+    # 白名单资产属性（2026-10-26，sql/dm8/014_whitelist_attrs.sql）。
+    # 型号与「类型」分开：类型是分类，型号是规格。
+    "device_model": 100,
+    "location": 100,
+    "asset_code": 50,
+    "remark": 200,
+    # 主机名（2026-10-26，sql/dm8/015_whitelist_hostname.sql）。FQDN 上限 253
+    # 个字符，这里卡 100 是按「人输入」的实际长度取的，不是按 DNS 规范——真有人
+    # 贴一条 200 字符的 FQDN 进来，那更可能是贴错了一整行日志。
+    "hostname": 100,
     "port_name": 64,
     "username": 50,
     "snmp_v3_user": 21,

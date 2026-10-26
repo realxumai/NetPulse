@@ -1,6 +1,7 @@
 """不连设备、不连达梦的骨架检查。"""
 
 import os
+import pathlib
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -70,6 +71,51 @@ class AppTests(unittest.TestCase):
         self.assertIn("PUT", verbs.get("/api/v1/policies/{policy_id}", set()))
         self.assertNotIn("PUT", verbs.get("/api/v1/policies", set()))
         self.assertIn("POST", verbs.get("/api/v1/policies/{policy_id}/disable", set()))
+
+    def test_index_links_carry_a_file_stamp(self):
+        """首页必须把 `app.js` / `app.css` 的引用改写成带时间戳的 URL。
+
+        起因是白名单加「IP 地址」列之后，服务端已经是对的、用户那边仍然看不到：
+        `no-cache` 只保证「请求了就要回源校验」，管不了「根本不发请求」（已开的
+        标签页、前进后退、恢复会话都不发）。带时间戳的 URL 让文件一改 URL 就变，
+        浏览器手里没有新 URL 的副本，绕不过去。
+
+        同时守一条边界：**`/vendor/` 下的引用不许动**。那是锁定版本的第三方库，
+        跟着时间戳变就等于每次都全量重下，把长缓存的意义抹掉。
+        """
+        import asyncio
+
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / "index.html").write_text(
+                '<link rel="stylesheet" href="/app.css">'
+                '<script src="/app.js"></script>'
+                '<script src="/vendor/vue.global.prod.js"></script>',
+                encoding="utf-8",
+            )
+            (root / "app.css").write_text("", encoding="utf-8")
+            (root / "app.js").write_text("", encoding="utf-8")
+
+            key = Fernet.generate_key()
+            app = create_app(
+                engine=object(),
+                nonce=MemoryNonce(),
+                replicas=FileReplicaStore(os.devnull),
+                master_keys=[Fernet(key)],
+                master_raw=key,
+                static_dir=folder,
+            )
+            handler = next(
+                route.endpoint
+                for route in app.routes
+                if getattr(route, "path", "") == "/" and "GET" in getattr(route, "methods", set())
+            )
+            body = asyncio.run(handler()).body.decode("utf-8")
+
+        self.assertIn("/app.css?v=", body)
+        self.assertIn("/app.js?v=", body)
+        self.assertIn('src="/vendor/vue.global.prod.js"', body)
+        self.assertNotIn("/vendor/vue.global.prod.js?v=", body)
 
     def test_collect_queue_only(self):
         """两个队列：采集与阻断。**阻断单独一个**，免得 SSH 把采集轮拖住。"""

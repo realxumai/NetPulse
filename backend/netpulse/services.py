@@ -1976,6 +1976,15 @@ def _whitelist_payload(row: Whitelist) -> dict:
         "data": {
             "id": int(row.id),
             "mac_address": row.mac_address,
+            "device_name": row.device_name,
+            "hostname": row.hostname,
+            "device_type": row.device_type,
+            "device_model": row.device_model,
+            "location": row.location,
+            "department": row.department,
+            "owner": row.owner,
+            "asset_code": row.asset_code,
+            "remark": row.remark,
             "status": row.status,
             "effective": row.status == "active",
             "created_at": created,
@@ -2337,6 +2346,22 @@ def list_ports(session: Session, switch_id: int) -> list[dict]:
             "port_name": row.port_name,
             "description": port_comment(row.port_name, row.description),
             "role": row.role,
+            # 管理态 / 运行态（2026-10-26 加）。**这两列本来就在库里**（`admin_status`
+            # 是 `block_effect` 的判据，见 V7 §5.2 第 5 条），只是列表接口一直没往外给，
+            # 于是「这个口关没关、线还在不在」在端口角色页上完全看不见——运维要判断
+            # 一个没配置的口能不能关，只能 SSH 上去 `display interface`。
+            #
+            # **两个值必须一起看，只给一个会造成误判**：
+            #   `admin=down`               → 人在配置里关的（shutdown）
+            #   `admin=up` + `oper=down`   → 没关，但物理链路不通（网线没插 / 对端断电）
+            #   `admin=up` + `oper=up`     → 活着的口；**没配置也活着**，正是 2797
+            #                                `GE0/0/23` 这一类（`link_type` 空、345 个 MAC）
+            "admin_status": row.admin_status,
+            "oper_status": row.oper_status,
+            # **`last_poll_time` 是「这两个状态是不是真的」的前提。**
+            # 端口行也可能是 `set_port_role` 在采集之前建的（那时 `admin_status`
+            # 取的是模型默认值 `up`），不带上这个时间，前端会把「没采过」画成「up」。
+            "last_poll_time": row.last_poll_time.isoformat() if row.last_poll_time else None,
             "mac_count": mac_count,
             "suspect_cascade": bool(row.suspect_cascade),
             "link_type": row.link_type,
@@ -2348,22 +2373,122 @@ def list_ports(session: Session, switch_id: int) -> list[dict]:
     return out
 
 
-def list_whitelists(session: Session, limit: int = 200) -> list[dict]:
-    rows = session.scalars(select(Whitelist).order_by(Whitelist.id.desc()).limit(limit)).all()
+def _optional_text(value) -> str | None:
+    """空白归一成 NULL。
+
+    空串与 NULL 在库里是两个意思：空串是「人确认了这里没有」，NULL 是「没录」。
+    手工入口只能表达「填了 / 没填」，所以空白一律记 NULL（见 014 的注释）。
+    """
+    if value is None:
+        return None
+    cleaned = str(value).strip()
+    return cleaned or None
+
+
+# 白名单上**人可维护**的资产属性。位置两项不在其中——它们是采集观测事实，
+# 由 `list_whitelists` 现查台账拼出来，不接受写入（见 `update_manual_whitelist`）。
+WHITELIST_ATTR_FIELDS = (
+    "device_name",
+    "device_type",
+    "department",
+    "owner",
+    "device_model",
+    "location",
+    "asset_code",
+    "remark",
+    # 主机名（2026-10-26 加）。**放在人工字段里，不跟 IP / 位置一起做台账回落**：
+    # 台账 `device_ledger.hostname` 现在 930 行全空、采集通道也不产出终端主机名，
+    # 回落等于永远拿不到值；更糟的是将来台账一旦有值，编辑弹窗里会是空框而列表
+    # 上有值，看起来像"保存没生效"。宁可是空的，也不给一个说不清来源的值。
+    "hostname",
+)
+
+# 改了就等于换设备、或者与别的入口重复的键。出现即 `400`，**不静默忽略**。
+WHITELIST_IMMUTABLE_FIELDS = (
+    "mac_address",
+    "bind_type",
+    "bindings",
+    "status",
+    "source",
+    "approval_ticket_id",
+    # 采集观测事实（2026-10-26 加 ip_*）。IP 与位置一样由采集写、人改不了，
+    # 收进来的话白名单上就会出现一个与台账分叉的副本。
+    "ip_address",
+    "ip_source",
+    "ip_observed_at",
+    "last_switch_ip",
+    "last_switch_port",
+)
+
+
+# 白名单单次最多读多少行。**前端据此判断有没有被截断**（取回条数 == 上限
+# 就说明后面还有），所以这个数与 `frontend/static/app.js` 的 `whiteLimit`
+# 是同一件事的两半，改一处必须改另一处。
+#
+# 取 5000 而不是「不设上限」：一次全量读回是为了让前端本地做筛选 / 排序 /
+# 分页（293 条时切页零延迟），但如果白名单将来涨到几万条，全量塞进浏览器
+# 反而会把页面拖死。到那个量级应该改成后端分页查询，而不是继续调大这个数。
+WHITELIST_LIST_LIMIT = 5000
+
+
+def list_whitelists(session: Session, limit: int = WHITELIST_LIST_LIMIT) -> list[dict]:
+    """白名单全量列表（供前端做本地筛选 / 排序 / 分页）。
+
+    **「最近一次所在交换机 IP / 端口」现查台账，不在 whitelists 上存副本**：
+    位置是采集观测事实，真相在 `device_ledger`（每轮采集刷新），白名单上再存
+    一份会立刻与台账分叉（单一真相原则）。台账没有行、或从没定位成功
+    （`current_switch_id` 为空，即 `mac_flap` 那类）时这两个字段是 `None`——
+    **空白是答案，不是缺陷**，不要在前端补「未知」之类的猜测。
+
+    **终端 IP 同理，取 `device_ledger.ip_address`（2026-10-26 加）**，不新建
+    列。IP 与位置是同一类东西：都属于「采集看到的」，人改不了。附带 `ip_source`
+    与 `ip_observed_at` 两个凭据字段，因为 IP 的可信度**不是均质的**：
+    `snmp` 表示 ARP 就采自这台终端所在的交换机（最硬）；`l3_reverse` 表示这个
+    IP 是从另一台（三层）交换机的 ARP 反查来的（见 `_fill_arp_ips`）——地址可能
+    已经漂给别人。列表据此在悬浮提示里说明来源，运维看到怪 IP 才知道该不该信。
+    `ip_observed_at` 为空说明这一行从没观测到 IP，不是「IP 是空字符串」。
+
+    排序保持 `id DESC`（入库倒序，新加的在前），前端点表头排序是在内存里
+    重排这份结果；用户点「重置」清掉排序后回到的就是这个顺序。
+    """
+    rows = session.execute(
+        select(
+            Whitelist,
+            Switch.ip_address,
+            DeviceLedger.current_port_name,
+            DeviceLedger.ip_address,
+            DeviceLedger.ip_source,
+            DeviceLedger.ip_observed_at,
+        )
+        .outerjoin(DeviceLedger, DeviceLedger.mac_address == Whitelist.mac_address)
+        .outerjoin(Switch, Switch.id == DeviceLedger.current_switch_id)
+        .order_by(Whitelist.id.desc())
+        .limit(limit)
+    ).all()
     return [
         {
             "id": int(row.id),
             "mac_address": row.mac_address,
             "device_name": row.device_name,
+            "hostname": row.hostname,
             "device_type": row.device_type,
+            "device_model": row.device_model,
+            "location": row.location,
             "department": row.department,
             "owner": row.owner,
+            "asset_code": row.asset_code,
+            "remark": row.remark,
+            "ip_address": device_ip,
+            "ip_source": device_ip_source,
+            "ip_observed_at": _iso(device_ip_observed_at),
+            "last_switch_ip": switch_ip,
+            "last_switch_port": port_name,
             "status": row.status,
             "source": row.source,
             "approval_ticket_id": row.approval_ticket_id,
             "created_at": _iso(row.created_at),
         }
-        for row in rows
+        for row, switch_ip, port_name, device_ip, device_ip_source, device_ip_observed_at in rows
     ]
 
 
@@ -2376,16 +2501,16 @@ def create_manual_whitelist(
     ip_source: str | None = None,
 ) -> dict:
     mac = _mac(body.get("mac_address") or "")
-    for field in ("device_name", "device_type", "department", "owner"):
-        require_chars(field, body.get(field))
+    attrs = {}
+    for field in WHITELIST_ATTR_FIELDS:
+        value = _optional_text(body.get(field))
+        require_chars(field, value)
+        attrs[field] = value
     if (body.get("bind_type") or "global") != "global" or body.get("bindings"):
         raise ApiError(400, "bindings")
     row = Whitelist(
         mac_address=mac,
-        device_name=body.get("device_name"),
-        device_type=body.get("device_type"),
-        department=body.get("department"),
-        owner=body.get("owner"),
+        **attrs,
         bind_type="global",
         status="active",
         approval_ticket_id=None,
@@ -2430,6 +2555,68 @@ def set_manual_whitelist_status(
         "whitelist",
         row.id,
         {"status": lowered, "mac_address": normalized, "source": "manual"},
+        now,
+        ip_source,
+    )
+    return _whitelist_payload(row)["data"]
+
+
+def update_manual_whitelist(
+    session: Session,
+    *,
+    operator: str,
+    mac: str,
+    body: dict,
+    now: datetime,
+    ip_source: str | None = None,
+) -> dict:
+    """改白名单的资产属性（2026-10-26）。PATCH 语义：**只改请求里出现的键**。
+
+    这是「导入 293 条种子之后再补型号 / 位置 / 资产编码」的入口。之前白名单
+    只有创建和改状态两个写口，补一个字段也得删了重建，会把 `created_at` 和
+    这条路攒下的审计一起丢掉。
+
+    拒绝（`400`，**不静默忽略**）的键与理由：
+      - `mac_address`：改 MAC 等于换一台设备，不是「编辑」；
+      - `bind_type` / `bindings`：端口级绑定要另走派生入口（判定层还没接上
+        「绑定口内放行」的正向语义，此时把 global 改成 port 会让这个 MAC
+        从豁免掉回 `unauthorized`，比不改更糟）；
+      - `status`：有专门的 `PUT /whitelists/{mac}/status`。两处都能改会让审计里
+        出现 `whitelist.update` 与 `whitelist.status` 两种动作，追溯时说不清
+        「这次停用是谁改的」；
+      - `source` / `approval_ticket_id`：来源与工单由系统写，不由人填；
+      - `ip_address` / `ip_source` / `ip_observed_at` / `last_switch_ip` /
+        `last_switch_port`：采集观测事实，只读（见 `list_whitelists`）。
+
+    **值没变就不写审计**：反复保存同一个表单不该在审计里堆出一串空改动。
+    """
+    normalized = _mac(mac)
+    row = session.scalars(select(Whitelist).where(Whitelist.mac_address == normalized)).one_or_none()
+    if row is None:
+        raise ApiError(404, "whitelist")
+    blocked = [key for key in WHITELIST_IMMUTABLE_FIELDS if key in body]
+    if blocked:
+        raise ApiError(400, blocked[0])
+    changed = {}
+    for field in WHITELIST_ATTR_FIELDS:
+        if field not in body:
+            continue
+        value = _optional_text(body.get(field))
+        require_chars(field, value)
+        before = getattr(row, field)
+        if before != value:
+            changed[field] = {"from": before, "to": value}
+            setattr(row, field, value)
+    if not changed:
+        return _whitelist_payload(row)["data"]
+    row.updated_at = now
+    _audit(
+        session,
+        operator,
+        "whitelist.update",
+        "whitelist",
+        row.id,
+        {"mac_address": normalized, "changed": changed},
         now,
         ip_source,
     )
