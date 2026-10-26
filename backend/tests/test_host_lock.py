@@ -264,9 +264,27 @@ class RoundSeqTests(unittest.TestCase):
         self.assertIsNone(next_round_seq(None))
 
     def test_renew_interval_and_ttl_match_the_spec(self):
-        """§2.4：租约 = 采集超时 + 15 = 75；续租每 10 秒一次。"""
-        self.assertEqual(LOCK_TTL_SEC, 75)
+        """§2.4：续租每 10 秒一次；租约取 300 秒（见下一条的判据）。"""
         self.assertEqual(RENEW_INTERVAL_SEC, 10.0)
+        self.assertEqual(LOCK_TTL_SEC, 300)
+
+    def test_ttl_covers_the_observed_clock_jump(self):
+        """**2026-10-26 实测教训**：Docker Desktop / WSL2 的 Redis 时钟比宿主慢
+        116.7 秒、且周期性回跳；Redis 的 TTL 按绝对时间算，`TTL=75` 时一次前跳
+        就让所有 hostlock 键同时过期，一轮丢 15/77 台（`per-host lock renew failed`）。
+
+        所以租约必须 **大于「采集超时 + 一次时钟跳变窗口」**，否则锁会被跳变整片打穿。
+        只断言「等于某个数」不够——数改了、判据还得在。
+        """
+        from netpulse.collect_worker import COLLECT_TIMEOUT_SEC
+
+        observed_jump_sec = 117  # 实测 116.7 秒，向上取整
+        self.assertGreater(
+            LOCK_TTL_SEC, COLLECT_TIMEOUT_SEC + observed_jump_sec,
+            "租约必须覆盖「采集超时 + 一次时钟跳变」，否则会被跳变打穿",
+        )
+        # 续租每 10 秒，租约至少要能容忍多次续租失败（而不是一次抖动就丢锁）
+        self.assertGreaterEqual(LOCK_TTL_SEC, RENEW_INTERVAL_SEC * 10)
 
 
 if __name__ == "__main__":
