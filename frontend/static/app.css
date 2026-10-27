@@ -176,6 +176,39 @@ button, input, textarea { font-family: inherit; }
   overflow-wrap: normal;
 }
 .el-empty { padding: 28px 0; }
+
+/* 离线恢复卡（N1-4）。
+   用途是「界面打不开、SSH 还连得上」——所以命令必须等宽、可整段复制，
+   并且**不能带 save**：下发流程从不保存配置，设备重启才是最后的兜底。
+   meta 行不换行挤压：交换机名可能很长，flex-wrap 让它自己折下去。 */
+.recovery-card { padding: 2px 8px 6px; }
+.recovery-head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+.recovery-head strong { font-size: 14px; font-weight: 600; }
+.recovery-head .hint { flex: 1; min-width: 200px; }
+.recovery-meta { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-bottom: 8px; font-size: 13px; color: var(--np-mute); }
+.recovery-meta b { color: var(--np-ink); font-weight: 600; }
+.recovery-meta .mono { font-family: var(--np-mono); }
+.recovery-cmd {
+  margin: 0; padding: 12px 14px; border-radius: 8px;
+  background: var(--np-navy); color: #e8eef6;
+  font-family: var(--np-mono); font-size: 13px; line-height: 1.7;
+  white-space: pre; overflow-x: auto;
+}
+.recovery-note { margin: 8px 0 0; color: var(--np-danger); font-size: 13px; line-height: 1.6; }
+
+/* 采集静默失效横幅（N1-5）。
+   放在页面内容最上方而不是页头里：页头在窄屏会被压成两行，
+   诊断信息夹在标题和按钮中间最容易被当成装饰跳过。 */
+.stale-banner {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 10px 14px; margin-bottom: 12px;
+  border: 1px solid #f0c36d; border-radius: 8px;
+  background: #fffbf0; color: #8a5a00;
+  font-size: 13px; line-height: 1.6;
+}
+.stale-banner strong { font-weight: 600; }
+.stale-banner .spacer { flex: 1; }
+
 .quick-nav { display: none; }
 .el-select, .el-input-number { width: 100%; }
 

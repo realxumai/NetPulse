@@ -884,12 +884,34 @@ def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks
     return outcome
 
 
+def _tally(results: list[dict]) -> dict:
+    """把结果清单数成 `run_enforce` 那套计数字段。
+
+    **形状必须与 `enforce_service.run_enforce` 的返回值一致**（2026-10-27 修）：
+    调用方 `_dispatch_enforce` 之后要把这个 dict 交给 `outcome_events(outcome)`，
+    而它逐条读 `item.get(...)`。以前这里 `results.extend(run_enforce(...))` 直接把
+    **dict 的键（字符串）** 当结果追加，`outcome_events` 一读 `"mode".get(...)`
+    就抛 `AttributeError`，整个轮的落库事务被回滚——
+    设备上的命令已经发了，库里却一条 `block_records` 都没有，等于
+    「端口被关、库无记录」，既核不了也解除不了。**这条路径当时没有任何测试覆盖**。
+    """
+    from netpulse.enforce_exec import RESULT_DRY_RUN, RESULT_SUCCESS
+
+    sent = sum(1 for r in results if r.get("result") in (RESULT_SUCCESS, "degraded"))
+    dry = sum(1 for r in results if r.get("result") == RESULT_DRY_RUN)
+    failed = sum(1 for r in results if r.get("result") == "failed")
+    return {"sent": sent, "dry_run": dry, "failed": failed,
+            "skipped": len(results) - sent - dry - failed}
+
+
 def _enforce_with_host_lock(decisions, *, channel_for, context, lock, renewer, mode):
     """按设备分组执行，每组先拿 per-host 锁（§2.4，W2-2）。
 
     **拿不到锁的那组不下发**，记成 `result='skipped'` + `reason='host_lock_busy'`。
     `outcome_events` 认得 `skipped`，会写成一条 `enforce_skipped` 事件行——
     「因为别的进程正在动这台设备所以这轮没拦」是**正常结果，但必须留痕**。
+
+    返回值的形状与 `enforce_service.run_enforce` **完全一致**（见 `_tally`）。
     """
     from netpulse import enforce_service
 
@@ -942,14 +964,18 @@ def _enforce_with_host_lock(decisions, *, channel_for, context, lock, renewer, m
                         "block_record_id": None,
                     })
                 continue
-            results.extend(enforce_service.run_enforce(
-                group, channel_for=channel_for, context=context))
+            # `run_enforce` 返回的是 **dict**（`{"mode", "results", "sent", ...}`），
+            # 不是列表——取它的 `results` 那一段再拼（以前直接把 dict 喂给 extend，
+            # 拼进去的是键名，见 `_tally` 的注释）。
+            outcome = enforce_service.run_enforce(
+                group, channel_for=channel_for, context=context)
+            results.extend(outcome["results"])
         finally:
             if tracked:
                 renewer.untrack(switch_id)
             lock.release(switch_id)
     return {"mode": "dry_run" if context.dry_run else "apply",
-            "results": results, "sent": 0, "dry_run": 0, "failed": 0, "skipped": 0}
+            "results": results, **_tally(results)}
 
 
 def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_fn=None,

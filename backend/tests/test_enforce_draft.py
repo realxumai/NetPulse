@@ -49,11 +49,12 @@ class DraftTests(unittest.TestCase):
         self.assertFalse(failed.first_success)
         self.assertIn("wrong_parameter", failed.reason)
 
-    def test_the_shipped_shutdown_list_is_the_eight_tested_firmware_strings(self):
-        """**清单是集合，不是单值**（2026-10-21 扩充到 8 条）。
+    def test_the_shipped_shutdown_list_is_the_nine_tested_firmware_strings(self):
+        """**清单是集合，不是单值**（2026-10-21 扩充到 8 条，2026-10-27 增到 9 条）。
 
         每条都有「下发 → 读回 `*down` → `undo shutdown` → 读回 up → **哈希逐字节回基线**」
-        的真机留档（`test/2026-10-21-shutdown-whitelist/`）。**键是精确串**，不做前缀/通配。
+        的真机留档（`test/2026-10-21-shutdown-whitelist/`；
+        `V200R024C00SPC500` 在 `test/2026-10-27-progress-review/`）。**键是精确串**，不做前缀/通配。
         """
         from netpulse.checks import SHUTDOWN_TESTED_FIRMWARES
 
@@ -66,6 +67,7 @@ class DraftTests(unittest.TestCase):
             "V200R021C01SPC200",
             "V200R021C10SPC600",
             "V200R022C00SPC500",
+            "V200R024C00SPC500",
         })
         # 测不了的四种：up 的口全挂着真实终端（动了就是真的踢人），或根本不是 VRP
         for firmware in ("V200R008C00SPC500", "V200R011C10SPC600",

@@ -10,6 +10,71 @@
 
 ## [未发布]
 
+- **2026-10-27 15:27:58** **`V200R024C00SPC500` 的 `shutdown` 真机实测通过，`checks.SHUTDOWN_TESTED_FIRMWARES` 从 8 条扩到 9 条；3172 的 D10 重新回到 7/7。** 详见 `test/2026-10-27-progress-review/D10-3172-配置任务清单.md` §13，证据 `test/2026-10-27-progress-review/evidence/sd_3172_GigabitEthernet0_0_3.txt`。
+  - **为什么必须重测**：闸门键是**精确固件串、不做前缀/通配**，换机后 `V200R022C00SPC500` → `V200R024C00SPC500` 对闸门而言是一份没测过的固件。**先确认 `V200R024C00SPC500` 全网只有 1 台**（.27 自己），入册不会扩大任何生产设备的可阻断面。
+  - **实测序列**（`probe_shutdown_3172.py`，与 10-21 那版判据一致，唯一区别是**允许口上有终端**）：
+    `sysname` 对齐 → 下发 `shutdown`（回显无 `Error`）→ 读回独立 ` shutdown` 行 →
+    `ifAdmin/ifOper=2` → PHY `*down` → 配置哈希变 → 该口 MAC 表清空 →
+    `undo shutdown` → 读回无 `shutdown` 行 → **哈希逐字节回基线** → `ifAdmin/ifOper=1`、PHY 回 up、终端重新出现在 MAC 表。**全程不下发 `save`。**
+  - **两条独立通道互证基线**：脚本自算的基线 sha256 与 `config_backups.id=198` 的 `checksum` 是**同一个值**（`a2af2d5a…097c`），一个来自当场 SSH 读配置，一个来自服务层 `checksum_of()`。
+  - **本次踩到的两个测量坑（已修在脚本里）**：① 这台固件 `display mac-address interface <端口>` 不存在（`Error: Wrong parameter found at '^' position.`，`^` 指在 `interface`），正确写法是无 `interface` 的 `display mac-address <端口>`；② CLI 把 MAC 打成 `2497-ed1b-d329`、库里是 `24:97:ed:1b:d3:29`，第一版直接做子串比较**恒为假**，导致「终端已从 MAC 表消失」报出**假阳性 OK**——改为按 MAC 形态取词、只比十六进制数字后才算真测到。
+  - **R6 恢复**：`sysname test` 之后 `backup_switch_config` 一次成功，`backup_id=198`、5502 字节、端口字段更新 53/未匹配 0。旧的 `196` 属于旧机且早于接线改动，作废。
+  - **代码改动**：`checks.py` 加 1 条固件串并同步注释统计（13 种固件 / 入册 9 条 / 覆盖 71-77 台 / 未入册仍 4 种 6 台）；`tests/test_enforce_draft.py` 那条**断言固件集合确切内容**的测试同步加一条。**后端单测 607 全绿。**
+  - **库内无残留**：手工实测不走平台执行器，`block_records`/`port_config_snapshots` 3172 仍 0 行；策略 `454` 仍 `enabled=1`、`scope_key` 未动；白名单 `3093` 仍 `active`；三只口全部 `admin/oper=up`。
+  - **没证明的**：平台 `apply` 链路。§11 修的缺陷只经 `dry_run` 验证，**`apply` 路径至今零真机执行**（`block_records` 写入、`snapshot_id`、解除流程均未验证）。
+
+- **2026-10-27 15:15:30** **192.127.241.27 换了物理机（序列号 `3G2490033536` → `3G25B0056358`），登记信息重新采集完成；D10 结论随之作废（5 PASS / 2 FAIL）。** 详见 `test/2026-10-27-progress-review/D10-3172-配置任务清单.md` §12。**未下发任何配置命令；一次身份探测（SNMP 只读）+ 一轮采集（`task_run=742`）+ 一次失败的配置备份尝试。**
+  - **登记信息**：`firmware_version` `V200R022C00SPC500` → **`V200R024C00SPC500`**、`serial_number` → **`3G25B0056358`**、`model`/`name`/`mac_source` 不变。设备自报 `FutureMatrix S5735S-S48T4X-A`、uptime 40 分钟。审计 `switch.probe_mac_source`。
+  - **R1 失效**：新固件不在 `SHUTDOWN_TESTED_FIRMWARES`，`draft_shutdown().sendable=False` → 即便切 `apply` 执行器也**一条命令都不发**。恢复必须在新固件上重做一次真机 `shutdown` 实测并补进清单。
+  - **R6 判定口径收紧**（`d10_check_3172.py`）：原判据「24 小时内有备份」在换机后会**假 PASS**（旧备份属于上一台机器）。新增「基线必须晚于最近一次 `switch.probe_mac_source` 审计」，换机/换固件后旧基线一律不算。
+  - **新障碍：配置基线读不回来**。`backup_switch_config` 报 `ConfigReadError('sysname')` —— 库里 `name='test'`，设备 `sysname=-=test=-`（提示符 `<-=test=->`），`fetch_running_config` 的两道身份校验按设计拦住。**只影响配置备份/链路字段刷新**，采集与阻断/解除通道（`enforce_service.connect`）不校验提示符、不受影响。打通办法：设备上 `sysname test`（推荐）或改库里的 name。
+  - **端口实况**：53 行沿用旧机（同型号同 ifindex 正好对上）；三个 access 口现在**全是 vlan 321**（换机前 `0/0/2`、`0/0/3` 是 13）；白名单 `3093` 仍生效（`GE0/0/1` 继续零事件）。
+  - **策略 454 保持 `enabled=True` 不动**：固件闸门会拒发，留着比停用更划算（停用会清 `scope_key`，而接口没有「重新启用」）。
+
+- **2026-10-27 14:21:00** **★ 修高危缺陷：per-host 锁路径把执行结果拼坏，`apply` 下会造成「端口关了、库里没有 block_records」（`collect_worker._enforce_with_host_lock`）。同时跑通 3172 的 D 阶段 `dry_run`。** 详见 `test/2026-10-27-progress-review/D10-3172-配置任务清单.md` §11。
+  - **缺陷**：`results.extend(enforce_service.run_enforce(...))` —— `run_enforce` 返回 **dict** 而非列表，`extend` 展开的是**键名**，`results` 里被塞进 `"mode"`、`"results"` 等字符串；随后 `outcome_events()` 读 `item.get("commands")` 抛 `AttributeError: 'str' object has no attribute 'get'`。异常发生在「命令已发、事件未落」之后，**整轮落库事务回滚** → 设备上端口 DOWN，库里 `block_records` / `port_config_snapshots` 一条都没有，阻断记录页看不到、也没有记录号去解除。**这正是止血链路唯一的兜底**。
+  - **为什么没被发现**：需同时满足「有 `enqueue` 决策」+「`runtime.lock` 非空」+「`ENFORCE_MODE != off`」；10-24 之后无启用策略且服务一直 `off`，这条路径从未进入；且 `_enforce_with_host_lock` 当时**零测试**（`test_host_lock.py` 只测锁本身）。
+  - **修复**：改为 `results.extend(outcome["results"])`；新增 `_tally()` 计算 `sent / dry_run / failed / skipped`（**这四个字段以前恒为 0**，`apply` 真发成功也显示 0）。
+  - **回归测试**：`tests/test_host_lock.py` 新增 `EnforceWithHostLockShapeTest` 两条（结果必须是 dict、计数正确、锁释放、`outcome_events()` 不抛；锁占用时必须 `skipped/host_lock_busy`）。后端单测 **607 全绿**（原 605，+2）。
+  - **D 阶段 `dry_run` 通过**（`ENFORCE_MODE=dry_run` **只在脚本进程内**设，服务仍 `off`）：采集轮 `manual-20261027T061846232993`（`task_run=741`，73 成功 / 4 失败，142.8 秒），3172 只对 `GE0/0/2`、`GE0/0/3` 产出 `enforce_dry_run`，命令 `interface X` + `shutdown`（**不含 `save`**）、`reason=tested_shutdown`、`GE0/0/1`（白名单）零事件；`block_records` 4→4、`port_config_snapshots` 3172 仍 0、三个口 `admin_status=up`。
+  - **遗留观察（未改）**：`task_runs.message` 不含 `enforce` 字段，轮次详情里看不到「这轮 dry_run 了哪几个口」，只能翻 `detection_events`；`GE0/0/48` 上联 MAC 数 13→23→7 跳动，与 3172 自身采集成功无关，值得单独盯。
+
+- **2026-10-27 14:07:00** **3172（192.127.241.27）达成 D10 试点台 7/7：白名单加 1 条（912）、3172 配置基线入库（backup 196）、新建并启用 `试点-3172-shutdown`（policy 454，唯一启用）。`ENFORCE_MODE` 仍 `off`，全程未向设备下发任何命令。** 详见 `test/2026-10-27-progress-review/D10-3172-配置任务清单.md` §10。
+  - **白名单 `00:2b:67:cf:24:52`（`GE0/0/1` 那台）**：`id=3093`，`global/manual/active`，911 → 912，审计 `whitelist.create`。⚠ **创建接口不接受 `valid_to`，条目不会自动过期**，试点收尾必须手工 `PUT /whitelists/<mac>/status {"status":"inactive"}`。
+  - **配置基线**：`config_backups` 新增 `196`（checksum `6797a695…`，5628 字节，`apply_link_fields` 更新 53 个端口、未匹配 0 个）。旧的一份是 10-19 的 `dc87191d…`，早于 10-27 的全部接线改动，已作废。
+  - **★ 白名单生效已被实测验证，不是只写了一行**：采集轮 `manual-20261027T060522989559`（`task_run=734`，63 成功 / 14 失败，115 秒）后，3172 只产出 `GE0/0/2`、`GE0/0/3` 两条 `unauthorized` + 两条 `enforce_held`，**`GE0/0/1`（白名单）一条事件都没有**；`block_records` 仍 0 行 —— `off` 下「判定完成、不投递、不连设备」这句承诺与实测一致。
+  - **新建启用策略 `454 试点-3172-shutdown`**（`scope_type=switch` / `switch_id=3172` / `scope_key='switch:3172'` / `action=shutdown` / `enabled=True`）。**这是「已装弹」状态**：一旦有人把 `ENFORCE_MODE` 设成 `apply` 并跑一轮采集，该台 2 个非白名单口会被真关；退回用 `POST /api/v1/policies/454/disable`。`ENFORCE_MODE` 已在 `User`/`Machine`/进程环境变量三处确认未设置，`netpulse.ps1` 也不设置它。
+  - 采集失败面扩大：本轮 14 台失败（2797 等，同一 `L2MAM` 单包 >15s），11:37 那轮只有 1 台 —— **R2「30 分钟内有采集」随时会滑掉，跑 `dry_run` 前必须现采一轮**。
+
+- **2026-10-27 10:46:48** **执行 N1（5 项：完成 4、阻塞 1）。含代码改动、一次真机采集（只读 SNMP，未下发任何命令）、一次库内清理（有备份）。`ENFORCE_MODE` 全程 `off`，未启用任何策略。** 详见 `test/2026-10-27-progress-review/N1-EXECUTION-NOTES.md`。
+  - **新增离线解除卡片（N1-4）**：`block_records.py` 补 `switch_ip`（`outerjoin Switch.ip_address`，恢复第一步是 SSH 到那台设备，原来只给名称）+ 新增 `_recovery()` 纯静态生成恢复命令（`system-view` / `interface X` / `undo shutdown` / `quit` / `quit`），前端改为表格展开行 + 复制按钮。**命令里刻意不带 `save`**，依据 `enforce_exec.py:38`「不 save，设备重启后端口必须自动恢复」——卡片若让人顺手 save，就把唯一兜底固化成故障了。复制用 `execCommand` 兜底，因为 `navigator.clipboard` 在 `http://内网IP` 下不可用，而那正是最需要这张卡的场景。
+  - **新增采集静默失效横幅（N1-5）**：新接口 `GET /api/v1/collect/freshness` → `collect_health.freshness()`；前端页头横幅显示「已停 X · 最后成功采集 · 阈值 · N/M 台过期」。**不能用 `collect_stale` 事件代替**——那个判断只在「跑采集时」执行，采集真停了它自己永远不触发（实测停了 18 小时，库内一条未新增）。实测周期 **P=90 秒**（非默认 60），阈值 180 秒。
+  - **★ 真机采集一轮（N1-1）**：`manual-20261027T023515203327`，77 台，97 秒，`task_run=725`，**74 成功 / 3 失败**。失败三台 `2797`/`2813`/`2878` 均为 `partial_walk`：私有 L2MAM 表 `1.3.6.1.4.1.2011.5.25.42.2.1.3.1.4` 单包超 15 秒未返回（2878 走 `56813` 空间）。
+  - **★ 验收口径修正：「flap 下降」这个指标本身是错的。** `detection_events` 是追加表，历史事件永不减少——实测 `flap_total` 35130 → 35130 一条没动，但这不代表没修好。正确口径是**本轮新增 `mac_flap` = 0**（其余：`unauthorized` 230 / `uplink_only` 138 / `collect_stale` 77 / `skipped_protected` 56 / `no_policy` 26 / `skipped_cascade` 10 / `offline` 6）。⚠ 但这条证据是弱的：2797 本轮采集失败，FDB 仍是 18 小时前的旧数据，**它采成功之后必须再确认一次**。
+  - **白名单定位率 658 → 671（72.2% → 73.6%）**，未定位 253 → 240。方向对但幅度很小，说明「定位不到」主要不是靠多跑一轮能解决的。
+  - **`ledger_located` 817 → 780（-37）是预期行为，不是回归。** 来自 `settlement.py` 的自愈段（221–253 行）：位置指向非终端口时抹掉 `current_switch_id`。2797 的 `GigabitEthernet0/0/23` 在 02:44 标成 `uplink`，压在它上的 MAC 本轮被清空，正好 37 条——**这反而证明修正生效了**，只是体现在 `ledger_located` 而不是 `mac_flap`。
+  - **★ 138 条 `uplink_only` 事件连是哪台都查不到**：实测 `switch_id` 全 `NULL`、`port_role` 全 `NULL`、`detail` 全空。运维看到「某设备在上联口、无法定位」却不知道该去查哪台设备——这条告警本身没有可操作性。`sightings` 里本来有 `switch_id`，`terminal_places` 滤掉后没往外传。
+  - **★ 复算影响面：新鲜数据下风险翻倍。** 情景 A（现有策略全启用）下发 **0** 个；情景 B（再加每台一条 `switch` 级 shutdown）下发 **25 个口 / 15 台**，而评估时旧口径是 **11 口 / 8 台**。这印证了评估里「该值必须在新鲜采集之后重算」——用旧快照会低估一半。
+  - **★ 候选里有 `3172`（名为 `test`）**：`192.127.241.27 / S5735S-S48T4X-A / snmp_l2mam`，`admission_exempt=0`，命中 `GigabitEthernet0/0/1`。**它正是评估里点名「不要拿它试点」的写实验机**，未排除就开 `apply`，第一轮会关一台实验机。
+  - **清理策略表（N1-2）**：5 条 → 2 条（保留 `197`「演练-319-5」；`229` 改名 `演练-111-13`，原名是字面 `??????-111-13`，它关联真实 MAC `24:97:ed:1b:d3:29` 的阻断记录 81）；删 `198/199/220`。依据：198/199 与 197 同指 `319:5`、`created_at` 只差 2 分钟，三者对应的 `block_records` 64/65/66 打的是**同一个伪造 MAC `02:00:00:00:00:01`**（同一场演练连点三下）。验收：乱码名称 0、同端口重复 0 组。**有损之处**：`block_records.policy_id` 外键为 `SET NULL`，65/66 的 `policy_id` 变空（记录本身与命令仍在）；备份在 `block_policies_backup.json` / `block_records_backup.json`，ID 可直接 INSERT 回滚。审计已写 `policy.cleanup` / `policy.rename`。
+  - **★ 发现：策略名称在设计上不可改**。`policies.UPDATABLE_FIELDS = ("action", "max_consecutive_false")` **没有 `name`**，所以「名称被 GBK 通道写坏」在现有接口下无解，只能一次性写库。待拍板：接受「建错名 = 删了重建」，还是把 `name` 加进可改字段。`scope_key` 5 条仍全 `NULL`，唯一约束依然形同虚设（D12）。
+  - **★ 修 `scripts/netpulse.ps1` 的 `restart` 只停不起**（本次实测把自己搞挂了）：`Start-Process` 抛「已添加项。字典中的关键字:"HTTPS_PROXY"所添加的关键字:"https_proxy"」——Windows 环境变量名不区分大小写，而 PS 5.1 组装子进程环境块用区分大小写的字典，本机代理工具同时写了大小写两套。**异常发生在旧进程已停之后**，于是 `restart` = 服务中断。修法：启动前删掉小写版 `http_proxy/https_proxy/no_proxy/all_proxy`（大写版保留，Python 侧行为不变），并给 `Start-Process` 包 `try/catch` 明确报「旧进程已经停了，服务当前不可用」。
+  - **★ 顺带发现 `P=90s` 但一轮采集要 97 秒**：若 beat 按时触发，每轮会被 `round_busy` 挡掉一半，实际周期变成 97 秒+，而 `offline_miss_rounds = ceil(aging/P)+1` 仍按 90 秒推算，离线判定与实际轮次脱节（当前方向偏晚、安全，beat 真跑起来需复核）。
+  - **N1-3 真机 dry_run 阻塞**：现有 2 条策略均 `enabled=0`，指向的 `319:5`（mac_count=0）与 `111:13`（admin up / oper down）当前都无未授权事件，开 dry_run 只会得到空清单。已交付前置产出 `dry_run_candidate_list.json` / `.csv`（25 个候选口，含 IP / 固件 / 命令 / sendable）作为选试点的输入，真机演练待 **D10** 定范围。
+  - 单测 **605 项全绿**（改动后实跑 11.6 秒）。前端 `node --check` 通过。
+
+- **2026-10-27 10:12:28** **新增进度评估与后续计划 `test/2026-10-27-progress-review/`（纯评估，无代码/库改动，未连设备）**。上一版计划 `test/2026-10-22-phase12-plan/` 的 W1–W5 对账后重排为 N1/N2/N3。`ENFORCE_MODE` 仍 `off`、5 条策略仍全 `enabled=0`。
+  - **完成度实盘**：P0 约 90% / 一期约 98% / 二期约 78% / 三期约 5%；单测 **605 全绿**（本次实跑 12.9 秒）。
+  - **★ 本次最重要的一条：上一版计划「白名单为 0 时直接 `apply` 等于大规模断网（65 台 × 5/轮 = 325 口）」这条红线的前提已经不成立，且理论值严重高估了实际风险。** 白名单已 0 → **911**（10-26 两批导入）；拿最后一轮的 210 条未授权事件过全部闸门（角色 `user` / 非豁免 / 固件入册 / 非 `suspect_cascade`）后，**可进入阻断的只有 11 个 (台, 口)、涉及 8 台交换机，按每台每轮上限 5 计第一轮最多关 11 个口**。拦截分布：无归属 113 / 整台豁免 56 / 非 `user` 17（uplink 16 + trusted 1）/ 级联疑点 10 / 固件未入册 3。**用理论上限做决策会得出「必须等数据完美才敢试」的错误结论。** 但该值**必须在新鲜采集之后重算**——那 113 条「无归属」很可能正是 flap 那批，修正生效后会落地，口数会上升。
+  - **★ 所有 flap 相关数字都是旧的**：`2797 GigabitEthernet0/0/23` 标 `uplink` 的审计时间是**本地 2026-10-27 02:44**，而最后一次采集是**本地 10-26 16:33**（库内 `task_runs` 存 UTC `08:33:19`，换算后）。所以 `mac_flap` 1465 事件 / 581 MAC、113 条无归属、白名单定位率 72% **全部是修正前快照**，「标完 flap 预期清零」这个验收**至今没有证据**。跑一轮采集（约 1 分钟）即可结掉，已列为 N1-1。
+  - **★ 策略表脏数据 + 唯一约束实际不生效**：5 条策略全 `enabled=0`、全 `scope=port`/`shutdown`，但 **4 条挂在同一个端口 319:5**（197/198/199 同名 `演练-319-5`，220 的名称在库里就是字面 `??-319-5`），另 1 条 229 名称为 `??????-111-13`——**字面问号说明创建时走了 GBK 丢失的通道（大概率 `.bat` / PowerShell 直传）**。更关键的是 `block_policies.scope_key` **5 条全为 NULL**，而 `enforce_plan.resolve_policy()` 的注释写的是「`scope_key` 唯一约束保证同一范围只有一条启用策略」——**SQL 里 NULL 互不相等，这条约束形同虚设，注释与数据现实不符**。功能上暂无害（取第一条），但列为待拍板 D11（清重建）/ D12（`scope_key` 是否补值），**定了再回写 V7 §5.2**。
+  - **口径变化（不是缺陷，要记住，否则后人会当回归）**：端口总数 **2469 → 2485**，`+16` 是聚合口 `Eth-Trunk*` 建成行（10-26 修复的必然结果）；`unknown` **63 → 20**（59 口已标，剩余 20 个里 15 个是聚合口、5 个是物理 trunk 口，**本就该是 unknown**）。因此 `user` 口人工确认为 **166 / 2040**（待确认 1874，旧口径 1888）、**P1 = 627**（旧口径 634）。
+  - **白名单缺口的方向与直觉相反**：911 条里 **253 条从未被定位**（台账无 `current_switch_id`），但白名单是**授权**——这 253 条的后果是**「放行了但看不见」（过宽），不是「会被误关」**。真正会关口的是另一批：近一轮 **210 个未授权 MAC 全部不在白名单**。两类不能混着谈，混着谈会把「过宽」当成「断网风险」去处理。
+  - **采集已停 17.5 小时，且静默失效没有任何出口**：beat 未注册（`SNMP_COLLECT_ENABLED` 未设）、celery 未运行，只有 8080 的 web 进程在；`collect_stale` 累计 249 条，但**页面上没有任何地方会主动告诉人「数据过期了」**。本次复核 `webhook` / `smtp` / `notify` 仍**全仓零命中**，与 10-26 可靠性评估 §23 的缺口一致。
+  - **接口总数与旧口径有出入**：现查 **55 个路由**（21 GET / 27 POST / 6 PUT / 1 PATCH），旧计划写 49 个。W5-3「与 V7 §8 逐条对照」仍未做，所以这 55 个里有多少该对外、有没有写接口误暴露，**目前没人核过**。
+  - **计划重排为 N1/N2/N3，不是重新发明**：N1（0.5–1 人日，不碰设备）= 跑一轮新鲜采集 / 清策略脏数据 / `dry_run` 全网 1 轮 / 离线解除卡片 / 静默失效横幅；N2（4–6 人日）= P1 627 口逐台确认（**按 §六 真会阻断的台优先，不按口数排序**）/ 白名单 253 条三分法收口 / W2-3 事务拆分 / 单台 `apply` 试点（**建议 822，3 个口；仍排除 3172**）/ W5-1 / W5-3；N3（6–9 人日）= 分批扩量 5→15→30→65、误判与回滚演练、Webhook 外发、运维手册、三期立项。合计 **10.5–16 人日**，比旧计划的 16–25 天短，因为白名单与角色复核已完成大半。
+  - **未回写 V7（有意）**：本次是评估，不产生新的设计结论。`scope_key` 与策略名问题待 D11（清重建）/ D12（是否补值）拍板后回写 V7 §5.2；`2797` 的 flap 验证要等 N1-1 跑完才有结论，届时回写 V7 §4.5。留档：`test/2026-10-27-progress-review/`（计划正文 + `status_snapshot.py` 只读盘点脚本 + `NOTES.md` 记了 5 个取数坑）。
+
 - **2026-10-27 03:01:36** **新增 `scripts/netpulse_manager.ps1` + `netpulse_manager.bat` 服务管理交互菜单，移除被取代的排障备忘 `scripts/有用的脚本.txt`**（纯脚本变动，无后端/前端代码改动，未连设备）。`ENFORCE_MODE` 不受影响。
   - **起因**：原来 `scripts/有用的脚本.txt` 里的三条排障备忘（`netpulse.ps1 status/restart`、`server.err.log` 路径）散在一个文本文件里，没有一键入口。新脚本把它收敛成一个 PowerShell 交互菜单（启动/状态/重启/停止/前台/日志查看六选一），`.bat` 作为双击入口，菜单用 PowerShell 实现避开 .bat 中文编码坑。
   - **删除旧备忘是有意的**：新脚本菜单选项 6「查看最近日志」已经覆盖了「错误日志在 `server.err.log`」这条信息；旧文件内容（含 `server.out.log` 是访问日志的区别）实际已冗余。提交前未把这条区分合进新脚本日志说明里——后续若有人需要该区别，应在 `Show-Log` 输出处补一行注释。

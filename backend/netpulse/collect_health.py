@@ -22,6 +22,53 @@ def is_collect_stale(last_collect_time, now: datetime, period_sec: int = DEFAULT
     return moment - last_collect_time > timedelta(seconds=2 * period_sec)
 
 
+def freshness(session, now: datetime, period_sec: int = DEFAULT_PERIOD_SEC) -> dict:
+    """页面横幅用的采集新鲜度。**只读**：不连设备、不改库。
+
+    为什么会有一条「静默失效」缺口：`stale_collect_events` 只在**跑采集的时候**
+    判过期，所以采集一旦停摆，它自己永远不会被触发——库里最后一条 `collect_stale`
+    就停在停摆前那一轮（2026-10-27 实测：采集停了 18 小时，页面上没有任何迹象）。
+    横幅换了个方向问同一个问题：**距离上一次成功采集过了多久**，与有没有人在跑无关。
+
+    `last_collect_at` 取所有在册设备的 `max(last_collect_time)`：那是设备真的被
+    采到的标记。全部为空时 `never_collected=True`，此时不算过期（首次部署不该报警）。
+
+    `is_active` 用 `== True` 而不是 `is_(True)`：达梦的 `DMBoolean` 只重写了
+    `bind_processor`，`is_(True)` 会生成 `= true` 而报 `[CODE:-2007]`（AGENTS.md）。
+    """
+    rows = session.execute(
+        select(Switch.name, Switch.last_collect_time).where(Switch.is_active == True)  # noqa: E712
+    ).all()
+    stamps = [last for _, last in rows if last is not None]
+    last = max(stamps) if stamps else None
+
+    stale_names = [
+        name for name, stamp in rows
+        if stamp is not None and is_collect_stale(stamp, now, period_sec)
+    ]
+    age_sec = None
+    if last is not None:
+        moment = now
+        if last.tzinfo is None and moment.tzinfo is not None:
+            moment = moment.replace(tzinfo=None)
+        elif last.tzinfo is not None and moment.tzinfo is None:
+            moment = moment.replace(tzinfo=last.tzinfo)
+        age_sec = max(0, int((moment - last).total_seconds()))
+
+    stale = bool(age_sec is not None and age_sec > 2 * max(1, period_sec))
+    return {
+        "period_sec": period_sec,
+        "threshold_sec": 2 * max(1, period_sec),
+        "last_collect_at": last.strftime("%Y-%m-%dT%H:%M:%SZ") if last else None,
+        "age_sec": age_sec,
+        "stale": stale,
+        "never_collected": last is None,
+        "active_count": len(rows),
+        "stale_count": len(stale_names),
+        "stale_switches": stale_names[:8],
+    }
+
+
 def stale_collect_events(session, switch_ids: list[int], now: datetime,
                          period_sec: int = DEFAULT_PERIOD_SEC) -> list[dict]:
     """在刷新 `last_collect_time` 之前调用。本轮成功的那台也会在刷新前被看到。"""

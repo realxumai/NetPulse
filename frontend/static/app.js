@@ -76,6 +76,10 @@ createApp({
     const devices = ref([])
     const events = ref([])
     const policies = ref([])
+    // 采集新鲜度（N1-5）。**全局状态，不属于某一页**：采集一停，台账 / 事件 /
+    // 阻断记录全都是上一轮的快照，每个页面的可信度都受影响，所以它挂页头而不是页内。
+    // 后端算 `age_sec` 而不是返回时间让前端去减：浏览器时钟和服务器时钟不是同一个。
+    const freshness = ref({})
     // 阻断记录（W1-1）。**只读列表 + 两个动作**（解除、标误判）。
     // 三个筛选值都直接送后端：`released` 是**库里的释放标记**，不是「端口还关着」。
     const blockRecords = ref([])
@@ -732,6 +736,8 @@ createApp({
     async function refresh() {
       if (!token.value) return
       try {
+        // 横幅是全局的，**每一页都要刷**：采集停了，每一页看到的都是上一轮的快照。
+        await loadFreshness()
         if (page.value === "credentials" || page.value === "switches") {
           profiles.value = (await api("/api/v1/credential-profiles")).data
         }
@@ -1285,6 +1291,58 @@ createApp({
       if (table[reason]) return table[reason];
       if (!reason) return "原因未给出";
       return String(reason).startsWith("§") ? String(reason) : "原因：" + reason;
+    }
+
+    // 秒 → 人话。横幅写「1080 分钟前」没人能秒懂，写「18 小时前」才用得着。
+    function ageText(sec) {
+      if (sec === null || sec === undefined) return "未知";
+      const s = Math.max(0, Math.floor(sec));
+      if (s < 60) return s + " 秒";
+      if (s < 3600) return Math.floor(s / 60) + " 分钟";
+      if (s < 86400) {
+        const h = Math.floor(s / 3600);
+        const m = Math.floor((s % 3600) / 60);
+        return m ? h + " 小时 " + m + " 分钟" : h + " 小时";
+      }
+      return Math.floor(s / 86400) + " 天 " + Math.floor((s % 86400) / 3600) + " 小时";
+    }
+
+    async function loadFreshness() {
+      // 这条挂了不该让整页报错：横幅是辅助信息，缺了顶多看不见告警，
+      // 不该把台账、事件这些主内容一起拖黑。
+      try {
+        freshness.value = (await api("/api/v1/collect/freshness")).data || {};
+      } catch (exc) {
+        freshness.value = {};
+      }
+    }
+
+    // 离线恢复卡的复制。**优先用 execCommand 兜底**：这套界面通常跑在
+    // http://内网IP 上，而 `navigator.clipboard` 只在安全上下文（https / localhost）可用——
+    // 恰恰是最需要这张卡的内网场景拿不到它。
+    async function copyRecovery(row) {
+      const text = row && row.recovery ? row.recovery.text : "";
+      if (!text) {
+        ElementPlus.ElMessage.warning("这条记录没有可复制的恢复命令");
+        return;
+      }
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+        } else {
+          const area = document.createElement("textarea");
+          area.value = text;
+          area.style.position = "fixed";
+          area.style.opacity = "0";
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand("copy");
+          document.body.removeChild(area);
+        }
+        ElementPlus.ElMessage.success("恢复命令已复制");
+      } catch (exc) {
+        ElementPlus.ElMessage.error("复制失败，请手动选中命令文本");
+      }
     }
 
     async function probeMacSource(row) {
@@ -2198,6 +2256,8 @@ createApp({
       PROBE_BATCH_CHUNK, PROBE_BATCH_SECONDS,
       // 阻断记录（W1-1）
       blockRecords, blockFilter, loadBlockRecords, releaseBlock, flagFalsePositive,
+      // 离线恢复卡（N1-4）与采集新鲜度横幅（N1-5）
+      freshness, ageText, copyRecovery,
       releaseVisible, releaseResult, releaseSummary, releaseStepsText,
       releaseReasonText, releaseUntestedText,
       scopeText, switchNameOf,

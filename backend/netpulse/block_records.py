@@ -40,6 +40,67 @@ def _size(limit, default: int = DEFAULT_LIMIT) -> int:
     return max(1, min(value, MAX_LIMIT))
 
 
+def _recovery(record) -> dict:
+    """离线恢复命令。**纯静态拼装**：不连设备、不读当前配置、不碰网络。
+
+    这张卡片的用途是「界面打不开、SSH 还连得上」——`release` 接口要读设备配置
+    比对快照，恰恰在最需要恢复的时候（服务挂了 / 达梦连不上）用不了。所以这里
+    只按记录里已经发生过的事反推命令，命令对不对取决于记录本身，不取决于现场。
+
+    **不 `save`，这是硬要求**：`enforce_exec` 下发时明确不保存配置，设备重启
+    会自动恢复。卡片若让运维顺手 `save`，就把这个唯一的兜底手段固化成故障了。
+    所以命令里不带 `save`，`note` 里还要再说一遍。
+    """
+    action = (record.action_taken or "").strip().lower()
+    port = record.port_name
+    if not port:
+        return {
+            "ok": False,
+            "text": None,
+            "note": "这条记录没有存端口名，只能按 ifIndex "
+                    f"{record.port_ifindex} 在设备上自己找口。",
+        }
+    if action == "shutdown":
+        text = "\n".join([
+            "system-view",
+            f"interface {port}",
+            "undo shutdown",
+            "quit",
+            "quit",
+        ])
+        return {"ok": True, "text": text, "note": _NO_SAVE}
+    if action == "isolate_vlan":
+        if record.original_vlan is None:
+            return {
+                "ok": False,
+                "text": None,
+                "note": "隔离 VLAN 的历史记录缺 original_vlan，无法推出原 VLAN，"
+                        "请查快照后手工恢复。",
+            }
+        text = "\n".join([
+            "system-view",
+            f"interface {port}",
+            f"port default vlan {record.original_vlan}",
+            "quit",
+            "quit",
+        ])
+        return {"ok": True, "text": text, "note": _NO_SAVE}
+    if action == "alert":
+        return {"ok": False, "text": None, "note": "只告警的记录没有改动过设备，无需恢复。"}
+    return {
+        "ok": False,
+        "text": None,
+        "note": f"动作 `{record.action_taken}` 没有内置恢复命令，"
+                f"请按 `cmd_sent`（{record.cmd_sent or '未记录'}）反向操作。",
+    }
+
+
+_NO_SAVE = (
+    "不要执行 save / write memory。这套阻断从不保存配置，设备重启后端口会自动恢复；"
+    "一旦保存，就把它固化成真故障了。"
+)
+
+
 def list_block_records(
     session: Session,
     *,
@@ -56,7 +117,7 @@ def list_block_records(
     - `switch_id` 精确匹配；`None` 为全部。
     """
     stmt = (
-        select(BlockRecord, Switch.name)
+        select(BlockRecord, Switch.name, Switch.ip_address)
         .outerjoin(Switch, BlockRecord.switch_id == Switch.id)
         .order_by(BlockRecord.created_at.desc(), BlockRecord.id.desc())
     )
@@ -78,6 +139,8 @@ def list_block_records(
             "switch_id": record.switch_id,
             # `outerjoin`：交换机被停用后仍要能读出这条记录，名称缺失就是 None。
             "switch_name": switch_name,
+            # IP 是离线卡片的关键：界面打不开时要靠它 SSH 上去。
+            "switch_ip": switch_ip,
             "port_ifindex": record.port_ifindex,
             "port_name": record.port_name,
             "action_taken": record.action_taken,
@@ -92,6 +155,7 @@ def list_block_records(
             "released_by": record.released_by,
             "released_at": _iso(record.released_at),
             "created_at": _iso(record.created_at),
+            "recovery": _recovery(record),
         }
-        for record, switch_name in rows
+        for record, switch_name, switch_ip in rows
     ]

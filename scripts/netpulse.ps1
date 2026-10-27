@@ -156,15 +156,31 @@ function Start-Service {
     if (-not (Test-Path $Runtime)) { New-Item -ItemType Directory -Path $Runtime | Out-Null }
 
     Write-Host ("启动 NetPulse：端口 {0}，日志 {1}" -f $Port, $LogOut)
+    # **清掉大小写重复的环境变量（2026-10-27 实测故障）。**
+    # Windows 的环境变量名不区分大小写，但 PS 5.1 的 Start-Process 组装子进程环境块时
+    # 用的是区分大小写的字典。同时存在 `HTTPS_PROXY` 和 `https_proxy` 就会抛：
+    #   已添加项。字典中的关键字:"HTTPS_PROXY"所添加的关键字:"https_proxy"
+    # 更糟的是这个异常发生在**旧进程已经停掉之后**——`restart` 于是变成「只停不起」。
+    # 装了代理工具的机器默认就是这种环境，所以不能当成偶发。
+    # 只删小写那几个：大写版仍在，Python 侧读到的代理设置不变。
+    foreach ($dup in @('http_proxy', 'https_proxy', 'no_proxy', 'all_proxy')) {
+        if (Test-Path "Env:$dup") { Remove-Item "Env:$dup" -ErrorAction SilentlyContinue }
+    }
     # **必须用 Start-Process 起独立进程，不要用 & 或 Start-Job。**
     # 前两者都会让服务挂在当前 PowerShell 会话上：会话一关服务就没了，
     # 从别处（IDE 的终端、计划任务）调用时更是直接不返回。
-    Start-Process -FilePath $Python `
-        -ArgumentList @('-m', 'netpulse.main') `
-        -WorkingDirectory $Backend `
-        -RedirectStandardOutput $LogOut `
-        -RedirectStandardError $LogErr `
-        -WindowStyle Hidden | Out-Null
+    try {
+        Start-Process -FilePath $Python `
+            -ArgumentList @('-m', 'netpulse.main') `
+            -WorkingDirectory $Backend `
+            -RedirectStandardOutput $LogOut `
+            -RedirectStandardError $LogErr `
+            -WindowStyle Hidden | Out-Null
+    } catch {
+        Write-Host ('启动失败：' + $_.Exception.Message) -ForegroundColor Red
+        Write-Host '旧进程已经停了，服务当前不可用。修掉上面的原因后重跑 start。' -ForegroundColor Red
+        return 1
+    }
 
     for ($i = 0; $i -lt 40; $i++) {
         Start-Sleep -Milliseconds 250

@@ -18,6 +18,7 @@ from netpulse.auth import (
     verify_hmac,
 )
 from netpulse.block_records import list_block_records
+from netpulse.collect_health import freshness
 from netpulse.db import utcnow
 from netpulse.enforce_service import mode as enforce_mode
 from netpulse.errors import ApiError, StoreDown
@@ -70,6 +71,7 @@ from netpulse.services import (
     update_credential_profile,
     update_manual_whitelist,
 )
+from netpulse.stores import configured_period
 
 
 def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock=utcnow, static_dir=None):
@@ -854,6 +856,20 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             except Exception:
                 session.rollback()
                 raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/collect/freshness")
+    async def collect_freshness(request: Request):
+        """采集新鲜度，给页头横幅用。**只读**：不连设备、不改库。
+
+        ⚠ 不能用 `collect_stale` 事件代替这条：那个判断只在**跑采集的时候**执行，
+        采集一旦停摆，它自己永远不会被触发，库里最后一条就停在停摆前那一轮。
+        实测（2026-10-27）：采集停了 18 小时，页面上没有任何迹象，`stale_collect_events`
+        一条都没新增。横幅必须独立地问「距离上次成功采集过了多久」。
+        """
+        with Session(engine) as session:
+            _session_user(session, request)
+            data = freshness(session, clock(), period_sec=configured_period(replicas))
         return {"code": 0, "message": "ok", "data": data}
 
     @app.post("/api/v1/collect/round")

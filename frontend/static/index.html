@@ -123,6 +123,20 @@
           <el-alert v-if="error" class="page-error" :title="error" type="error" show-icon :closable="false"></el-alert>
           <el-alert v-if="notice" class="page-error" :title="notice" type="info" show-icon :closable="false"></el-alert>
 
+          <!-- 采集静默失效（N1-5）。**放在所有页面共用的位置，不进页头**：
+               页头在窄屏会折成两行，诊断信息夹在标题和按钮之间最容易被当成装饰跳过。
+               为什么非要有这一条：`collect_stale` 事件只在「跑采集的时候」才判，
+               采集真停了它自己永远不会被触发——2026-10-27 实测停了 18 小时，
+               页面上没有任何迹象，台账/事件/阻断记录全是旧快照。 -->
+          <div v-if="freshness.stale" class="stale-banner">
+            <strong>采集已停 {{ ageText(freshness.age_sec) }}</strong>
+            <span>最后一次成功采集 {{ fmtCollect(freshness.last_collect_at) }}
+              · 阈值 {{ freshness.threshold_sec }} 秒（2 × {{ freshness.period_sec }} 秒）
+              · {{ freshness.stale_count }}/{{ freshness.active_count }} 台过期</span>
+            <span class="spacer"></span>
+            <span>本页内容均为那一轮的结果</span>
+          </div>
+
           <section v-show="page === 'credentials'" class="stack">
             <el-card shadow="never">
               <template #header>新建凭证档案</template>
@@ -1140,6 +1154,34 @@
               <p class="hint">「未释放」只表示记录没有标记释放，不表示端口此刻还关着。端口当前状态以设备为准。</p>
               <el-empty v-if="!blockRecords.length" description="还没有下发过的阻断记录（dry_run 不写库）"></el-empty>
               <el-table v-else :data="blockRecords">
+                <!-- 离线恢复卡（N1-4）。放展开行而不是新开一个页面：
+                     要用它的时候界面往往已经打不开，多一个跳转就多一个打不开的环节。
+                     展开行跟着记录走，一条记录一张卡，不会张冠李戴。
+                     `switch_ip` 是这张卡的关键——恢复第一条命令就是 SSH 到那台设备。 -->
+                <el-table-column type="expand" width="36">
+                  <template #default="scope">
+                    <div class="recovery-card">
+                      <div class="recovery-head">
+                        <strong>离线恢复</strong>
+                        <span class="hint">界面打不开时，按这张卡在 SSH 上把口恢复</span>
+                        <el-button size="small" @click="copyRecovery(scope.row)">复制命令</el-button>
+                      </div>
+                      <div class="recovery-meta">
+                        <span>交换机 <b>{{ scope.row.switch_name || scope.row.switch_id }}</b></span>
+                        <span>IP <b class="mono">{{ scope.row.switch_ip || "—" }}</b></span>
+                        <span>端口 <b class="mono">{{ scope.row.port_name || "—" }}</b></span>
+                        <span>ifIndex <b class="mono">{{ scope.row.port_ifindex }}</b></span>
+                      </div>
+                      <template v-if="scope.row.recovery && scope.row.recovery.ok">
+                        <pre class="recovery-cmd">{{ scope.row.recovery.text }}</pre>
+                        <p class="recovery-note">{{ scope.row.recovery.note }}</p>
+                      </template>
+                      <p v-else class="recovery-note">
+                        {{ scope.row.recovery ? scope.row.recovery.note : "没有恢复信息" }}
+                      </p>
+                    </div>
+                  </template>
+                </el-table-column>
                 <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
                 <el-table-column label="交换机" min-width="180">
                   <template #default="scope">{{ scope.row.switch_name || scope.row.switch_id }}</template>

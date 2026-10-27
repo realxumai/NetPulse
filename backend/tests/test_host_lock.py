@@ -287,5 +287,122 @@ class RoundSeqTests(unittest.TestCase):
         self.assertGreaterEqual(LOCK_TTL_SEC, RENEW_INTERVAL_SEC * 10)
 
 
+class EnforceWithHostLockShapeTest(unittest.TestCase):
+    """`_enforce_with_host_lock` 的返回值必须与 `enforce_service.run_enforce` **同形**。
+
+    **2026-10-27 真机 `dry_run` 里发现的缺陷**：这条带锁路径当时写的是
+
+        results.extend(enforce_service.run_enforce(group, ...))
+
+    而 `run_enforce` 返回的是 dict（`{"mode", "results", "sent", ...}`），
+    `extend` 展开的是**键名**，于是 `results` 里塞进了 `"mode"`、`"results"` 这些字符串。
+    后面 `outcome_events()` 逐条读 `item.get("commands")` 就抛
+    `AttributeError: 'str' object has no attribute 'get'`，把**整轮落库事务**带崩。
+
+    真实后果比「少写两条告警」严重得多：`apply` 下命令**已经发到设备**（端口真的关了），
+    但 `block_records` / `port_config_snapshots` 随事务一起回滚 ——
+    **端口被关、库里没有记录**，事后既核不了「谁关的」，也没有记录号去点解除。
+    这条路径当时**一个测试都没有**，所以一直没暴露。
+    """
+
+    PORT = "GigabitEthernet0/0/9"
+    MAC = "aa:bb:cc:dd:ee:01"
+    FW = "V200R010C00SPC600"      # 在 `SHUTDOWN_TESTED_FIRMWARES` 里，命令才可发送
+
+    # 2026-10-17 在 .26 上实测拿到的真机原文（access 口，无 voice VLAN）
+    CFG = """#
+interface GigabitEthernet0/0/9
+ description ----------------------> xumai-SXF-box
+ port link-type access
+ port default vlan 321
+#
+return"""
+
+    def _decision(self):
+        from netpulse.enforce_plan import KIND_ENQUEUE, Decision
+
+        return Decision(
+            mac=self.MAC, switch_id=1, port_ifindex=9, port_name=self.PORT,
+            port_role="user", kind=KIND_ENQUEUE, reason="unauthorized",
+            policy_id=42, requested_action="shutdown", action_taken="shutdown",
+        )
+
+    def _context(self):
+        from datetime import datetime
+
+        from netpulse import enforce_service
+
+        return enforce_service.EnforceContext(
+            session=None, open_blocks={}, firmware_by_switch={1: self.FW},
+            operator="test", now=datetime(2026, 10, 27, 6, 0, 0), dry_run=True,
+        )
+
+    def test_results_are_dicts_not_key_names(self):
+        from netpulse import enforce_service
+        from netpulse.collect_worker import _enforce_with_host_lock
+
+        class Channel:
+            def read_port_config(self, port):
+                return EnforceWithHostLockShapeTest.CFG
+
+        class Lock:
+            def __init__(self):
+                self.released = []
+
+            def try_acquire(self, switch_id):
+                return True
+
+            def release(self, switch_id):
+                self.released.append(switch_id)
+
+        lock = Lock()
+        outcome = _enforce_with_host_lock(
+            [self._decision()], channel_for=lambda switch_id: Channel(),
+            context=self._context(), lock=lock, renewer=None, mode="dry_run",
+        )
+
+        self.assertIsInstance(outcome, dict)
+        self.assertEqual(outcome["mode"], "dry_run")
+        self.assertEqual(len(outcome["results"]), 1)
+        # 缺陷就是这一条：以前这里拿到的是字符串 "mode"
+        self.assertIsInstance(outcome["results"][0], dict)
+        self.assertEqual(outcome["results"][0]["result"], "dry_run")
+        self.assertEqual(outcome["results"][0]["commands"],
+                         ("interface GigabitEthernet0/0/9", "shutdown"))
+        # 计数字段也要同形（以前恒为 0）
+        self.assertEqual(outcome["dry_run"], 1)
+        self.assertEqual(outcome["sent"], 0)
+        self.assertEqual(outcome["failed"], 0)
+        self.assertEqual(outcome["skipped"], 0)
+        self.assertEqual(lock.released, [1], "锁必须释放，哪怕是 dry_run")
+
+        events = enforce_service.outcome_events(outcome)   # 以前这里抛 AttributeError
+        self.assertEqual([e["event_type"] for e in events], ["enforce_dry_run"])
+
+    def test_lock_busy_path_still_has_dict_entries(self):
+        from netpulse import enforce_service
+        from netpulse.collect_worker import _enforce_with_host_lock
+
+        class Lock:
+            def try_acquire(self, switch_id):
+                return False
+
+            def release(self, switch_id):
+                raise AssertionError("没拿到锁就不该释放")
+
+        outcome = _enforce_with_host_lock(
+            [self._decision()], channel_for=lambda switch_id: None,
+            context=self._context(), lock=Lock(), renewer=None, mode="dry_run",
+        )
+
+        self.assertEqual(len(outcome["results"]), 1)
+        self.assertIsInstance(outcome["results"][0], dict)
+        self.assertEqual(outcome["results"][0]["result"], "skipped")
+        self.assertEqual(outcome["results"][0]["reason"], "host_lock_busy")
+        self.assertEqual(outcome["skipped"], 1)
+        events = enforce_service.outcome_events(outcome)
+        self.assertEqual([e["event_type"] for e in events], ["enforce_skipped"])
+
+
 if __name__ == "__main__":
     unittest.main()
