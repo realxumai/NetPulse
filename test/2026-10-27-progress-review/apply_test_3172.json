@@ -1,0 +1,100 @@
+{
+  "phases": [],
+  "steps": [
+    {
+      "step": "前置 模式=apply",
+      "ok": true,
+      "detail": "本进程内开启；服务进程仍为 off"
+    },
+    {
+      "step": "前置 恰好 1 条启用策略且只指 3172",
+      "ok": true,
+      "detail": "id=454 scope_key=switch:3172"
+    },
+    {
+      "step": "前置 admission_exempt=0",
+      "ok": true,
+      "detail": "admission_exempt=0"
+    },
+    {
+      "step": "前置 目标两口都在 up 且有终端",
+      "ok": true,
+      "detail": "[('GigabitEthernet0/0/2', 'up', 1), ('GigabitEthernet0/0/3', 'up', 1)]"
+    },
+    {
+      "step": "前置 设备侧两口 ifOper=1",
+      "ok": true,
+      "detail": "{8: {'if_admin': 1, 'if_oper': 1}, 9: {'if_admin': 1, 'if_oper': 1}}"
+    },
+    {
+      "step": "整轮未回滚（events_total 增长）",
+      "ok": true,
+      "detail": "69761 -> 70304"
+    },
+    {
+      "step": "设备侧两口 ifAdmin/ifOper=2",
+      "ok": true,
+      "detail": "{8: {'if_admin': 2, 'if_oper': 2}, 9: {'if_admin': 2, 'if_oper': 2}}"
+    },
+    {
+      "step": "配置哈希已变（命令真的落到配置里）",
+      "ok": true,
+      "detail": "d24e9073042da280 vs 310fe78faa05a876"
+    },
+    {
+      "step": "block_records 覆盖两个口",
+      "ok": true,
+      "detail": "2 条"
+    },
+    {
+      "step": "undo 后两口 ifAdmin/ifOper 回到 1",
+      "ok": false,
+      "detail": "{8: {'if_admin': 1, 'if_oper': 2}, 9: {'if_admin': 1, 'if_oper': 1}}"
+    },
+    {
+      "step": "undo 后哈希逐字节回基线",
+      "ok": true,
+      "detail": "310fe78faa05a876 vs 310fe78faa05a876"
+    },
+    {
+      "step": "第二次解除后 released=true",
+      "ok": true,
+      "detail": "[{'id': 295, 'released': True, 'reason': 'config_match'}, {'id': 294, 'released': True, 'reason': 'config_match'}]"
+    }
+  ],
+  "baseline_sha": "310fe78faa05a8768bc89368b882d99d54600ef2cae01a11d13cfb24a610609b",
+  "round_error": null,
+  "round_phase": "done",
+  "task_run": 750,
+  "records": [
+    295,
+    294
+  ],
+  "blocked_sha": "d24e9073042da280c80dba3ccc6c78765859d850bdf2df7db07394180a9bcbd7",
+  "release_first": [
+    {
+      "id": 295,
+      "released": false,
+      "reason": "config_differs"
+    },
+    {
+      "id": 294,
+      "released": false,
+      "reason": "config_differs"
+    }
+  ],
+  "restored_sha": "310fe78faa05a8768bc89368b882d99d54600ef2cae01a11d13cfb24a610609b",
+  "release_second": [
+    {
+      "id": 295,
+      "released": true,
+      "reason": "config_match"
+    },
+    {
+      "id": 294,
+      "released": true,
+      "reason": "config_match"
+    }
+  ],
+  "verdict": "apply 与解除均已验证"
+}

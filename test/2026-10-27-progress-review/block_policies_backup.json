@@ -1,0 +1,71 @@
+{
+  "exported_at": "2026-10-27T02:41:08.425653+00:00",
+  "table": "block_policies",
+  "rows": [
+    {
+      "ID": 197,
+      "NAME": "演练-319-5",
+      "SCOPE_TYPE": "port",
+      "SWITCH_ID": 319,
+      "PORT_IFINDEX": 5,
+      "ACTION": "shutdown",
+      "ISOLATE_VLAN_ID": null,
+      "ENABLED": 0,
+      "SCOPE_KEY": null,
+      "MAX_CONSECUTIVE_FALSE": 3,
+      "CREATED_AT": "2026-10-21T02:55:42.226210"
+    },
+    {
+      "ID": 198,
+      "NAME": "演练-319-5",
+      "SCOPE_TYPE": "port",
+      "SWITCH_ID": 319,
+      "PORT_IFINDEX": 5,
+      "ACTION": "shutdown",
+      "ISOLATE_VLAN_ID": null,
+      "ENABLED": 0,
+      "SCOPE_KEY": null,
+      "MAX_CONSECUTIVE_FALSE": 3,
+      "CREATED_AT": "2026-10-21T02:57:37.959329"
+    },
+    {
+      "ID": 199,
+      "NAME": "演练-319-5",
+      "SCOPE_TYPE": "port",
+      "SWITCH_ID": 319,
+      "PORT_IFINDEX": 5,
+      "ACTION": "shutdown",
+      "ISOLATE_VLAN_ID": null,
+      "ENABLED": 0,
+      "SCOPE_KEY": null,
+      "MAX_CONSECUTIVE_FALSE": 3,
+      "CREATED_AT": "2026-10-21T02:59:17.331568"
+    },
+    {
+      "ID": 220,
+      "NAME": "??-319-5",
+      "SCOPE_TYPE": "port",
+      "SWITCH_ID": 319,
+      "PORT_IFINDEX": 5,
+      "ACTION": "shutdown",
+      "ISOLATE_VLAN_ID": null,
+      "ENABLED": 0,
+      "SCOPE_KEY": null,
+      "MAX_CONSECUTIVE_FALSE": 3,
+      "CREATED_AT": "2026-10-21T03:25:56.411731"
+    },
+    {
+      "ID": 229,
+      "NAME": "??????-111-13",
+      "SCOPE_TYPE": "port",
+      "SWITCH_ID": 111,
+      "PORT_IFINDEX": 13,
+      "ACTION": "shutdown",
+      "ISOLATE_VLAN_ID": null,
+      "ENABLED": 0,
+      "SCOPE_KEY": null,
+      "MAX_CONSECUTIVE_FALSE": 3,
+      "CREATED_AT": "2026-10-21T07:35:36.582205"
+    }
+  ]
+}

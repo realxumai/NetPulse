@@ -10,6 +10,15 @@
 
 ## [未发布]
 
+- **2026-10-27 16:13:41** **E + F 阶段通过：本项目第一次真机 `apply`，两个端口被真的关掉、记录完整落库，随后按两步解除回到基线字节一致。** 详见 `test/2026-10-27-progress-review/D10-3172-配置任务清单.md` §14，证据 `test/2026-10-27-progress-review/evidence/apply_e_3172.txt`、`apply_test_3172.json`。**`ENFORCE_MODE=apply` 只在脚本进程内生效，服务进程仍为 `off`；设备离线窗口约 1 分钟。**
+  - **执行**：`task_run=750`（76 成功 / 1 失败，141.74 秒）→ `block_records` **294**（`GE0/0/3` / `24:97:ed:1b:d3:29`）、**295**（`GE0/0/2` / `a8:4a:63:0f:d5:1a`），`result=success`、`cmd_sent` 为 `interface X` + `shutdown`、`snapshot_id` 348/349、`operator=system:collect`；`port_config_snapshots` 348/349（`link=access vlan=321 admin=up role=user reason=tested_shutdown`）；事件为 **`enforce_sent`**（含 `snapshot_id` 与 `block_record_id`）。设备侧两口 `ifAdmin/ifOper=2`、PHY `*down`、配置哈希 `310fe78f…` → `d24e9073…`。**白名单口 `GE0/0/1` 仍零事件。**
+  - **§11 缺陷在 `apply` 下确认已修**：`block_records` 4→6、`port_config_snapshots` 4→6、`detection_events` 69761→70304 三列同时增长；缺陷在时这三列会一起不动（端口关了、库里空白）。**全库只多 3172 的 2 条，未牵连其它 76 台。**
+  - **解除是两步**：第一次 `run_release` → `released=False / reason=config_differs` + 草稿 `['interface X','undo shutdown']`；按草稿 SSH 下发后哈希逐字节回基线 `310fe78f…`；第二次 → `released=True / reason=config_match`，`released_by=admin`、`released_at` 落库。**`run_release` 一条配置命令都不发**，这是设计而非缺陷。
+  - **一个假阴性（已改进脚本）**：`undo shutdown` 后 `ifOper` 不会立刻回 1（还要等对端重新协商链路），脚本原只等 5 秒，`GE0/0/2` 当时 `if_admin=1/if_oper=2` 被判失败；再查已是 `1/1`、MAC 也已回。改为**最多等 60 秒**。**「管理态恢复」与「链路恢复」是两个时刻，用后者判前者会误报。**
+  - **顺带确认恢复卡片可用**：`list_block_records()` 返回 `switch_ip=192.127.241.27` 与 `recovery.text="system-view / interface X / undo shutdown / quit / quit"`，断网时可照页面直接敲。
+  - **两个观察（未改，属产品决策）**：① `block_records.operator` 恒为 `system:collect`（`collect_worker.py:868` 写死），「谁按的按钮导致断网」只在 `task_runs.operator` 里；② `run_release` 没有「执行草稿」的入口，下发得靠人或脚本，直接决定试点期间止血要多久。
+  - **缺口仍在**：服务进程 `off` → 页面触发的轮次仍不执行；beat 未运行；**告警外发为零（D7）—— 这次关了 2 个真实端口，没有任何一条告警出去。**
+
 - **2026-10-27 15:27:58** **`V200R024C00SPC500` 的 `shutdown` 真机实测通过，`checks.SHUTDOWN_TESTED_FIRMWARES` 从 8 条扩到 9 条；3172 的 D10 重新回到 7/7。** 详见 `test/2026-10-27-progress-review/D10-3172-配置任务清单.md` §13，证据 `test/2026-10-27-progress-review/evidence/sd_3172_GigabitEthernet0_0_3.txt`。
   - **为什么必须重测**：闸门键是**精确固件串、不做前缀/通配**，换机后 `V200R022C00SPC500` → `V200R024C00SPC500` 对闸门而言是一份没测过的固件。**先确认 `V200R024C00SPC500` 全网只有 1 台**（.27 自己），入册不会扩大任何生产设备的可阻断面。
   - **实测序列**（`probe_shutdown_3172.py`，与 10-21 那版判据一致，唯一区别是**允许口上有终端**）：

@@ -1,0 +1,153 @@
+{
+  "switch_id": 3172,
+  "port": "GigabitEthernet0/0/3",
+  "ifindex": 9,
+  "steps": [
+    {
+      "step": "前置 库内口径",
+      "ok": true,
+      "detail": "role=user link_type='access' oper=up mac_count=1 last_collect=2026-10-27T07:21:09.121381",
+      "soft": false,
+      "at": "2026-10-27T15:25:40"
+    },
+    {
+      "step": "前置 sysname 与库一致",
+      "ok": true,
+      "detail": "test",
+      "soft": false,
+      "at": "2026-10-27T15:25:49"
+    },
+    {
+      "step": "前置 access 口",
+      "ok": true,
+      "detail": "link_type=access access_vlan=321 admin_shutdown=False",
+      "soft": false,
+      "at": "2026-10-27T15:25:49"
+    },
+    {
+      "step": "前置 无 voice-vlan",
+      "ok": true,
+      "detail": "voice_vlan_present=False",
+      "soft": false,
+      "at": "2026-10-27T15:25:49"
+    },
+    {
+      "step": "前置 ifOper=up",
+      "ok": true,
+      "detail": "{'if_admin': 1, 'if_oper': 1}",
+      "soft": false,
+      "at": "2026-10-27T15:25:49"
+    },
+    {
+      "step": "前置 终端在 MAC 表里",
+      "ok": true,
+      "detail": "24:97:ed:1b:d3:29 在",
+      "soft": false,
+      "at": "2026-10-27T15:25:50"
+    },
+    {
+      "step": "S-1 回显无 Error",
+      "ok": true,
+      "detail": "errors=无",
+      "soft": false,
+      "at": "2026-10-27T15:26:04"
+    },
+    {
+      "step": "S-2 配置里出现 shutdown 行",
+      "ok": true,
+      "detail": "admin_shutdown=True",
+      "soft": false,
+      "at": "2026-10-27T15:26:05"
+    },
+    {
+      "step": "S-3 ifAdmin=down(2)",
+      "ok": true,
+      "detail": "ifAdmin=2",
+      "soft": false,
+      "at": "2026-10-27T15:26:05"
+    },
+    {
+      "step": "S-3 ifOper=down(2)",
+      "ok": true,
+      "detail": "ifOper=2",
+      "soft": false,
+      "at": "2026-10-27T15:26:05"
+    },
+    {
+      "step": "S-4 PHY 为 *down",
+      "ok": true,
+      "detail": "GigabitEthernet0/0/3        *down down         0%     0%          0          0",
+      "soft": false,
+      "at": "2026-10-27T15:26:09"
+    },
+    {
+      "step": "S-5 哈希已变",
+      "ok": true,
+      "detail": "80a64b9f30d20020（基线 a2af2d5a5964f8f4）",
+      "soft": false,
+      "at": "2026-10-27T15:26:10"
+    },
+    {
+      "step": "S-9 终端已从 MAC 表消失",
+      "ok": true,
+      "detail": "24:97:ed:1b:d3:29 已消失",
+      "soft": false,
+      "at": "2026-10-27T15:26:11"
+    },
+    {
+      "step": "S-6 回显无 Error",
+      "ok": true,
+      "detail": "errors=无",
+      "soft": false,
+      "at": "2026-10-27T15:26:22"
+    },
+    {
+      "step": "S-7 配置里已无 shutdown 行",
+      "ok": true,
+      "detail": "admin_shutdown=False",
+      "soft": false,
+      "at": "2026-10-27T15:26:25"
+    },
+    {
+      "step": "S-8 哈希回到基线",
+      "ok": true,
+      "detail": "a2af2d5a5964f8f4（基线 a2af2d5a5964f8f4）",
+      "soft": false,
+      "at": "2026-10-27T15:26:27"
+    },
+    {
+      "step": "S-10 ifOper 回到 up",
+      "ok": true,
+      "detail": "{'if_admin': 1, 'if_oper': 1}",
+      "soft": false,
+      "at": "2026-10-27T15:26:27"
+    },
+    {
+      "step": "S-10 ifAdmin 回到 up",
+      "ok": true,
+      "detail": "{'if_admin': 1, 'if_oper': 1}",
+      "soft": false,
+      "at": "2026-10-27T15:26:27"
+    },
+    {
+      "step": "S-10 PHY 回到 up",
+      "ok": true,
+      "detail": "GigabitEthernet0/0/3        up    up           0%  0.02%          0          0",
+      "soft": false,
+      "at": "2026-10-27T15:26:31"
+    },
+    {
+      "step": "S-11 终端已重新在 MAC 表里",
+      "ok": true,
+      "detail": "24:97:ed:1b:d3:29 已回到",
+      "soft": true,
+      "at": "2026-10-27T15:26:36"
+    }
+  ],
+  "ok": true,
+  "firmware": "V200R024C00SPC500",
+  "serial": "3G25B0056358",
+  "ip": "192.127.241.27",
+  "baseline_sha": "a2af2d5a5964f8f4f5a1c05e757b1a4ce652d3846ba630aeb26eb6fdfc0f097c",
+  "final_sha": "a2af2d5a5964f8f4f5a1c05e757b1a4ce652d3846ba630aeb26eb6fdfc0f097c"
+}

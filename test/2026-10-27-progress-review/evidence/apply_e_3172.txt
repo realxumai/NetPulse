@@ -1,0 +1,108 @@
+
+==============================================================
+PHASE 0 前置 · 2026-10-27T08:09:19+00:00
+==============================================================
+ENFORCE_MODE(本进程) = apply
+[OK  ] 前置 模式=apply: 本进程内开启；服务进程仍为 off
+启用策略：[(454, '试点-3172-shutdown', 'shutdown', 1, 'switch', 3172, 'switch:3172')]
+[OK  ] 前置 恰好 1 条启用策略且只指 3172: id=454 scope_key=switch:3172
+[OK  ] 前置 admission_exempt=0: admission_exempt=0
+
+三个口（库内）：
+  ifx=  7 GigabitEthernet0/0/1     role=user   admin=up oper=up mac=1
+  ifx=  8 GigabitEthernet0/0/2     role=user   admin=up oper=up mac=1
+  ifx=  9 GigabitEthernet0/0/3     role=user   admin=up oper=up mac=1
+[OK  ] 前置 目标两口都在 up 且有终端: [('GigabitEthernet0/0/2', 'up', 1), ('GigabitEthernet0/0/3', 'up', 1)]
+
+上一轮采集：2026-10-27 07:21:09.121381（距今 2891s）；本轮会重新采集
+
+跑前计数：{"block_records_3172": 0, "block_records_all": 4, "snapshots_3172": 0, "snapshots_all": 4, "events_total": 69761, "up_ports": 4}
+设备侧基线段状态：{8: {'if_admin': 1, 'if_oper': 1}, 9: {'if_admin': 1, 'if_oper': 1}}
+基线 sha256=310fe78faa05a8768bc89368b882d99d54600ef2cae01a11d13cfb24a610609b
+[OK  ] 前置 设备侧两口 ifOper=1: {8: {'if_admin': 1, 'if_oper': 1}, 9: {'if_admin': 1, 'if_oper': 1}}
+
+==============================================================
+PHASE 1 apply 轮（真机，会真的下发 shutdown）
+==============================================================
+已启动：{'round_id': 'manual-20261027T080930843140', 'started': True}
+  [mac] 3/77 台
+  [mac] 64/77 台
+  [mac] 77/77 台
+  [side] 77/77 台
+  [side] 77/77 台
+  [side] 77/77 台
+  [side] 77/77 台
+  [side_done] 77/77 台
+  [side_done] 77/77 台
+
+本轮结束：phase=done error=None
+
+==============================================================
+PHASE 2 取证
+==============================================================
+  >< block_records_3172   0  ->  2
+  >< block_records_all    4  ->  6
+  >< snapshots_3172       0  ->  2
+  >< snapshots_all        4  ->  6
+  >< events_total         69761  ->  70304
+     up_ports             4  ->  4
+[OK  ] 整轮未回滚（events_total 增长）: 69761 -> 70304
+
+协作轮次：id=750 status=partial
+  counts={'success': 76, 'failure': 1}
+  failed=1 台  duration=141.74
+  error=None
+
+本轮 3172 事件：
+  unauthorized    GigabitEthernet0/0/3   24:97:ed:1b:d3:29    user     None
+  unauthorized    GigabitEthernet0/0/2   a8:4a:63:0f:d5:1a    user     None
+  collect_stale   None                   None                 None     last_collect_time 超过 2×P（P=60s）
+  enforce_sent    GigabitEthernet0/0/3   24:97:ed:1b:d3:29    user     action=shutdown snapshot_id=348 block_record_id=294
+  enforce_sent    GigabitEthernet0/0/2   a8:4a:63:0f:d5:1a    user     action=shutdown snapshot_id=349 block_record_id=295
+
+本次新建 block_records（全库，按 id 降序）：
+  id=295 policy=454 ifx=8 GigabitEthernet0/0/2 mac=a8:4a:63:0f:d5:1a action=shutdown
+     cmd_sent='interface GigabitEthernet0/0/2\nshutdown'
+     snapshot_id=349 result=success operator=system:collect released=0
+  id=294 policy=454 ifx=9 GigabitEthernet0/0/3 mac=24:97:ed:1b:d3:29 action=shutdown
+     cmd_sent='interface GigabitEthernet0/0/3\nshutdown'
+     snapshot_id=348 result=success operator=system:collect released=0
+
+本次新建 port_config_snapshots：
+  id=349 ifx=8 GigabitEthernet0/0/2 link=access vlan=321 admin=up role=user reason=tested_shutdown consumed=0
+  id=348 ifx=9 GigabitEthernet0/0/3 link=access vlan=321 admin=up role=user reason=tested_shutdown consumed=0
+
+设备侧 apply 后：{8: {'if_admin': 2, 'if_oper': 2}, 9: {'if_admin': 2, 'if_oper': 2}}
+  GigabitEthernet0/0/2: GigabitEthernet0/0/2        *down down         0%     0%          2          0
+  GigabitEthernet0/0/3: GigabitEthernet0/0/3        *down down         0%     0%          0          0
+apply 后 sha256=d24e9073042da280c80dba3ccc6c78765859d850bdf2df7db07394180a9bcbd7（基线 310fe78faa05a8768bc89368b882d99d54600ef2cae01a11d13cfb24a610609b）
+[OK  ] 设备侧两口 ifAdmin/ifOper=2: {8: {'if_admin': 2, 'if_oper': 2}, 9: {'if_admin': 2, 'if_oper': 2}}
+[OK  ] 配置哈希已变（命令真的落到配置里）: d24e9073042da280 vs 310fe78faa05a876
+[OK  ] block_records 覆盖两个口: 2 条
+
+==============================================================
+PHASE 3 F 阶段：解除（草稿 → undo shutdown → 再解除）
+==============================================================
+
+解除 record 295（第一次）：released=False reason=config_differs match=None
+  步骤 None: ['interface GigabitEthernet0/0/2', 'undo shutdown'] ok=None
+
+解除 record 294（第一次）：released=False reason=config_differs match=None
+  步骤 None: ['interface GigabitEthernet0/0/3', 'undo shutdown'] ok=None
+
+---- 按草稿下发 undo shutdown ----
+  GigabitEthernet0/0/2: 
+  GigabitEthernet0/0/3: 
+
+设备侧 undo 后：{8: {'if_admin': 1, 'if_oper': 2}, 9: {'if_admin': 1, 'if_oper': 1}}
+[FAIL] undo 后两口 ifAdmin/ifOper 回到 1: {8: {'if_admin': 1, 'if_oper': 2}, 9: {'if_admin': 1, 'if_oper': 1}}
+[OK  ] undo 后哈希逐字节回基线: 310fe78faa05a876 vs 310fe78faa05a876
+
+解除 record 295（第二次）：released=True reason=config_match match=None
+
+解除 record 294（第二次）：released=True reason=config_match match=None
+
+block_records 最终态：
+  id=294 GigabitEthernet0/0/3 released=1 by=admin at=2026-10-27 08:13:31.505534
+  id=295 GigabitEthernet0/0/2 released=1 by=admin at=2026-10-27 08:13:21.665848
+[OK  ] 第二次解除后 released=true: [{'id': 295, 'released': True, 'reason': 'config_match'}, {'id': 294, 'released': True, 'reason': 'config_match'}]
