@@ -46,6 +46,13 @@
   - **新建启用策略 `454 试点-3172-shutdown`**（`scope_type=switch` / `switch_id=3172` / `scope_key='switch:3172'` / `action=shutdown` / `enabled=True`）。**这是「已装弹」状态**：一旦有人把 `ENFORCE_MODE` 设成 `apply` 并跑一轮采集，该台 2 个非白名单口会被真关；退回用 `POST /api/v1/policies/454/disable`。`ENFORCE_MODE` 已在 `User`/`Machine`/进程环境变量三处确认未设置，`netpulse.ps1` 也不设置它。
   - 采集失败面扩大：本轮 14 台失败（2797 等，同一 `L2MAM` 单包 >15s），11:37 那轮只有 1 台 —— **R2「30 分钟内有采集」随时会滑掉，跑 `dry_run` 前必须现采一轮**。
 
+- **2026-10-27 10:56:38** **交换机页去掉粗体标题「交换机」，并把「＋ 登记交换机 / 批量登记」并进台账工具条右端右对齐**（`frontend/static/app.js`、`index.html`、`app.css`；纯前端，无接口与数据改动）。
+  - **页头**：`pageCopy.switches` 新增 `heading: false`，模板的 `<header v-if>` 与 `<h2 v-if>` 都以它为准。**只藏 `<h2>` 不够**——空 `<header>` 自带的 `margin-bottom` 会留出一条缝，所以整块 `<header>` 不渲染。**`title` 没删**：面包屑写的是 `{{ group }} / {{ title }}`，删了会变成「资产 / 」。
+  - **按钮**：删掉卡片外那行 `.sw-actions`（连同它的 CSS），两个按钮放进工具条 `.table-tools` 末尾，用 `.tool-actions { margin-left: auto }` 推到最右——左边是「看和改」（筛选 + 批处理），右边是「往里加设备」。
+  - **工具条从 `v-else` 里挑了出来**（放在两个空状态之前），这一条不是排版偏好：登记入口现在住在工具条里，若还留在 `v-else`，台账 0 行时「还没有交换机」会把唯一的登记入口一起藏掉。**顺带修了一个既有问题**：以前筛选到 0 行时工具条（含搜索框与筛选框）也会消失，条件改不回来。
+  - **验证**：`test/2026-10-27-switch-paging/test_switch_paging.js` 新增 2 条（交换机页 `heading=false` 但 `title` 仍为「交换机」、其他页不受影响），从 8 → **10/10 通过**；浏览器加载页面 **console 无报错**（整页模板在挂载时一次性编译）。
+  - **未做**：登入后的实际版面 **没有目视核对**（需要账号）；右侧对齐靠 flex + `margin-left: auto`，若观感不对（比如窄屏换行后位置不理想）再调。
+
 - **2026-10-27 10:46:48** **执行 N1（5 项：完成 4、阻塞 1）。含代码改动、一次真机采集（只读 SNMP，未下发任何命令）、一次库内清理（有备份）。`ENFORCE_MODE` 全程 `off`，未启用任何策略。** 详见 `test/2026-10-27-progress-review/N1-EXECUTION-NOTES.md`。
   - **新增离线解除卡片（N1-4）**：`block_records.py` 补 `switch_ip`（`outerjoin Switch.ip_address`，恢复第一步是 SSH 到那台设备，原来只给名称）+ 新增 `_recovery()` 纯静态生成恢复命令（`system-view` / `interface X` / `undo shutdown` / `quit` / `quit`），前端改为表格展开行 + 复制按钮。**命令里刻意不带 `save`**，依据 `enforce_exec.py:38`「不 save，设备重启后端口必须自动恢复」——卡片若让人顺手 save，就把唯一兜底固化成故障了。复制用 `execCommand` 兜底，因为 `navigator.clipboard` 在 `http://内网IP` 下不可用，而那正是最需要这张卡的场景。
   - **新增采集静默失效横幅（N1-5）**：新接口 `GET /api/v1/collect/freshness` → `collect_health.freshness()`；前端页头横幅显示「已停 X · 最后成功采集 · 阈值 · N/M 台过期」。**不能用 `collect_stale` 事件代替**——那个判断只在「跑采集时」执行，采集真停了它自己永远不触发（实测停了 18 小时，库内一条未新增）。实测周期 **P=90 秒**（非默认 60），阈值 180 秒。
@@ -62,6 +69,29 @@
   - **★ 顺带发现 `P=90s` 但一轮采集要 97 秒**：若 beat 按时触发，每轮会被 `round_busy` 挡掉一半，实际周期变成 97 秒+，而 `offline_miss_rounds = ceil(aging/P)+1` 仍按 90 秒推算，离线判定与实际轮次脱节（当前方向偏晚、安全，beat 真跑起来需复核）。
   - **N1-3 真机 dry_run 阻塞**：现有 2 条策略均 `enabled=0`，指向的 `319:5`（mac_count=0）与 `111:13`（admin up / oper down）当前都无未授权事件，开 dry_run 只会得到空清单。已交付前置产出 `dry_run_candidate_list.json` / `.csv`（25 个候选口，含 IP / 固件 / 命令 / sendable）作为选试点的输入，真机演练待 **D10** 定范围。
   - 单测 **605 项全绿**（改动后实跑 11.6 秒）。前端 `node --check` 通过。
+
+- **2026-10-27 10:42:36** **交换机台账加客户端分页（默认每页 20 行），去掉卡片左上角「已登记 77 / 77」**（`frontend/static/index.html`、`app.js`；纯前端改动，无接口与数据模型改动，`ENFORCE_MODE` 不受影响）。留档 `test/2026-10-27-switch-paging/`。
+  - **排序必须从 el-table 移到 app.js，否则分页会把排序弄坏。** 列的 `sortable` 全改 `"custom"`，`@sort-change` 把 `{prop, order}` 交给新增的 `switchRowsSorted`，顺序是 **筛选 → 对全集排序 → 切页**（与白名单页 2026-10-26 同一套）。原因：el-table 的本地排序排的是传给它的 `data`，分页后 `data` 只剩当前页 20 行，排出来的只是「页内顺序」，翻页重排一次——看着像「点表头没反应」。本地排序用的 `:sort-by` / `:sort-method` 在 `custom` 下不生效，已删（比较规则统一进 `compareSwitchField`）；顶层 / 状态 / 探测时间 / 上次采集四列本来没有 `prop`，为此补了 `is_top` / `is_active` / `mac_source_checked_at` / `last_collect_time`。
+  - **分页参数**：`switchPageSize=20`，页长选项 20 / 50 / 100 / 200（与白名单页一致）；筛选条件或页长一变回第 1 页；页码用可写 computed 夹回最后一页（停用一台或改大页长后，越界页会渲染成空表，看着像「数据没了」）。
+  - **选择列加了 `reserve-selection`**：不加这个属性，翻页会把已勾选的行清空，「批量探测 / 标为顶层 / 不做准入」就变成只能对当前页生效。它靠 `row-key="id"` 记住跨页选中。
+  - **去掉「已登记 77 / 77」**：卡片标题那个 `<template #header>` 整段删掉（里面只有这一句），计数改由分页条的「共 N 条」承担，一屏只留一处总数。
+  - **验算过的细节**：`measureLedgerHeight` 把表格撑到视口下沿，新加的分页条在表格下方，不预留它就会被顶出视口——已把 `.table-pager` 的高度与上间距算进 `reserved`。
+  - **验证**：新增 `test/2026-10-27-switch-paging/test_switch_paging.js`（加载真实 `app.js` + Vue 桩，不复制逻辑）**8/8 通过**，含「降序第 1 页首行是全表最大 IP」「筛选后回第 1 页」「页长改 50 后夹回第 1 页」；同期把 `test/2026-10-26-w3-3-whitelist-seed` 的 38 项重跑一遍仍全过。
+  - **一个反面记录**：首次跑验证时挂在「正序首行应为 .2」，实际是 `.1`——**错在测试的期望值，不是代码**（造数据 `i=1..45` 对应尾段 `45..1`）。与仓库那条「数对不上先怀疑自己的口径」同型，已记进 NOTES。
+
+- **2026-10-27 10:26:49** **交换机登记页去掉整段导语与「在册 N 台 · 筛选后 N 台」计数**（`frontend/static/app.js`、`frontend/static/index.html`、`frontend/static/app.css`；纯界面文案改动，无接口与数据模型改动，`ENFORCE_MODE` 不受影响，未连设备）。
+  - **去掉导语**：`pageCopy.switches.lead` 置空，沿用 2026-10-26 白名单页的做法——模板是 `<p v-if="pageMeta.lead">`，空串就不渲染，不会留一条看不见的缝。原导语「只登记华为……采集和 LLDP 仍保留」是登记流程说明，而页面上「登记交换机 / 批量登记」两个按钮、台账各列与对话框里的提示已经把同一批规则分别说过一遍；标题下再放一整段，只会把天天用的台账往下推一屏。
+  - **去掉计数**：删掉 `sw-actions` 里那个 `<span class="sw-tally">`，并连同 `.sw-tally` 的两条 CSS（含窄屏那条）一起清掉。**不留重复计数**：台账卡片标题本来就是「已登记 筛选后 / 全部」，没筛选时「在册 77 · 筛选后 77」是同义反复——与 2026-10-26 白名单页删「共 293 条 · 筛选后 293 条」同一条理由。
+  - **刻意保留**：页头 `<h2>` 的「交换机」标题没删——它是页面标题，不是导语的一部分；若一并去掉，页头就只剩两个按钮。窄屏页头注释里原先指向 `.sw-tally`（写成「与 .sw-actions 的处理保持一致」）的半句已同步删除，避免注释指向已不存在的规则。
+  - **验证**：`node --check frontend/static/app.js` 通过；从在跑的服务取 `/` 与 `/app.js`，`sw-tally` 已 **0 处**，旧导语只剩 app.js 里那条「为什么删」的注释（不渲染到页面）。
+
+- **2026-10-27 10:16:53** **修 `scripts/netpulse.ps1` 的达梦前置检查：不再用 `Get-NetTCPConnection -State Listen` 判监听，改成真连一次 TCP**（纯脚本改动，无后端/前端代码改动；`ENFORCE_MODE` 不受影响，未连设备）。
+  - **现象**：容器 `dm8-NetPulse` 明明在跑、`docker ps` 显示 `0.0.0.0:5236->5236/tcp`，但 `scripts/netpulse_manager.bat` 选「1 启动」被挡，报「达梦没有在监听 5236」。
+  - **根因不在达梦，在判据**：本机 5236 的监听 socket 由 Docker Desktop(WSL2) 的 `wslrelay.exe` 代持，socket 集合持续在 `Listen` / `FinWait1` 之间变化（不过滤查得到 `::1`、`::`、`127.0.0.1` 三条，其中一条 Listen、一条空状态）。同一条 `Get-NetTCPConnection -LocalPort 5236 -State Listen` **连查 6 次得到 `0,1,0,1,1,1`**；用 Redis 6379 对照同样是 `0,1,0`。所以是「查 socket 表」这种判据自己在抖，不是端口真的没开。
+  - **实际连通性没问题**：同一时刻 dmPython 走 `dm+dmPython://NETPULSE:***@127.0.0.1:5236` 连上并 `SELECT 1 FROM DUAL` 返回 1；`127.0.0.1:5236` 与 `[::1]:5236` 都能建 TCP 连接。`Test-NetConnection` 也回 True——**它做的是真连接，所以它判对了，`Get-NetTCPConnection` 判错了**。
+  - **改法**：新增 `Test-TcpPort`（`TcpClient` + `BeginConnect` + 超时），`Test-Prereqs` 改用它探 `127.0.0.1:5236`；判据从「socket 表里有 Listen 行」变成「真的能连上」。错误提示同步改写，并补一句「容器在跑却报这条，先查端口映射与 IPv4 可达性，别急着重建容器」。
+  - **验证（含反例）**：改后 `netpulse.ps1 start` 前置检查通过、应用起在 `127.0.0.1:8080`（HTTP 200）；对函数单独取用例：`5236=True`、`6379=True`、`9=False`、`8080=True`——**端口 9 判 False，说明没有把判据改成恒真**。
+  - **边界（刻意没改）**：`Get-Listener`（应用自己的 8080）仍用 `Get-NetTCPConnection -State Listen`，因为它需要 `OwningProcess` 才能按端口找 PID 做 stop；应用是本机直绑、不经过 docker relay，实测稳定。以后若应用端口也走转发，这里要一并改成连接探测 + 进程查找。
 
 - **2026-10-27 10:12:28** **新增进度评估与后续计划 `test/2026-10-27-progress-review/`（纯评估，无代码/库改动，未连设备）**。上一版计划 `test/2026-10-22-phase12-plan/` 的 W1–W5 对账后重排为 N1/N2/N3。`ENFORCE_MODE` 仍 `off`、5 条策略仍全 `enabled=0`。
   - **完成度实盘**：P0 约 90% / 一期约 98% / 二期约 78% / 三期约 5%；单测 **605 全绿**（本次实跑 12.9 秒）。

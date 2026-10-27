@@ -318,7 +318,6 @@ createApp({
       }
       return 0
     }
-    const sortByIp = (a, b) => compareIpText(a.ip_address, b.ip_address)
     // 时间列排序键：解析不了（未探测 / 未采集 / 空值）一律给 0，正序时聚在最前，
     // 比散落在中间好认。给确定值还避开了 null 与字符串混比的不确定顺序。
     const timeRank = (value) => {
@@ -334,6 +333,64 @@ createApp({
     // 这里只创建一次，模板绑 `:default-sort="switchDefaultSort"`。
     const switchDefaultSort = { prop: "ip_address", order: "ascending" }
     const switchSortOrders = ["ascending", "descending"]
+    // ---- 台账：筛选 → 排序 → 分页（2026-10-27）----
+    // **排序从 el-table 移到 app.js 了**，与白名单页同一套。原因只有一个：
+    // el-table 的本地排序排的是**传给它的那份 data**；分页之后 data 只剩当前页的
+    // 20 行，排出来的只是「这一页内部的顺序」，翻一页重新排一次——看上去就是
+    // 「点了表头没反应」。所以列上改成 `sortable="custom"`，箭头由 el-table 画，
+    // 真正对**全集**排序在这里做，顺序必须是：过滤 → 排完整批 → 切出当前页。
+    const switchPage = ref(1)
+    // 默认页长 20。判据同一屏一页：50 行 × 约 40px 必然要滚，分页就白分了。
+    const switchPageSize = ref(20)
+    const switchPageSizes = [20, 50, 100, 200]
+    // 初始值与 `switchDefaultSort` 保持一致（IP 正序），否则表头箭头指向 IP、
+    // 数据却是入库顺序，两边对不上。
+    const switchSort = ref({ prop: "ip_address", order: "ascending" })
+    // 逐列比较规则。IP 按每段数值比；两个时间列用 timeRank；顶层/状态用合成排名；
+    // 其余文本列按码位比、空值当空串（与 2026-10-22 定的「空值正序聚在最前」一致，
+    // 这里不趁机换成拼音序）。
+    const compareSwitchField = (left, right, prop) => {
+      if (prop === "id") return (left.id || 0) - (right.id || 0)
+      if (prop === "ip_address") return compareIpText(left.ip_address, right.ip_address)
+      if (prop === "is_top") return topRank(left) - topRank(right)
+      if (prop === "is_active") return activeRank(left) - activeRank(right)
+      if (prop === "mac_source_checked_at") return timeRank(left.mac_source_checked_at) - timeRank(right.mac_source_checked_at)
+      if (prop === "last_collect_time") return timeRank(left.last_collect_time) - timeRank(right.last_collect_time)
+      const a = String(left[prop] || "")
+      const b = String(right[prop] || "")
+      if (a < b) return -1
+      if (a > b) return 1
+      return 0
+    }
+    const switchRowsSorted = computed(() => {
+      const { prop, order } = switchSort.value
+      const rows = filteredSwitches.value.slice()
+      if (!prop || !order) return rows
+      const dir = order === "descending" ? -1 : 1
+      // 同值时按 id 兜底：否则并列项每次重算的先后可能变，翻页时看着像行在跳。
+      return rows.sort((a, b) => (dir * compareSwitchField(a, b, prop)) || (a.id - b.id))
+    })
+    const switchTotal = computed(() => switchRowsSorted.value.length)
+    const switchMaxPage = computed(() => Math.max(1, Math.ceil(switchTotal.value / switchPageSize.value)))
+    // 当前页可写 computed，越界页码用夹子拉回最后一页：停用一台或改小页长之后，
+    // page 可能超过总页数，越界那页渲染成空表——看上去像「数据没了」。
+    const switchCurrentPage = computed({
+      get: () => Math.min(switchPage.value, switchMaxPage.value),
+      set: (value) => { switchPage.value = value },
+    })
+    const switchRows = computed(() => {
+      const start = (switchCurrentPage.value - 1) * switchPageSize.value
+      return switchRowsSorted.value.slice(start, start + switchPageSize.value)
+    })
+    function onSwitchSortChange(info) {
+      switchSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      // 换了排序就回第一页：停在第 7 页看新序的第一批，看不到「最前的那几台」。
+      switchPage.value = 1
+    }
+    // 条件一变就回第一页，理由同白名单页：停在第 5 页看新的筛选结果，多半是一片空白。
+    watch([switchQuery, switchStatusFilter, switchSourceFilter, switchStateFilter, switchPageSize], () => {
+      switchPage.value = 1
+    })
     // ---- 白名单：筛选 → 排序 → 分页（2026-10-26）----
     // 三步顺序不能换：先筛掉不要的，再对**全集**排序，最后切出当前页。
     // 若先把数据切成 20 行再排序，排出来的只是「这 20 行内部的顺序」，
@@ -428,7 +485,13 @@ createApp({
     })
     const pageCopy = {
       credentials: { group: "资产", title: "凭证档案", lead: "先在这里建好 SNMP 与 SSH 预设，登记交换机时只需选。口令与 community 加密入库，写入后不再回显。改档案不会自动改设备，要在设备上换完口令后再点「解析到设备」。" },
-      switches: { group: "资产", title: "交换机", lead: "只登记华为。填 IP 后各选一个档案，名称与型号留空则由设备自报的 sysName / sysDescr 补全。登记前会先探测一次，进不去的设备不会进台账。顶层交换机由人标记，可以有多台，它们靠路由相连。不做准入也由人标记，用于服务器区整台排除，采集和 LLDP 仍保留。" },
+      // 交换机页**整块页头都不要**（2026-10-27）：先去掉导语，再去掉那个粗体标题。
+      // 导语「只登记华为……采集和 LLDP 仍保留」是登记流程说明，按钮、表格各列与对话框
+      // 里的提示已经把同一批规则分别说过一遍；标题则只是重复导航里已有的页名。
+      // 两个都去掉后页头就是空的，模板用 `heading: false` 把整块 `<header>` 藏起来
+      //（只藏 `<h2>` 会留一条 16px 的空行）。
+      // **`title` 不能删**：面包屑写的是「{{ group }} / {{ title }}」，删了会变成「资产 / 」。
+      switches: { group: "资产", title: "交换机", lead: "", heading: false },
       ports: { group: "资产", title: "端口角色", lead: "只有标成用户的端口以后才可能被阻断。上联是朝上游的口，下联是朝下游交换机的口，两边都不做准入。LLDP 只能看出两边相连，要自己选上联或下联。管理端口按接口名建议。建议不会自己写入。" },
       backups: { group: "资产", title: "配置备份", lead: "备份来自 display current-configuration。同一台配置没变就不会再存一份。读成功的同时会按原文修正链路、access VLAN 和 trunk 放行列表。" },
       // 白名单页没有导语（2026-10-26 去掉「一期只做全局绑定。状态只有启用和停用。」）。
@@ -628,7 +691,16 @@ createApp({
         }
       }
 
-      const available = window.innerHeight - tableTop - reserved
+      // 分页条在表格**下面**（2026-10-27）：表格高度是按「撑到视口下沿」算的，
+      // 不预留它这一段，分页条就会被顶出视口——而它正是换页的唯一入口。
+      let pagerHeight = 0;
+      const pager = card.querySelector(".table-pager");
+      if (pager) {
+        const p = window.getComputedStyle(pager);
+        pagerHeight = pager.getBoundingClientRect().height + parseFloat(p.marginTop || "0");
+      }
+
+      const available = window.innerHeight - tableTop - reserved - pagerHeight
         - bodyPaddingBottom - cardBorderBottom - mainPaddingBottom;
       ledgerTableHeight.value = available >= MIN_TABLE_HEIGHT ? Math.floor(available) : undefined;
     }
@@ -2248,8 +2320,9 @@ createApp({
       rebindVisible, rebindRow, rebindForm, rebindName, openRebind, saveRebind,
       // 台账搜索与筛选
       filteredSwitches, switchQuery, switchStatusFilter, switchSourceFilter, switchStateFilter,
-      // 台账表头排序（默认 IP 正序，正/反两态）
-      sortByIp, timeRank, topRank, activeRank, switchDefaultSort, switchSortOrders,
+      // 台账分页与排序（默认每页 20 行、IP 正序；排序在 app.js 里对全集做，见 switchRowsSorted）
+      switchRows, switchTotal, switchCurrentPage, switchPageSize, switchPageSizes,
+      onSwitchSortChange, switchDefaultSort, switchSortOrders,
       // 批量重探
       selectedSwitches, switchTableRef, switchSelectable, onSwitchSelectionChange, clearSwitchSelection, markTops, markExempt,
       probeBatchRunning, probeBatchResult, probeBatchNotice, probeBatchBatchCount, batchProbe,

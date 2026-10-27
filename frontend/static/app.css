@@ -106,22 +106,19 @@ button, input, textarea { font-family: inherit; }
   margin-top: 12px;
 }
 
-/* ---- 交换机页：登记动作条 / 过程条 / 结果摘要 ----
-   两张登记表单收进对话框后，页面上只剩这三样常驻元素。
-   顺序是刻意的：动作条最上（入口），过程条只在跑的时候出现，
-   台账卡片往下就是焦点本身。 */
+/* ---- 交换机页：过程条 / 结果摘要 ----
+   登记动作条 2026-10-27 并进了台账工具条（`.table-tools`），页面上只剩
+   「过程条（只在跑的时候出现）」与「台账卡片」两块常驻元素。 */
 
-/* 登记入口。**不做成卡片**：它是台账的附属操作，单独框起来会让人
-   以为还有另一块功能区，跟 .table-tools 同理。 */
-.sw-actions {
+/* 工具条最右端的登记入口。靠 margin-left: auto 推到右边——左边一排是
+   「看和改」（筛选 + 批处理），右边是「往里加设备」，两类动作不混在一排左对齐。
+   窄屏时 flex-wrap 会把它整块换到下一行，也跟着靠右，不会跟筛选框错位。 */
+.table-tools .tool-actions {
+  margin-left: auto;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin-bottom: 12px;
 }
-.sw-actions .sw-tally { margin-left: auto; color: var(--np-mute); font-size: 13px; }
-
 /* 过程状态。**只在操作进行中存在**，跑完即隐藏——进度留在页面上不撤，
    过一会儿就没人知道它说的是哪一次操作了。 */
 .sw-progress { margin-bottom: 12px; }
@@ -232,14 +229,11 @@ button, input, textarea { font-family: inherit; }
   .quick-nav a.on { background: rgba(22, 104, 220, 0.28); color: #fff; box-shadow: inset 0 -2px 0 #7eb6ff; }
   .wizard-grid { grid-template-columns: 1fr; }
   .page-head { flex-direction: column; }
-  /* 窄屏页头改竖排，动作按钮落到标题下方并铺满一行，
-     与登记动作条（.sw-actions）在窄屏的处理保持一致。
+  /* 窄屏页头改竖排，动作按钮落到标题下方并铺满一行。
      用 align-self: stretch 而不是 width: 100%：拉伸按行宽算，不经过盒模型，
      按钮以后若改了 padding 也不会突然多出一条横向溢出。 */
   .page-head .page-action { align-self: stretch; }
   .el-main { padding: 16px; }
-  /* 窄屏不再让登记按钮独占一行，右边的计数回到底部占满一行。 */
-  .sw-actions .sw-tally { margin-left: 0; width: 100%; }
 }
 
 @media (prefers-reduced-motion: reduce) {
