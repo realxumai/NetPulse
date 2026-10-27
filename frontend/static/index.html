@@ -103,9 +103,13 @@
           </el-dropdown>
         </el-header>
         <el-main>
-          <header class="page-head">
+          <!-- 整块页头可以整页不要（2026-10-27：交换机页的粗体标题也去掉了）。
+               `pageMeta.heading === false` 时不渲染 `<header>` 本身——**只藏 `<h2>` 不行**：
+               空 `<header>` 自带的 margin-bottom 会留出一条缝。
+               注意 `pageMeta.title` 仍然保留，面包屑用的是它。 -->
+          <header v-if="(pageMeta.title && pageMeta.heading !== false) || pageMeta.lead" class="page-head">
             <div>
-              <h2>{{ pageMeta.title }}</h2>
+              <h2 v-if="pageMeta.title && pageMeta.heading !== false">{{ pageMeta.title }}</h2>
               <!-- 有的页没有导语（2026-10-26：白名单页的导语已去掉）。
                    不加 v-if 会留一个带下边距的空 <p>，标题和下面的卡片之间多出
                    一条看不见的缝，看着像样式坏了。 -->
@@ -310,15 +314,6 @@
           </el-dialog>
 
           <section v-show="page === 'switches'" class="stack">
-            <!-- 登记入口。**两张表单收进对话框之后这里只剩一行**——
-                 首屏过去要先滚过两张表单卡才看得到台账，而台账才是天天用的那块。
-                 表格的搜索与筛选仍然留在台账卡片内部，不搬到这里。 -->
-            <div class="sw-actions">
-              <el-button type="primary" @click="openRegister('single')">＋ 登记交换机</el-button>
-              <el-button @click="openRegister('batch')">批量登记</el-button>
-              <span class="sw-tally">在册 {{ switches.length }} 台 · 筛选后 {{ filteredSwitches.length }} 台</span>
-            </div>
-
             <!-- 过程状态。progress 只在操作进行中非空，跑完即置空，
                  所以这条是「现在正在干什么」，不是「上一次干成了什么」。 -->
             <div v-if="progress" class="sw-progress">
@@ -331,43 +326,53 @@
 
             <!-- sw-ledger：台账卡片。app.js 按这个标记量高度，不要改名。 -->
             <el-card shadow="never" class="sw-ledger">
-              <template #header>已登记 <span class="count">{{ filteredSwitches.length }} / {{ switches.length }}</span></template>
+              <!-- 工具条搬到空状态**外面**（2026-10-27）：登记入口就住在这里，
+                   若还留在 `v-else` 里，台账 0 行时「还没有交换机」会把唯一的登记
+                   入口一起藏掉；筛选到 0 行时也拿不到搜索框改条件。 -->
+              <div class="table-tools">
+                <el-input v-model="switchQuery" placeholder="搜名称 / IP / 型号 / 档案名" clearable
+                          style="width: 280px">
+                  <template #prefix><span class="tool-icon">⌕</span></template>
+                </el-input>
+                <el-select v-model="switchStatusFilter" placeholder="状态" clearable
+                           style="width: 150px">
+                  <el-option label="在册" value="active"></el-option>
+                  <el-option label="已停用" value="inactive"></el-option>
+                </el-select>
+                <el-select v-model="switchSourceFilter" placeholder="MAC 来源" clearable
+                           style="width: 170px">
+                  <el-option label="未探测" value="unknown"></el-option>
+                  <el-option label="SNMP 标准表" value="snmp"></el-option>
+                  <el-option label="SNMP 私有 MIB" value="snmp_l2mam"></el-option>
+                  <el-option label="CLI" value="cli"></el-option>
+                </el-select>
+                <el-select v-model="switchStateFilter" placeholder="凭证" clearable
+                           style="width: 150px">
+                  <el-option label="待生效" value="stale"></el-option>
+                  <el-option label="未绑定" value="unbound"></el-option>
+                  <el-option label="已生效" value="active"></el-option>
+                </el-select>
+                <el-button type="primary" plain :disabled="!selectedSwitches.length || busy"
+                           :loading="probeBatchRunning" @click="batchProbe">
+                  批量探测<span v-if="selectedSwitches.length">（{{ selectedSwitches.length }}）</span>
+                </el-button>
+                <el-button :disabled="!selectedSwitches.length || busy" @click="markTops(true)">标为顶层</el-button>
+                <el-button :disabled="!selectedSwitches.length || busy" @click="markTops(false)">取消顶层</el-button>
+                <el-button :disabled="!selectedSwitches.length || busy" @click="markExempt(true)">标为不做准入</el-button>
+                <el-button :disabled="!selectedSwitches.length || busy" @click="markExempt(false)">取消不做准入</el-button>
+                <el-button v-if="selectedSwitches.length" link @click="clearSwitchSelection">清空选择</el-button>
+                <!-- 登记入口。**不做成独立一行、也不做成卡片**（2026-10-27 从页顶搬下来）：
+                     它是台账的附属操作，靠 `margin-left: auto` 推到工具条最右，
+                     与左边的筛选/批处理分开——右侧是「往里加设备」，左侧是「看和改」。 -->
+                <span class="tool-actions">
+                  <el-button type="primary" @click="openRegister('single')">＋ 登记交换机</el-button>
+                  <el-button @click="openRegister('batch')">批量登记</el-button>
+                </span>
+              </div>
+
               <el-empty v-if="!switches.length" description="还没有交换机"></el-empty>
               <el-empty v-else-if="!filteredSwitches.length" description="没有匹配的交换机"></el-empty>
               <template v-else>
-                <div class="table-tools">
-                  <el-input v-model="switchQuery" placeholder="搜名称 / IP / 型号 / 档案名" clearable
-                            style="width: 280px">
-                    <template #prefix><span class="tool-icon">⌕</span></template>
-                  </el-input>
-                  <el-select v-model="switchStatusFilter" placeholder="状态" clearable
-                             style="width: 150px">
-                    <el-option label="在册" value="active"></el-option>
-                    <el-option label="已停用" value="inactive"></el-option>
-                  </el-select>
-                  <el-select v-model="switchSourceFilter" placeholder="MAC 来源" clearable
-                             style="width: 170px">
-                    <el-option label="未探测" value="unknown"></el-option>
-                    <el-option label="SNMP 标准表" value="snmp"></el-option>
-                    <el-option label="SNMP 私有 MIB" value="snmp_l2mam"></el-option>
-                    <el-option label="CLI" value="cli"></el-option>
-                  </el-select>
-                  <el-select v-model="switchStateFilter" placeholder="凭证" clearable
-                             style="width: 150px">
-                    <el-option label="待生效" value="stale"></el-option>
-                    <el-option label="未绑定" value="unbound"></el-option>
-                    <el-option label="已生效" value="active"></el-option>
-                  </el-select>
-                  <el-button type="primary" plain :disabled="!selectedSwitches.length || busy"
-                             :loading="probeBatchRunning" @click="batchProbe">
-                    批量探测<span v-if="selectedSwitches.length">（{{ selectedSwitches.length }}）</span>
-                  </el-button>
-                  <el-button :disabled="!selectedSwitches.length || busy" @click="markTops(true)">标为顶层</el-button>
-                  <el-button :disabled="!selectedSwitches.length || busy" @click="markTops(false)">取消顶层</el-button>
-                  <el-button :disabled="!selectedSwitches.length || busy" @click="markExempt(true)">标为不做准入</el-button>
-                  <el-button :disabled="!selectedSwitches.length || busy" @click="markExempt(false)">取消不做准入</el-button>
-                  <el-button v-if="selectedSwitches.length" link @click="clearSwitchSelection">清空选择</el-button>
-                </div>
                 <el-alert v-if="selectedSwitches.length" type="info" :closable="false" class="page-hint"
                           style="margin-bottom: 12px">
                   已选 {{ selectedSwitches.length }} 台。批量探测会真的连设备读一次 sysDescr 与 FDB 表，
@@ -391,28 +396,41 @@
                         只在表格上设两态时第三次点击仍会取消排序）：每列绑同一个
                         常量，点表头就只在正/反之间切换，不提供「第三次点击取消
                         排序」——取消后回到的是入库顺序，与「默认 IP 正序」矛盾；
-                     ③ IP 不能走字符串比较，必须 `sort-method="sortByIp"` 按每段
-                        数值比：字符串序里 `192.127.241.11` 排在 `192.127.241.5`
-                        前面。其余列空值排序键在 app.js 里统一给最小键；
+                     ③ IP 不能走字符串比较，必须按每段数值比（`compareIpText`）：
+                        字符串序里 `192.127.241.11` 排在 `192.127.241.5` 前面；
                      ④ `default-sort` 与 `sort-orders` 绑的是 app.js 里的**常量**
                         （`switchDefaultSort` / `switchSortOrders`），不能在这里
                         内联写字面量——每次重渲染都是新引用，Element Plus 会
-                        watch `defaultSort` 并重置排序，表现是「排序被弹回去」。 -->
-                <el-table :data="filteredSwitches" row-key="id" ref="switchTableRef"
+                        watch `defaultSort` 并重置排序，表现是「排序被弹回去」；
+                     ⑤ **加了分页之后排序必须自己排（2026-10-27）**：列的 `sortable`
+                        全部改成 `"custom"`，`@sort-change` 把 `{prop, order}` 交给
+                        app.js，对**过滤后的全集**排完再切页（`switchRowsSorted`）。
+                        原来的本地排序排的是`data`，而分页后 `data` 只剩当前页那 20 行，
+                        排出来的只是「这一页内部」的顺序，翻页又重排一次——看着就像
+                        「点表头没反应」。`sort-by` / `sort-method` 是本地排序用的，
+                        在 `custom` 下不生效，已删掉，比较规则统一在 `compareSwitchField`。
+                        顶层 / 状态 / 探测时间 / 上次采集四列本来没有 `prop`，为此补上了
+                        `is_top` / `is_active` / `mac_source_checked_at` / `last_collect_time`
+                        （它们都有 `#default` 插槽，加 `prop` 只是给排序一个键）。 -->
+                <el-table :data="switchRows" row-key="id" ref="switchTableRef"
                           :height="ledgerTableHeight || ''"
                           :default-sort="switchDefaultSort"
+                          @sort-change="onSwitchSortChange"
                           @selection-change="onSwitchSelectionChange">
-                <el-table-column type="selection" width="46" :selectable="switchSelectable"></el-table-column>
-                <el-table-column prop="id" label="id" width="72" align="right" sortable :sort-orders="switchSortOrders"></el-table-column>
-                <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip sortable :sort-orders="switchSortOrders"></el-table-column>
-                <el-table-column prop="ip_address" label="IP" min-width="130" sortable :sort-orders="switchSortOrders" :sort-method="sortByIp"></el-table-column>
-                <el-table-column prop="vendor" label="厂商" width="96" sortable :sort-orders="switchSortOrders"></el-table-column>
-                <el-table-column label="型号" min-width="130" prop="model" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.model || ''">
+                <!-- reserve-selection：分页之后 data 只剩当前页，不加这个属性
+                     翻页时已勾选的行会被清空，「批量探测 / 标为顶层」就变成了
+                     「只能对当前页生效」。它靠 row-key="id" 记住跨页选中的行。 -->
+                <el-table-column type="selection" width="46" reserve-selection :selectable="switchSelectable"></el-table-column>
+                <el-table-column prop="id" label="id" width="72" align="right" sortable="custom" :sort-orders="switchSortOrders"></el-table-column>
+                <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip sortable="custom" :sort-orders="switchSortOrders"></el-table-column>
+                <el-table-column prop="ip_address" label="IP" min-width="130" sortable="custom" :sort-orders="switchSortOrders"></el-table-column>
+                <el-table-column prop="vendor" label="厂商" width="96" sortable="custom" :sort-orders="switchSortOrders"></el-table-column>
+                <el-table-column label="型号" min-width="130" prop="model" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">
                     <span>{{ scope.row.model || '—' }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="固件版本" min-width="120" prop="firmware_version" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.firmware_version || ''">
+                <el-table-column label="固件版本" min-width="120" prop="firmware_version" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">
                     <span v-if="scope.row.firmware_version">{{ scope.row.firmware_version }}</span>
                     <!-- 空值不等于「设备没有固件」，多半是**还没探测过**（这一列 2026-10-14 才加）。
@@ -423,7 +441,7 @@
                     </el-tooltip>
                   </template>
                 </el-table-column>
-                <el-table-column label="序列号" min-width="150" prop="serial_number" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.serial_number || ''">
+                <el-table-column label="序列号" min-width="150" prop="serial_number" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">
                     <span v-if="scope.row.serial_number">{{ scope.row.serial_number }}</span>
                     <!-- 空值多半是还没重探过（这一列 2026-10-22 才加）。取值是 ENTITY-MIB 的
@@ -434,28 +452,28 @@
                     </el-tooltip>
                   </template>
                 </el-table-column>
-                <el-table-column label="SNMP 档案" min-width="130" prop="snmp_profile_name" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.snmp_profile_name || ''">
+                <el-table-column label="SNMP 档案" min-width="130" prop="snmp_profile_name" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">
                     <span>{{ scope.row.snmp_profile_name || '—' }}</span>
                     <el-tag v-if="scope.row.credential_state === 'stale'" size="small" type="warning" effect="plain">待生效</el-tag>
                     <el-tag v-else-if="scope.row.credential_state === 'unbound'" size="small" type="info" effect="plain">未绑定</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="SSH 档案" min-width="120" prop="ssh_profile_name" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.ssh_profile_name || ''">
+                <el-table-column label="SSH 档案" min-width="120" prop="ssh_profile_name" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">{{ scope.row.ssh_profile_name || '—' }}</template>
                 </el-table-column>
-                <el-table-column label="顶层" width="96" sortable :sort-orders="switchSortOrders" :sort-by="topRank">
+                <el-table-column label="顶层" width="96" prop="is_top" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">
                     <el-tag v-if="scope.row.is_top" size="small" type="warning" effect="plain">顶层</el-tag>
                     <el-tag v-if="scope.row.admission_exempt" size="small" type="info" effect="plain">不做准入</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="状态" width="96" sortable :sort-orders="switchSortOrders" :sort-by="activeRank">
+                <el-table-column label="状态" width="96" prop="is_active" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">
                     <el-tag :type="scope.row.is_active ? 'success' : 'info'" effect="plain">{{ scope.row.is_active ? '在册' : '已停用' }}</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="MAC 来源" width="120" prop="mac_source" sortable :sort-orders="switchSortOrders" :sort-by="(r) => r.mac_source || ''">
+                <el-table-column label="MAC 来源" width="120" prop="mac_source" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">
                     <el-tag v-if="scope.row.mac_source === 'snmp'" size="small" type="success" effect="plain">SNMP 标准</el-tag>
                     <el-tag v-else-if="scope.row.mac_source === 'snmp_l2mam'" size="small" type="success" effect="plain">SNMP 私有MIB</el-tag>
@@ -463,7 +481,7 @@
                     <el-tag v-else size="small" type="info" effect="plain">未探测</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="探测时间" min-width="140" sortable :sort-orders="switchSortOrders" :sort-by="(r) => timeRank(r.mac_source_checked_at)">
+                <el-table-column label="探测时间" min-width="140" prop="mac_source_checked_at" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">
                     <template v-if="probeAge(scope.row).stale">
                       <el-tooltip :content="probeAge(scope.row).tip" placement="top">
@@ -473,7 +491,7 @@
                     <span v-else>{{ probeAge(scope.row).short }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="上次采集" min-width="170" sortable :sort-orders="switchSortOrders" :sort-by="(r) => timeRank(r.last_collect_time)">
+                <el-table-column label="上次采集" min-width="170" prop="last_collect_time" sortable="custom" :sort-orders="switchSortOrders">
                   <template #default="scope">
                     <span :class="{ 'stale-mark': collectStale(scope.row.last_collect_time) }">{{ fmtCollect(scope.row.last_collect_time) }}</span>
                   </template>
@@ -486,6 +504,19 @@
                   </template>
                 </el-table-column>
               </el-table>
+              <!-- 分页（2026-10-27）。页长 20 / 50 / 100 / 200，**默认 20**：
+                   判据与白名单页一致——一屏能看完一页才叫分页，50 行 × 40px 必然要滚。
+                   台账的 id 是入库号、不是行号，所以序号不随页码重排。
+                   数字一栏（total）留在这里是有意的：卡片标题里那个「已登记 X / Y」
+                   已经去掉了，否则一屏里会出两个总数。 -->
+              <div class="table-pager">
+                <el-pagination background
+                               layout="total, sizes, prev, pager, next, jumper"
+                               :total="switchTotal"
+                               :page-sizes="switchPageSizes"
+                               v-model:current-page="switchCurrentPage"
+                               v-model:page-size="switchPageSize"></el-pagination>
+              </div>
               </template>
 
               <!-- 结论摘要。**默认只有一行**，明细按「查看明细」展开：

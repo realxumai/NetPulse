@@ -69,6 +69,30 @@ function Get-Listener {
         Select-Object -First 1
 }
 
+function Test-TcpPort {
+    # **判「能不能连」就直接连一次，不要用 Get-NetTCPConnection -State Listen。**
+    # 本机达梦由 Docker Desktop(WSL2) 的 wslrelay.exe 代持，5236 的 socket 集合会反复
+    # 变化（Listen / FinWait1 之间跳），同一条 `Get-NetTCPConnection -LocalPort 5236
+    # -State Listen` 连查 6 次得到 0,1,0,1,1,1；Redis 6379 同样 0,1,0。
+    # 于是容器明明在跑、dmPython 也能连上，前置检查却间歇性判「没在监听」。
+    param(
+        [string]$Target = '127.0.0.1',
+        [int]$TcpPort = 5236,
+        [int]$TimeoutMs = 1500
+    )
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $iar = $client.BeginConnect($Target, $TcpPort, $null, $null)
+        if (-not $iar.AsyncWaitHandle.WaitOne($TimeoutMs)) { return $false }
+        $client.EndConnect($iar)
+        return $true
+    } catch {
+        return $false
+    } finally {
+        $client.Close()
+    }
+}
+
 function Get-NetpulseProcess {
     $conn = Get-Listener
     if (-not $conn) { return $null }
@@ -96,9 +120,9 @@ function Test-Prereqs {
         Write-Host '  提示：master.key 还没有，首次启动会自动生成。生成后不要删。' -ForegroundColor Yellow
     }
     if (-not $NoCheck) {
-        $dm = Get-NetTCPConnection -LocalPort 5236 -State Listen -ErrorAction SilentlyContinue
-        if (-not $dm) {
-            $missing += "达梦没有在监听 5236。应用连不上数据库会启动即报错。`n            它是独立服务，不归本脚本管：先确认 dm8/docker-compose.yml 那套起着。"
+        # 判据是「真的能连上」，不是「socket 表里有 Listen 行」——两者的区别见 Test-TcpPort。
+        if (-not (Test-TcpPort -Target '127.0.0.1' -TcpPort 5236)) {
+            $missing += "达梦在 127.0.0.1:5236 连不上（TCP 探测超时或拒绝）。应用启动即报错。`n            它是独立服务，不归本脚本管：先确认 dm8/docker-compose.yml 那套起着。`n            容器在跑却报这条，先查 docker ps 的端口映射与 IPv4 可达性，别急着重建容器。"
         }
     }
     return $missing

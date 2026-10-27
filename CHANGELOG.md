@@ -10,6 +10,36 @@
 
 ## [未发布]
 
+- **2026-10-27 10:56:38** **交换机页去掉粗体标题「交换机」，并把「＋ 登记交换机 / 批量登记」并进台账工具条右端右对齐**（`frontend/static/app.js`、`index.html`、`app.css`；纯前端，无接口与数据改动）。
+  - **页头**：`pageCopy.switches` 新增 `heading: false`，模板的 `<header v-if>` 与 `<h2 v-if>` 都以它为准。**只藏 `<h2>` 不够**——空 `<header>` 自带的 `margin-bottom` 会留出一条缝，所以整块 `<header>` 不渲染。**`title` 没删**：面包屑写的是 `{{ group }} / {{ title }}`，删了会变成「资产 / 」。
+  - **按钮**：删掉卡片外那行 `.sw-actions`（连同它的 CSS），两个按钮放进工具条 `.table-tools` 末尾，用 `.tool-actions { margin-left: auto }` 推到最右——左边是「看和改」（筛选 + 批处理），右边是「往里加设备」。
+  - **工具条从 `v-else` 里挑了出来**（放在两个空状态之前），这一条不是排版偏好：登记入口现在住在工具条里，若还留在 `v-else`，台账 0 行时「还没有交换机」会把唯一的登记入口一起藏掉。**顺带修了一个既有问题**：以前筛选到 0 行时工具条（含搜索框与筛选框）也会消失，条件改不回来。
+  - **验证**：`test/2026-10-27-switch-paging/test_switch_paging.js` 新增 2 条（交换机页 `heading=false` 但 `title` 仍为「交换机」、其他页不受影响），从 8 → **10/10 通过**；浏览器加载页面 **console 无报错**（整页模板在挂载时一次性编译）。
+  - **未做**：登入后的实际版面 **没有目视核对**（需要账号）；右侧对齐靠 flex + `margin-left: auto`，若观感不对（比如窄屏换行后位置不理想）再调。
+
+- **2026-10-27 10:42:36** **交换机台账加客户端分页（默认每页 20 行），去掉卡片左上角「已登记 77 / 77」**（`frontend/static/index.html`、`app.js`；纯前端改动，无接口与数据模型改动，`ENFORCE_MODE` 不受影响）。留档 `test/2026-10-27-switch-paging/`。
+  - **排序必须从 el-table 移到 app.js，否则分页会把排序弄坏。** 列的 `sortable` 全改 `"custom"`，`@sort-change` 把 `{prop, order}` 交给新增的 `switchRowsSorted`，顺序是 **筛选 → 对全集排序 → 切页**（与白名单页 2026-10-26 同一套）。原因：el-table 的本地排序排的是传给它的 `data`，分页后 `data` 只剩当前页 20 行，排出来的只是「页内顺序」，翻页重排一次——看着像「点表头没反应」。本地排序用的 `:sort-by` / `:sort-method` 在 `custom` 下不生效，已删（比较规则统一进 `compareSwitchField`）；顶层 / 状态 / 探测时间 / 上次采集四列本来没有 `prop`，为此补了 `is_top` / `is_active` / `mac_source_checked_at` / `last_collect_time`。
+  - **分页参数**：`switchPageSize=20`，页长选项 20 / 50 / 100 / 200（与白名单页一致）；筛选条件或页长一变回第 1 页；页码用可写 computed 夹回最后一页（停用一台或改大页长后，越界页会渲染成空表，看着像「数据没了」）。
+  - **选择列加了 `reserve-selection`**：不加这个属性，翻页会把已勾选的行清空，「批量探测 / 标为顶层 / 不做准入」就变成只能对当前页生效。它靠 `row-key="id"` 记住跨页选中。
+  - **去掉「已登记 77 / 77」**：卡片标题那个 `<template #header>` 整段删掉（里面只有这一句），计数改由分页条的「共 N 条」承担，一屏只留一处总数。
+  - **验算过的细节**：`measureLedgerHeight` 把表格撑到视口下沿，新加的分页条在表格下方，不预留它就会被顶出视口——已把 `.table-pager` 的高度与上间距算进 `reserved`。
+  - **验证**：新增 `test/2026-10-27-switch-paging/test_switch_paging.js`（加载真实 `app.js` + Vue 桩，不复制逻辑）**8/8 通过**，含「降序第 1 页首行是全表最大 IP」「筛选后回第 1 页」「页长改 50 后夹回第 1 页」；同期把 `test/2026-10-26-w3-3-whitelist-seed` 的 38 项重跑一遍仍全过。
+  - **一个反面记录**：首次跑验证时挂在「正序首行应为 .2」，实际是 `.1`——**错在测试的期望值，不是代码**（造数据 `i=1..45` 对应尾段 `45..1`）。与仓库那条「数对不上先怀疑自己的口径」同型，已记进 NOTES。
+
+- **2026-10-27 10:26:49** **交换机登记页去掉整段导语与「在册 N 台 · 筛选后 N 台」计数**（`frontend/static/app.js`、`frontend/static/index.html`、`frontend/static/app.css`；纯界面文案改动，无接口与数据模型改动，`ENFORCE_MODE` 不受影响，未连设备）。
+  - **去掉导语**：`pageCopy.switches.lead` 置空，沿用 2026-10-26 白名单页的做法——模板是 `<p v-if="pageMeta.lead">`，空串就不渲染，不会留一条看不见的缝。原导语「只登记华为……采集和 LLDP 仍保留」是登记流程说明，而页面上「登记交换机 / 批量登记」两个按钮、台账各列与对话框里的提示已经把同一批规则分别说过一遍；标题下再放一整段，只会把天天用的台账往下推一屏。
+  - **去掉计数**：删掉 `sw-actions` 里那个 `<span class="sw-tally">`，并连同 `.sw-tally` 的两条 CSS（含窄屏那条）一起清掉。**不留重复计数**：台账卡片标题本来就是「已登记 筛选后 / 全部」，没筛选时「在册 77 · 筛选后 77」是同义反复——与 2026-10-26 白名单页删「共 293 条 · 筛选后 293 条」同一条理由。
+  - **刻意保留**：页头 `<h2>` 的「交换机」标题没删——它是页面标题，不是导语的一部分；若一并去掉，页头就只剩两个按钮。窄屏页头注释里原先指向 `.sw-tally`（写成「与 .sw-actions 的处理保持一致」）的半句已同步删除，避免注释指向已不存在的规则。
+  - **验证**：`node --check frontend/static/app.js` 通过；从在跑的服务取 `/` 与 `/app.js`，`sw-tally` 已 **0 处**，旧导语只剩 app.js 里那条「为什么删」的注释（不渲染到页面）。
+
+- **2026-10-27 10:16:53** **修 `scripts/netpulse.ps1` 的达梦前置检查：不再用 `Get-NetTCPConnection -State Listen` 判监听，改成真连一次 TCP**（纯脚本改动，无后端/前端代码改动；`ENFORCE_MODE` 不受影响，未连设备）。
+  - **现象**：容器 `dm8-NetPulse` 明明在跑、`docker ps` 显示 `0.0.0.0:5236->5236/tcp`，但 `scripts/netpulse_manager.bat` 选「1 启动」被挡，报「达梦没有在监听 5236」。
+  - **根因不在达梦，在判据**：本机 5236 的监听 socket 由 Docker Desktop(WSL2) 的 `wslrelay.exe` 代持，socket 集合持续在 `Listen` / `FinWait1` 之间变化（不过滤查得到 `::1`、`::`、`127.0.0.1` 三条，其中一条 Listen、一条空状态）。同一条 `Get-NetTCPConnection -LocalPort 5236 -State Listen` **连查 6 次得到 `0,1,0,1,1,1`**；用 Redis 6379 对照同样是 `0,1,0`。所以是「查 socket 表」这种判据自己在抖，不是端口真的没开。
+  - **实际连通性没问题**：同一时刻 dmPython 走 `dm+dmPython://NETPULSE:***@127.0.0.1:5236` 连上并 `SELECT 1 FROM DUAL` 返回 1；`127.0.0.1:5236` 与 `[::1]:5236` 都能建 TCP 连接。`Test-NetConnection` 也回 True——**它做的是真连接，所以它判对了，`Get-NetTCPConnection` 判错了**。
+  - **改法**：新增 `Test-TcpPort`（`TcpClient` + `BeginConnect` + 超时），`Test-Prereqs` 改用它探 `127.0.0.1:5236`；判据从「socket 表里有 Listen 行」变成「真的能连上」。错误提示同步改写，并补一句「容器在跑却报这条，先查端口映射与 IPv4 可达性，别急着重建容器」。
+  - **验证（含反例）**：改后 `netpulse.ps1 start` 前置检查通过、应用起在 `127.0.0.1:8080`（HTTP 200）；对函数单独取用例：`5236=True`、`6379=True`、`9=False`、`8080=True`——**端口 9 判 False，说明没有把判据改成恒真**。
+  - **边界（刻意没改）**：`Get-Listener`（应用自己的 8080）仍用 `Get-NetTCPConnection -State Listen`，因为它需要 `OwningProcess` 才能按端口找 PID 做 stop；应用是本机直绑、不经过 docker relay，实测稳定。以后若应用端口也走转发，这里要一并改成连接探测 + 进程查找。
+
 - **2026-10-27 03:01:36** **新增 `scripts/netpulse_manager.ps1` + `netpulse_manager.bat` 服务管理交互菜单，移除被取代的排障备忘 `scripts/有用的脚本.txt`**（纯脚本变动，无后端/前端代码改动，未连设备）。`ENFORCE_MODE` 不受影响。
   - **起因**：原来 `scripts/有用的脚本.txt` 里的三条排障备忘（`netpulse.ps1 status/restart`、`server.err.log` 路径）散在一个文本文件里，没有一键入口。新脚本把它收敛成一个 PowerShell 交互菜单（启动/状态/重启/停止/前台/日志查看六选一），`.bat` 作为双击入口，菜单用 PowerShell 实现避开 .bat 中文编码坑。
   - **删除旧备忘是有意的**：新脚本菜单选项 6「查看最近日志」已经覆盖了「错误日志在 `server.err.log`」这条信息；旧文件内容（含 `server.out.log` 是访问日志的区别）实际已冗余。提交前未把这条区分合进新脚本日志说明里——后续若有人需要该区别，应在 `Show-Log` 输出处补一行注释。
