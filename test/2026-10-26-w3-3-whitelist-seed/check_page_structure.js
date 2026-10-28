@@ -16,7 +16,9 @@
 const fs = require("fs");
 const path = require("path");
 
-const HTML = path.join("D:/test/NetPulse/frontend/static/index.html");
+// 2026-10-28：路径原写死 `D:/test/NetPulse`，仓库迁到 Linux 后脚本直接 ENOENT。
+// 改成按脚本位置反推仓库根，与 backend 测试同一口径（见 CHANGELOG 10-28 08:30:57）。
+const HTML = path.join(__dirname, "..", "..", "frontend", "static", "index.html");
 const src = fs.readFileSync(HTML, "utf8");
 
 let passed = 0;

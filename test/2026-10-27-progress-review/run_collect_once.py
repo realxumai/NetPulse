@@ -5,7 +5,7 @@
     `collect_worker` 里那句「只在 mode != 'off' 时调用」），所以本轮**不下发任何命令**。
   - `SNMP_COLLECT_ENABLED` 与本脚本无关：那是 beat 周期开关，本脚本直接调一轮。
 
-用法：backend/.venv/Scripts/python.exe test/2026-10-27-progress-review/run_collect_once.py
+用法：backend/.venv/bin/python test/2026-10-27-progress-review/run_collect_once.py
 """
 
 from __future__ import annotations
@@ -16,7 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 sys.stdout.reconfigure(encoding="utf-8")
-sys.path.insert(0, r"D:\test\NetPulse\backend")
+ROOT = Path(__file__).resolve().parents[2]  # 仓库根（与 main.ROOT 同口径）
+sys.path.insert(0, str(ROOT / "backend"))
 
 from sqlalchemy import text  # noqa: E402
 

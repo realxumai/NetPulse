@@ -1,5 +1,7 @@
-# 只给这台 Windows 开发机提供 Redis。api 和 worker 用本机虚拟环境，不在这里起。
-# 不挂载 docker.sock。Linux 容器不能安装 vendor/wheels 里的 Windows 轮子。
+# 本机开发环境的 Redis。api 和 worker 用本机虚拟环境，不在这里起。
+# 不挂载 docker.sock。
+# 2026-10-28 仓库已迁到 Linux：vanilla redis:7-alpine 镜像直接可用；
+# 有 Windows 轮子的是 vendor/wheels（保留作历史/Windows 口径），Linux 轮子在 vendor/wheels-linux。
 services:
   redis:
     image: redis:7-alpine

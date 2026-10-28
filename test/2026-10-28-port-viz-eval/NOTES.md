@@ -14,6 +14,12 @@
 - 网络查证（2026-10-28）：NetBox 机柜立面 SVG（release notes v2.7 + dcim/api/views.py）、NetBox 前后端口模板、
   Switchmap 停更与社区反馈、PortGrid（README + 案例页，MIT / Next.js / TanStack Table / 状态色 / 无导出）、Port Map。
 - **未改任何代码、未加依赖、未连设备、未改库结构**。纯评估。
+- **2026-10-28 11:14 复核（库恢复后全量重查，只读）**：2485 / 77 / 每台分布 / 字段覆盖率 / role 分布 /
+  `Eth-Trunk` 16 行 6 台 / `MEth` 7 行全 `role=management` / 818 五舱 101 口 / 未释放阻断 0 全部复现一致。
+  **更正一处数据**：`40GE` 原记 6 行，实为 **12 行**（`10GE` 4 行不变），九类相加 2479→**2485** 闭合。
+  同时补两条设计约束：① 类型判断复用 `collect_columns.port_kind()`，不自建前缀表；
+  ② `MEth` 是物理管理口（`port_kind` 判 `port`），按物理格画，不归「逻辑口」。
+  后端单测基线由 632 更新为 **635**。
 
 ## 查证口径与来源（一手优先）
 
@@ -35,22 +41,34 @@
 4. **面板导出（SVG/PNG）** 的开源现成件：未找到，故列为不做（布局已做成数据契约，将来可加渲染器）。
 5. Switchmap 的许可证正文（不采用，未深核）。
 
+> 库内数字（端口总数 / 前缀分布 / 字段覆盖率 / 逻辑口）已于 2026-10-28 11:14 全量复核，见上文「复核」段。
+
 ## 结论去向
 
 - 评估正文：本目录 `NetPulse 交换机端口面板可视化技术评估 2026-10-28.md`。
 - **V7 §二十五（新增）+ §1.6（补 PortGrid/Switchmap 一行、NetBox 行补机柜立面与端口模板语义）+ §三 技术栈行补注**。
-- CHANGELOG：`## [未发布]` 一条（2026-10-28 10:2x）。
+- CHANGELOG：`## [未发布]` 两条——原评估 **10:24:06**，本次复核 **11:14:22**。
 
 ## 复现查证
 
 ```bash
-# 端口实数与字段覆盖率（只读，需达梦在线）
-cd /d/test/NetPulse && backend/.venv/Scripts/python.exe -c "
-import sys; sys.path.insert(0,'D:/test/NetPulse/backend')
-from sqlalchemy import text; from netpulse.db import make_engine; import netpulse.dm_dialect
-pwd=open('dm8/netpulse.pwd',encoding='utf-8').read().strip()
+# 端口实数、前缀分布与字段覆盖率（只读，需达梦在线）
+cd /opt/test/NetPulse/backend && .venv/bin/python - <<'EOF'
+import sys, re, collections
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+sys.path.insert(0, ".")
+from sqlalchemy import text
+from netpulse.db import make_engine
+import netpulse.dm_dialect  # noqa
+from netpulse.collect_columns import port_kind
+pwd = open("../dm8/netpulse.pwd", encoding="utf-8").read().strip()
 with make_engine(pwd).connect() as c:
-    print(c.execute(text('select count(*) from switch_ports')).scalar())"
+    names = [r[0] for r in c.execute(text("select port_name from switch_ports")).all()]
+    print("ports", len(names))
+    for p, k in collections.Counter(re.match(r"^[A-Za-z]+|^[0-9]+[A-Za-z]+", n).group(0) for n in names).most_common():
+        print(f"{p:22s} {k}")
+    print("kind", collections.Counter(port_kind(n) for n in names))
+EOF
 
 # 图标集是否存在（应为 0）
 grep -c "el-icon-connection" frontend/static/vendor/element-plus.full.min.js
@@ -58,3 +76,90 @@ grep -c "el-icon-connection" frontend/static/vendor/element-plus.full.min.js
 # 列表列落点
 grep -n 'prop="id" label="id"' frontend/static/index.html
 ```
+
+## 实现落地（2026-10-28 11:40:08）
+
+按本目录方案与 §25 全部落地，**只读功能**：不新增设备轮询、不写库、不改库结构、不下发配置。
+设计与偏离的理由回写到 V7 §25.8，变更记入 `CHANGELOG.md` 同时间戳条目。
+
+- **后端**：`backend/netpulse/port_panel_service.py`（布局契约，**类型判断直接调 `collect_columns.port_kind()`**）
+  + `GET /api/v1/switches/{switch_id}/port-panel` + 单测 `backend/tests/test_port_panel.py`（31 项）。
+- **前端**：台账 id 列前图标按钮 → `el-dialog`；**同一组件**（`<script type="text/x-template" id="pp-body">`，
+  在 `#app` 外面，`app.component("port-panel-body", …)`）在端口角色页还有第二个容器（P-2 同批做完）。
+- **契约偏离 3 处**（都写在 §25.8）：`logical[]` 不发 `members`（全库未采集，发了就是断言「没有成员」）、
+  `list_switches` 增 `port_count`（0 口置灰）、VLAN 文案只在 `title` 里带前缀（详情区重复渲染成「VLANVLAN」）。
+
+验证口径与结果：
+
+| 层 | 做法 | 结果 |
+|---|---|---|
+| 后端单测 | `python -m unittest discover -s tests -q` | **666 全绿**（635 基线 + 31 新增，skipped=7） |
+| 真库接口 | 临时实例 `:8090`（只读）+ 主密钥签的 `admin` 会话 | 818 → 5 舱 / 97+4 / **28 448 B**；822 → 2 979 B；406 → 55+4；3172 → 53；不存在的 id → `404 switch` |
+| 真机渲染 | 同一实例 + 浏览器实点（弹层、端口角色页两处） | 97 格 / 4 胶囊 / 5 舱；`title` 多行带全名；up 绿 / down 灰；角色顶部色条（管理口橙、可信紫）；点格出详情；陈旧横幅与图例齐全 |
+| 前端纯函数 | 真数据 213 端口 × 5 台 + 4 个合成用例 | 0 失败（字段集合、状态类唯一、未采集不回落 up、`title` 无 `undefined`） |
+| 模板 | `Vue.compile`（补 `document` 桩） | 根模板 0 错误、面板模板 0 错误；两处容器、标记各 1 份 |
+| 页面回归 | 结构 16 / 白名单 38 / 分页 10 | 全绿 |
+
+**没能验证的**：浏览器自动化只在 **:8090 的临时实例**上跑过；**8080 上的生产进程是 root 起的、跑的是旧代码**，
+要重启（`scripts/netpulse_manager.sh`，需 sudo）才会加载新代码。真机验证的会话是用 `.runtime/master.key`
+签出来的，**没有改库、没有建用户**，临时实例用完即停。
+
+**顺带修掉**：`test_whitelist_list.js` 里 `D:/test/NetPulse/...` 硬编码（Linux 迁移漏改）；
+两个页面测试脚本的 `createApp` 桩补 `component()`（组件注册是新调用链）。
+
+
+## 修正落地：舱内按端口家族分组（2026-10-28 14:01:32）
+
+**现场反馈**：241.12（switch 320）的 24 个 `GigabitEthernet0/0/1..24` 与 4 个 `XGigabitEthernet0/0/1..4`
+同属 `unit 0 / slot 0`，面板按「名字里的序号」线性排，结果交错成 `GE1, XGE1, GE2, XGE2…`——
+两格都叫「1 号」，人只能读前缀分辨。行业惯例是同族连续排列。
+
+**改动**：
+
+- 契约 `bays[].cells[]` → `bays[].groups[]{family,label,cells[]}`（舱不再带 `cells`，同一批格子只出现一次）。
+- 家族键复用 `media_of()`（不另建前缀表）；组序 `Eth → GE → MultiGE → 10GE → XGE → 40GE → 100GE → MEth 管理口 → 其他`，
+  组内仍按「序号 + ifIndex」。
+- 前端 `#pp-body` 每组一网格，组标签常显、单组时省口数；`.pp-group + .pp-group` 留 10px。
+
+**真库逐台核对（全 15 台多前缀设备）**：320 `GE24/XGE4`；407 `GE24/10GE4`；406、819 `XGE48/40GE6/MEth1`；
+851、853、881 `GE28/MEth1`；3172 `GE48/XGE4/MEth1`；818 五舱各一族（Eth/XGE/GE/GE/MultiGE）。
+
+**验证**：后端 **671 全绿**（666 + 5 项分组用例）；模板 `Vue.compile` 0 错误；
+临时实例 `:8090` 浏览器实点——弹层与端口角色页折叠区都是 `GE 24 口` 一整块 + `XGE 4 口` 一整块，
+818 的 5 个单组舱显示族名不带口数。用完即停，**8080 生产实例未动**（仍需重启才生效）。
+
+**校验脚本自己的错**：模板编译桩里 `getAttribute` 写成箭头函数读 `this._html`（`this` 不是元素），
+属性值一律解成 `null`，含 `&&` 的 `:class` 被误报「编译失败」。改成闭包变量后 0 错误——
+**先查探针，别先改模板**。
+
+
+## 修正落地：聚合口成员与 trunk VLAN（2026-10-28 14:19:32）
+
+**现场反馈**：241.253（switch 2894，S500-32ST4X / V200R021C00SPC100）上面板对 `Eth-Trunk` 支持不足——
+`XGE0/0/3` / `XGE0/0/4` 上看不出是聚合成员，逻辑口区只有一个 `Eth-Trunk1` 胶囊，**没有成员组成也没有 trunk VLAN**。
+
+**根因（两个，别混）**：
+
+1. `switch_ports` **没有成员关系列**。采集只写 `ifIndex` / `ifName`；成员关系只在设备配置原文里
+   （成员口视图一行 `eth-trunk N`）。
+2. 16 个 `Eth-Trunk` 行的 `link_type` / `access_vlan` / `allowed_vlans` 全 `NULL` 是**时序**造成的：
+   现存 77 份备份是 2026-10-19 应用的那批，聚合口 2026-10-26（W3-4）才进表，`apply_link_fields` 无处可写。
+
+**做法**：只读推导。`parse_port_config` 加 `aggregate`；`port_panel_service._config_facts()` 读该台
+最新一份 `config_backups`（`id desc`），补成员清单与聚合口三列链路字段。**不加列、不迁移、不连设备、不写库。**
+
+**三条口径**：① 库里三列有值就整组用库里的，备份只在 `link_type IS NULL` 时整组补（不逐字段混用，
+否则拼出「access + trunk 放行列表」这种不存在的状态）；② `members` 三态（`null` 读不到 / `[]` 配置里没有 /
+数组），成员 `port_ifindex=null` = 配置有、端口表没有；③ `config_backup_at` 随契约返回并显示「读自 N 天前」。
+
+**视觉**：第四个通道 `T1` 角标，不占填充（状态）/ 顶部色条（角色）/ 红描边（阻断）。
+逻辑口区一个聚合口一块 `.pp-agg`（标题行 + trunk 放行 + 只读成员标签）。成员口详情不写 VLAN，
+改写「聚合 Eth-Trunk1 的成员（VLAN 由聚合口决定）」。
+
+**真库核对（只读）**：2894 → `trunk 放行 10 177 to 180 182 241 251`，成员 `XGE0/0/3`(down) / `XGE0/0/4`(up)，
+备份 `2026-10-19T02:28:27Z`；全库 34 个成员口都能在 `switch_ports` 找到行，16 个聚合口块都有对应行；
+818 的 access 模式聚合口（102/101）与 406 的 `Eth-Trunk0`（`members=[]`）逐一看过。
+
+**验证**：后端 **681 全绿**（671 + 10）；模板 `Vue.compile` 0 错误；临时实例 `:8090` 浏览器实点
+弹层与端口角色页折叠区（`T1` 角标、聚合块、成员标签、来源提示、成员详情）。用完即停，**8080 未动**。
+结论已回写 V7 §25.5（契约）、§25.6（D10）、新增 §25.9，并记入 `CHANGELOG.md` 同时间戳条目。

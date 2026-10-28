@@ -276,3 +276,127 @@ button, input, textarea { font-family: inherit; }
 @media (max-width: 960px) {
   .topo-canvas { height: 420px; }
 }
+
+/* ---- 端口面板（2026-10-28，V7 §二十五）---- */
+/* 三组语义各占一个视觉通道，**不许合并**：
+     填充 = 状态（up / down / shutdown / 未采集）
+     顶部内阴影 = 角色（6 类）
+     红边框 = 阻断中
+   角色有 6 类，若再抢填充色，「看图即误读」比看不见更糟。
+   未采集用斜纹而不是灰底：它是「没采到」，不是「口是灰的」（§25.2 空列陷阱）。 */
+.pp-head {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px;
+  margin-bottom: 6px; color: var(--np-mute); font-size: 13px;
+}
+.pp-head strong { color: var(--np-ink); font-size: 14px; font-weight: 600; }
+.pp-stats {
+  display: flex; flex-wrap: wrap; gap: 4px 18px;
+  margin-bottom: 8px; color: var(--np-mute); font-size: 13px;
+}
+.pp-stats b { color: var(--np-ink); font-weight: 600; }
+.pp-danger, .pp-stats b.pp-danger { color: var(--np-danger); }
+/* 端口角色页里的折叠容器（评估 P-2）：与上方「建议来自…」的说明分开，
+   否则面板标题会像说明的一部分。弹层里不用这条。 */
+.pp-inline {
+  margin: 6px 0 14px; padding: 12px 12px 4px;
+  background: var(--np-paper); border: 1px solid var(--np-line); border-radius: 8px;
+}
+.pp-bay { margin-top: 14px; }
+.pp-bay h4 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--np-ink); }
+/* 舱内按端口家族分块：一组一网格。两族都从 1 号开始时，混排会让「1 号」挨着「1 号」，
+   人得读前缀才知道哪块是哪块。组间留 10px，比格间距（4px）明显一级就够。 */
+.pp-group + .pp-group { margin-top: 10px; }
+.pp-group-head { margin-bottom: 5px; color: var(--np-mute); font-size: 12px; font-weight: 600; }
+.pp-group-head .count { margin-left: 6px; font-weight: 400; }
+/* `auto-fill` + 66px：101 格的台在 1080px 弹层里约 15 列、7 行，一屏看完；
+   不按 24 列硬排——`XGE2/1/19` 这类名字在 43px 格里会被截成两个端口名。 */
+.pp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(66px, 1fr)); gap: 4px; }
+.pp-cell {
+  position: relative;  /* 聚合角标就挂在这个角上 */
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 1px; min-height: 34px; padding: 3px 2px;
+  font: inherit; font-size: 10.5px; line-height: 1.2; color: var(--np-ink);
+  border: 1px solid var(--np-line); border-radius: 5px;
+  background: #f7f8fa; cursor: pointer; overflow: hidden;
+}
+.pp-cell:hover { filter: brightness(0.96); }
+.pp-cell-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-cell-mac { font-size: 9.5px; color: var(--np-mute); }
+.pp-up { background: #e8f7ee; border-color: #b7e3c7; }
+.pp-up .pp-cell-mac { color: #2f9e64; }
+.pp-down { background: #f7f8fa; border-color: #e2e4e9; color: #4e5969; }
+.pp-shutdown { background: #fdf6ec; border-color: #f0d9b5; color: #b88230; }
+.pp-unknown {
+  background: repeating-linear-gradient(135deg, #f7f8fa, #f7f8fa 5px, #eceef2 5px, #eceef2 10px);
+  border-style: dashed; color: var(--np-mute);
+}
+.pp-cell.pp-role-uplink { box-shadow: inset 0 3px 0 #1668dc; }
+.pp-cell.pp-role-downlink { box-shadow: inset 0 3px 0 #5aa2f0; }
+.pp-cell.pp-role-management { box-shadow: inset 0 3px 0 #b88230; }
+.pp-cell.pp-role-trusted { box-shadow: inset 0 3px 0 #8e6fd8; }
+.pp-cell.pp-role-user { box-shadow: inset 0 3px 0 #2f9e64; }
+/* `unknown` 不画色条——「没标角色」本身就是信息，用空白表达 */
+.pp-blocked { border-color: var(--np-danger); border-width: 2px; }
+.pp-selected { outline: 2px solid var(--np-action); outline-offset: 1px; }
+.pp-stale { opacity: 0.62; }
+/* 聚合角标：**第四个视觉通道**，所以刻意不用填充色/描边，只用右上角一枚小标签。
+   与「填充=状态、顶部色条=角色、红描边=阻断」都不重样。 */
+.pp-cell-agg {
+  position: absolute; top: 0; right: 0;
+  padding: 0 3px; font-size: 8.5px; line-height: 1.5; font-weight: 600;
+  color: #fff; background: #6b4fbb; border-radius: 0 4px 0 4px;
+}
+.pp-logical { display: flex; flex-wrap: wrap; gap: 6px; }
+.pp-chip {
+  padding: 3px 10px; font: inherit; font-size: 12px; color: var(--np-ink);
+  border: 1px solid var(--np-line); border-radius: 999px;
+  background: #f7f8fa; cursor: pointer;
+}
+.pp-chip:hover { filter: brightness(0.96); }
+/* 一个聚合口一块：标题行是聚合口自己，下面是它的物理成员。
+   成员只读不可点（详情区要的是格子那份完整字段），所以去掉手型光标。 */
+.pp-agg {
+  margin-top: 8px; padding: 8px 10px;
+  border: 1px solid var(--np-line); border-radius: 8px; background: #fbfcfe;
+}
+.pp-agg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pp-agg-vlan { font-size: 12px; color: var(--np-mute); }
+.pp-agg-members { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.pp-member { padding: 2px 8px; font-size: 11.5px; cursor: default; }
+.pp-member:hover { filter: none; }
+.pp-legend {
+  display: flex; flex-wrap: wrap; gap: 6px 18px;
+  margin-top: 14px; color: var(--np-mute); font-size: 12px;
+}
+.pp-legend .sw {
+  display: inline-block; width: 16px; height: 11px; margin-right: 4px;
+  vertical-align: -1px; border: 1px solid var(--np-line); border-radius: 3px;
+}
+.pp-legend .sw-up { background: #e8f7ee; border-color: #b7e3c7; }
+.pp-legend .sw-down { background: #f7f8fa; border-color: #e2e4e9; }
+.pp-legend .sw-shutdown { background: #fdf6ec; border-color: #f0d9b5; }
+.pp-legend .sw-unknown {
+  background: repeating-linear-gradient(135deg, #f7f8fa, #f7f8fa 3px, #eceef2 3px, #eceef2 6px);
+  border-style: dashed;
+}
+.pp-legend .sw-role { background: #fff; box-shadow: inset 0 3px 0 #1668dc; }
+.pp-legend .sw-blocked { background: #fff; border: 2px solid var(--np-danger); }
+.pp-legend .sw-agg {
+  width: auto; height: auto; padding: 0 3px; vertical-align: baseline;
+  font-size: 8.5px; font-style: normal; font-weight: 600; line-height: 1.5;
+  color: #fff; background: #6b4fbb; border: none; border-radius: 3px;
+}
+.pp-detail {
+  margin-top: 14px; padding: 10px 12px;
+  border: 1px solid var(--np-line); border-radius: 8px; background: #fbfcfe;
+}
+.pp-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pp-detail-head strong { font-size: 13px; }
+/* 端口名要能整段复制去 SSH：`user-select: all` 一次点击选中全名，
+   避免手拖漏字符——名字错一个字符，设备上就是另一条命令。 */
+.pp-detail-head code { user-select: all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.pp-detail-rows {
+  display: flex; flex-wrap: wrap; gap: 4px 22px;
+  margin-top: 8px; font-size: 12.5px; color: var(--np-ink);
+}
+.pp-detail-rows b { margin-right: 4px; color: var(--np-mute); font-weight: 500; }

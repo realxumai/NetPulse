@@ -437,6 +437,30 @@
                      翻页时已勾选的行会被清空，「批量探测 / 标为顶层」就变成了
                      「只能对当前页生效」。它靠 row-key="id" 记住跨页选中的行。 -->
                 <el-table-column type="selection" width="46" reserve-selection :selectable="switchSelectable"></el-table-column>
+                <!-- 端口面板入口（V7 §二十五）。插在 selection 与 id 之间。
+                     四条约束都是踩过的：① **不加 `fixed="left"`**——右侧已有
+                     `fixed="right"` 操作列，左侧再固定会与勾选列抢定位；
+                     ② `@click.stop` 必须留：表格有 `@selection-change`，行内点击
+                     不拦会连带影响选中态；③ 宽度只给 56、不设 `min-width`，
+                     否则「名称 / IP」列在窄屏被压到不可读；④ 端口数为 0 时置灰，
+                     弹层另有空态兜底（采集没跑完的新登记台是 0 口）。 -->
+                <el-table-column width="56" align="center">
+                  <template #default="scope">
+                    <el-tooltip content="查看端口面板" placement="top">
+                      <el-button link :disabled="scope.row.port_count === 0"
+                                 @click.stop="openPortPanel(scope.row)" aria-label="查看端口面板">
+                        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"
+                             fill="none" stroke="currentColor" stroke-width="1.2">
+                          <rect x="1.6" y="2.6" width="12.8" height="10.8" rx="1.4"/>
+                          <path d="M1.6 6.2h12.8"/>
+                          <rect x="3.4" y="8" width="2.2" height="2.2" rx=".4" fill="currentColor" stroke="none"/>
+                          <rect x="6.9" y="8" width="2.2" height="2.2" rx=".4" fill="currentColor" stroke="none"/>
+                          <rect x="10.4" y="8" width="2.2" height="2.2" rx=".4" fill="currentColor" stroke="none"/>
+                        </svg>
+                      </el-button>
+                    </el-tooltip>
+                  </template>
+                </el-table-column>
                 <el-table-column prop="id" label="id" width="72" align="right" sortable="custom" :sort-orders="switchSortOrders"></el-table-column>
                 <el-table-column prop="name" label="名称" min-width="130" show-overflow-tooltip sortable="custom" :sort-orders="switchSortOrders"></el-table-column>
                 <el-table-column prop="ip_address" label="IP" min-width="130" sortable="custom" :sort-orders="switchSortOrders"></el-table-column>
@@ -776,10 +800,22 @@
                   </template>
                   <el-button type="primary" plain :loading="busy" @click="accessUserOpen = true">一键设置用户角色</el-button>
                 </el-tooltip>
+                <!-- 同一个面板组件的第二个容器（评估 P-2 / D9）。台账里是「瞄一眼」，
+                     这里是「边看全貌边改角色」，所以并排放在表格上方而不是另开一页。 -->
+                <el-tooltip placement="top">
+                  <template #content>
+                    <div class="tip-block">一屏看全这台交换机的端口。填充色是链路状态，顶部色条是角色，红描边是阻断中。只读，不改设备；点格子看单口详情。</div>
+                  </template>
+                  <el-button :type="portsPanelVisible ? 'primary' : 'default'" :disabled="!portSwitchId"
+                             @click="togglePortsPanel">{{ portsPanelVisible ? '收起端口面板' : '端口面板' }}</el-button>
+                </el-tooltip>
               </div>
               <el-empty v-if="!portSwitchId" description="先选择一台在册交换机"></el-empty>
               <template v-else>
                 <p class="hint">建议来自链路类型和 LLDP，点确认才会写入。trunk 不会自动变成上联，access 也不会自动变成用户。</p>
+                <div class="pp-inline" v-if="portsPanelVisible">
+                  <port-panel-body :panel="portsPanel" :loading="portsPanelLoading" :error="portsPanelError"></port-panel-body>
+                </div>
                 <div class="role-bar">
                   <el-button size="small" :type="portFilter === 'all' ? 'primary' : 'default'" @click="portFilter = 'all'">全部 {{ ports.length }}</el-button>
                   <el-button size="small" :type="portFilter === 'trunk' ? 'primary' : 'default'" @click="portFilter = 'trunk'">trunk</el-button>
@@ -1536,6 +1572,15 @@
       </template>
     </el-dialog>
 
+    <!-- 端口面板（V7 §二十五）。**只读可视化**：不新增设备轮询、不改配置、不改库。
+         布局（舱 / 家族分组 / 格子 / 顺序）全部来自后端 `bays[].groups[].cells[]`，
+         这里只线性渲染——将来要导出图片，用同一份数据加一个渲染器即可，不重算几何。 -->
+    <el-dialog v-model="portPanelVisible"
+               :title="'端口面板 · ' + ((portPanelRow && portPanelRow.name) || '')"
+               width="min(1080px, 94vw)" top="6vh" destroy-on-close>
+      <port-panel-body :panel="portPanelData" :loading="portPanelLoading" :error="portPanelError"></port-panel-body>
+    </el-dialog>
+
     <el-dialog v-model="retire.open" title="停用交换机" width="420px">
       <p class="hint">停用后不再调度。不从库里删除这台交换机。</p>
       <el-input v-model="retire.reason" placeholder="原因"></el-input>
@@ -1545,6 +1590,140 @@
       </template>
     </el-dialog>
   </div>
+
+  <!-- 端口面板的渲染体（V7 §二十五）。**放在 #app 外面**：它不进根模板，
+       由 app.component("port-panel-body") 用 `template: "#pp-body"` 取用。
+       两个容器（台账弹层、端口角色页折叠区）共用这一份，避免两套布局漂移（D9）。
+       组件自己的 props 是 panel / loading / error，选中态也归组件。 -->
+  <script type="text/x-template" id="pp-body">
+    <div v-if="loading">
+      <el-empty description="正在读取端口…"></el-empty>
+    </div>
+    <el-alert v-else-if="error" type="error" :closable="false" show-icon :title="error"></el-alert>
+    <template v-else-if="panel">
+      <div class="pp-head">
+        <strong>{{ panel.switch.name }}</strong>
+        <span>{{ panel.switch.ip_address }}</span>
+        <span>{{ panel.switch.firmware_version || '固件未回填' }}</span>
+        <span>{{ age(panel.collected_at) }}</span>
+      </div>
+      <!-- 只列有数据的维度。`native_vlan` / `voice_vlan` / `poe_enabled` 全库从未
+           写入，把它们画成「无 VLAN / 无 PoE」是凭空结论（§25.2 空列陷阱）。 -->
+      <div class="pp-stats">
+        <span>物理 <b>{{ panel.stats.physical }}</b></span>
+        <span>逻辑 <b>{{ panel.stats.logical }}</b></span>
+        <span>up <b>{{ panel.stats.up }}</b></span>
+        <span>down <b>{{ panel.stats.down }}</b></span>
+        <span v-if="panel.stats.not_polled">未采集 <b>{{ panel.stats.not_polled }}</b></span>
+        <span v-if="panel.stats.blocked">阻断中 <b class="pp-danger">{{ panel.stats.blocked }}</b></span>
+        <span v-if="panel.stats.unknown_role">未标角色 <b>{{ panel.stats.unknown_role }}</b></span>
+      </div>
+      <el-alert v-if="panel.stale" type="warning" :closable="false" show-icon class="page-hint"
+                title="这份端口数据已超过 2 个采集周期没有更新，格子只是当时的样子。"></el-alert>
+      <el-empty v-if="!panel.bays.length && !panel.logical.length"
+                description="这台还没有采集到端口"></el-empty>
+      <template v-else>
+        <section v-for="bay in panel.bays" :key="bay.unit + '-' + bay.slot" class="pp-bay">
+          <h4>{{ bay.label }} <span class="count">{{ bayCount(bay) }} 口</span></h4>
+          <!-- 舱内按端口家族分块（GE / XGE / 10GE / MEth…），顺序也由后端定。
+               混排会把两族都从 1 号开始的格子挨在一起，看名字前缀才能分辨。 -->
+          <div v-for="group in bay.groups" :key="group.family" class="pp-group">
+            <div class="pp-group-head">{{ group.label }}<span v-if="bay.groups.length > 1"
+                 class="count">{{ group.cells.length }} 口</span></div>
+            <div class="pp-grid" :class="{ 'pp-stale': panel.stale }">
+              <button v-for="cell in group.cells" :key="cell.port_ifindex" type="button"
+                      class="pp-cell"
+                      :class="[cellClass(cell), { 'pp-selected': selected && selected.port_ifindex === cell.port_ifindex }]"
+                      :title="titleText(cell)" @click="select(cell)">
+                <!-- 聚合成员角标。**不占状态/角色/阻断三个通道**，只在右上角挂一个编号：
+                     66px 的格子放不下 `Eth-Trunk1`，全名在详情区与 tooltip 里。 -->
+                <span v-if="cell.aggregate" class="pp-cell-agg">{{ cell.aggregate.badge }}</span>
+                <span class="pp-cell-name">{{ cell.short }}</span>
+                <span v-if="cell.mac_count" class="pp-cell-mac">{{ cell.mac_count }} MAC</span>
+              </button>
+            </div>
+          </div>
+        </section>
+        <section v-if="panel.logical.length" class="pp-bay">
+          <h4>逻辑口 <span class="count">{{ panel.logical.length }}</span></h4>
+          <p class="hint">聚合 / 干道口按名字单列，不占物理格子——否则会出现「Eth-Trunk1 在第 25 格」这种错位。采集不写它们的角色，所以这里多是「未知」。</p>
+          <!-- 成员关系没有库列，只能从配置备份原文读（`eth-trunk N`）。
+               必须把「这是哪天的配置」写出来：八天前的备份和此刻的设备是两件事。 -->
+          <p v-if="aggregates(panel.logical).length && panel.config_backup_at" class="hint"
+             :title="panel.config_backup_at">
+            聚合成员与 trunk VLAN 读自这台最新一份配置备份（{{ backupAge(panel.config_backup_at) }}），不是此刻的设备配置。
+          </p>
+          <p v-else-if="aggregates(panel.logical).length" class="hint">
+            这台没有可用的配置备份，聚合口由哪些物理口组成读不到；VLAN 只有库里的值。
+          </p>
+          <div v-if="plainLogical(panel.logical).length" class="pp-logical"
+               :class="{ 'pp-stale': panel.stale }">
+            <button v-for="item in plainLogical(panel.logical)" :key="item.port_ifindex" type="button"
+                    class="pp-chip"
+                    :class="[chipClass(item), { 'pp-selected': selected && selected.port_ifindex === item.port_ifindex }]"
+                    :title="titleText(item)" @click="select(item)">
+              {{ item.short }} · {{ roleText(item.role) }}<template v-if="item.mac_count"> · {{ item.mac_count }} MAC</template>
+            </button>
+          </div>
+          <!-- 聚合口单独成块：「由哪几个物理口组成」是这组口的核心信息，
+               挤在一排胶囊里看不出对应关系。 -->
+          <div v-for="item in aggregates(panel.logical)" :key="'agg-' + item.port_ifindex"
+               class="pp-agg" :class="{ 'pp-stale': panel.stale }">
+            <div class="pp-agg-head">
+              <button type="button" class="pp-chip"
+                      :class="[chipClass(item), { 'pp-selected': selected && selected.port_ifindex === item.port_ifindex }]"
+                      :title="titleText(item)" @click="select(item)">
+                {{ item.short }} · {{ roleText(item.role) }}<template v-if="item.mac_count"> · {{ item.mac_count }} MAC</template>
+              </button>
+              <span class="pp-agg-vlan">{{ vlanText(item) }}</span>
+            </div>
+            <p v-if="item.members === null" class="hint">成员未知：最新一份配置备份里没有这个聚合口的接口段。</p>
+            <p v-else-if="!item.members.length" class="hint">最新配置里这个聚合口没有成员口。</p>
+            <div v-else class="pp-agg-members">
+              <!-- 成员胶囊不进选中态：详情区要的是格子那份完整字段，
+                   不能让一个只有名字和状态的成员对象顶替它。 -->
+              <span v-for="member in item.members" :key="member.name"
+                    class="pp-chip pp-member" :class="chipClass(member)"
+                    :title="member.name + ' · ' + memberText(member)">{{ memberText(member) }}</span>
+            </div>
+          </div>
+        </section>
+        <!-- 图例写清两组语义：填充是状态，顶部色条是角色，两者不是一回事。 -->
+        <div class="pp-legend">
+          <span><i class="sw sw-up"></i>up</span>
+          <span><i class="sw sw-down"></i>down（没关但没链路）</span>
+          <span><i class="sw sw-shutdown"></i>shutdown</span>
+          <span><i class="sw sw-unknown"></i>未采集</span>
+          <span><i class="sw sw-role"></i>顶部色条 = 角色</span>
+          <span><i class="sw sw-blocked"></i>红描边 = 阻断中</span>
+          <span v-if="aggregates(panel.logical).length"><i class="sw sw-agg">T1</i>角标 = 聚合口成员</span>
+        </div>
+        <div v-if="selected" class="pp-detail">
+          <div class="pp-detail-head">
+            <strong><code>{{ selected.name }}</code></strong>
+            <el-button link @click="selected = null">收起</el-button>
+          </div>
+          <div class="pp-detail-rows">
+            <span><b>状态</b>{{ statusText(selected) }}</span>
+            <span><b>角色</b>{{ roleText(selected.role) }}</span>
+            <!-- 成员口的 VLAN 由聚合口决定，写「未采到」会被读成采集漏了这一口 -->
+            <span v-if="selected.aggregate"><b>聚合</b>{{ selected.aggregate.name }} 的成员（VLAN 由聚合口决定）</span>
+            <span v-else><b>VLAN</b>{{ vlanText(selected) }}</span>
+            <span v-if="selected.kind === 'aggregate' && selected.members !== undefined">
+              <b>成员</b>{{ membersText(selected) }}
+            </span>
+            <span><b>MAC</b>{{ selected.mac_count }}</span>
+            <span v-if="selected.blocked" class="pp-danger"><b>阻断</b>有未释放的阻断记录</span>
+            <span v-if="(selected.flags || []).includes('suspect_cascade')"><b>级联</b>疑似级联，禁止自动阻断</span>
+            <span v-for="peer in (selected.neighbors || [])" :key="peer.sys_name">
+              <b>邻居</b>{{ peer.sys_name || '名字未上报' }}{{ peer.switch_id ? '（在册 #' + peer.switch_id + '）' : '（不在册）' }}
+            </span>
+          </div>
+          <p class="hint">端口名是设备上的 ifName 原文，可直接复制去 SSH。缩写只用于显示，下发一律用原始端口名。</p>
+        </div>
+      </template>
+    </template>
+  </script>
   <script src="/vendor/vue.global.prod.js"></script>
   <script src="/vendor/element-plus.full.min.js"></script>
   <script src="/vendor/zh-cn.min.js"></script>

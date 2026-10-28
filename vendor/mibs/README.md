@@ -18,7 +18,7 @@
 ```python
 from pysnmp.smi import view, builder
 v = view.MibViewController()
-builder.add_mibdir(v, r"D:\test\NetPulse\vendor\mibs\huawei")
+builder.add_mibdir(v, "vendor/mibs/huawei")   # 相对仓库根；Windows 下写全路径也走过
 builder.load_all_modules(v)      # 依赖闭包完整时不会抛 ImportError
 ```
 
@@ -77,8 +77,13 @@ MIB 正文取自四个来源，按 §1.6 只借语义/取原文、保留原文�
 **离线核对，不需要联网也不需要 MIB 解析器**：
 
 ```powershell
-# PowerShell
+# PowerShell（Windows）
 & backend\.venv\Scripts\python.exe -X utf8 test\2026-10-15-oid-closure\make_mib_manifest.py
+```
+
+```bash
+# Linux（2026-10-28 迁移后；在 backend/.venv 建好时同一条也能用）
+backend/.venv/bin/python -X utf8 test/2026-10-15-oid-closure/make_mib_manifest.py
 ```
 
 ```bash
@@ -118,7 +123,7 @@ sha256sum -c vendor/mibs/MANIFEST.sha256
 from pysnmp.smi import view, builder
 mb = builder.MibBuilder()
 v  = view.MibViewController(mb)
-mb.add_mib_sources(builder.DirMibSource(r"D:\test\NetPulse\vendor\mibs\huawei"))
+mb.add_mib_sources(builder.DirMibSource("vendor/mibs/huawei"))
 mb.load_modules()          # 不抛错——但这是**假成功**
 ```
 
@@ -132,8 +137,10 @@ mb.load_module('LLDP-MIB')
 → MibNotFoundError: MIB file "LLDP-MIB.py[co]" not found in search path
 ```
 
-原因是这个版本的 `builder.SOURCE_SUFFIXES == ['.py', '.pyw']` ——
-**PySNMP 7 只认 Python 写的 MIB 模块**，不认 `.mib` / `.txt`，
+原因是这个版本的 `builder.SOURCE_SUFFIXES` **只有 Python 源码后缀**
+（Windows 轮子实测 `['.py', '.pyw']`；Linux 的 manylinux 轮子是 `['.py']`，
+因为 `importlib.machinery.SOURCE_SUFFIXES` 跟着操作系统/CPython 走）——
+**凑起来是 PySNMP 7 只认 Python 写的 MIB 模块**，不认 `.mib` / `.txt`，
 而本目录的文件是**无后缀的原文**（无后缀是本目录的既有约定，不改）。
 
 **所以正确用法是本仓库自己的解析器**——它按纯文本处理，认得无后缀文件：
@@ -141,7 +148,7 @@ mb.load_module('LLDP-MIB')
 ```python
 import importlib.util
 spec = importlib.util.spec_from_file_location(
-    "resolve_oids", r"test\2026-10-13-measure-plan\resolve_oids.py")
+    "resolve_oids", "test/2026-10-13-measure-plan/resolve_oids.py")
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 defs = m.load()
 m.resolve("lldpRemPortId", defs)     # → 1.0.8802.1.1.2.1.4.1.1.7
@@ -158,7 +165,8 @@ m.resolve("ifName", defs)            # → 1.3.6.1.2.1.31.1.1.1.1
 `check_closure.py` 递归展开 `HUAWEI-L2MAM-MIB` 的 IMPORTS 并逐个核对：
 
 ```
-python backend/.venv/Scripts/python.exe vendor/mibs/check_closure.py
+backend/.venv/bin/python vendor/mibs/check_closure.py      # Linux
+backend\.venv\Scripts\python.exe vendor\mibs\check_closure.py   # Windows
 ```
 
 当前状态（2026-10-22 更新；目录内文件 **24** 个，2026-10-12 时是 19 个，

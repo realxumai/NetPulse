@@ -2313,7 +2313,19 @@ def switch_public(row: Switch, profiles: dict[int, CredentialProfile] | None = N
 def list_switches(session: Session) -> list[dict]:
     rows = session.scalars(select(Switch).order_by(Switch.id)).all()
     profiles = _profile_views(session)
-    return [switch_public(row, profiles) for row in rows]
+    # 端口数只给列表做一件事：端口面板入口在没有端口的台上置灰（V7 §25.5）。
+    # 一条 group by 取全量，不按台循环查——台账一屏 200 行时那是 200 次查询。
+    counts = dict(
+        session.execute(
+            select(SwitchPort.switch_id, func.count()).group_by(SwitchPort.switch_id)
+        ).all()
+    )
+    out = []
+    for row in rows:
+        item = switch_public(row, profiles)
+        item["port_count"] = int(counts.get(int(row.id), 0))
+        out.append(item)
+    return out
 
 
 def list_ports(session: Session, switch_id: int) -> list[dict]:

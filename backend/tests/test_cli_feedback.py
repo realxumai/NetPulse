@@ -194,6 +194,25 @@ class PortConfigParseTests(unittest.TestCase):
             "#\ninterface X\n port link-type hybrid\n port hybrid pvid vlan 177\n#\n")
         self.assertEqual(got.native_vlan, 177)
 
+    def test_member_port_reports_its_aggregate(self):
+        """★ 聚合关系只有一处配置痕迹：成员口视图里的 `eth-trunk N`。
+
+        聚合口自己的视图里**没有**这一行（它写的是 `port link-type trunk`），
+        所以两个方向都要钉住：成员口要认出来，聚合口不能被认成成员。
+        `extras` 只收「不认识的行」，认下来之后就不该再出现在里面。
+        """
+        member = parse_port_config(
+            "#\ninterface XGigabitEthernet0/0/3\n description -->KeBaoZhongXing\n"
+            " eth-trunk 1\n#\nreturn\n")
+        self.assertEqual(member.aggregate, 1)
+        self.assertEqual(member.extras, ())
+        trunk = parse_port_config(
+            "#\ninterface Eth-Trunk1\n description XGE3/XGE4-->KeBaoZhongXing\n"
+            " port link-type trunk\n port trunk allow-pass vlan 10 177\n#\nreturn\n")
+        self.assertIsNone(trunk.aggregate)
+        self.assertEqual(trunk.link_type, "trunk")
+        self.assertEqual(trunk.allowed_vlans, "10 177")
+
     def test_default_vlan_is_not_mistaken_for_pvid(self):
         """access 口的 `port default vlan` 与 trunk 的 PVID 是两列，不能互相顶替。"""
         got = parse_port_config(

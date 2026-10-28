@@ -621,7 +621,7 @@ class MacSourceRuleTests(unittest.TestCase):
 
         from netpulse.iprange import SCAN_LIMIT
 
-        source = Path(r"D:\test\NetPulse\frontend\static\app.js").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[2] / "frontend" / "static" / "app.js").read_text(encoding="utf-8")
         found = re.search(r"const BATCH_LIMIT = (\d+);", source)
         self.assertIsNotNone(found, "app.js 里找不到 BATCH_LIMIT 常量")
         self.assertEqual(int(found.group(1)), SCAN_LIMIT,
@@ -662,7 +662,7 @@ class MacSourceRuleTests(unittest.TestCase):
         import re
         from pathlib import Path
 
-        source = Path(r"D:\test\NetPulse\frontend\static\app.js").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[2] / "frontend" / "static" / "app.js").read_text(encoding="utf-8")
         chunk = re.search(
             r"const BATCH_CHUNK = Math\.min\([^;]*BATCH_SECONDS[^;]*BATCH_PER_ADDRESS[^;]*\);",
             source, re.S)
@@ -700,7 +700,7 @@ class MacSourceRuleTests(unittest.TestCase):
         import re
         from pathlib import Path
 
-        source = Path(r"D:\test\NetPulse\frontend\static\app.js").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[2] / "frontend" / "static" / "app.js").read_text(encoding="utf-8")
         chunk = re.search(r"const BATCH_CHUNK = Math\.min\(", source)
         self.assertIsNotNone(chunk, "app.js 里找不到按时间预算算的 BATCH_CHUNK")
 
@@ -792,7 +792,7 @@ class MacSourceRuleTests(unittest.TestCase):
         import re
         from pathlib import Path
 
-        source = Path(r"D:\test\NetPulse\frontend\static\app.js").read_text(encoding="utf-8")
+        source = (Path(__file__).resolve().parents[2] / "frontend" / "static" / "app.js").read_text(encoding="utf-8")
         seconds = re.search(r"const PROBE_BATCH_SECONDS = (\d+);", source)
         workers = re.search(r"const PROBE_BATCH_WORKERS = (\d+);", source)
         per = re.search(r"const PROBE_BATCH_PER_SWITCH = (\d+);", source)

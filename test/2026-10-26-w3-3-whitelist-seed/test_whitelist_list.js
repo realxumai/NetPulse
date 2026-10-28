@@ -14,7 +14,8 @@
 const fs = require("fs");
 const path = require("path");
 
-const APP_JS = path.join("D:/test/NetPulse/frontend/static/app.js");
+// 2026-10-28：仓库已迁到 Linux，按脚本位置找仓库根，不再写死 Windows 路径。
+const APP_JS = path.join(__dirname, "..", "..", "frontend", "static", "app.js");
 
 // ---------- 最小 Vue 桩 ----------
 const watchers = [];
@@ -54,6 +55,8 @@ const VueStub = {
     capturedOptions = options;
     const chain = {
       use() { return chain; },
+      // 2026-10-28：app.js 用它注册端口面板组件（V7 §二十五，两处容器共用）。
+      component() { return chain; },
       mount() { return chain; },
     };
     return chain;

@@ -124,9 +124,9 @@ optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**�
 业界同类的容量判据也不靠分位数，而靠工时比值与积压 |
 | SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借五条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。|
 | **vis-network**（vis.js） | **Apache-2.0 OR MIT 双许可**（2026-10-28 核 `package.json` 表达式 `(Apache-2.0 OR MIT)` 与仓库双 LICENSE 文件；**二次复核 10.1.4 为 dist-tags.latest**，tgz 头注 `@version 10.1.4` `@date 2026-10-27`），锁定版本后依赖 | **前端拓扑渲染**（§二十四）。UMD standalone `standalone/umd/vis-network.min.js`（**653,617 B，二次复核实测存在，`.js` 直接可用，无需改名**）进 `frontend/static/vendor/`，免构建，与无构建前端（`index.html`+`app.js`）同构 | 坐标来自后端（§24.2 共用坐标，`nodes[].x/y` 格点）、`edges.label` 边文本（上下联接口）、`nodes.label` 多行（名称 + IP）、`DataSet` 增量更新。**落地时订正**：不用 `layout.hierarchical.sortMethod='directed'`——它会在初始化时按自己的算法重排 y 与层内 x，把后端下发的坐标覆盖掉，「页面与 Visio 共用坐标」就只剩字面意义（2026-10-28 实现，`check_topology_page.js` [5] 钉成回归项）。层深由 BFS 的 `hops_from_root` 给。**落地硬约束**：① 必须取 `exports["./standalone"]`，主入口 `./peer/umd/…` 有 **6 个 peerDependencies**（`@egjs/hammerjs`/`component-emitter`/`keycharm`/`uuid`/`vis-data`/`vis-util`），无构建前端引主入口会报 `hammerjs is not defined`；② 包内 `exports` 把 `.js` 名映射到 `.cjs` 文件，但 `.js` 实体一并提供，直接引 `.js`。**本行 2026-10-28 补入、同日二次复核订正**——§三 原本只在技术栈行点名、§1.6 没有它，按「表内没有但功能相关的成熟项目补进本表」的规矩归位。大规模（>200 节点）外接 dagre/elkjs 的既有口径不变 |
-| **vsdx**（Python） | **BSD**（PyPI 0.6.1，2026-01-04，纯 Python；**2026-10-28 二次复核实装**：`requires_dist` 原文 `["Jinja2","deprecation"]`，加上传递依赖 `deprecation→packaging`、`Jinja2→MarkupSafe`，**离线需 5 个轮子**；Python 3.14.5 实装成功），锁定版本后依赖 | **Visio `.vsdx` 生成**（§二十四）：`Media().rectangle` / `Media().straight_connector` 自带形状（**不必自备模板**）、`Shape.copy()`、设 `text`/`x`/`y`、`Connect.create(page, from_shape, to_shape)` 连线、`save_vsdx()`。轮子进 `vendor/wheels`，`vsdx==0.6.1` 进 `requirements.txt`（只锁直接依赖） | **连接线 API 官方 changelog 自述 *better (but still incomplete)***（0.5.4/0.5.17）——**2026-10-28 PoC 实测通过**（10 节点 9 边，9/9 Connect 胶点，见 §24.5 与 `test/2026-10-28-topology-eval/poc_topology_10n9e.vsdx`）；仍需人工 Visio 打开确认（门禁）。**已知库内问题**：活跃路径约 20 处裸 `print()` 需压制；`Media()` 在「包与 cwd 不同盘」时抛 `relpath` 异常。**本行 2026-10-28 补入、同日二次复核订正**：「网络拓扑 → 直接生成 .vsdx」在 §1.6 全表与开源生态里**没有现成实现可整段搬**（Netdisco 出图不出 vsdx、netbox-topology-views 止步 drawio XML/PNG），生成管线为自写、库只做形状与连线操作。**2026-10-28 实现完成**：`backend/netpulse/topology_export.py`，真机数据（`root=2894`，31 条边）导出 230,466 字节、回读 31/31 连接胶点 |
+| **vsdx**（Python） | **BSD**（PyPI 0.6.1，2026-01-04，纯 Python；**2026-10-28 二次复核实装**：`requires_dist` 原文 `["Jinja2","deprecation"]`，加上传递依赖 `deprecation→packaging`、`Jinja2→MarkupSafe`，**离线需 5 个轮子**；Python 3.14.5 实装成功），锁定版本后依赖 | **Visio `.vsdx` 生成**（§二十四）：`Media().rectangle` / `Media().straight_connector` 自带形状（**不必自备模板**）、`Shape.copy()`、设 `text`/`x`/`y`、`Connect.create(page, from_shape, to_shape)` 连线、`save_vsdx()`。轮子进 `vendor/wheels`，`vsdx==0.6.1` 进 `requirements.txt`（只锁直接依赖）。**这 5 个轮子在 Linux 那份 `vendor/wheels-linux` 里要各有一份**——`MarkupSafe` 是平台轮子（Windows `cp314-win_amd64` / Linux `cp311-manylinux`），不能互相顶替；2026-10-28 15:02 补齐，补齐前 Linux 离线装会断在 `vsdx` | **连接线 API 官方 changelog 自述 *better (but still incomplete)***（0.5.4/0.5.17）——**2026-10-28 PoC 实测通过**（10 节点 9 边，9/9 Connect 胶点，见 §24.5 与 `test/2026-10-28-topology-eval/poc_topology_10n9e.vsdx`）；仍需人工 Visio 打开确认（门禁）。**已知库内问题**：活跃路径约 20 处裸 `print()` 需压制；`Media()` 在「包与 cwd 不同盘」时抛 `relpath` 异常。**本行 2026-10-28 补入、同日二次复核订正**：「网络拓扑 → 直接生成 .vsdx」在 §1.6 全表与开源生态里**没有现成实现可整段搬**（Netdisco 出图不出 vsdx、netbox-topology-views 止步 drawio XML/PNG），生成管线为自写、库只做形状与连线操作。**2026-10-28 实现完成**：`backend/netpulse/topology_export.py`，真机数据（`root=2894`，31 条边）导出 230,466 字节、回读 31/31 连接胶点 |
 | netbox-topology-views（NetBox 插件） | 随 NetBox 生态（Apache-2.0 系，LICENSE 随仓库；2026-10-28 核 README），不拷源码 | 不依赖（它绑定 NetBox ORM 与 cable 数据） | **只借语义**：① 导出给**可编辑图格式**（它出 drawio XML + PNG，本方案目标格式换成 Visio，drawio XML 留兜底）；② **坐标可保存复用**（Coordinate Groups，重进不重排）——留二期；③ 设备图标按角色区分。**不取**：它的 cable 数据源（本方案用 LLDP 自动发现，见 §十二）。**本行 2026-10-28 补入** |
-| Switchmap / PortGrid（端口格视图） | Switchmap 为 Perl、2016 年后停更、生成静态 HTML 页并自带 SNMP 轮询；PortGrid 为 **MIT**、Next.js 15 + React 19 + **TanStack Table**，从 LibreNMS API 取数（2026-10-28 核 README 与作者案例页）。两者均不拷源码 | 不作依赖（前者 Perl 且过时，后者 React 应用与本仓库无构建 Vue 栈不兼容） | **省代的正面证据与反面参照**：① PortGrid 这个「SwitchMap 现代替代品」用的是 **DOM 表格**而非 canvas/SVG——端口面板（§二十五）因此选 DOM；② 状态色语义 green=up / amber=inactive / red=disabled / gray=unknown 可借，但它同时提醒「状态已占满颜色」→ 角色必须换编码（§25.6 D1）；③ **反面**：Switchmap 死于「静态 HTML + 自建轮询」，本方案端口状态一律复用采集结果、不新增任何设备轮询；④ 它 README 明示**无导出能力**，与 §二十四 同结论：图形生成管线属自写 |
+| Switchmap / PortGrid（端口格视图） | Switchmap 为 Perl、2016 年后停更、生成静态 HTML 页并自带 SNMP 轮询；PortGrid 为 **MIT**、Next.js 15 + React 19 + **TanStack Table**，从 LibreNMS API 取数（2026-10-28 核 README 与作者案例页）。两者均不拷源码 | 不作依赖（前者 Perl 且过时，后者 React 应用与本仓库无构建 Vue 栈不兼容） | **现代替代品的正面证据与反面参照**：① PortGrid 这个「SwitchMap 现代替代品」用的是 **DOM 表格**而非 canvas/SVG——端口面板（§二十五）因此选 DOM；② 状态色语义 green=up / amber=inactive / red=disabled / gray=unknown 可借，但它同时提醒「状态已占满颜色」→ 角色必须换编码（§25.6 D1）；③ **反面**：Switchmap 死于「静态 HTML + 自建轮询」，本方案端口状态一律复用采集结果、不新增任何设备轮询；④ 它 README 明示**无导出能力**，与 §二十四 同结论：图形生成管线属自写 |
 
 > **2026-10-16 补一条一手实证（用户在生产内网现场观察，值得单列）**：
 > 用户内网部署的 SolarWinds NPM **只配了 SNMP 账号密码、没有做任何 trap 相关配置**，
@@ -4225,7 +4225,7 @@ LLDP 用 PySNMP 读 `LLDP-MIB` 的 `lldpRemTable`（`lldpRemChassisId`、`lldpRe
 |---|---|---|
 | **P0 验证** | 1–2 周 | §十五 **go/no-go 门槛项**（15.1 / 15.2），其余项可延后 |
 | **一期 MVP** | 6–8 周 | 按 §7.4 在达梦建库、**建凭证档案并按档案登记交换机（§7.6）**、只纳管华为、用 IF-MIB 发现端口并标注角色、PySNMP 轮询 MAC、台账、白名单、告警（**仅 alert**）、日志审计、对外只读接口、向导填写 `COLLECT_REPLICAS` 初值（§2.5）。不写 SNMP/SSH 协议栈。其他品牌不在本期 |
-| **二期阻断** | 5–7 周 | 策略引擎、配置快照与回滚、`ifAdminStatus` / 隔离 VLAN、解除阻断、Netmiko 回退、Celery 的 `collect` 与 `enforce`、预检、误判保护。按 §2.2 用 SNMP 采 LLDP，只入库，供 §5.5 使用，不出拓扑图。**2026-10-21 更新**：`isolate_vlan` 暂停启用（§5.2），二期阻断先只做 `alert` / `shutdown` 两条动作，并补上端口类型与 voice VLAN 两道护栏（§5.1） |
+| **二期阻断** | 5–7 周 | 策略引擎、配置快照与回滚、`ifAdminStatus` / 隔离 VLAN、解除阻断、Netmiko 回退、Celery 的 `collect` 与 `enforce`、预检、误判保护。按 §2.2 用 SNMP 采 LLDP，只入库，供 §5.5 使用，不出拓扑图。**2026-10-21 更新**：`isolate_vlan` 暂停启用（§5.2），二期阻断先只做 `alert` / `shutdown` 两条动作，并补上端口类型与 voice VLAN 两道护栏（§5.1）。**2026-10-28 增**：交换机端口面板可视化（§二十五，2.25–3 人日，只读、不新增设备轮询） |
 | **三期增强** | 4–6 周 | 终端指纹（先用公开 OUI，不捆绑 Fingerbank）、MAC 轨迹、IP-MAC 对账、LLDP 拓扑展示、上联 trunk 追加一个 VLAN（先 dry-run，§二十一）、SPAN 探针 |
 
 > **P0 验证的 go/no-go 门槛（V5-P2-5 修订）**：仅 §15.1（MAC 表解析）与 §15.2（并发实测）是立项门槛。§15.3~15.5 可与一期并行推进，不阻塞立项——原计划要求 1–2 周内跑完全部 PoC，在真实环境下不现实。数据库不再单列阶段：一期就用达梦。§15.6 是建库前提，不通过就不能执行 §7.4。以后换数据库，只改 §7.4 与 §7.5 的建表语句。
@@ -6193,23 +6193,33 @@ G2 复测仍待人工；若修复后的文件仍打不开，用 `probe-dedup-onl
 **2485 个端口 / 77 台**（全部在册、零端口台 0）；每台 28 口为主（**57 台**），最大 **818 台 101 口**。
 
 1. **端口名不统一，不能按 `0..N` 循环画**：前缀 9 种——`GigabitEthernet` 2221 / `XGigabitEthernet` 136 /
-   `Ethernet` 41 / `GE` 24（与全称**同义缩写并存**）/ `MultiGE` 24 / `40GE` 6 / `10GE` 4（**数字开头**）/
-   `Eth-Trunk` 16 / `MEth` 7。解析层必须容忍缩写与数字开头，否则那几台会画成空白。
-2. **逻辑口混在物理口里**：23 行（`Eth-Trunk` 16、`MEth` 7）分布在 10 台。**不能画成物理格**，
+   `Ethernet` 41 / `GE` 24（与全称**同义缩写并存**）/ `MultiGE` 24 / `40GE` 12 / `10GE` 4（**数字开头**）/
+   `Eth-Trunk` 16 / `MEth` 7，九类相加 = **2485**（2026-10-28 11:11 全量复核；原记 `40GE` 6 行有误）。
+   解析层必须容忍缩写与数字开头，否则那几台会画成空白。
+2. **聚合口混在物理口里**：`Eth-Trunk` 16 行 / 6 台。**不能画成物理格**，
    否则会出现「Eth-Trunk1 在第 25 格」这种错位；单列一节。
-3. **有 1 台是 5 舱异形**：818 有 `0/0 1/0 1/1 2/0 2/1` 五个 `unit/slot`、四种前缀。布局必须支持多舱堆叠。
+   **`MEth` 7 行不算逻辑口**——它是带外管理口，`port_kind()` 判 `port`、`role` 全为 `management`、
+   `oper` 全为 `down`，**按物理格画**（塞进逻辑口清单会把「管理口 down」藏起来）。
+3. **有 1 台是 5 舱异形**：818 有 `0/0 1/0 1/1 2/0 2/1` 五个 `unit/slot`、四种物理前缀。布局必须支持多舱堆叠。
+4. **类型判断复用 `port_kind()`，不自建前缀表**。`collect_columns.port_kind()` 返回
+   `port` / `aggregate` / `svi` / `skip`，与采集建行是同一判据（实测 `port` 2469 / `aggregate` 16 / `skip` 0），
+   背后正则还认当前库未出现、但采集支持的 `XGE` / `100GE` / `Bridge-Aggregation` / `Ip-Trunk` / `Vbdif`。
+   面板自建表会与采集口径漂移，将来一台带 `Bridge-Aggregation` 的设备接进来就画错。
+   新服务只做 `port_kind()` 没做的事：把物理口名拆成 `(unit, slot, 序号)` 并按舱分组。
 
 **空列陷阱**（比缺字段更危险）：`native_vlan` / `voice_vlan` **非空率 0%**，`poe_enabled` **`=1` 记录 0 条**
 且从未被采集写入。**一律不画**——把它们渲染成「无 VLAN / 无 PoE」是凭空结论，会让人排查错方向。
-覆盖率可用的是 `admin_status`/`oper_status`/`last_poll_time`（100%）、`link_type` 62%、`access_vlan` 55%、
-`description` 14%、`allowed_vlans` 7%（只 trunk 有）。**库里没有 `speed` 列**，千兆/万兆只能由端口名**推断**，
-推断值必须弱化呈现、不得与读到的状态并列。
+覆盖率可用的是 `admin_status`/`oper_status`/`last_poll_time`（当前快照 100%）、`link_type` 62.3%、
+`access_vlan` 55.0%、`description` 14.8%、`allowed_vlans` 7.1%（只 trunk 有，177 行）。
+**「未采集」的唯一判据是 `last_poll_time IS NULL`，不能看 `admin`/`oper`**——端口行可能由 `set_port_role`
+在建行时先于采集创建，那时两列取模型默认值（`up` / `down`），不去判空就会把新登记设备画成「全 up」。
+**库里没有 `speed` 列**，千兆/万兆只能由端口名**推断**，推断值必须弱化呈现、不得与读到的状态并列。
 
 ### 25.3 技术栈：三层，零新增依赖
 
 | 层 | 选型 | 理由 |
 |---|---|---|
-| 解析与布局 | 后端 `port_panel_service.py`：端口名 → `(类型, unit, slot, 序号)`，按 `(unit, slot)` 分舱，逻辑口单列，出布局契约 | 9 种前缀 + 缩写并存 + 数字开头 + 逻辑口 + 5 舱异形 = **领域逻辑**，必须在有单测的后端钉住。与 §24.2「后端算结构、前端只线性渲染」同一原则 |
+| 解析与布局 | 后端 `port_panel_service.py`：**先调 `port_kind()` 定类型**，再把物理口名拆成 `(unit, slot, 序号)`、按 `(unit, slot)` 分舱，聚合口单列，出布局契约 | 9 种前缀 + 缩写并存 + 数字开头 + 聚合口 + 5 舱异形 = **领域逻辑**，必须在有单测的后端钉住；但**类型判断不能自建表**（§25.2 第 4 条），否则与采集口径漂移。与 §24.2「后端算结构、前端只线性渲染」同一原则 |
 | 渲染 | **Vue 模板 + CSS Grid + DOM**，零新增依赖 | 均匀格子适用 CSS Grid；需要 hover 提示、文本可选中、键盘可达（canvas 全丢）；**PortGrid 这个 SwitchMap 的现代替代品本身就是 DOM 表格**；单台最多 101 格无性能压力 |
 | 图标 | **内联 SVG 16×16** | vendored Element Plus **不含图标集**（实测 `Connection`/`Monitor`/`el-icon-connection` 各 0 命中，图标在独立包 `@element-plus/icons-vue`）；为一个图标多锁一个 vendor 包不值，内联 SVG 与既有 `⌕`/`＋` 字形惯例同源 |
 | 容器 | `el-dialog`（`destroy-on-close`） | 与仓库既有 5 处弹层一致，**不引入 `el-drawer` 新范式** |
@@ -6224,7 +6234,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 
 但把教训吸收进设计，代价近乎为零：
 
-> **布局是一份数据契约，不是一段模板。** 前端拿 `bays[].cells[]` 线性渲染；将来要「导出图片进工单」，
+> **布局是一份数据契约，不是一段模板。** 前端拿 `bays[].groups[].cells[]` 线性渲染；将来要「导出图片进工单」，
 > 用同一份数据加一个渲染器即可，**不重算几何、不产生两套布局漂移**。
 
 这与 §二十四（页面与 Visio 共用坐标）是同一模式，提前做省掉一次返工。
@@ -6232,10 +6242,26 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 ### 25.5 接口与列表入口
 
 - **接口**：新增 `GET /api/v1/switches/{switch_id}/port-panel`，返回
-  `switch / collected_at / stale / bays[]{unit,slot,label,cells[]} / logical[] / stats`。
-  格子字段：`port_ifindex, name, short, media, admin, oper, role, vlan, vlan_known, mac_count, neighbor, flags`。
+  `switch / collected_at / stale / config_backup_at / bays[]{unit,slot,label,groups[]{family,label,cells[]}} / logical[] / stats`
+  （2026-10-28 14:01 由 `bays[].cells[]` 改成按家族分组，理由见 §25.8.1；
+  2026-10-28 14:19 增顶层 `config_backup_at`，理由见 §25.9）。
+  物理格字段：`port_ifindex, name, short, kind, media, admin, oper, role, vlan, vlan_known,
+  allowed_vlans, aggregate, mac_count, blocked, neighbors[], flags`。
+  逻辑口字段：`port_ifindex, name, short, kind, role, admin, oper, link_type, vlan, vlan_known,
+  allowed_vlans, members, mac_count, blocked`。
   **不复用** `GET /switches/{id}/ports`——那是端口角色表格的契约（含 `suggestion` 等交互字段），
-  两套形状混在一起会让两边都改不动。`vlan_known=false` 表示**没采到**，不是「无 VLAN」。
+  两套形状混在一起会让两边都改不动。
+  - **`kind` 直接取自 `port_kind()`**，不另算一套；`bays` 里只有 `port`，`aggregate` 进 `logical`，
+    `svi`/`skip` 不进契约（本就不在 `switch_ports`）。
+  - **`admin`/`oper` 未采集时为 `null`**（判据 `last_poll_time`），不是 `"up"`/`"down"`；
+    `stats.not_polled` 统计这类格子。
+  - **`short` 只用于展示，不参与下发、比对或快照**。短名/全名取决于设备配置原文（2815 要全名、
+    407 要短名，方向相反，见 §5.6），归一化会改坏设备上的名字；已经是短名的（`GE`/`40GE`/`10GE`）
+    与带 `-` 的（`Eth-Trunk1`）原样返回。
+  - **`neighbors` 是数组**（一个口可有多个 LLDP 邻居，`list_ports` 返回的就是列表），压成单值会静默丢邻居。
+  - **`blocked` 来自 `block_records` 未释放记录**，对应 D1 的红色描边；`allowed_vlans` 是 trunk 的放行列表
+    （177 行有值），**不能与 `vlan`（`access_vlan`）压成一个字段**。
+  - `vlan_known=false` 表示**没采到**，不是「无 VLAN」。
 - **列表入口**：`frontend/static/index.html` 交换机表格中，插在 `type="selection"`(≈439) 之后、
   `prop="id"`(≈440) 之前；**宽度 56、`align="center"`、不加 `fixed`**（右侧已有 `fixed="right"` 操作列，
   左侧再固定会与 selection 抢定位）；点击必须 `@click.stop`（表格有 `@selection-change`）。
@@ -6245,13 +6271,16 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 
 | # | 决定 | 理由 |
 |---|---|---|
-| D1 | **颜色分两组语义**：填充=状态（up/down/未采集），角色用**顶部色条或角标**，阻断中用红色描边 | 状态已占满绿/灰（PortGrid 用 green/amber/red/gray），角色 6 类再抢填充色会导致看图即误读 |
+| D1 | **颜色分两组语义**：填充=状态（up/down/未采集；**未采集判据 = `last_poll_time` 为空，不看 `admin`/`oper`**），角色用**顶部色条或角标**，`blocked=true` 用红色描边 | 状态已占满绿/灰（PortGrid 用 green/amber/red/gray），角色 6 类再抢填充色会导致看图即误读 |
 | D2 | 验收顺序：**先 818（5 舱 101 口），再一台 28 口常规台** | 反了会漏掉异形，上线才发现一台画不出来 |
 | D3 | 无速率/无流量 → 面板不显示这两项 | 库里没有；只留「按端口名推断」的弱化标记 |
 | D4 | `native_vlan`/`voice_vlan`/`poe_enabled` 不画 | 见 §25.2 空列陷阱 |
 | D5 | 顶部固定「采集于 X 前」，`stale` 时格子降透明度 + 横幅 | 复用 `collectStale()`。10-27/10-28 两次采集停 16 小时，不是假想风险 |
 | D6 | **不逐格挂 `el-tooltip`**（101 格 = 101 个 popover 实例） | 格子用原生 `title`，点击在侧边显示详情；整体只一个 tooltip 用于说明按钮 |
 | D7 | 面板组件要在端口角色页复用（同一份 `bays` 两种容器） | 否则「列表能看、专业页不能看」的倒挂 |
+| D8 | **一个舱内再按端口家族分块**，组序「低速在前、高速在后、管理口最后」 | 见 §25.8.1：`GE0/0/1` 紧贴 `XGE0/0/1` 时两格都叫「1 号」，混排等于让人用前缀分辨二十几个口。**这不是审美，是可读性缺陷**（2026-10-28 现场反馈） |
+| D9 | **一个组件、两个容器**：渲染体放 `#pp-body` x-template，台账弹层与端口角色页折叠区共用；选中态归组件 | 两份标记必然漂移；纯函数留在 `setup()` 闭包里就必然要为第二个容器抄一份（§25.8） |
+| D10 | **聚合成员用第四个通道（右上角 `T1` 角标）**，不占填充/顶部色条/红描边；成员与 trunk VLAN **只读自最新一份配置备份**，并把备份时间显示出来 | 前三个通道已被状态/角色/阻断占满；成员关系库里没有列，唯一来源是设备配置原文，所以必须同时交代「这是哪天的配置」（§25.9） |
 
 ### 25.7 工作量与不做
 
@@ -6259,3 +6288,167 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 回归 0.25）。属二期新增项，**不改变 §二十四 拓扑工期**。
 **不做**：面板图片导出、面板内改配置、按端口跑 LLDP 二次探测。
 **待拍板**：P-1 形态=弹层（建议）；P-2 同批接端口角色页（建议，+0.25 人日）；P-3 导出本期不做。
+
+> **2026-10-28 11:40:08 已实现，三条待拍板全部按建议执行**：P-1 弹层、P-2 同批接端口角色页、
+> P-3 本期不做。落地记录见 §25.8。
+
+### 25.8 实现落地（2026-10-28）
+
+代码在 `backend/netpulse/port_panel_service.py`（布局契约）、`GET /api/v1/switches/{switch_id}/port-panel`（路由）、
+`frontend/static/`（图标列 + 面板组件 + 两个容器），单测在 `backend/tests/test_port_panel.py`（31 项）。
+
+**契约与 §25.5 的三处差异，都是「少说一句假话」**：
+
+1. **`logical[]` 不发 `members`。** 聚合口成员列全库从未采集（`Eth-Trunk` 16 行没有一行有成员），
+   发一个恒为 `[]` 的字段等于断言「这台没有成员」——与 `native_vlan`/`voice_vlan`/`poe_enabled`
+   同属 §25.2 的空列陷阱。`bays[].cells[]` 15 个键、`logical[]` 9 个键，单测逐个比对**键集合**。
+   > **2026-10-28 14:19 已被 §25.9 取代**：成员并非无从得知，它写在设备配置的 `eth-trunk N` 行里，
+   > 从最新一份备份可只读推导。**这条只对「没有来源的空列」成立**，不对「有来源但没采集的列」成立——
+   > `native_vlan` / `voice_vlan` / `poe_enabled` 仍然不发（至今没有任何解析器写它们）。
+2. **`list_switches` 增加 `port_count`**（一条 `group_by` 聚合，不是 N+1）。列表按钮要按端口数为 0
+   置灰给空态，没有这个字段就只能点开才知道是空的。
+3. **`title` 里的 VLAN 行是 `"VLAN " + portPanelVlan(item)`**，而详情区的 `portPanelVlan()` 只返回值。
+   直接返回 `"VLAN 未采到"` 会渲染成「VLANVLAN 未采到」——**这类重复单测盯契约盯不出来，只有真渲染看得见**。
+
+**两个容器、一份标记（D9 的具体做法）**：渲染体放在 `<script type="text/x-template" id="pp-body">`，
+**位置在 `#app` 外面**（不进根模板，也不做全局组件以外的事），用
+`app.component("port-panel-body", { props: {panel, loading, error}, template: "#pp-body" })` 注册；
+台账弹层与端口角色页折叠区各写一个 `<port-panel-body>`。**选中态归组件**，两个容器互不影响，
+`watch panel` 在换台时清旧选中。为此把 `roleNames`/`roleText`/`ageText` 与 6 个面板纯函数提到
+模块作用域（`setup` 仍照旧导出，模板继续可用）——**纯函数留在 `setup()` 闭包里就必然要为第二个容器抄一份**。
+
+**端口角色页是「折叠区」不是「整页替换」**：那张表带勾选与角色写入，换成面板会把编辑能力藏起来。
+面板放在表格上方，`loadPorts()` 在面板展开时顺带刷新——角色一改色条要跟着变，
+否则会出现「表里已标上联、图上还是未知」这种自相矛盾。
+
+**解析口径（写代码时定下的三条）**：
+
+- **端口名尾段用通用正则**（`(\d+(?:/\d+)+)` 优先，退到 `(\d+)$`），**不写前缀白名单**。
+  `10GE` / `40GE` 是数字开头，白名单一定会漏，而漏了就是一台画成空白。
+- **短名替换有序**：`XGigabitEthernet` 必须排在 `GigabitEthernet` 前面，否则 `XGE1/0/1` 会变成 `GE1/0/1`。
+  已是短名的（`GE`/`40GE`/`10GE`）与带 `-` 的（`Eth-Trunk1`）原样返回，**归一化只用于显示**（§5.6）。
+- **解析不出来的物理口不丢**：落到 `(0,0)` 舱末尾。丢掉等于静默少一个端口，而「少一个口」在界面上
+  与「这台只有这么多口」长得一模一样。
+
+**验证（三层，都有留档）**：
+
+| 层 | 手段 | 结果 |
+|---|---|---|
+| 契约 | `backend/tests/test_port_panel.py`（内存 SQLite，31 项） | 后端全量 **666 全绿**（635 基线 + 31） |
+| 真库接口 | 临时实例 `:8090` + 主密钥签的 `admin` 会话（**只读**） | 818 → 5 舱 / 97+4 / **28 448 B**；不存在 id → `404 switch` |
+| 真机渲染 | 同一临时实例 + 浏览器实点（弹层与端口角色页两处） | 97 格 / 4 胶囊 / 5 舱、`title` 多行带全名、up 绿 down 灰、角色色条、点格出详情、陈旧横幅与图例齐全 |
+
+**性能口径**：单台最大 101 格，818 的响应 28.4 KB，**不需要虚拟滚动**；`el-tooltip` 只挂列表按钮，
+格子用原生 `title`（D6）。**生产实例（8080，root，旧代码）重启后才生效**——验证用的是同一份代码的
+临时实例，不能把「8090 通过」当成「8080 已上线」。
+
+#### 25.8.1 舱内分组（2026-10-28 14:01，D8 落地）
+
+**起因**：现场看 241.12（320）发现 `GE0/0/1` 后面紧跟 `XGE0/0/1`。根因不是排序错，是**排序的键错了**：
+原先在一个舱内按「名字里的序号」线性排，而 `GigabitEthernet0/0/1..24` 与 `XGigabitEthernet0/0/1..4`
+同属 `unit 0 / slot 0`、各自从 1 号开始，于是交错成 `GE1, XGE1, GE2, XGE2…`——**两格都叫「1 号」**。
+全库 15 台有这种同舱多前缀的情况（§25.2 的九类前缀），不是孤例。
+
+**契约**：`bays[]{unit, slot, label, groups[]{family, label, cells[]}}`。**舱不再带 `cells`**：
+同一批格子只出现一次，不做「扁平数组 + 分组索引」的双份表示——当前只有一个消费方，留兼容字段就是留两套真相。
+
+**家族键复用 `media_of()`**（`fe/ge/multige/10ge/xge/40ge/100ge/mgmt`），**不另建第二张前缀表**。
+分组与介质推断若各写一套，将来接一台新前缀的设备就会出现「按 GE 画、按万兆分组」这种自相矛盾；
+这与 §25.2 第 4 条「类型判断不自建表」是同一条纪律的第二个落点。
+
+**组序**（`_FAMILY`）：`Eth` 10 → `GE` 20 → `MultiGE` 25 → `10GE` / `XGE` 40 → `40GE` 50 → `100GE` 60 →
+`MEth 管理口` 90 → 认不出的 `其他` 999。取「低速在前、高速在后、管理口单列最后」，与交换机前面板及
+`display interface brief` 的排列一致；`10GE` 与 `XGE` 同为 10G 给同一 rank，再用家族键定次序（`10ge` 在前）。
+**认不出介质的不按名字猜速率**——猜错的标签会让人按错误带宽找口，比一块「其他」更糟。组内仍按「序号 + ifIndex」。
+
+**真库核对**（2026-10-28 14:01，全 15 台多前缀设备逐台看）：
+
+| 设备 | 分组结果 |
+|---|---|
+| 320（241.12） | `GE 24` / `XGE 4` |
+| 407 | `GE 24` / `10GE 4` |
+| 406、819 | `XGE 48` / `40GE 6` / `MEth 管理口 1` |
+| 851、853、881 | `GE 28` / `MEth 1` |
+| 3172 | `GE 48` / `XGE 4` / `MEth 1` |
+| 818（5 舱） | 每舱一族：`Eth` / `XGE` / `GE` / `GE` / `MultiGE` |
+
+**这次的 5 项新单测钉的是**：`GE` 与 `XGE` 不交错（逐格比对摊平后的名字序列）、管理口自成一组且在最后、
+`GE` 与 `GigabitEthernet` 同属一组、认不出介质的走 `other` 且 `media` 仍是 `None`、
+`bays[]` 与分组各自的键集合（`{unit,slot,label,groups}` / `{family,label,cells}`）。后端全量 **671 全绿**
+（666 + 5）；模板编译 0 错误；临时实例 :8090 上弹层与端口角色页折叠区都实测过（`GE 24 口` 一整块 + `XGE 4 口` 一整块）。
+
+
+#### 25.9 聚合口：成员与 trunk VLAN 读自配置备份（2026-10-28 14:19，D10 落地）
+
+**起因**：现场看 241.253（switch 2894）发现面板对 `Eth-Trunk` 支持不足——逻辑口区只有一个
+`Eth-Trunk1` 胶囊，**既没有成员组成，也没有 trunk VLAN**；而 `XGE0/0/3` / `XGE0/0/4` 两个物理口上
+也看不出它们是这个聚合口的成员。三件事要一起补，否则「看见聚合口但不知道它由谁组成」等于没画。
+
+**为什么原来是空的（两个不同原因，别混）**：
+
+1. **成员关系从来没被采集过。** `switch_ports` **没有「成员属于哪个聚合口」这一列**。采集只写
+   `ifIndex` 与 `ifName`；`apply_link_fields` 只回写 `link_type` / `access_vlan` / `allowed_vlans`。
+   成员关系只存在于设备配置原文：**成员口的接口视图里有一行 `eth-trunk N`**。
+2. **聚合口自己的链路列是时序造成的空值。** 全库 16 行 `Eth-Trunk` 的 `link_type` / `access_vlan` /
+   `allowed_vlans` 全为 `NULL`，不是设备没配：现存 77 份配置备份是 **2026-10-19** 应用的那一批，
+   那时聚合口还不是 `switch_ports` 的行（**2026-10-26 W3-4 才入表**），`apply_link_fields` 无处可写。
+   2894 的备份里 `Eth-Trunk1` 明明有 `port link-type trunk` / `port trunk allow-pass vlan 10 177 to 180 182 241 251`。
+
+**做法：只读推导，不加列、不迁移、不连设备。** 面板**不新增采集通道**（§25.1 边界不变），
+只读该台**最新一份** `config_backups`（`order by id desc`）：
+
+- `cli_feedback.parse_port_config` 新增 `aggregate: int | None`，识别 `^\s*eth-trunk\s+(\d+)\s*$`。
+  `undo eth-trunk …` 与 `port trunk …` 一族都不会命中，所以它也不落进 `extras`（`extras` 是「不认识的行」）。
+- `port_panel_service._config_facts()` 从**成员块**攒 `members`、从 `Eth-TrunkN` 块取三列链路字段，
+  并把成员口映射成 `port_ifindex → 聚合口行名`，给物理格挂角标。
+- 块名与端口行按 `running_config.name_keys()` 对齐（配置里可能写 `GigabitEthernet0/0/3`，端口表里是
+  `GE0/0/3`）。**`port_name` 一个字都不改**——名字的真相是 SNMP `ifName`，§5.6 那两台方向相反的真机
+  已经证明「归一化会改坏设备上的名字」。
+
+**三条口径（都是「少说一句假话」）**：
+
+1. **库里有值就整组用库里的三列，备份只在 `link_type IS NULL` 时整组补。** 不逐字段各取一边——
+   `link_type` / `access_vlan` / `allowed_vlans` 是同一次解析写进来的，混着取会拼出设备上不存在的状态
+   （「access」配着备份里的 trunk 放行列表）。库里的 `link_type` 还是判定层在用的口径
+   （`skipped_not_access`），面板另显示一套会让人以为判定用错了数据。
+2. **`members` 是三态，不是两态**：`null` = 读不到（没备份，或备份里没有这个聚合口的块）；
+   `[]` = 配置里确实没有成员（406 的 `Eth-Trunk0` 就是）；数组 = 成员清单。
+   成员里 `port_ifindex=null` 表示「配置里有、端口表里没有这个口」，**照列但状态不敢填**
+   （`admin`/`oper` 都是 `null`），前端显示「不在端口表」。
+3. **`config_backup_at` 随面板返回。** 一份九天前的备份和此刻的设备是两件事，界面写
+   「聚合成员与 trunk VLAN 读自这台最新一份配置备份（9 天 3 小时前），不是此刻的设备配置」，
+   精确 UTC 时间放 `title`。**不写来源等于把旧数据冒充成实时数据。**
+
+**契约增量**（§25.5 已同步）：
+
+| 位置 | 字段 | 说明 |
+|---|---|---|
+| 物理格 | `aggregate` | `{"name": "Eth-Trunk1", "badge": "T1"}` 或 `null` |
+| 逻辑口 | `link_type` / `vlan` / `vlan_known` / `allowed_vlans` | 与物理格的同名字段同义，供聚合口显示 trunk 放行列表 |
+| 逻辑口 | `members` | 三态，见上 |
+| 顶层 | `config_backup_at` | 这份推导的来源时间；`null` = 没有可用的备份 |
+
+**视觉：只加第四个通道。** 填充 = 状态、顶部色条 = 角色、红描边 = 阻断（D1 已占满三个），
+聚合成员用**右上角 `T1` 小角标**——取聚合口名尾号，认不出编号给「聚合」二字，**不猜**。
+66px 的格子放不下 `Eth-Trunk1`，全名在 `aggregate.name` 与详情区里。
+逻辑口区把聚合口从胶囊里拆出来，**一个聚合口一块** `.pp-agg`：标题行是聚合口自己（可点开详情）
++ `trunk 放行 …`，下面是**只读**的成员小标签（`down` / `up` / `不在端口表` / `未采集`）——
+成员不挂点击，因为详情区要的是格子那份完整字段。
+
+**成员口的详情区不写 VLAN。** 换成「聚合 Eth-Trunk1 的成员（VLAN 由聚合口决定）」：
+成员口本来就没有自己的 access VLAN，写「VLAN 未采到」会把人引到「去采这个口的 VLAN」这个错误方向。
+
+**真库核对（2026-10-28 14:19，只读）**：
+
+- **2894**：`Eth-Trunk1` → `trunk 放行 10 177 to 180 182 241 251`，成员 `XGE0/0/3`（oper down）/
+  `XGE0/0/4`（oper up），`config_backup_at = 2026-10-19T02:28:27Z`。
+- **全库 34 个成员口全部能在 `switch_ports` 里找到行**，16 个 `Eth-Trunk` 块也全部有对应端口行——
+  也就是说当前没有一台会走到「不在端口表」的分支；那条分支仍然保留（换一批设备就会出现）。
+- **818** 的聚合口是 access 模式（`vlan 102` / `101`），走同一段代码，显示成 `access 102`；
+  **406 的 `Eth-Trunk0`** 配置里没有任何成员行 → `members=[]`，界面写「配置里没有成员口」，
+  **不能写成「读不到」**（那是两件事）。
+
+**验证**：后端全量 **681 全绿**（671 + 10：`test_port_panel.py` 新增 `AggregateTests` 9 项 +
+契约键集合更新 1 项，`test_cli_feedback.py` 新增成员/聚合口解析 1 项）。模板 `Vue.compile` 0 错误；
+临时实例 :8090 浏览器实点**弹层与端口角色页折叠区两处**，`T1` 角标、聚合块（含 trunk 放行）、
+成员标签、备份来源提示、成员详情四件逐一确认。用完即停，**8080 生产实例未动**（仍需重启才生效）。

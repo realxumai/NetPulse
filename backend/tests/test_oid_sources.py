@@ -297,9 +297,11 @@ class OidSourceTests(unittest.TestCase):
            本目录的文件一个都没进；
         4. 逐个 `load_module('LLDP-MIB')` 报
            `MibNotFoundError: MIB file "LLDP-MIB.py[co]" not found` ——
-           因为这个版本的 `builder.SOURCE_SUFFIXES == ['.py', '.pyw']`，
-           **它只认 Python 写的 MIB 模块，不认 `.mib` / `.txt`**，
-           而本目录的文件是**无后缀**的原文。
+           因为这个版本的 `builder.SOURCE_SUFFIXES` **只有 Python 源码后缀**
+           （Windows 轮子实测 `['.py', '.pyw']`；2026-10-28 迁到 Linux 后
+           实测 `['.py']`——`importlib.machinery.SOURCE_SUFFIXES` 后缀
+           `.pyw` 是 Windows 侧才有的），**它只认 Python 写的 MIB 模块，
+           不认 `.mib` / `.txt`**，而本目录的文件是**无后缀**的原文。
 
         **所以「PySNMP 能加载本目录」是错的，而且不修也不会影响产品**：
         V7 §1.6 给 MIB 的用途只有一条——**解索引布局**，
@@ -310,9 +312,15 @@ class OidSourceTests(unittest.TestCase):
         ② `README.md` 里确实写着这件事——**文档跟着事实走，事实变了文档要变**。
         """
         from pysnmp.smi import builder
-        self.assertEqual(sorted(builder.SOURCE_SUFFIXES), [".py", ".pyw"],
-                         "PySNMP 的可加载后缀变了：说明升级过 pysnmp，"
-                         "README 的加载说明要重新核一遍")
+        # 断言的是**平台稳定的语义事实**：只认 Python 模块，绝不认 .mib/.txt。
+        # 具体后缀集合随平台不同（Windows 是 ['.py','.pyw']，Linux 是 ['.py']），
+        # 照原样硬编码会在迁移平台时红掉——2026-10-28 就是这么红的。
+        suffixes = sorted(builder.SOURCE_SUFFIXES)
+        self.assertTrue(".py" in suffixes and set(suffixes) <= {".py", ".pyw"},
+                        "PySNMP 出现了预期之外的后缀：升级过 pysnmp，"
+                        "README 的加载说明要重新核一遍")
+        self.assertFalse({".mib", ".txt"} & set(suffixes),
+                         "PySNMP 开始加载纯文本 MIB 了：V7 §1.6 的口径要重审")
         self.assertFalse(hasattr(builder, "add_mibdir"),
                          "pysnmp 又把 add_mibdir 加回来了？README 的说明要重新核一遍")
         readme = (ROOT / "vendor" / "mibs" / "README.md").read_text(encoding="utf-8")

@@ -152,7 +152,7 @@ class ReplayDmTests(unittest.TestCase):
 
             password = os.environ.get("NETPULSE_PASSWORD")
             if not password:
-                path = Path(r"D:\test\NetPulse\dm8\netpulse.pwd")
+                path = Path(__file__).resolve().parents[2] / "dm8" / "netpulse.pwd"
                 if not path.is_file():
                     self.skipTest("no dm password")
                 password = path.read_text(encoding="utf-8").strip()

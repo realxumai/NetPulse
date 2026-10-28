@@ -149,6 +149,10 @@ _TRUNK_PVID = re.compile(r"^\s*port (?:trunk|hybrid) pvid vlan\s+(?P<v>\d+)\s*$"
 _ALLOW_PASS = re.compile(r"^\s*port trunk allow-pass vlan\s+(?P<v>.+?)\s*$", re.M)
 _UNDO_ALLOW_PASS = re.compile(r"^\s*undo port trunk allow-pass vlan", re.M)
 _DESCR = re.compile(r"^\s*description\s+(?P<v>.+?)\s*$", re.M)
+# 物理口加入聚合口的唯一配置痕迹：接口视图里一行 `eth-trunk N`。
+# **`switch_ports` 没有「成员属于哪个聚合口」这一列**，采集只写 ifIndex 与 ifName，
+# 所以这行是聚合关系的唯一来源（V7 §25.9）。
+_AGGREGATE = re.compile(r"^\s*eth-trunk\s+(?P<v>\d+)\s*$", re.M)
 # `shutdown` 必须是**独立成行**，前面只有一个空格——否则会把
 # 「命令回显 `port link-type shutdown`」之类误判成 admin down。
 _ADMIN_DOWN = re.compile(r"^ shutdown\s*$", re.M)
@@ -169,6 +173,9 @@ class PortConfig:
     native_vlan: int | None = None
     allowed_vlans: str | None = None
     description: str | None = None
+    # 这个物理口加入了哪个聚合口（`eth-trunk N` → N）。**不是聚合口自身的配置**：
+    # `interface Eth-TrunkN` 的视图里没有这行，成员口的视图里才有。
+    aggregate: int | None = None
     admin_shutdown: bool = False
     extras: tuple[str, ...] = field(default_factory=tuple)
 
@@ -196,7 +203,8 @@ def parse_port_config(text: str | None) -> PortConfig:
         val = hit.group("v")
         return cast(val) if cast else val
 
-    known = {_LINK_TYPE, _DEFAULT_VLAN, _TRUNK_PVID, _ALLOW_PASS, _DESCR, _ADMIN_DOWN, _PORT_NAME}
+    known = {_LINK_TYPE, _DEFAULT_VLAN, _TRUNK_PVID, _ALLOW_PASS, _DESCR, _AGGREGATE,
+             _ADMIN_DOWN, _PORT_NAME}
     extras = []
     for raw in text.splitlines():
         line = raw.strip()
@@ -215,6 +223,7 @@ def parse_port_config(text: str | None) -> PortConfig:
         native_vlan=one(_TRUNK_PVID, int),
         allowed_vlans=_allow_pass_text(stripped),
         description=one(_DESCR),
+        aggregate=one(_AGGREGATE, int),
         admin_shutdown=bool(_ADMIN_DOWN.search(stripped)),
         extras=tuple(extras),
     )

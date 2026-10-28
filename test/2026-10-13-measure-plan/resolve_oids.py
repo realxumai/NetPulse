@@ -15,7 +15,9 @@ import pathlib
 import re
 import sys
 
-ROOT = pathlib.Path(r"D:\test\NetPulse")
+# 仓库根从脚本自身位置反推（test/2026-10-13-measure-plan/ 往上两级），
+# 不写死盘符——2026-10-28 仓库迁到 Linux，Windows 绝对路径会直接 FileNotFoundError。
+ROOT = pathlib.Path(__file__).resolve().parents[2]
 D = ROOT / "vendor" / "mibs" / "huawei"
 
 # 官方根。HUAWEI-MIB 里 hwDatacomm ::= { huaweiMgmt 25 }，huaweiMgmt 是 2011.5。

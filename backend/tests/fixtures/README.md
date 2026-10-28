@@ -15,9 +15,18 @@
 3. **重新生成只跑那个脚本**，不要手改 JSON。改了夹具而不改生成脚本，
    下一次生成会把改动冲掉，而且没人知道它曾经存在。
 
+重建夹具 / 跑单测（Windows 的 PowerShell 写法，保留；改文件后确认工作区仍是 LF）：
+
 ```powershell
 backend\.venv\Scripts\python.exe test\2026-10-15-offline-fixtures\build_fixtures.py
 Set-Location backend; .\.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+```
+
+Linux（2026-10-28 迁移后）：
+
+```bash
+backend/.venv/bin/python test/2026-10-15-offline-fixtures/build_fixtures.py
+cd backend && .venv/bin/python -m unittest discover -s tests -p "test_*.py"
 ```
 
 ## 清单

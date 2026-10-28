@@ -71,6 +71,7 @@ from netpulse.services import (
     update_credential_profile,
     update_manual_whitelist,
 )
+from netpulse.port_panel_service import build_port_panel
 from netpulse.stores import configured_period
 
 
@@ -679,6 +680,22 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         with Session(engine) as session:
             _session_user(session, request)
             return {"code": 0, "message": "ok", "data": list_ports(session, switch_id)}
+
+    @app.get("/api/v1/switches/{switch_id}/port-panel")
+    async def port_panel(switch_id: int, request: Request):
+        """端口面板的布局契约（V7 §二十五）。**只读**：现查库，不连设备、不改库。
+
+        不复用 `/ports`：那个接口的形状服务端口角色表格（含 `suggestion` 等交互
+        字段），面板要的是「布局 + 压缩后的格子」，两套形状混在一起会让两边都
+        改不动（§25.5）。`period_sec` 与 `/collect/freshness` 取同一个 `P`，
+        否则同一条横幅和面板的 `stale` 会说两种话。
+        """
+        with Session(engine) as session:
+            _session_user(session, request)
+            data = build_port_panel(
+                session, switch_id, now=clock(), period_sec=configured_period(replicas),
+            )
+        return {"code": 0, "message": "ok", "data": data}
 
     @app.get("/api/v1/whitelists")
     async def whites(request: Request, limit: int | None = None):

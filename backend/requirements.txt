@@ -1,6 +1,10 @@
-# 直接依赖，版本锁定于 2026-10-12。传递依赖的轮子在 ../vendor/wheels。
+# 直接依赖，版本锁定于 2026-10-12。
 # 离线安装（在 backend 目录）：
-#   python -m pip install --no-index --find-links=../vendor/wheels -r requirements.txt
+#   Windows：python -m pip install --no-index --find-links=../vendor/wheels -r requirements.txt
+#   Linux  ：python3 -m pip install --no-index --find-links=../vendor/wheels-linux -r requirements.txt
+#   （2026-10-28 仓库迁到 Linux，vendor/wheels 是 Windows win_amd64/cp314 轮子；
+#    vendor/wheels-linux 按 requirements.txt 同一版下拉 manylinux × cp311 轮子，
+#    版本仍以本文件为准，两份轮子目录都不删。）
 # PySNMP 用 lextudio 维护的 pysnmp，不用 pysnmplib，也不用已废弃的 pysnmp-lextudio。
 # 达梦 SQLAlchemy 方言不在 PyPI。连接用 dmPython。建表用 sql/dm8/001_schema.sql，不靠 ORM 建表。
 
@@ -22,6 +26,9 @@ redis==6.4.0
 cryptography==50.0.2
 dmPython==2.5.38
 # 拓扑导出 .vsdx（V7 §二十四）。BSD 许可，纯 Python。**只做模板驱动与形状/连接线操作**。
-# 传递依赖已在 ../vendor/wheels：Jinja2 3.1.6 / MarkupSafe 3.0.4 / deprecation 2.1.0 /
-# packaging 26.3（deprecation 的依赖，漏了它离线安装会断）。见 test/2026-10-28-topology-eval §四。
+# 传递依赖在两份 wheels 目录里都有：Jinja2 3.1.6 / MarkupSafe 3.0.4 / deprecation 2.1.0 /
+# packaging 26.3（deprecation 的依赖，漏了它离线安装会断）。**MarkupSafe 是平台轮子**——
+# vendor/wheels 里是 cp314-win_amd64、vendor/wheels-linux 里是 cp311-manylinux，
+# 两边不能互相顶替（2026-10-28 15:02 补齐 Linux 这份，此前 wheels-linux 缺它，
+# 离线装会断在 vsdx）。见 test/2026-10-28-topology-eval §四。
 vsdx==0.6.1

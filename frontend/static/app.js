@@ -59,6 +59,194 @@ function explain(code, data) {
   return messages[code] || code || "请求失败"
 }
 
+// ---- 端口面板的共用部分（V7 §二十五）----
+//
+// 面板在**两个容器**里复用：交换机台账点图标开的弹层，与端口角色页顶部的
+// 折叠区（评估 P-2 / 设计决定 D9）。所以渲染体是一个组件，模板只在 `#pp-body`
+// 写一份，两处传同一份 `bays[] / logical[]` 契约数据。
+//
+// 三条视觉语义各占一个通道，**不许合并**：
+//   填充 = 状态（up / down / shutdown / 未采集）
+//   顶部色条 = 角色（6 类）
+//   红描边 = 阻断中
+// 角色若也抢填充色，「看图即误读」比看不见更糟（评估 D1）。
+
+const roleNames = {
+  uplink: "上联", downlink: "下联", management: "管理端口", user: "用户", phone: "话机", ap: "AP", trusted: "可信", unknown: "未知",
+}
+
+function roleText(role) {
+  return roleNames[role] || role
+}
+
+// 秒 → 人话。横幅写「1080 分钟前」没人能秒懂，写「18 小时前」才用得着。
+function ageText(sec) {
+  if (sec === null || sec === undefined) return "未知";
+  const s = Math.max(0, Math.floor(sec));
+  if (s < 60) return s + " 秒";
+  if (s < 3600) return Math.floor(s / 60) + " 分钟";
+  if (s < 86400) {
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return m ? h + " 小时 " + m + " 分钟" : h + " 小时";
+  }
+  return Math.floor(s / 86400) + " 天 " + Math.floor((s % 86400) / 3600) + " 小时";
+}
+
+// 后端已把「没采过」压成 null。这里**不许**回落成默认值 up / down：
+// 那正是端口角色页 `portStatus` 已经踩过一遍的坑（没采过被画成 up）。
+function portPanelCellClass(item) {
+  const classes = []
+  if (item.admin === null || item.admin === undefined) classes.push("pp-unknown")
+  else if (item.admin === "down") classes.push("pp-shutdown")
+  else if (item.oper === "up") classes.push("pp-up")
+  else classes.push("pp-down")
+  if (item.role) classes.push("pp-role-" + item.role)
+  if (item.blocked) classes.push("pp-blocked")
+  return classes
+}
+
+// 逻辑口是胶囊不是格子：顶部色条在圆角上会被吃掉一半，角色只写文字。
+function portPanelChipClass(item) {
+  const classes = []
+  if (item.admin === null || item.admin === undefined) classes.push("pp-unknown")
+  else if (item.admin === "down") classes.push("pp-shutdown")
+  else if (item.oper === "up") classes.push("pp-up")
+  else classes.push("pp-down")
+  if (item.blocked) classes.push("pp-blocked")
+  return classes
+}
+
+function portPanelStatusText(item) {
+  if (item.admin === null || item.admin === undefined) return "未采集（接口表没采到，管理态/运行态都不是设备事实）"
+  return "管理态 " + item.admin + " · 运行态 " + (item.oper || "unknown")
+}
+
+// 只返回「值」，不带 `VLAN` 前缀：详情区已经有 `<b>VLAN</b>` 标签，
+// 自带前缀会渲染成「VLANVLAN 未采到」。
+function portPanelVlan(item) {
+  if (item.allowed_vlans) return "trunk 放行 " + item.allowed_vlans
+  if (!item.vlan_known) return "未采到"
+  return "access " + item.vlan
+}
+
+// 聚合成员的状态。`port_ifindex === null` 是「配置里有这行、端口表里没有」，
+// 与「采过但没状态」是两件事，不能都写「未采集」。
+function portPanelMemberState(item) {
+  if (item.port_ifindex === null) return "端口表里没有这一行"
+  if (item.admin === null || item.admin === undefined) return "未采集"
+  return "管理态 " + item.admin + " · 运行态 " + (item.oper || "unknown")
+}
+
+// 成员胶囊上的短文案：只放得下名字 + 一个状态。
+function portPanelMemberText(item) {
+  if (item.port_ifindex === null) return item.short + " · 不在端口表"
+  if (item.admin === null || item.admin === undefined) return item.short + " · 未采集"
+  return item.short + " · " + (item.oper || "unknown")
+}
+
+// 详情区的成员清单。`members === null` 是「不知道」，`[]` 是「配置里就是没有」。
+function portPanelMembersText(item) {
+  if (item.members === null || item.members === undefined) {
+    return "读不到（没有这台包含该聚合口的配置备份）"
+  }
+  if (!item.members.length) return "配置里没有成员口"
+  return item.members.map((m) => m.name + "（" + portPanelMemberState(m) + "）").join("、")
+}
+
+// 用原生 `title`，不逐格挂 `el-tooltip`：101 格就是 101 个 popover 实例（评估 D6）。
+function portPanelTitle(item) {
+  const lines = [item.name, portPanelStatusText(item), "角色 " + roleText(item.role)]
+  // 成员口的 VLAN 不作数（由聚合口决定），写成「未采到」会让人以为采集漏了。
+  if (item.aggregate) lines.push("聚合 " + item.aggregate.name + " 的成员（VLAN 由聚合口决定）")
+  else lines.push("VLAN " + portPanelVlan(item))
+  if (item.kind === "aggregate" && item.members !== undefined) {
+    lines.push("成员 " + portPanelMembersText(item))
+  }
+  if (item.mac_count) lines.push("MAC " + item.mac_count)
+  for (const peer of item.neighbors || []) {
+    lines.push("邻居 " + (peer.sys_name || "名字未上报")
+      + (peer.switch_id ? "（在册交换机 #" + peer.switch_id + "）" : "（不在册）"))
+  }
+  if (item.blocked) lines.push("阻断中：有未释放的阻断记录")
+  if ((item.flags || []).includes("suspect_cascade")) lines.push("疑似级联：单口 MAC 数超阈值，禁止自动阻断")
+  return lines.join("\n")
+}
+
+// `collected_at` 带 `Z`（后端 _iso），所以这里减出来是真实时差。
+// 缺 `Z` 的时间会被 `Date.parse` 当本地时间，差出一整个时区。
+function portPanelAge(value) {
+  if (!value) return "从未采集"
+  const t = Date.parse(value)
+  if (Number.isNaN(t)) return "从未采集"
+  return "采集于 " + ageText((Date.now() - t) / 1000) + "前"
+}
+
+// 选中态归组件自己：两个容器各选各的，互不影响。
+function portPanelSelect(state, item) {
+  const same = state.selected && state.selected.port_ifindex === item.port_ifindex
+  state.selected = same ? null : item
+}
+
+// 舱的口数 = 各家族分组之和。格子在 `groups[].cells[]` 里，舱自己不再存一份总数。
+function portPanelBayCount(bay) {
+  return (bay.groups || []).reduce((sum, group) => sum + group.cells.length, 0)
+}
+
+// 逻辑口分两块渲染：聚合口要和它的成员放在一起看，其余（SVI / 不认识的名字）
+// 仍是一排胶囊。**这是显示分组，不是布局计算**——成员清单本身由后端从配置备份读出。
+function portPanelAggregates(items) {
+  return (items || []).filter((item) => item.kind === "aggregate")
+}
+
+function portPanelPlainLogical(items) {
+  return (items || []).filter((item) => item.kind !== "aggregate")
+}
+
+// 配置备份的时间只说「多久以前」，精确时刻放 `title`：它是 UTC，
+// 直接按本地时间显示会与备份列表里那串 ISO 差一个时区。
+function portPanelBackupAge(value) {
+  const t = Date.parse(value || "")
+  if (Number.isNaN(t)) return ""
+  return ageText((Date.now() - t) / 1000) + "前"
+}
+
+const PortPanelBody = {
+  props: {
+    panel: { type: Object, default: null },
+    loading: { type: Boolean, default: false },
+    error: { type: String, default: "" },
+  },
+  data() {
+    return { selected: null }
+  },
+  // 换了一台交换机时旧选中必须清掉，否则详情区还挂着上一台的口。
+  watch: {
+    panel() {
+      this.selected = null
+    },
+  },
+  methods: {
+    select(item) {
+      portPanelSelect(this, item)
+    },
+    cellClass: portPanelCellClass,
+    chipClass: portPanelChipClass,
+    statusText: portPanelStatusText,
+    vlanText: portPanelVlan,
+    titleText: portPanelTitle,
+    age: portPanelAge,
+    bayCount: portPanelBayCount,
+    aggregates: portPanelAggregates,
+    plainLogical: portPanelPlainLogical,
+    backupAge: portPanelBackupAge,
+    memberText: portPanelMemberText,
+    membersText: portPanelMembersText,
+    roleText,
+  },
+  template: "#pp-body",
+}
+
 createApp({
   setup() {
     const token = ref(sessionStorage.getItem("netpulse_token") || "")
@@ -100,6 +288,21 @@ createApp({
     // vis 的 Network 实例。**故意不用 ref**：它自带几百个内部字段与事件，
     // 套成响应式只会让 Vue 递归代理整个对象，图一多就卡。
     let topoNetwork = null
+    // 端口面板（V7 §二十五，2026-10-28）。**布局由后端算**：`bays[].groups[].cells[]` 是
+    // 一份数据契约，前端只做线性渲染。这里**不再按端口名分段**——9 种前缀、
+    // 缩写并存、数字开头、5 舱异形、舱内家族分组的顺序全在后端单测里钉着；
+    // 前端重算一遍就是两套布局，将来要导出图片时必然漂成两张图（§24.3 同一教训）。
+    const portPanelVisible = ref(false)
+    const portPanelRow = ref(null)
+    const portPanelLoading = ref(false)
+    const portPanelData = ref(null)
+    const portPanelError = ref("")
+    // 端口角色页的第二个容器（评估 P-2）。与上面那组**分开存**：
+    // 台账弹层看的是 A 台，端口角色页可以同时选中 B 台，共用一份会让两边互相覆盖。
+    const portsPanelVisible = ref(false)
+    const portsPanel = ref(null)
+    const portsPanelLoading = ref(false)
+    const portsPanelError = ref("")
     // 解除结果。`mark_released` / `released` / `sendable` 三个布尔**分开显示**：
     // 合成一句「已解除」会把 `dry_run` 下「配置已一致但库没动」说成成功。
     const releaseResult = ref(null)
@@ -263,9 +466,6 @@ createApp({
       { value: "trusted", label: "可信" },
       { value: "unknown", label: "未知" },
     ]
-    const roleNames = {
-      uplink: "上联", downlink: "下联", management: "管理端口", user: "用户", phone: "话机", ap: "AP", trusted: "可信", unknown: "未知",
-    }
     const activeSwitches = computed(() => switches.value.filter((item) => item.is_active))
     const portSwitches = computed(() => activeSwitches.value.slice().sort((a, b) => {
       const left = String(a.ip_address || "").split(".").map((part) => parseInt(part, 10))
@@ -528,10 +728,6 @@ createApp({
     }
     const pageMeta = computed(() => pageCopy[page.value] || pageCopy.credentials)
 
-    function roleText(role) {
-      return roleNames[role] || role
-    }
-
     function suggestionText(row) {
       // 聚合口先说清它为什么出现在这张表里：它不进「标为用户」候选，
       // 也不作为终端位置（后端 `is_terminal_place` 只看名字就排除它）。
@@ -595,6 +791,62 @@ createApp({
       if (admin === "testing") return { text: "testing", type: "info", tip }
       if (oper === "up") return { text: "up", type: "success", tip }
       return { text: "无链路", type: "info", tip: tip + "（没关，但物理链路不通）" }
+    }
+
+    // ---- 端口面板（V7 §二十五）----
+    //
+    // 渲染体是模块级的 `PortPanelBody`（模板在 `#pp-body`），这里只负责取数。
+    // **不另拉 `/ports`**：那个接口服务端口角色表格（含 `suggestion`），两种形状
+    // 混用会让两边都改不动（§25.5）。
+
+    async function fetchPortPanel(switchId) {
+      return (await api("/api/v1/switches/" + switchId + "/port-panel")).data
+    }
+
+    async function openPortPanel(row) {
+      portPanelRow.value = row
+      portPanelData.value = null
+      portPanelError.value = ""
+      portPanelVisible.value = true
+      portPanelLoading.value = true
+      try {
+        portPanelData.value = await fetchPortPanel(row.id)
+      } catch (exc) {
+        // 弹层里显式说读失败，而不是留一个白框：面板打不开和「这台没有端口」
+        // 是两件事，混在一起会让运维去查设备。
+        portPanelError.value = (exc && exc.message) || "端口面板读取失败"
+      } finally {
+        portPanelLoading.value = false
+      }
+    }
+
+    // 端口角色页的第二个容器（评估 P-2 / D9）。**同一组件、同一份契约数据**，
+    // 只是不共享选中态：两处各选各的口，互不影响。
+    async function togglePortsPanel() {
+      portsPanelVisible.value = !portsPanelVisible.value
+      if (portsPanelVisible.value) await loadPortsPanel()
+    }
+
+    async function loadPortsPanel() {
+      const switchId = portSwitchId.value
+      if (!switchId) {
+        portsPanel.value = null
+        return
+      }
+      portsPanelLoading.value = true
+      portsPanelError.value = ""
+      try {
+        const data = await fetchPortPanel(switchId)
+        // 期间又换了交换机就丢弃这次结果，否则画的是上一台。
+        if (portSwitchId.value === switchId) portsPanel.value = data
+      } catch (exc) {
+        if (portSwitchId.value === switchId) {
+          portsPanelError.value = (exc && exc.message) || "端口面板读取失败"
+          portsPanel.value = null
+        }
+      } finally {
+        if (portSwitchId.value === switchId) portsPanelLoading.value = false
+      }
     }
 
     async function api(path, options) {
@@ -1404,20 +1656,6 @@ createApp({
       return String(reason).startsWith("§") ? String(reason) : "原因：" + reason;
     }
 
-    // 秒 → 人话。横幅写「1080 分钟前」没人能秒懂，写「18 小时前」才用得着。
-    function ageText(sec) {
-      if (sec === null || sec === undefined) return "未知";
-      const s = Math.max(0, Math.floor(sec));
-      if (s < 60) return s + " 秒";
-      if (s < 3600) return Math.floor(s / 60) + " 分钟";
-      if (s < 86400) {
-        const h = Math.floor(s / 3600);
-        const m = Math.floor((s % 3600) / 60);
-        return m ? h + " 小时 " + m + " 分钟" : h + " 小时";
-      }
-      return Math.floor(s / 86400) + " 天 " + Math.floor((s % 86400) / 3600) + " 小时";
-    }
-
     async function loadFreshness() {
       // 这条挂了不该让整页报错：横幅是辅助信息，缺了顶多看不见告警，
       // 不该把台账、事件这些主内容一起拖黑。
@@ -1770,9 +2008,13 @@ createApp({
       selectedPorts.value = []
       if (!portSwitchId.value) {
         ports.value = []
+        portsPanel.value = null
         return
       }
       ports.value = (await api("/api/v1/switches/" + portSwitchId.value + "/ports")).data
+      // 面板开着时要跟着换台/换角色：角色色条与端口表是同一份数据的两种画法，
+      // 不刷新就会出现「表里已标上联、图上还是未知」。
+      if (portsPanelVisible.value) await loadPortsPanel()
     }
 
     async function saveRoles(rows, role) {
@@ -2588,6 +2830,9 @@ createApp({
 
     return {
       token, username, page, error, notice, busy, loginForm, switches, ports, portSwitchId, whitelists,
+      // 端口面板（V7 §二十五）
+      portPanelVisible, portPanelRow, portPanelLoading, portPanelData, portPanelError, openPortPanel,
+      portsPanelVisible, portsPanel, portsPanelLoading, portsPanelError, togglePortsPanel,
       portFilter, filteredPorts, selectedPorts, suggestedUplinks, suggestedManagement, plainUserCandidates, userRoleOpen,
       onPortSelection, assignSelected, confirmUplinks, confirmManagement, confirmPlainUsers, orientLinks, orientOpen,
       markAccessUsers, accessUserOpen, accessUserSwitchId, roleText, suggestionText,
@@ -2644,4 +2889,6 @@ createApp({
       confirmReplicas,
     }
   },
-}).use(ElementPlus, { locale: ElementPlusLocaleZhCn }).mount("#app")
+}).component("port-panel-body", PortPanelBody)
+  .use(ElementPlus, { locale: ElementPlusLocaleZhCn })
+  .mount("#app")

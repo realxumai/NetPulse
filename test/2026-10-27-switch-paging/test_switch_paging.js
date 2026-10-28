@@ -53,7 +53,7 @@ let capturedOptions = null;
 const VueStub = {
   createApp(options) {
     capturedOptions = options;
-    const chain = { use() { return chain; }, mount() { return chain; } };
+    const chain = { use() { return chain; }, component() { return chain; }, mount() { return chain; } };
     return chain;
   },
   ref: makeRef,

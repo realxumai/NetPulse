@@ -148,7 +148,8 @@ def _password() -> str:
     env = os.environ.get("NETPULSE_PASSWORD")
     if env:
         return env.strip()
-    path = Path(r"D:\test\NetPulse\dm8\netpulse.pwd")
+    # 仓库根 = 本测试文件所在的 repo（backend/tests 往上两级），不写死盘符。
+    path = Path(__file__).resolve().parents[2] / "dm8" / "netpulse.pwd"
     return path.read_text(encoding="utf-8").strip()
 
 
