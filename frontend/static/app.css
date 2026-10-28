@@ -239,3 +239,40 @@ button, input, textarea { font-family: inherit; }
 @media (prefers-reduced-motion: reduce) {
   .el-menu-item, .el-button, .el-tag { transition: none !important; }
 }
+
+/* ---- 拓扑页（2026-10-28，V7 §二十四）---- */
+/* 画布高度给死：vis-network 按容器像素算布局与缩放，容器高度为 0 时
+   图会「渲染成功但什么都看不见」，而且控制台不报错——所以这里是硬高度，
+   不是 min-height。窄屏由下面的媒体查询压到 420px。 */
+.topo-canvas {
+  height: 560px;
+  width: 100%;
+  margin-top: 10px;
+  border: 1px solid var(--np-line);
+  border-radius: 10px;
+  background: #fbfcfe;
+  overflow: hidden;
+}
+.topo-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--np-mute);
+  font-size: 13px;
+}
+/* 画布上面的预期管理条。**不加 margin-bottom**：下面紧跟 .hint，
+   两条提示之间再拉开间距会让它们看着像两件事，而实际是一件事的两半。 */
+.topo-advice { margin-top: 4px; }
+.topo-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 8px;
+  color: var(--np-mute);
+  font-size: 12px;
+}
+.topo-legend b { color: var(--np-ink); font-weight: 600; }
+
+@media (max-width: 960px) {
+  .topo-canvas { height: 420px; }
+}

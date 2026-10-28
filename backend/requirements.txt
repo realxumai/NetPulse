@@ -21,3 +21,7 @@ celery[redis]==5.6.3
 redis==6.4.0
 cryptography==50.0.2
 dmPython==2.5.38
+# 拓扑导出 .vsdx（V7 §二十四）。BSD 许可，纯 Python。**只做模板驱动与形状/连接线操作**。
+# 传递依赖已在 ../vendor/wheels：Jinja2 3.1.6 / MarkupSafe 3.0.4 / deprecation 2.1.0 /
+# packaging 26.3（deprecation 的依赖，漏了它离线安装会断）。见 test/2026-10-28-topology-eval §四。
+vsdx==0.6.1

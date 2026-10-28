@@ -1,5 +1,5 @@
-"""一期 HTTP。不做 trunk 追加、不做拓扑；阻断判定/执行与解除阻断已接线，
-但默认 `ENFORCE_MODE=off`——不设这个变量就不连任何设备（V7 §5.6.1）。"""
+"""一期 HTTP。不做 trunk 追加；拓扑**只读推导与导出**（V7 §二十四，不碰设备、不写库）；
+阻断判定/执行与解除阻断已接线，但默认 `ENFORCE_MODE=off`——不设这个变量就不连任何设备（V7 §5.6.1）。"""
 
 
 from fastapi import FastAPI, Request
@@ -986,6 +986,68 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         with Session(engine) as session:
             _session_user(session, request)
         return {"code": 0, "message": "ok", "data": replica_state(replicas)}
+
+    # ------------------------------------------------------------------
+    # 拓扑（V7 §二十四，2026-10-28）。**只读**：不连设备、不写库。
+    # 不进 §8.3 对外清单——走会话鉴权，与 §8.7 的口径一致。
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/topology")
+    async def topology(request: Request, root: int, hops: int = 3):
+        """以 `root` 为根推子图。
+
+        `hops` **夹紧不报错**（见 `topology_service.clamp_hops`）：它决定画多少，
+        不是业务字段。`root` 不在册则 404 ——**空图会被读成「拓扑坏了」**，
+        和「这台没有邻居」混在一起就没法排查了。
+        """
+        from netpulse.topology_service import load
+
+        with Session(engine) as session:
+            _session_user(session, request)
+            data = load(session, root, hops, clock())
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/topology/schema")
+    async def topology_schema(request: Request):
+        """契约字段表。前端没有构建、没有类型检查，**字段名靠约定对齐**——
+        对不上时页面只会静默少显示。给一份可读的表，至少有个地方能查。"""
+        from netpulse.topology_schema import schema_doc
+
+        with Session(engine) as session:
+            _session_user(session, request)
+        return {"code": 0, "message": "ok", "data": schema_doc()}
+
+    @app.get("/api/v1/topology/export.vsdx")
+    async def topology_export_vsdx(request: Request, root: int, hops: int = 3):
+        """导出 `.vsdx` 文件流。
+
+        **本仓库第一条文件流路由**（此前 56 条路由里 `Content-Disposition` /
+        `StreamingResponse` / `FileResponse` 零命中）。用 `Response` 直出字节而不是
+        `FileResponse`：vsdx 渲染本来就在内存里出字节（`topology_export.render`），
+        落一次临时盘再读回来只是多一次失败点。
+
+        渲染放线程池：`vsdx` 是同步阻塞的（zip 解包、XML 拼装、落盘），
+        跑在事件循环上会把整个服务卡住——与 `probe-mac-source`、`release` 同一个理由。
+        """
+        from fastapi.responses import Response
+
+        from netpulse.topology_export import export_filename, render
+        from netpulse.topology_service import load
+
+        with Session(engine) as session:
+            _session_user(session, request)
+            data = load(session, root, hops, clock())
+        body = await run_in_threadpool(render, data)
+        return Response(
+            content=body,
+            media_type="application/vnd.ms-visio.drawing",
+            headers={
+                "Content-Disposition": f'attachment; filename="{export_filename(data["root"], data["hops"])}"',
+                # 导出的是「这一刻的推导结果」，**不能被中间层缓存**：
+                # 换根/换跳数都走同一个 URL 形态，缓存住就会拿到别人那张图。
+                "Cache-Control": "no-store",
+            },
+        )
 
     if static_dir:
         from pathlib import Path

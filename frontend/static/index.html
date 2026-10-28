@@ -55,6 +55,7 @@
           <a :class="{ on: page === 'switches' }" href="#switches">交换机</a>
           <a :class="{ on: page === 'ports' }" href="#ports">端口角色</a>
           <a :class="{ on: page === 'backups' }" href="#backups">配置备份</a>
+          <a :class="{ on: page === 'topology' }" href="#topology">拓扑</a>
           <a :class="{ on: page === 'whitelists' }" href="#whitelists">白名单</a>
           <a :class="{ on: page === 'devices' }" href="#devices">终端台账</a>
           <a :class="{ on: page === 'events' }" href="#events">告警</a>
@@ -70,6 +71,7 @@
             <el-menu-item index="switches">交换机</el-menu-item>
             <el-menu-item index="ports">端口角色</el-menu-item>
             <el-menu-item index="backups">配置备份</el-menu-item>
+            <el-menu-item index="topology">拓扑</el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="access">
             <template #title>准入</template>
@@ -1281,6 +1283,79 @@
             </template>
           </el-dialog>
 
+          <!-- 拓扑（V7 §二十四，2026-10-28）。只读：不连设备、不写库。
+               画布用 vis-network 的 standalone UMD（/vendor/vis-network.min.js）。
+               坐标**不在前端算**——`nodes[].x` / `y` 是后端按格点算好随契约下发的，
+               导出 vsdx 用的是同一份（§24.2「布局」定案）。前端只做「格点 × 像素」。 -->
+          <section v-show="page === 'topology'" class="stack">
+            <el-card shadow="never">
+              <template #header>
+                拓扑
+                <span v-if="topoData" class="count">{{ topoData.stats.nodes }} 台 / {{ topoData.stats.edges }} 条链路</span>
+              </template>
+              <div class="table-tools">
+                <el-select
+                  v-model="topoRoot"
+                  style="width: 320px"
+                  filterable
+                  clearable
+                  placeholder="选一台交换机作为根"
+                  @change="loadTopology"
+                >
+                  <el-option
+                    v-for="item in activeSwitches"
+                    :key="item.id"
+                    :label="item.name + ' · ' + item.ip_address"
+                    :value="item.id"
+                  ></el-option>
+                </el-select>
+                <el-select v-model="topoHops" style="width: 140px" @change="loadTopology">
+                  <el-option v-for="n in topoHopChoices" :key="n" :label="'推 ' + n + ' 跳'" :value="n"></el-option>
+                </el-select>
+                <el-button @click="loadTopology">刷新</el-button>
+                <el-button :disabled="!topoData || !topoData.stats.nodes" :loading="topoExporting" @click="exportTopology">
+                  导出 Visio
+                </el-button>
+                <el-button v-if="topoData" text @click="resetTopoRoot">回到本机</el-button>
+              </div>
+
+              <!-- 预期管理（计划前置-3）。**必须放在画布上面**：先看到图再看到解释，
+                   第一反应已经是「坏了」。库内实测全网是 5 个互不相连的碎片
+                   （49+24+2+1+1），47 台是叶子——空图、单点图、长链都是采集覆盖率的
+                   真实投影，不是功能故障。 -->
+              <el-alert
+                v-if="topoAdvice"
+                class="topo-advice"
+                :title="topoAdvice"
+                :type="topoAdviceTone"
+                show-icon
+                :closable="false"
+              ></el-alert>
+
+              <p class="hint">
+                图是「以选中交换机为根推 {{ topoHops }} 跳」的子图，不是全网平面图。点任意节点换根（重新推导，前端不做图算法）。
+                节点上标注采集时间；<b>虚线</b>是没匹配上台账的邻居（LLDP 报了对端但我们认不出是哪台）；<b>橙色</b>链路是双上联或环，不是主链路。
+              </p>
+
+              <div v-if="topoLoading" class="topo-canvas topo-center">正在推导…</div>
+              <el-empty
+                v-else-if="!topoData"
+                description="先在上面选一台交换机（推荐从核心开始：核心的 LLDP 邻居最多）"
+              ></el-empty>
+              <div v-else ref="topoCanvas" class="topo-canvas"></div>
+
+              <div v-if="topoData && topoData.stats.nodes" class="topo-legend">
+                <span>根 <b>{{ topoRootName }}</b></span>
+                <span>最远 <b>{{ topoData.stats.max_hops_reached }}</b> 跳</span>
+                <span>树边 <b>{{ topoData.stats.tree_edges }}</b></span>
+                <span>冗余链路 <b>{{ topoData.stats.redundant_edges }}</b></span>
+                <span>未匹配邻居 <b>{{ topoData.stats.orphans }}</b></span>
+                <span v-if="topoData.stats.truncated">已按 {{ topoData.hops }} 跳截断</span>
+                <span>推导于 {{ fmtCollect(topoData.generated_at) }}</span>
+              </div>
+            </el-card>
+          </section>
+
           <section v-show="page === 'wizard'" class="stack wizard-grid">
             <el-card shadow="never" class="wide-card">
               <template #header>手动跑一轮采集</template>
@@ -1473,6 +1548,11 @@
   <script src="/vendor/vue.global.prod.js"></script>
   <script src="/vendor/element-plus.full.min.js"></script>
   <script src="/vendor/zh-cn.min.js"></script>
+  <!-- vis-network 10.1.4 standalone UMD（锁在 vendor/npm/vis-network-10.1.4.tgz）。
+       **必须用 standalone 包**：主入口 `vis-network.cjs` 声明了 6 个 peerDependencies
+       （hammerjs 等），无构建前端直接引会报 `hammerjs is not defined`。
+       standalone 是自包含的，文件名本来就是 `.js`——不需要任何改名。 -->
+  <script src="/vendor/vis-network.min.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

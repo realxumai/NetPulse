@@ -10,6 +10,71 @@
 
 ## [未发布]
 
+- **2026-10-28 10:08:48** **拓扑功能实现（V7 §二十四 全部落地）**：推导服务 + 拓扑页 + Visio 导出 + 依赖落盘。**只读功能**：不连设备、不写库、不改库结构。实现说明与测试记录 `test/2026-10-28-topology-impl/`。
+  - **新增 3 个模块**：`topology_schema.py`（三方共用契约常量 + `problems()` 自检 + 共用文本函数）、`topology_service.py`（`build()` 纯函数 + `layout()` 共用坐标 + `load()` 薄 DB 层）、`topology_export.py`（vsdx 渲染）。路由 56 → **59**：`GET /api/v1/topology`、`/topology/schema`、`/topology/export.vsdx`。**不进 §8.3 对外清单**，走会话鉴权。
+  - **★ 本仓库第一条文件流路由**：`export.vsdx` 用 `Response` 直出字节 + `application/vnd.ms-visio.drawing` + `Content-Disposition: attachment` + `Cache-Control: no-store`（换根走同一 URL 形态，缓存住就会拿到别人那张图）；渲染放线程池。`api()` 那套 JSON 假定在这儿不适用，前端改用 `fetch` + Bearer 取 blob。
+  - **依赖落盘**：`vendor/npm/vis-network-10.1.4.tgz` + `frontend/static/vendor/vis-network.min.js`（653,617 B，直接引 `.js`，**不需改名**）；`vendor/wheels` 补 **4 个**轮子（`vsdx-0.6.1` / `jinja2-3.1.6` / `markupsafe-3.0.4` / `deprecation-2.1.0`，`packaging-26.3` 原有），`requirements.txt` 加 `vsdx==0.6.1`。**离线装通**（`pip install --no-index --find-links=../vendor/wheels`）。
+  - **契约在 §24.4 上加字段**（都是加法，已回写 V7）：`nodes[].x/y`（**共用坐标**格点）、`nodes[].label` / `edges[].label`（**共用文本**）、`edges[].confidence`、`stats.*`。孤儿节点用**负数合成 id**，身份一律看 `confidence:"orphan"`。
+  - **★ 偏离计划一处并说明理由**：页面**关掉 vis-network 的 `layout.hierarchical`**，改用后端下发的坐标。原计划写 `sortMethod:'directed'`，但 hierarchical 会在初始化时按自己的算法重排 y 与层内 x，把后端坐标覆盖掉 → 「页面与 Visio 共用坐标」（§24.2 定案）只剩字面意义，且**两边都不报错**。§1.6 / §24.2 已订正。
+  - **★ 树边判据按 BFS 父边，不是「深度差 1」**：三台接成环（1-2-3-1）时 `3-1` 深度差也是 1，按深度差判会把两条都标成树边，双上联全被藏掉（§24.3 不许藏）。单测 `test_cycle_non_tree_edge_kept` 钉住。
+  - **stdout 压制已做**：整段渲染包 `contextlib.redirect_stdout`；`test_render_does_not_leak_library_stdout` 与 HTTP 冒烟双重确认（门禁 G4 通过）。
+  - **测试**：后端 **632 全绿**（607 基线 + 25 新增，枚举口径）；页面 **20/20**（`check_topology_page.js`，属性容错写法）；既有页面回归 38 / 16 / 10 全绿；**HTTP 冒烟 13/13**（真服务 + 真会话，含响应头/Cache-Control/vendor 静态伺服）。
+  - **真机数据实测**（`root=2894, hops=3`）：22 节点 / 21 边 / 2 孤儿，契约自检 0 问题；导出 230,466 字节，回读 **31/31 连接线胶点**。采集已过期 → 节点全为 `confidence=low`（如实反映，不伪装成 fresh）。
+  - **两个门禁仍待人工**：**G2 用 Visio 打开确认形状可编辑、连线跟着动**（程序侧已到胶点齐全）；页面「图看起来对不对」需在浏览器看一眼（本机无浏览器自动化）。**G1 部分**：新代码已生效并跑通，但进程仍随会话回收——前置-1 / D14 未解决，仍是上线前置。
+  - **约定**：HTTP 冒烟临时账号 `topology-smoke` 已停用（`is_active=false` + 口令置无效值）。本机 `HTTP_PROXY=127.0.0.1:62626` 会拦截 localhost 请求并回 502（看着像服务挂了），冒烟脚本已改成直连。
+
+- **2026-10-28 09:41:08** **拓扑功能二次复核 + 最终开发计划落盘**（实跑 vsdx PoC、实拉 vis-network tgz；未连设备、未改库结构、未写生产代码）。计划 `test/2026-10-28-topology-eval/NetPulse 拓扑功能最终开发计划 2026-10-28.md`，二次复核修正见同目录 `VERIFICATION.md` §七。
+  - **★ vsdx 连接线 PoC 程序侧通过**：真装 vsdx 0.6.1（Python 3.14.5），10 节点 9 边导出 → 回读 **9/9 连接线带 Connect 胶点**（`<ns0:Connect FromSheet=… FromCell="EndX" ToSheet=… ToCell="PinX">`），节点两行文本（名称/IP）与边文本齐全，masters 自动补入。产物 `test/2026-10-28-topology-eval/poc_topology_10n9e.vsdx`。→ **P-1 降级**，路径定死为 `Connect.create(page, from_shape, to_shape)`；仍留人工 Visio 打开确认（门禁 G2）。
+  - **★ P-2 消解**：库自带 `vsdx/media/media.vsdx` 与 `Media().rectangle` / `Media().straight_connector`，`Connect.create()` 自动把 master 补进目标文件——**原定「人工做 .vsdx 模板 / 手写 OPC zip」两条路都省掉**。§24.5 相应改写。
+  - **★ 撤回一次核验的 F4-2**：实拉 `vis-network-10.1.4.tgz`，`package/standalone/umd/` 下 **`vis-network.min.js`（653,617 B）实体存在**，头注 `@version 10.1.4`、UMD 收尾完整。**「须把 .cjs 改名成 .js」取消**，`exports` 把 `.js` 名映射到 `.cjs` 只是给打包器用的。F4-1（必须走 `./standalone`、主入口有 6 个 peerDeps）**仍然成立**。
+  - **修正一次核验的 F5**：离线轮子是 **5 个不是 4 个**——`deprecation==2.1.0 requires=['packaging']` 传递依赖上轮漏计。实测：`vsdx==0.6.1` / `Jinja2==3.1.6` / `MarkupSafe==3.0.4` / `deprecation==2.1.0` / `packaging==26.3`。`requirements.txt` 仍只加 `vsdx==0.6.1`。
+  - **vis-network 版本号定为 10.1.4**（`dist-tags.latest`，构建日 2026-10-27）——一次核验「未核清单」第 5 项划掉。
+  - **新增三个已知问题**：① vsdx 库活跃路径约 **20 处裸 `print()`**（`geometry.py` 的 `set_move_to`/`set_line_to`/`x_cell`/`y_cell`、`connectors.py:124`、`shapes.py:339/362`），导出会刷 stdout → **必须 `redirect_stdout` 压制**（门禁 G4）；② **`vsdx.Media()` 在「包与 cwd 不同盘」时抛 `relpath` `ValueError`**（`media.py:12`），生产同盘不受影响，记为已知限制；③ **`httpapi.py` 56 条路由里无任何文件流/下载路由**（`Content-Disposition`/`StreamingResponse`/`FileResponse` 零命中），导出接口是本仓库首例该模式，按新首例做并补接口测试。
+  - **工作量 3.5–5.5 → 3.0–4.0 人日**（上限下修 1 天）：不是工作变少，是 PoC 与包内文件已当场验掉，开发阶段不必再留试错缓冲。阶段 A 依赖落盘+B 契约 0.5 / C 推导服务 1–1.25 / D 页面 1–1.25 / E 导出 0.75–1.0 / F 回归 0.25–0.5。
+  - **门禁四条**：G1 服务常驻+代码刷新（D14，不在本功能工作量内但在关键路径）；G2 人工 Visio 打开验证；G3 测试全绿（后端 607 枚举口径 + 页面 38/16/10）；G4 stdout 无库调试输出。
+  - **最大风险仍是预期管理（P-3）**：图是 **5 个连通分量（49+24+2+1+1）**、47 台叶子——「选哪台从哪台推」的真实产出是「最大 49 台子图」，空图/单点图/长链是采集覆盖率的真实投影而非 bug。列为开工前置-3，页面文案必须写清。
+  - V7 回写：§24.5 重写（PoC 结论 + 已知库问题）、§24.6 工作量下修、§24.2 Visio 行更新、§1.6 vsdx 与 vis-network 两行订正（补版本号、5 轮子、standalone 用法）。
+- **2026-10-28 09:12:25** **核验 §二十四 拓扑方案：修正 3 处事实、收口 2 处结论、补 2 条 vis-network 落地约束**（纯核验，未连设备、未改库、未写实现代码）。核验记录 `test/2026-10-28-topology-eval/VERIFICATION.md`。
+  - **技术栈结论维持不变**：vis-network（`package.json` 原文 `(Apache-2.0 OR MIT)`）与 vsdx（BSD、0.6.1、2026-01-04；`requires_dist` 原文 `["Jinja2","deprecation"]`；changelog 0.5.4 原文 *better (but still incomplete) support for adding connectors*）逐项对上一手；Netdisco wiki 的 parent / `Neighbor Hops` / `Neighbor Cloud` / 位置保存 / >1000 台隐藏选项五条全部逐字可查。
+  - **★ 结论收口**：原「**数据层基本齐**」说过头。实查 77 台 / 136 条已匹配 / **去重仅 72 条边 → 5 个连通分量（49+24+2+1+1）**、度数分布 `1→47`（47 台是叶子）；`362`、`818` 零度孤立（自身上报 1 条 LLDP 但**对端一台都没匹配上台账**），`851`/`853`/`2876` 只靠邻居反指入图、**永远不能作为根展开**。R1 的真实产出是「最大 49 台子图」，从叶子起根的层级树会拉成长链——**不先讲清这层，第一版上线必被当成功能故障**。已新增评估 §2.1「图形态实测」表。
+  - **R4 边标签完整率 83%**：136 条已匹配行只有 114 条能 join 到 `switch_ports` 口名（`local_port_ifindex` 非空仅 146/170）。已在 §5.2 补硬约定——**标签缺了边照画（退化为 `— ↔ b_port` + 悬停标注），不许因标签缺丢边或丢节点**，否则把「采不到」伪装成「没有链路」。
+  - **vis-network 两条落地约束**（核 `package.json`）：① `main` 指向 `./peer/umd/vis-network.cjs`，**peerDependencies 有 6 个**（`@egjs/hammerjs`/`component-emitter`/`keycharm`/`uuid`/`vis-data`/`vis-util`）——无构建前端**必须取 `exports["./standalone"]`**，否则报 `hammerjs is not defined`；② standalone 物理文件名是 **`.cjs`**，本机 `mimetypes.guess_type('a.cjs')` → `(None, None)`（`a.js` 也只给 `text/plain`），`StaticFiles` 以 `text/plain` 发送，**靠「无 nosniff + 浏览器嗅探」侥幸能跑**——落地时须重命名成 `.js` 放进 `frontend/static/vendor/`。
+  - **vsdx 要补 4 个轮子**：`vendor/wheels` 里 vsdx / Jinja2 / MarkupSafe / deprecation **一个都没有**；只写「vsdx 的 wheel」会漏装。P-1 风险已可定位——0.5.17 修的是「模板**无** connector master 时加多个连接线」，故「**模板必须预置连接线 master**」升为硬约束（PoC 仍不可省：0.6.1 自身只改内存解压，模块仍在活跃修补）。
+  - **V7 §8.x（4019 行）补限定**：原文「Vis-network 不在这一期」与 §二十四 选型并排读会误判为否定，改为明确「只用于 §二十四 三期拓扑页；二期页面仍只用 Vue + Element Plus，不要提前引入」。
+  - 修正：LLDP 行数 171→**170**；`V7:845`→实际 **848**（§1.6 补三行致位移，已改为带位移说明）。
+- **2026-10-28 08:55:00** **新增 V7 §二十四「拓扑图生成与 Visio 导出」定案 + §1.6 补三行（vis-network / vsdx / netbox-topology-views）**（纯设计与查证，未写实现代码、未连设备、未改库）。评估全文 `test/2026-10-28-topology-eval/`。
+  - **需求四条**：① 选中交换机从该交换机推导（BFS 有根子图）；② 页面展示；③ 导出 Visio **`.vsdx`**；④ 节点带交换机 IP、连线带上下联接口名。
+  - **技术栈定案**：推导 = 后端 `topology_service`（复用 `trunk_path` 的 BFS/新鲜度语义，`matched_switch_id` 边）；页面 = **vis-network**（Apache-2.0 OR MIT，UMD 进 `vendor/npm`，`sortMethod='directed'` + `edges.label`，与 §三 既有行一致、本次核实维持）；导出 = **Python `vsdx` 库（BSD 0.6.1）+ 自带 .vsdx 模板**，后端出树坐标，页面与 Visio 共用同一份坐标/文本函数。**不采用**：X6（编辑器过重 + 供应链污点版本）、cytoscape（备选）、手写 VDX（新版 Visio 支持度未核不猜）、Aspose（商业）；dagre/elkjs 暂不引入（>200 节点再议）。
+  - **§1.6 口径**：Netdisco 官方 wiki「parent device + Neighbor Hops/Cloud」语义**正好是 R1**（只借语义）；netbox-topology-views 导出 drawio XML/PNG + 坐标持久化（借「导出可编辑格式」语义，目标格式换 Visio）；**「拓扑 → .vsdx」全表与开源生态无可整段搬的实现，生成管线自写**（查不到也要留痕条款）。SolarWinds NTM 的 Visio 导出**未获一手文档，不作依据**。
+  - **PoC 挂账**：vsdx 连接线 API 官方自述 *incomplete*——开工先做「10 节点 9 边导出 Visio 打开验证」PoC 并补进 §十五；不过则降级复制连接线 master，再不过走 drawio XML 兜底。
+  - 粗估 3.5–5.5 人日（三期「LLDP 拓扑展示」主体）；只读功能，不进 §8.3 对外清单。
+
+- **2026-10-28 08:30:59** **新增进度评估 `test/2026-10-28-progress-review/`（纯评估 + 修 1 处测试提取；未连设备、未写业务库、未回写 V7）。** 对账 10-27 计划 N1/N2/N3，并复跑全部测试。
+  - **完成度**：P0 约 90% / 一期约 98% / **二期约 80%**（10-27 为 78%，+2 因 10-27 下午真机 apply 闭环与高危缺陷修复已计入）/ 三期约 5%。**质量基线：单测 607 全绿（逐模块枚举口径）**；`discover -s tests` 口径 584+3 跳过属发现机制差异非回归。
+  - **N1 5/5**（N1-3 当时阻塞，后由 D10 的 D 阶段在 3172 范围补上，「全网一轮清单」仍未出）；**N2 约 1/6**（N2-4 由 D10 E+F 在 3172 换台达成，822/2825 单台多口未验）；**N3 0/5**。
+  - **★ 服务进程跑旧代码**：PID 47064 起于 10-27 11:33，**不含 14:21 的 `_enforce_with_host_lock` 修补**——页面触发 enforce 仍是「关了口、没记录」。投产前必须先重启服务再开 `ENFORCE_MODE`，顺序不能反。列为 D14（常驻方式）。
+  - **采集又停 16.3 小时**（最后一轮 10-27 16:09 = apply 那轮）；且摸底时达梦容器 `dm8-NetPulse` 处于 Exited（摸底前 9 分钟刚退，137），已拉起。基础设施层无看护。
+  - **`mac_flap` 清零拿到证据**：近 3 天按天分布 1465 条全落 10-26，10-27/10-28 新增 0——2797 `GE0/0/23` 标 uplink 的修正生效，N1-1 验收闭环。
+  - **库内基线**：白名单 912（未定位 236）、P1 待确认 632、策略 3 条（454 启用，`scope_key` 仅新策略有值 → D12 只做一半）、block_records 6 条全 released、固件入册 9 条。
+  - **修 `test/2026-10-26-w3-3-whitelist-seed/check_page_structure.js` 的页头提取**：原按字面串 `<header class="page-head">` 定位，10-27 页头加 `v-if` 后提取为空串，「页头标题」「按钮在页头内」两条断言**假失败**（页面本身没坏）。改为属性容错正则，16/16 恢复。**教训：结构性断言定位元素别用整标签字面串。**
+  - **未回写 V7（有意）**：纯评估不产生设计结论。新增待拍板 D14（服务常驻方式）、D15（端口配置态陈旧补法，沿用 10-27 盘点的 656 口误关面）。
+
+- **2026-10-27 16:52:10** **端口角色页与实际情况的对齐现状盘点：运行态 90 秒级对齐，配置态无上限（76/77 台的 `link_type` 来自 7 天前的备份），角色永不自动变。** 详见 `test/2026-10-27-progress-review/端口配置漂移-现状与缺口.md`，盘点脚本 `test/2026-10-27-progress-review/config_freshness_probe.py`（只读）。**本次未改代码、未写库、未连设备。**
+  - **三个来源三种节奏**：`端口名/状态/MAC 数/级联` 来自 SNMP T0 档（每轮）、`注释` 来自 T1（每 5 轮）、**`链路/access VLAN/native VLAN/allowed VLAN` 只在 `apply_link_fields()` 被 `backup_switch_config()` 触发时更新**，而 `beat_schedule()` 只注册 `collect_tick`、**没有任何周期备份任务**、角色列只由人工确认。
+  - **实测**：在册 77 台、有备份 77 台 / 80 份，最新备份年龄 **<1 天 = 1 台（3172）**、**>7 天 = 76 台**。
+  - **危险方向**：备份未重读时 `link_type` 仍是 `NULL`/`access` → `is_access_port()` 放行 → 实际已是 trunk 的口可能被关。兜底只有 `suspect_cascade`（`mac>5`）；`role=user` + `link 空/access` + `mac 1–5` 的口 **656 个**，`mac>5` 仅 2 个。
+  - **已对上的部分**：`if_admin`/`if_oper` 每轮采（T0），人手工 `undo shutdown` 会触发 `block_drift` 后重投；反向（人手工 shutdown 一个被拦的口）不做检测，记录会一直挂 `already_blocked`。
+  - **三个缺口**：配置态无周期来源；无 `port_config_changed` 事件（`apply_link_fields` 静默改字段）；`is_access_port()` 只看 `link_type` 的值、不看年龄。
+  - **补法**：P0 字段 diff + `port_config_changed` 事件 + 页面冲突提示与「链路字段来自哪份备份」；P1 beat 加错峰周期备份 + 判定层 `config_stale` 降级为 alert；P2 用 SNMP `dot1qVlanStaticEgressPorts` 推断 trunk（不进 SSH 关键路径）。
+
+- **2026-10-27 16:45:20** **3172 准入试点就绪度评估：判定与执行链路具备（逐端口覆盖率 50/53），但「自动」这一层为零。** 详见 `test/2026-10-27-progress-review/准入试点就绪度-3172.md`，复核脚本 `test/2026-10-27-progress-review/pilot_readiness_3172.py`（纯只读，不连设备、不写库）。**本次未改任何代码、未连设备、未写库。**
+  - **逐端口矩阵**（真实 `enforce_plan.plan_round()` 逐口喂假 `unauthorized` 事件）：**50 个口 `enqueue/queued`（会关）**、3 个口 `skipped_protected`（`MEth0/0/1` + 上联 `GE0/0/47`/`GE0/0/48`）。`role=user` 50 口 = 可关 50 口，无第三个拦截原因；端口名自检（`config_backups.id=198` 的 56 个接口块名）0 不匹配。
+  - **自动化三项缺失**：服务进程 `ENFORCE_MODE=off`；`SNMP_COLLECT_ENABLED` 未设（`beat_schedule()` 返回空 → beat 不注册任务）；**celery worker 与 beat 进程都不存在**，`scripts/netpulse.ps1` 不启动 celery。
+  - **服务跑的是旧代码**：PID 47064 于 **11:33** 启动，早于 14:21 §11 的 `results.extend` 修补 → 现在直接开 `apply` 会「端口关了、`block_records` 不落库」。
+  - **「任意端口」四条边界**：一口 `mac_count>5` → `skipped_cascade`（当前 0 个此类口）；端口表里没有的新 ifIndex → `role=unknown` 不关；设备不发包则不进 FDB（今天 `GE0/0/3` 出现过链路 up 但 `mac_count=0`）；本轮 MAC 抖动 → 推迟一轮。
+  - **时间预算**：`P=90s`，最近 6 轮实测 112.3–142.8 秒 → 每轮必有一轮 `round_busy`，端到端 **约 2–5 分钟**；`ENFORCE_DISPATCH=inline` 下 SSH 还在采集线程里（+15~40 秒/台）。
+  - **当前为「已装弹」状态**：`GE0/0/2`、`GE0/0/3` 上两台非白名单终端均 up，策略 454 已启用 → 打开 `apply` 首轮即关这两口。
+
 - **2026-10-27 16:13:41** **E + F 阶段通过：本项目第一次真机 `apply`，两个端口被真的关掉、记录完整落库，随后按两步解除回到基线字节一致。** 详见 `test/2026-10-27-progress-review/D10-3172-配置任务清单.md` §14，证据 `test/2026-10-27-progress-review/evidence/apply_e_3172.txt`、`apply_test_3172.json`。**`ENFORCE_MODE=apply` 只在脚本进程内生效，服务进程仍为 `off`；设备离线窗口约 1 分钟。**
   - **执行**：`task_run=750`（76 成功 / 1 失败，141.74 秒）→ `block_records` **294**（`GE0/0/3` / `24:97:ed:1b:d3:29`）、**295**（`GE0/0/2` / `a8:4a:63:0f:d5:1a`），`result=success`、`cmd_sent` 为 `interface X` + `shutdown`、`snapshot_id` 348/349、`operator=system:collect`；`port_config_snapshots` 348/349（`link=access vlan=321 admin=up role=user reason=tested_shutdown`）；事件为 **`enforce_sent`**（含 `snapshot_id` 与 `block_record_id`）。设备侧两口 `ifAdmin/ifOper=2`、PHY `*down`、配置哈希 `310fe78f…` → `d24e9073…`。**白名单口 `GE0/0/1` 仍零事件。**
   - **§11 缺陷在 `apply` 下确认已修**：`block_records` 4→6、`port_config_snapshots` 4→6、`detection_events` 69761→70304 三列同时增长；缺陷在时这三列会一起不动（端口关了、库里空白）。**全库只多 3172 的 2 条，未牵连其它 76 台。**

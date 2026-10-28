@@ -122,7 +122,10 @@ and Devices Pending is 0, the poller is well tuned."** ——
 "This value is not always optimal … Increase and decrease the number until you find the
 optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**——
 业界同类的容量判据也不靠分位数，而靠工时比值与积压 |
-| SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借五条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。
+| SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借五条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。|
+| **vis-network**（vis.js） | **Apache-2.0 OR MIT 双许可**（2026-10-28 核 `package.json` 表达式 `(Apache-2.0 OR MIT)` 与仓库双 LICENSE 文件；**二次复核 10.1.4 为 dist-tags.latest**，tgz 头注 `@version 10.1.4` `@date 2026-10-27`），锁定版本后依赖 | **前端拓扑渲染**（§二十四）。UMD standalone `standalone/umd/vis-network.min.js`（**653,617 B，二次复核实测存在，`.js` 直接可用，无需改名**）进 `frontend/static/vendor/`，免构建，与无构建前端（`index.html`+`app.js`）同构 | 坐标来自后端（§24.2 共用坐标，`nodes[].x/y` 格点）、`edges.label` 边文本（上下联接口）、`nodes.label` 多行（名称 + IP）、`DataSet` 增量更新。**落地时订正**：不用 `layout.hierarchical.sortMethod='directed'`——它会在初始化时按自己的算法重排 y 与层内 x，把后端下发的坐标覆盖掉，「页面与 Visio 共用坐标」就只剩字面意义（2026-10-28 实现，`check_topology_page.js` [5] 钉成回归项）。层深由 BFS 的 `hops_from_root` 给。**落地硬约束**：① 必须取 `exports["./standalone"]`，主入口 `./peer/umd/…` 有 **6 个 peerDependencies**（`@egjs/hammerjs`/`component-emitter`/`keycharm`/`uuid`/`vis-data`/`vis-util`），无构建前端引主入口会报 `hammerjs is not defined`；② 包内 `exports` 把 `.js` 名映射到 `.cjs` 文件，但 `.js` 实体一并提供，直接引 `.js`。**本行 2026-10-28 补入、同日二次复核订正**——§三 原本只在技术栈行点名、§1.6 没有它，按「表内没有但功能相关的成熟项目补进本表」的规矩归位。大规模（>200 节点）外接 dagre/elkjs 的既有口径不变 |
+| **vsdx**（Python） | **BSD**（PyPI 0.6.1，2026-01-04，纯 Python；**2026-10-28 二次复核实装**：`requires_dist` 原文 `["Jinja2","deprecation"]`，加上传递依赖 `deprecation→packaging`、`Jinja2→MarkupSafe`，**离线需 5 个轮子**；Python 3.14.5 实装成功），锁定版本后依赖 | **Visio `.vsdx` 生成**（§二十四）：`Media().rectangle` / `Media().straight_connector` 自带形状（**不必自备模板**）、`Shape.copy()`、设 `text`/`x`/`y`、`Connect.create(page, from_shape, to_shape)` 连线、`save_vsdx()`。轮子进 `vendor/wheels`，`vsdx==0.6.1` 进 `requirements.txt`（只锁直接依赖） | **连接线 API 官方 changelog 自述 *better (but still incomplete)***（0.5.4/0.5.17）——**2026-10-28 PoC 实测通过**（10 节点 9 边，9/9 Connect 胶点，见 §24.5 与 `test/2026-10-28-topology-eval/poc_topology_10n9e.vsdx`）；仍需人工 Visio 打开确认（门禁）。**已知库内问题**：活跃路径约 20 处裸 `print()` 需压制；`Media()` 在「包与 cwd 不同盘」时抛 `relpath` 异常。**本行 2026-10-28 补入、同日二次复核订正**：「网络拓扑 → 直接生成 .vsdx」在 §1.6 全表与开源生态里**没有现成实现可整段搬**（Netdisco 出图不出 vsdx、netbox-topology-views 止步 drawio XML/PNG），生成管线为自写、库只做形状与连线操作。**2026-10-28 实现完成**：`backend/netpulse/topology_export.py`，真机数据（`root=2894`，31 条边）导出 230,466 字节、回读 31/31 连接胶点 |
+| netbox-topology-views（NetBox 插件） | 随 NetBox 生态（Apache-2.0 系，LICENSE 随仓库；2026-10-28 核 README），不拷源码 | 不依赖（它绑定 NetBox ORM 与 cable 数据） | **只借语义**：① 导出给**可编辑图格式**（它出 drawio XML + PNG，本方案目标格式换成 Visio，drawio XML 留兜底）；② **坐标可保存复用**（Coordinate Groups，重进不重排）——留二期；③ 设备图标按角色区分。**不取**：它的 cable 数据源（本方案用 LLDP 自动发现，见 §十二）。**本行 2026-10-28 补入** |
 
 > **2026-10-16 补一条一手实证（用户在生产内网现场观察，值得单列）**：
 > 用户内网部署的 SolarWinds NPM **只配了 SNMP 账号密码、没有做任何 trap 相关配置**，
@@ -150,7 +153,7 @@ optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**�
 
 > **不借两条而本方案更严**：它**没有**"读回比对通过才算成功"的门禁（本方案 §21.4 第 3–4 条有），它的配置审批**默认关闭**（*"any NCM user with the WebUploader role or higher… with no approval necessary"*，本方案 §21.2 规则 1 强制 dry-run 先行）。**⚠ 不得引用的说法**：当前官方文档里**没有任何一页**说过 trap 不可靠、需轮询兜底或两者会不一致，"trap 不可靠"是 RFC 层面的事实，**不是 SolarWinds 的书面结论**。**⚠ 不得照抄**：**NPM 根本没有"trap 触发一次 poll"这条链路**（全站 8078 条 URL 无此描述，唯一的即时轮询是人工 `Poll Now`），本方案 §3.3 第 2 条的加速语义**是自写**，不是抄它 |
 
-自写范围只留这些项目没有、或与本方案冲突的部分：`miss_rounds` 结算、端口角色护栏、`suspect_cascade`、`scope_key`、阻断前快照、误判抑制、对外幂等，**凭证档案的引用与解析语义**（§7.6），**MAC 采集路径的按型号分叉与能力探测**（§4.3），以及 §二十一 的上联 trunk 追加与 **§21.6 的 Trap destination 批量下发**。Netdisco 只发现链路，不改配置；没有可整段搬进来的「沿上联给每个 trunk 追加一个 VLAN」模块。这些不从 PacketFence 的 RADIUS、802.1X 或 captive portal 搬过来。
+自写范围只留这些项目没有、或与本方案冲突的部分：`miss_rounds` 结算、端口角色护栏、`suspect_cascade`、`scope_key`、阻断前快照、误判抑制、对外幂等，**凭证档案的引用与解析语义**（§7.6），**MAC 采集路径的按型号分叉与能力探测**（§4.3），§二十一 的上联 trunk 追加与 **§21.6 的 Trap destination 批量下发**，以及 **§二十四 的拓扑推导与 Visio `.vsdx` 生成管线**（2026-10-28 补：全表与开源生态均无可整段搬的实现，vis-network / vsdx 只做渲染与形状操作，见新增三行）。Netdisco 只发现链路，不改配置；没有可整段搬进来的「沿上联给每个 trunk 追加一个 VLAN」模块。这些不从 PacketFence 的 RADIUS、802.1X 或 captive portal 搬过来。
 
 > **RADIUS / 802.1X 这一族的三选一落点（2026-10-26 定案，理由见 §二十二）**：
 > **PacketFence** = **不采用**（它是判决型 NAC，RADIUS 决定能否接入，与本方案方向相反；GPL-2.0）。
@@ -842,7 +845,7 @@ S = Load × P / W
 * **协议交互**：PySNMP（锁定版本）做全部 SNMP；Netmiko（锁定版本）做全部 SSH。不自写 SNMP 编解码，不自写 Paramiko 会话层。
 * **异步与调度**：Celery + Redis。队列为 `collect`（采集）、`enforce`（阻断）、`ops`（§二十一）。同一 `worker-enforce` 镜像里起两个进程，一个只消费 `enforce`，一个只消费 `ops`。不另起镜像，不另写代理。
 * **数据库**：SQLAlchemy + 达梦 DM8。模型只用标准类型。建表语句见 §7.4。以后换库只改 SQL，不改模型。
-* **前端**：Vue 3 + Element Plus + Vis-network（大规模拓扑外接 dagre/elkjs）
+* **前端**：Vue 3 + Element Plus + Vis-network（大规模拓扑外接 dagre/elkjs。**2026-10-28 核实维持**，拓扑页选型与 Visio 导出见 §二十四）
 * **部署**：Docker Compose（api / worker-collect / worker-enforce / beat / trap-listener / nginx）
 
 ### 3.1 采集调度
@@ -4013,7 +4016,7 @@ POST /api/v1/external/ports/unblock
 | POST | `/api/v1/block-records/{id}/release` | 页面上的「解除」。服务端读设备后比对快照（§5.6.2） |
 | POST | `/api/v1/block-records/{id}/false-positive` | 页面上的「标误判」。不改策略动作、不碰设备 |
 
-列表最多返回 200 行。**白名单例外：默认 1000 行，`limit` 可调到 5000**（2026-10-26：白名单涨到 293 条后，200 行的上限把后 93 条静默截掉，页面只显示 200 条且没有任何提示）。`GET /api/v1/whitelists?limit=N` 的 `N` 会被夹到 `1..5000`；非整数返回 `422`（不静默当默认值——那样调用方会以为自己的参数生效了）。前端固定按 5000 取，取回条数撞到上限时页面显式告警（见 §8.7 白名单列表条）。静态页面在 `frontend/static`，Vue 3.5.43 与 Element Plus 2.14.7 用各自锁定包里的浏览器构建。Vis-network 不在这一期。
+列表最多返回 200 行。**白名单例外：默认 1000 行，`limit` 可调到 5000**（2026-10-26：白名单涨到 293 条后，200 行的上限把后 93 条静默截掉，页面只显示 200 条且没有任何提示）。`GET /api/v1/whitelists?limit=N` 的 `N` 会被夹到 `1..5000`；非整数返回 `422`（不静默当默认值——那样调用方会以为自己的参数生效了）。前端固定按 5000 取，取回条数撞到上限时页面显式告警（见 §8.7 白名单列表条）。静态页面在 `frontend/static`，Vue 3.5.43 与 Element Plus 2.14.7 用各自锁定包里的浏览器构建。**Vis-network 不在这一期**——它只用于 §二十四 三期拓扑页；二期页面仍然只用 Vue + Element Plus，不要因为 §二十四 的选型提前把它引进来。
 
 **白名单页上的「所在交换机 IP / 端口」不落在 `whitelists` 表里。** 它是采集观测事实，真相是 `device_ledger.current_switch_id` / `current_port_name`，每轮采集刷新；在白名单上存一份副本会立刻与台账分叉（同 §5.1「端口下发的变更不回写 `switch_ports`」的单一真相思路）。列表接口现查现拼 `whitelists LEFT JOIN device_ledger LEFT JOIN switches`，台账没有行、或从没定位成功（`current_switch_id` 为空，即 `mac_flap` 那类）时这两个字段是 `null`——**空白是答案，不是缺陷**，不要补「未知」之类的猜测。同理，这两个字段不接受 `PATCH` 写入。**终端 IP 同理，同样取自台账的 `device_ledger.ip_address`，也同样是 `null` 表示这一轮没采到**（2026-10-26 加）。它是**同一行的第三样观测事实**，不是资产属性：人不能填、不能改，`PATCH` 一并 `400`。
 
@@ -6034,3 +6037,98 @@ MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1
 **这条必须留在文档里**：否则后人容易把"轮询慢、要等 `P` 秒"当成纯缺点，
 进而换一个把故障面放大到全网的方案。**旁路 + 默认 `alert` 换来的不只是"不误伤"，
 还有"这个系统自己不可靠时也不会连累网络"。**
+
+---
+
+## 二十四、 拓扑图生成与 Visio 导出（2026-10-28 评估定案）
+
+> 评估全文与查证记录：`test/2026-10-28-topology-eval/`。本节是定案口径；实现开工时以本节为准，
+> 冲突时回改本节并记 `CHANGELOG.md`。属**三期「LLDP 拓扑展示」的落地设计**，只读功能，不碰设备、不写库。
+
+### 24.1 需求（四条硬要求）
+
+1. **以选中交换机为根推导**：点哪台从哪台开始（BFS 子图），不是全网平面图。
+2. **页面展示**：交互式图，点节点换根、悬停详情、层级布局。
+3. **导出微软 Visio 格式**：目标 **`.vsdx`**（Visio 2013+ 的 OPC/XML 格式），不生成 `.vsd`（二进制）也不走 `.vdx`（新版支持度未核，不猜）。
+4. **节点带交换机 IP；连线带上下联接口信息**：节点文本 = 名称 + `switches.ip_address`；边标签 = 两端接口名（`本端口 ↔ 对端口`）。
+
+沿用 §十二 既定展示语义：节点标注采集时间、孤儿链路虚线 + 低置信度、`lldpRemPortId` 形态校验不过的不显示为端口名。
+
+### 24.2 技术栈定案
+
+| 层 | 选型 | 许可 | 定案理由 |
+|---|---|---|---|
+| 推导 | 后端 Python 新增 `topology_service`，复用 `trunk_path` 的 BFS/新鲜度语义 | — | `FRESH=60min`、`MAX_HOPS=8`、等长最短路的纪律与 §二十一 同源，不另起一套 |
+| 页面 | Vue 3 + Element Plus（既有）+ **vis-network** | **Apache-2.0 OR MIT**（核 package.json `(Apache-2.0 OR MIT)`） | 与 §三 既有行一致，本次核实无硬伤、维持；`layout.hierarchical.sortMethod='directed'` 按边方向定层（有根树）；`edges.label` 原生边文本；`nodes.label` 多行（名称+IP）；**standalone UMD 免构建**，契合无构建前端；几千节点内流畅，本场景单点子图几十节点 |
+| Visio 生成 | 后端 Python **`vsdx` 库（BSD，PyPI 0.6.1）+ 自带 `Media()` 形状** | BSD | 纯 Python、模板驱动（`Shape.copy()` 复制 master → 设 `text`/`x`/`y` → `save_vsdx()`），Jinja 循环可批量出节点。**连接线走 `Connect.create(page, from_shape, to_shape)`**（2026-10-28 PoC 实测通过，见 24.5）；库自带 `Media().rectangle` / `Media().straight_connector`，**不必自备 .vsdx 模板** |
+| 布局 | 后端算树坐标（y=层深、x=层内序），页面与 Visio **共用同一份坐标与文本函数** | — | Visio 侧没有布局引擎；两套实现必然画出两张不一样的图。**实现补充（2026-10-28）**：坐标随契约下发（`nodes[].x/y`），页面乘像素系数、导出乘英寸系数；**页面上必须关掉 vis-network 的 `layout.hierarchical`**——它会在初始化时按自己的算法重排 y 与层内 x，把下发的坐标覆盖掉，于是「共用坐标」只剩字面意义（而两边都不会报错）。层深由 BFS 的 `hops_from_root` 给，比 `sortMethod:'directed'` 按边方向猜更准 |
+| 兜底 | drawio XML 导出（借 netbox-topology-views 语义） | Apache-2.0 | PoC 不过时的降级路径；PNG 截图不算交付 |
+
+**不采用**：AntV X6（图编辑引擎定位过重，且 npm 有供应链污点版本 3.2.73/3.2.74——引任何第三方包一律锁版本进 `vendor/`）；cytoscape.js（备选，节点定制不如 vis-network 直接，无硬伤不换）；手写 VDX（新版 Visio 支持度未核）；Aspose.Diagram（商业授权）。dagre/elkjs **暂不引入**，§十二「大规模外接」原语义保留，>200 节点再议。
+
+依赖锁定口径照 §1.6：vis-network 的 UMD 进 `vendor/npm`（tgz），vsdx 的 wheel 进 `vendor/wheels`，锁版本不锁 CDN。
+
+### 24.3 推导规则（R1 的落地）
+
+- **边来源**：`lldp_neighbors` 中 `matched_switch_id` 非空的行 → 无向边 `(switch_id, matched_switch_id)`。本端口名经 `local_port_ifindex` join `switch_ports`；对端口名用 `remote_port_id`（形态校验见 §十二）。
+- **从 root BFS**：`hops` 参数（借 Netdisco「Neighbor Hops」语义——2026-10-28 核官方 wiki `Network-Map`：地图默认只显示 parent device 及其一跳邻居，`Neighbor Hops` 控制往外推几跳，`Neighbor Cloud` 取全部可达），**默认 3**，上限 8。60 分钟新鲜度过滤沿用 `trunk_path.FRESH`；过期边降置信度不删。
+- **环与双上联**：BFS 树保留首达父边；**非树边照画但标「冗余链路」**——真实网络有双上联，藏掉会误导（Netdisco 图同样保留多链路）。
+- **孤儿**：`matched_switch_id` 为空的邻居画虚线叶子（§十二 既定），不展开。`matched_switch_id` 按 `remote_sys_name` 匹配（`collect_worker._match_neighbor`），匹配不上的不静默丢弃。
+- **换根**：点任意节点以它为 root 重新请求推导，不做前端图算法。
+
+### 24.4 数据契约与接口（页面与 Visio 同源）
+
+```json
+{
+  "root": 3172, "hops": 3, "generated_at": "...",
+  "nodes": [{"switch_id": 111, "name": "...", "ip_address": "...",
+             "hops_from_root": 0, "collected_at": "...", "confidence": "high|low|orphan",
+             "x": 0.0, "y": 0.0, "label": "名称\nIP"}],
+  "edges": [{"a_switch": 111, "a_port": "GE0/0/24",
+             "b_switch": 406, "b_port": "GE0/0/1",
+             "collected_at": "...", "tree": true, "confidence": "high|low",
+             "label": "GE0/0/24 ↔ GE0/0/1"}],
+  "stats": {"nodes": 22, "edges": 21, "tree_edges": 21, "redundant_edges": 0,
+            "orphans": 2, "max_hops_reached": 3, "truncated": false}
+}
+```
+
+> **2026-10-28 实现时补齐的字段（都是加法，不改原有语义）**：`nodes[].x` / `nodes[].y`
+> 是**共用坐标**（格点，`y` = 距根跳数），`nodes[].label` / `edges[].label` 是**共用文本**——
+> 这两组字段是 24.2「布局」那行定案的落地方式：页面与 Visio 都只做「格点 × 系数」与
+> 「原样使用文本」，没有第二套排版/拼装实现。`edges[].confidence` 承载「过期边降置信度不删」；
+> `stats` 供页面做预期管理文案（单点 / 长链 / 截断），不新增接口去算。
+> 孤儿节点的 `switch_id` 为**负数合成 id**，身份一律以 `confidence: "orphan"` 判断。
+> 契约常量与自检在 `backend/netpulse/topology_schema.py`；`GET /api/v1/topology/schema` 返回字段表
+> （前端无构建、无类型检查，字段名靠约定对齐，对不上只会静默少显示）。
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/v1/topology?root={switch_id}&hops=N` | 只读推导，返回上列 JSON |
+| `GET /api/v1/topology/export.vsdx?root=&hops=` | 出 `.vsdx` 文件流 |
+
+只读，不碰设备、不写库；走会话鉴权，**不进 §8.3 对外清单**（一期口径，与 §8.7 一致）。
+
+### 24.5 Visio 导出管线与 PoC 结论
+
+- **模板：不再需要人工做 .vsdx。** 二次复核实测（2026-10-28 09:20–09:35）vsdx 0.6.1 自带 `vsdx/media/media.vsdx`，并提供 `Media().rectangle`（矩形节点）与 `Media().straight_connector`（直线连接线）两个取用入口；`Connect.create()` 会**自动把 master 文件补进目标 vsdx** 并写好 rels/content-types。原定「人工做一次模板 / 手写 OPC zip」两条路都省掉。
+- 导出：按 24.3 的树坐标 `Media().rectangle.copy(page)` 出节点、设 `text`/`x`/`y`；边用 `vsdx.Connect.create(page=page, from_shape=…, to_shape=…)`，再设文本 `a_port ↔ b_port`。
+- **PoC 已跑（2026-10-28 09:30，产物 `test/2026-10-28-topology-eval/poc_topology_10n9e.vsdx`）**：10 节点 9 边导出 → 回读校验 **9/9 连接线带 Connect 胶点**（`<ns0:Connect FromSheet=… FromCell="EndX" ToSheet=… ToCell="PinX">`，两端点各一条），节点两行文本（名称/IP）与边文本（`GE0/0/x ↔ GE0/0/y`）全部保留，masters 自动补入。**程序侧通过。**
+- **仍挂一档**：「Visio 真的打得开、形状可编辑」只有人工能确认，列为**门禁 G2**。不过则降级——连接线改走「复制连接线 master」，仍不过则先交 drawio XML 兜底并在页面明示。
+- **已知库内问题（二次复核发现，实现时必须处理）**：
+  1. **约 20 处裸 `print()`** 在活跃路径上（`geometry.py` 的 `set_move_to`/`set_line_to`/`x_cell`/`y_cell`、`connectors.py:124`、`shapes.py:339/362` 等），一次导出会向 stdout 刷调试行。**必须用 `contextlib.redirect_stdout` 或等价手段压制**，否则污染后端日志（门禁 G4）。
+  2. **`vsdx.Media()` 在「包与进程 cwd 不同盘」时抛 `ValueError`**（`media.py:12` 用 `os.path.relpath(__file__)`）。生产里轮子装进项目 venv、服务从同盘起，不受影响；从别的盘起服务则导出直接崩。记为已知限制，导出入口注明同盘假设。
+
+**实现结果（2026-10-28，`test/2026-10-28-topology-impl/`）**
+
+- 管线落在 `backend/netpulse/topology_export.py`：`Media().rectangle.copy(page)` → `text`/`x`/`y` → `Connect.create(page, from, to)` → 设连接线文本 → `save_vsdx()`。页面尺寸按内容撑开（32 节点场景实测 53.9×11.0 英寸）。
+- **stdout 压制已做**：整段渲染包 `contextlib.redirect_stdout`，单测 `test_render_does_not_leak_library_stdout` 钉成回归项。
+- **导出回读校验**：真机数据（`root=2894`，31 边）导出 230,466 字节，回读 **31/31 连接线带 `<ns0:Connect>` 胶点**、节点两行文本与边文本与契约逐条相等。
+- **接口**：`GET /api/v1/topology/export.vsdx?root=&hops=` 用 `Response` 直出字节（渲染本就在内存出 `bytes`，落临时盘再读回来只是多一个失败点），`application/vnd.ms-visio.drawing` + `Content-Disposition: attachment` + `Cache-Control: no-store`（换根/换跳数走同一 URL 形态，被缓存住就会拿到别人那张图）。渲染放线程池，与 `probe-mac-source` / `release` 同一理由。
+- **仍挂账**：门禁 G2（人工 Visio 打开确认形状可编辑、连线跟着动）。程序侧已到「胶点齐全」这一步。
+
+### 24.6 工作量与边界
+
+粗估 **3.0–4.0 人日**（依赖落盘+契约 0.5 / 推导服务 1–1.25 / 前端页 1–1.25 / Visio 导出 0.75–1.0 / 留档回归 0.25–0.5）。
+> 2026-10-28 二次复核后由原估 3.5–5.5 **下修上限 1 天**：不是工作变少，而是 vsdx 连接线 PoC 与 vis-network 包内文件已当场验掉，开发阶段不必再留试错缓冲。**前提**：服务常驻/代码刷新（D14）不在本工作量内，但在关键路径上。
+**不做**：拓扑编辑（拖线改接）、LLDP 之外的链路推断（MAC 学习推链路属后续）、自动布局保存（Netdisco 的坐标持久化留二期）、对外导出接口。

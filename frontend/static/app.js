@@ -38,6 +38,9 @@ const messages = {
   switch_not_writable: "这台交换机不在可写范围（已停用或不是华为），不会连它",
   port_name: "记录里没有端口名，读不了设备上的这一段配置",
   current_config: "解除不再接受请求体里的配置原文，服务端自己读设备",
+  // 拓扑（V7 §二十四）。根不在册时后端给 404 而不是空图——空图会被读成「拓扑坏了」，
+  // 和「这台没有邻居」混在一起就分不清了。
+  topology_root: "这台交换机不在册（或已停用被删）。换一台再推。",
 }
 
 // 把服务端 message 翻成人话。**data 一并传进来**，因为有些错误码光看 code
@@ -84,6 +87,19 @@ createApp({
     // 三个筛选值都直接送后端：`released` 是**库里的释放标记**，不是「端口还关着」。
     const blockRecords = ref([])
     const blockFilter = ref({ released: "", switch_id: null })
+    // 拓扑（V7 §二十四，2026-10-28）。`topoData` 是后端契约**原样**：
+    // 坐标（格点 x/y）与显示文本（node.label / edge.label）都由后端算好，
+    // 导出 vsdx 用的是同一份。前端**不改结构、不改文本**——这里动一下，
+    // 页面上的图和导出文件里的图就开始漂，而两边都不会报错。
+    const topoRoot = ref(null)
+    const topoHops = ref(3)
+    const topoData = ref(null)
+    const topoLoading = ref(false)
+    const topoExporting = ref(false)
+    const topoCanvas = ref(null)
+    // vis 的 Network 实例。**故意不用 ref**：它自带几百个内部字段与事件，
+    // 套成响应式只会让 Vue 递归代理整个对象，图一多就卡。
+    let topoNetwork = null
     // 解除结果。`mark_released` / `released` / `sendable` 三个布尔**分开显示**：
     // 合成一句「已解除」会把 `dry_run` 下「配置已一致但库没动」说成成功。
     const releaseResult = ref(null)
@@ -494,6 +510,9 @@ createApp({
       switches: { group: "资产", title: "交换机", lead: "", heading: false },
       ports: { group: "资产", title: "端口角色", lead: "只有标成用户的端口以后才可能被阻断。上联是朝上游的口，下联是朝下游交换机的口，两边都不做准入。LLDP 只能看出两边相连，要自己选上联或下联。管理端口按接口名建议。建议不会自己写入。" },
       backups: { group: "资产", title: "配置备份", lead: "备份来自 display current-configuration。同一台配置没变就不会再存一份。读成功的同时会按原文修正链路、access VLAN 和 trunk 放行列表。" },
+      // 拓扑页（2026-10-28，V7 §二十四）。**导语只留一句，其余全在页内**：
+      // 「图是碎片」这件事必须在选根之后、对着具体的图说，放在页头会被当成套话跳过。
+      topology: { group: "资产", title: "拓扑", lead: "按 LLDP 邻居推子图，只读：不连设备、不写库。选一台交换机作为根，从它往外推。" },
       // 白名单页没有导语（2026-10-26 去掉「一期只做全局绑定。状态只有启用和停用。」）。
       // 那两句是阶段说明，不是操作提示：状态只有启用/停用，界面上筛选下拉和标签已经在说；
       // 「一期只做全局绑定」是路线图用词，对操作者没有可执行信息，只会占掉标题右侧一行。
@@ -711,6 +730,9 @@ createApp({
 
     function onWindowResize() {
       scheduleMeasure();
+      // vis-network 的 canvas 尺寸在初始化时取容器像素，窗口变了它不会自己重算。
+      // 不 redraw 的表现是：窗口拉大之后图缩在左上角，旁边一片空白。
+      if (topoNetwork) topoNetwork.redraw();
     }
 
     // **ResizeObserver 才是「什么时候要重量」的完整答案。**
@@ -741,6 +763,9 @@ createApp({
       username.value = ""
       sessionStorage.removeItem("netpulse_token")
       sessionStorage.removeItem("netpulse_user")
+      // 画布上的 Network 实例不是 Vue 管的，它自己挂着 DOM 监听与 canvas。
+      // 登出后页面还没销毁，不手动拆会留一个空转的画布。
+      destroyTopology()
     }
 
     function onUserCommand(command) {
@@ -833,6 +858,20 @@ createApp({
           if (!switches.value.length) switches.value = (await api("/api/v1/switches")).data
         }
         if (page.value === "blocks") await loadBlockRecords()
+        if (page.value === "topology") {
+          // 下拉要能选到所有在册交换机，所以这一页也要交换机清单。
+          if (!switches.value.length) switches.value = (await api("/api/v1/switches")).data
+          // 首次进页面自动选根：优先人工标过的顶层交换机，没有就取第一台在册的。
+          // **只是给个起点**，不是替用户决定看什么——换根之后不再覆盖他的选择。
+          if (!topoRoot.value) {
+            const start = switches.value.find((item) => item.is_top && item.is_active)
+              || switches.value.find((item) => item.is_active)
+            topoRoot.value = start ? start.id : null
+          }
+          // **每次进页面都重推一次**：LLDP 是上一轮采集的结果，
+          // 隔一天回来看到的不该是昨天那张图。
+          await loadTopology()
+        }
         if (page.value === "audits") audits.value = (await api("/api/v1/audit-logs")).data
         if (page.value === "wizard") {
           currentReplicas.value = (await api("/api/v1/wizard/replicas/current")).data.value
@@ -2055,6 +2094,267 @@ createApp({
       }
     }
 
+    // ---- 拓扑（V7 §二十四，2026-10-28）----
+    //
+    // 三条纪律，改这个页面之前先看：
+    //
+    // 1. **坐标与文本都来自后端**（`nodes[].x/y` 格点、`nodes[].label` / `edges[].label`）。
+    //    前端只做「格点 × 像素」。前端自己排一次版的后果不是「差一点」，是
+    //    「页面上的图和导出的 vsdx 是两张图」，而且没有任何测试会发现。
+    // 2. **不用 vis 的 hierarchical 布局**。它会在初始化时按自己的算法重排 y 与层内 x，
+    //    我们下发的坐标就被覆盖了——于是又回到第 1 条的问题。省下的那点「自动好看」
+    //    换不来「所见即所得」。
+    // 3. **点节点换根 = 重新请求**，前端不做图算法（§24.3 的定案）。
+
+    const topoHopChoices = [1, 2, 3, 4, 5, 6, 7, 8]
+
+    const topoRootName = computed(() => {
+      const data = topoData.value
+      if (!data) return ""
+      return switchNameOf(data.root) || ("#" + data.root)
+    })
+
+    // 根节点自己有几条已匹配链路。用来区分「单点图」「长链」「扇面」——
+    // 库内实测 47 台是叶子，从叶子推出来的树会被拉成一条链，而这**不是 bug**。
+    const topoRootDegree = computed(() => {
+      const data = topoData.value
+      if (!data) return 0
+      return data.edges.filter((edge) => edge.a_switch === data.root || edge.b_switch === data.root).length
+    })
+
+    // 预期管理（计划前置-3）。**这不是装饰**：不写清楚，第一版上线当天就会被当成
+    // 「拓扑功能坏了」报障——因为「选一台交换机只出来一个点」在任何人眼里都像故障，
+    // 而它其实是「这台确实没有已匹配的 LLDP 邻居」。
+    const topoAdvice = computed(() => {
+      const data = topoData.value
+      if (!data) return ""
+      const stats = data.stats
+      // **按「已匹配的台数」判，不按总节点数**：孤儿也占一个节点，
+      // 于是「只有 1 台自己 + 1 个没匹配上的邻居」会被算成 2 个节点，
+      // 单点提示就永远不触发——而那正是最需要解释的情形（库内 362/818 就是这样）。
+      const matched = stats.nodes - stats.orphans
+      if (matched <= 1 && stats.orphans > 0) {
+        return "这台在库里没有一条已匹配的 LLDP 链路，旁边那几个虚线节点是它报了、但我们认不出是哪台的邻居。"
+          + "先去「端口角色」看这些邻居的名字，对不上台账的要在交换机页补登记。"
+      }
+      if (matched <= 1) {
+        return "这台在库里没有任何 LLDP 邻居，所以只剩它自己一个点。"
+          + "换一台有邻居的交换机推，或者先确认这台的采集通不通。"
+      }
+      if (topoRootDegree.value === 1 && matched > 2) {
+        return "这台看起来是接入/叶子层：只有 1 条已匹配链路，图会往一侧拉成一条链，"
+          + "而不是放射状。想看全貌，改从核心交换机开始推。"
+      }
+      if (stats.truncated) {
+        return "已按 " + data.hops + " 跳截断，外面还有节点没画出来。把跳数调大可以继续往外推（上限 8 跳）。"
+      }
+      return ""
+    })
+
+    const topoAdviceTone = computed(() => {
+      const data = topoData.value
+      if (!data) return "info"
+      // 全是孤儿 / 只有自己：用 warning。这是「采集覆盖率不足」的证据，
+      // 不是报错，但也不该长得像一条普通提示。
+      return (data.stats.nodes - data.stats.orphans) <= 1 ? "warning" : "info"
+    })
+
+    function destroyTopology() {
+      if (topoNetwork) {
+        topoNetwork.destroy()
+        topoNetwork = null
+      }
+    }
+
+    function topoNodeColor(node) {
+      // 根单独一个色：它是「你以为你在看的中心」，混在其它节点里找不到。
+      if (topoData.value && node.switch_id === topoData.value.root) {
+        return { background: "#1668dc", border: "#0e4ea6", highlight: { background: "#1668dc", border: "#0e4ea6" } }
+      }
+      if (node.confidence === "orphan") {
+        return { background: "#f2f3f5", border: "#c9cdd4", highlight: { background: "#e5e6eb", border: "#c9cdd4" } }
+      }
+      // 采集过期的台子用浅黄：节点上的采集时间要能一眼扫到，不能只有悬停才看得见。
+      if (node.confidence === "low") {
+        return { background: "#fdf6e3", border: "#e8b339", highlight: { background: "#fdf0d5", border: "#e8b339" } }
+      }
+      return { background: "#ffffff", border: "#1668dc", highlight: { background: "#eef4ff", border: "#1668dc" } }
+    }
+
+    function topoNodeTitle(node) {
+      const lines = [node.name]
+      lines.push("IP：" + (node.ip_address || "—"))
+      lines.push("根距离：" + node.hops_from_root + " 跳")
+      lines.push("采集时间：" + fmtCollect(node.collected_at))
+      if (node.confidence === "orphan") lines.push("未匹配上台账的邻居（虚线），不能作为根")
+      else if (node.confidence === "low") lines.push("这台最近一次采集已过期，图上关系可能不是现状")
+      return lines.join("\n")
+    }
+
+    function topoEdgeTitle(edge) {
+      const lines = [edge.label]
+      lines.push(edge.tree ? "树边（推到对端时用的那条）" : "冗余链路：双上联或环，不是主链路")
+      lines.push("对端上报时间：" + fmtCollect(edge.collected_at))
+      if (edge.confidence === "low") lines.push("两端都超过 60 分钟没采到，关系可能已经变了")
+      return lines.join("\n")
+    }
+
+    function renderTopology() {
+      const host = topoCanvas.value
+      const data = topoData.value
+      if (!host || !data || typeof vis === "undefined") return
+      destroyTopology()
+
+      const nodeById = {}
+      data.nodes.forEach((node) => { nodeById[node.switch_id] = node })
+
+      // 格点 → 像素。**只乘，不加**：任何「顺手调一下间距」的偏移都只在页面这侧，
+      // 导出的 vsdx 不会跟着变。
+      const STEP_X = 190
+      const STEP_Y = 140
+
+      const nodes = new vis.DataSet(data.nodes.map((node) => ({
+        id: node.switch_id,
+        label: node.label,
+        x: node.x * STEP_X,
+        y: node.y * STEP_Y,
+        shape: "box",
+        margin: 10,
+        widthConstraint: { maximum: 190 },
+        font: { size: 12, color: node.confidence === "orphan" ? "#86909c" : "#1d2129", multi: false },
+        color: topoNodeColor(node),
+        borderWidth: node.confidence === "orphan" ? 1 : 2,
+        shapeProperties: { borderDashes: node.confidence === "orphan" ? [4, 3] : false },
+        title: topoNodeTitle(node),
+      })))
+
+      const edges = new vis.DataSet(data.edges.map((edge, index) => {
+        const orphanEdge = (nodeById[edge.b_switch] && nodeById[edge.b_switch].confidence === "orphan")
+          || (nodeById[edge.a_switch] && nodeById[edge.a_switch].confidence === "orphan")
+        // 注意标签可能退化成 `— ↔ GE0/0/1`（本端口名没采到，见 §24.3）。
+        // **线照画**：标签缺了还能看出「这两台连着」，丢边就看不出了。
+        return {
+          id: "edge-" + index,
+          from: edge.a_switch,
+          to: edge.b_switch,
+          label: edge.label,
+          font: { size: 10, color: "#4e5969", strokeWidth: 4, strokeColor: "#fbfcfe", align: "middle" },
+          color: {
+            color: orphanEdge ? "#c9cdd4" : (edge.tree ? "#1668dc" : "#e37318"),
+            highlight: orphanEdge ? "#c9cdd4" : (edge.tree ? "#1668dc" : "#e37318"),
+          },
+          dashes: orphanEdge,
+          width: edge.tree ? 1.6 : 1.2,
+          smooth: false,
+          title: topoEdgeTitle(edge),
+        }
+      }))
+
+      topoNetwork = new vis.Network(host, { nodes, edges }, {
+        // `physics:false` 是硬要求：下发的坐标就是最终坐标。
+        physics: false,
+        layout: { hierarchical: { enabled: false } },
+        interaction: { hover: true, tooltipDelay: 150, dragNodes: true, dragView: true, zoomView: true },
+        edges: { selectionWidth: 2 },
+      })
+
+      topoNetwork.on("click", (params) => {
+        if (!params.nodes || !params.nodes.length) return
+        const id = params.nodes[0]
+        const node = nodeById[id]
+        if (!node) return
+        if (node.confidence === "orphan") {
+          // 孤儿本来就是「对端没匹配上台账」，它没有 switch_id 可查，点它换根只会 404。
+          notice.value = "「" + node.name + "」是没匹配上台账的邻居，不能作为根继续推。"
+          return
+        }
+        if (id === data.root) return
+        topoRoot.value = id
+        loadTopology()
+      })
+    }
+
+    async function loadTopology() {
+      error.value = ""
+      if (!topoRoot.value) {
+        topoData.value = null
+        destroyTopology()
+        return
+      }
+      topoLoading.value = true
+      let loaded = false
+      try {
+        const data = (await api("/api/v1/topology?root=" + topoRoot.value + "&hops=" + topoHops.value)).data
+        topoData.value = data
+        loaded = true
+      } catch (exc) {
+        error.value = exc.message
+        topoData.value = null
+        destroyTopology()
+      } finally {
+        // **先关 loading 再画**：画布在 `v-if="topoLoading"` 的另一支上，
+        // loading 还是 true 时它根本不在 DOM 里，`topoCanvas` 是 null，
+        // 建 Network 会静默失败（图「加载完了但一片空白」）。
+        topoLoading.value = false
+      }
+      if (!loaded) return
+      await nextTick()
+      renderTopology()
+    }
+
+    // 回到顶层交换机（人工标过 is_top 的那台）。没有标过就取第一台在册的。
+    // 为什么需要：推着推着点到某个接入交换机，想回到全场视角，
+    // 在下拉里找「刚才那台核心」比点一下麻烦。
+    function resetTopoRoot() {
+      const top = switches.value.find((item) => item.is_top && item.is_active)
+      const first = top || switches.value.find((item) => item.is_active)
+      if (!first) {
+        notice.value = "还没有在册的交换机"
+        return
+      }
+      topoRoot.value = first.id
+      loadTopology()
+    }
+
+    async function exportTopology() {
+      const data = topoData.value
+      if (!data) return
+      error.value = ""
+      topoExporting.value = true
+      try {
+        // **不能走 `api()`**：那个函数假定响应是 JSON，而这里是文件流。
+        // 也**不能用 `<a href>` 直链**：导出走会话鉴权，浏览器直链不带 Bearer。
+        const url = "/api/v1/topology/export.vsdx?root=" + data.root + "&hops=" + data.hops
+        const response = await fetch(url, { headers: { Authorization: "Bearer " + token.value } })
+        if (!response.ok) {
+          let message = "导出失败（" + response.status + "）"
+          try {
+            const body = await response.json()
+            if (body && body.detail) message = typeof body.detail === "string" ? body.detail : message
+            else if (body && body.message) message = explain(body.message, body.data)
+          } catch (ignored) {
+            // 响应体不是 JSON（例如中间层直接回了 502 页面），保留状态码文案。
+          }
+          throw new Error(message)
+        }
+        const blob = await response.blob()
+        const name = "topology-" + data.root + "-" + data.hops + ".vsdx"
+        const href = URL.createObjectURL(blob)
+        const link = document.createElement("a")
+        link.href = href
+        link.download = name
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+        URL.revokeObjectURL(href)
+        notice.value = "已导出 " + name + "，用 Visio 2013 及以上打开"
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        topoExporting.value = false
+      }
+    }
+
     // ---- 阻断记录（W1-1）----
 
     async function loadBlockRecords() {
@@ -2334,6 +2634,10 @@ createApp({
       releaseVisible, releaseResult, releaseSummary, releaseStepsText,
       releaseReasonText, releaseUntestedText,
       scopeText, switchNameOf,
+      // 拓扑（V7 §二十四）：root/hops 选择、契约数据、画布、导出
+      topoRoot, topoHops, topoData, topoLoading, topoExporting, topoCanvas,
+      topoHopChoices, topoRootName, topoRootDegree, topoAdvice, topoAdviceTone,
+      loadTopology, exportTopology, resetTopoRoot,
       // 探测时效与采集时间
       probeAge, fmtCollect, collectStale, eventLabel, savePolicy, disablePolicy, changePolicyAction,
       addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addPort, addWhite, toggleWhite, preview,

@@ -78,7 +78,10 @@ check("所有标签成对闭合", () => {
 const secStart = src.indexOf('<section v-show="page === \'whitelists\'"');
 const secEnd = src.indexOf("</section>", secStart);
 const section = secStart >= 0 ? src.slice(secStart, secEnd) : "";
-const pageHeadStart = src.indexOf('<header class="page-head">');
+// 页头提取必须属性容错：2026-10-27 给 <header> 加了 v-if 后，按字面串
+// '<header class="page-head">' 找会拿到空串，页头相关的断言全部假失败。
+const headTag = src.match(/<header\b[^>]*class="page-head"[^>]*>/);
+const pageHeadStart = headTag ? headTag.index : -1;
 const pageHeadEnd = src.indexOf("</header>", pageHeadStart);
 const pageHead = pageHeadStart >= 0 ? src.slice(pageHeadStart, pageHeadEnd) : "";
 
