@@ -6128,6 +6128,47 @@ MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1
 - **接口**：`GET /api/v1/topology/export.vsdx?root=&hops=` 用 `Response` 直出字节（渲染本就在内存出 `bytes`，落临时盘再读回来只是多一个失败点），`application/vnd.ms-visio.drawing` + `Content-Disposition: attachment` + `Cache-Control: no-store`（换根/换跳数走同一 URL 形态，被缓存住就会拿到别人那张图）。渲染放线程池，与 `probe-mac-source` / `release` 同一理由。
 - **仍挂账**：门禁 G2（人工 Visio 打开确认形状可编辑、连线跟着动）。程序侧已到「胶点齐全」这一步。
 
+**G2 首次人工验收失败 → 根因定位与修复（2026-10-28 10:30）**
+
+用户用 **Visio 2016 打开 `smoke-export.vsdx` 报「文件已损坏」**。拆包逐项核对，问题不在 Visio 版本，
+而是**导出的包本身不是合法 OPC**：
+
+| 项 | 旧导出 | Visio 原生 .vsdx（本机 4 份对照） |
+|---|---|---|
+| `[Content_Types].xml` 的 `<Override>` | 71 条 / 只有 **9** 个唯一 PartName | 24 条 / 24 个唯一，**0 重复** |
+| 重复项 | `/visio/masters/masters.xml` **×32**、`/visio/masters/master1.xml` **×32** | 无 |
+| `visio/_rels/document.xml.rels` | 34 条，其中 `masters → masters/masters.xml` **重复 ×32** | 3 条，无重复 |
+| 页面形状 | 69 个 = 32 节点 + 31 边的**同时**还带着模板的 6 个演示形状 | — |
+
+OPC（ISO/IEC 29500-2）要求 PartName 在 `<Override>` 里唯一，Office 的包读取器对此零容忍。
+根因在 `vsdx/connectors.py::Connect.create()`：`_add_content_types_override()` 只按 ContentType 找插入位置、
+**不判 PartName 是否已存在**；`_add_document_rel()` 同样不判已有关系。而
+`os.path.exists(page.vis._masters_folder)` 恒为假（库把包留在内存，`save_vsdx` 才落盘），
+于是**每画一根连线都重跑一次这条分支**，重复项随边数线性增长。
+
+顺带查出两处内容质量问题（不致命但会跟着交付物一起交出去）：
+
+- `vsdx/media/media.vsdx` 的模板页上画着 6 个演示形状（`RECTANGLE`/`CONNECTED_SHAPE`/`STRAIGHT_CONNECTOR`/
+  `CURVED_CONNECTOR`/`CIRCLE`/`LINE`）与 2 对指向它们的 `Connect`，打开模板当底稿就会原样带进导出图。
+- 矩形母版带两行示例形状数据（`my_property_label: property value`），复制出的每个节点都背着。
+
+**修复（三处 + 一道自检，均在 `backend/netpulse/topology_export.py`）**
+
+1. `_clear_template_page()`：进页面先清 `<Shapes>`/`<Connects>` 子元素（母版在 `masters/`，不受影响）。
+2. `_strip_shape_data()`：删掉复制形状上的 `Section N="Property"`。
+3. `_sanitize_package()`：落盘后过一遍字节——按 PartName 去重 `<Override>`、按 `(Type, Target)` 去重关系，
+   并把命名空间前缀改成 Visio 自己的默认写法。
+4. `package_problems()`：OPC 自检（重复 PartName / 重复关系 Id / 重复关系目标 / Override 指向不存在的部件 /
+   部件无 ContentType / 关系目标不存在），**在 `render()` 末尾跑，不合规直接抛错不发文件**——
+   发一个 Visio 打不开的文件，用户只能得到「文件已损坏」五个字，比 500 更难查。
+5. 字号改成 Visio 的内部单位（`Char.Size` 写 `0.111…` 而不是 `8 pt`）：本机 4 份原生文件里 `V` 一律纯数值，
+   带单位的写法库会原样塞进 `V`，不赌它认。
+
+**验证**：旧包自检报 3 条（各 ×32），去重后 0 条。按真机数据（`root=320`，最大连通分量，hops=5）重新导出：
+58 节点 / 57 边 / 115 个形状 / 114 条胶点 / 9 个 Override，自检 0 问题。单测由 25 增至 **28**
+（新增「包是合法 OPC」「页面上只有我们画的形状」「自检能报出重复并修干净」三项）。全量后端 **635 全绿**。
+G2 复测仍待人工；若修复后的文件仍打不开，用 `probe-dedup-only.vsdx`（只去重、其余与旧包一模一样）对分定位。
+
 ### 24.6 工作量与边界
 
 粗估 **3.0–4.0 人日**（依赖落盘+契约 0.5 / 推导服务 1–1.25 / 前端页 1–1.25 / Visio 导出 0.75–1.0 / 留档回归 0.25–0.5）。

@@ -342,6 +342,92 @@ class ExportTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             render({"root": 1, "hops": 3, "nodes": [], "edges": []})
 
+    def test_package_is_valid_opc(self):
+        """**Visio 2016 打不开「重复 Override」的包**，只报「文件已损坏」。
+
+        库的 `Connect.create()` 每画一根线就往 `[Content_Types].xml` 加一份同样的
+        `<Override>`、往 `document.xml.rels` 加一条同样的 masters 关系，都不判重。
+        本机一份 31 根线的导出实测重复 32 次；本机 Visio 自己存的 4 份 .vsdx 重复项为 0。
+        所以这里钉的是：**导出物的每个 PartName 只能有一个 Override**。
+        """
+        import collections
+        import re
+        import zipfile
+
+        from netpulse.topology_export import package_problems, render
+
+        switches = [switch(index) for index in range(1, 9)]
+        links = [link(index, index + 1, f"GE0/0/{index}", f"GE0/0/{index + 1}") for index in range(1, 8)]
+        data = build(switches, links, {}, root=1, hops=5, now=NOW)
+
+        body = render(data)
+        self.assertEqual(package_problems(body), [])
+
+        book = zipfile.ZipFile(io.BytesIO(body))
+        content_types = book.read("[Content_Types].xml").decode("utf-8")
+        overrides = re.findall(r'PartName="([^"]+)"', content_types)
+        duplicated = [name for name, count in collections.Counter(overrides).items() if count > 1]
+        self.assertEqual(duplicated, [])
+
+        rels = book.read("visio/_rels/document.xml.rels").decode("utf-8")
+        targets = re.findall(r'Target="([^"]+)"', rels)
+        self.assertEqual([name for name, count in collections.Counter(targets).items() if count > 1], [])
+
+    def test_page_carries_no_template_leftovers(self):
+        """模板页自带 6 个演示形状（RECTANGLE / STRAIGHT_CONNECTOR / CIRCLE ...）。
+
+        打开 media.vsdx 当模板时它们就在页面上，导出的第一版把这些样例图一起交了。
+        这里钉死：页面上**只有**我们画的节点与连线，一个不多。
+        """
+        import zipfile
+
+        from netpulse.topology_export import render
+
+        switches = [switch(1), switch(2), switch(3)]
+        links = [link(1, 2), link(2, 3, "GE0/0/2", "GE0/0/2")]
+        data = build(switches, links, {}, root=1, hops=3, now=NOW)
+
+        page = zipfile.ZipFile(io.BytesIO(render(data))).read("visio/pages/page1.xml").decode("utf-8")
+        self.assertEqual(page.count("<ns0:Shape ID="), len(data["nodes"]) + len(data["edges"]))
+        for leftover in ("RECTANGLE", "CONNECTED_SHAPE", "STRAIGHT_CONNECTOR",
+                         "CURVED_CONNECTOR", "CIRCLE", "LINE"):
+            self.assertNotIn(leftover, page)
+        # 矩形母版还背着两行「形状数据」示例，别让它们出现在用户的形状数据面板里。
+        self.assertNotIn('N="Property"', page)
+
+    def test_sanitizer_repairs_duplicate_parts(self):
+        """把重复项塞进一个最小包，自检要报出来，修复后要干净。"""
+        import zipfile
+
+        from netpulse.topology_export import _sanitize_package, package_problems
+
+        content_types = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+            '<Default Extension="xml" ContentType="application/xml"/>'
+            '<Override PartName="/visio/masters/masters.xml" ContentType="application/vnd.ms-visio.masters+xml"/>'
+            '<Override PartName="/visio/masters/masters.xml" ContentType="application/vnd.ms-visio.masters+xml"/>'
+            "</Types>"
+        )
+        rels = (
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Id="rId1" Type="http://schemas.microsoft.com/visio/2010/relationships/masters"'
+            ' Target="masters/masters.xml"/>'
+            '<Relationship Id="rId2" Type="http://schemas.microsoft.com/visio/2010/relationships/masters"'
+            ' Target="masters/masters.xml"/>'
+            "</Relationships>"
+        )
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as book:
+            book.writestr("[Content_Types].xml", content_types)
+            book.writestr("visio/masters/masters.xml", "<Masters/>")
+            book.writestr("visio/_rels/document.xml.rels", rels)
+        broken = buffer.getvalue()
+
+        self.assertEqual(len(package_problems(broken)), 2)
+        self.assertEqual(package_problems(_sanitize_package(broken)), [])
+
 
 class RouteTests(unittest.TestCase):
     def test_topology_routes_registered(self):

@@ -10,6 +10,15 @@
 
 ## [未发布]
 
+- **2026-10-28 10:52:31** **修复 Visio 打不开导出文件（G2 首次人工验收失败 → 根因定位）**：用户用 **Visio 2016 打开 `smoke-export.vsdx` 报「文件已损坏」**。**不是 Visio 版本问题，是导出的包本身不合 OPC 规范。**
+  - **实测证据**：旧包 `[Content_Types].xml` 71 条 `<Override>` 只有 **9** 个唯一 PartName（`/visio/masters/masters.xml` ×32、`/visio/masters/master1.xml` ×32）；`visio/_rels/document.xml.rels` 34 条里 `masters → masters/masters.xml` **重复 ×32**。对照组：本机 Visio 自己存的 **4 份 .vsdx 重复项均为 0**（24/24、16/16）。OPC（ISO/IEC 29500-2）要求 PartName 在 Override 里唯一。
+  - **根因在库**：`vsdx/connectors.py::Connect.create()` 里 `_add_content_types_override()` 只按 ContentType 定位插入点、**不判 PartName 是否已存在**，`_add_document_rel()` 同样不判已有关系；且 `os.path.exists(page.vis._masters_folder)` 恒为假（库把包留在内存，`save_vsdx` 才落盘），于是**每画一根线就重跑一次这条分支**，重复项随边数线性增长。
+  - **顺带修掉两处会跟着交付物交出去的内容问题**：① `vsdx/media/media.vsdx` 模板页上 6 个演示形状（`RECTANGLE`/`CONNECTED_SHAPE`/`STRAIGHT_CONNECTOR`/`CURVED_CONNECTOR`/`CIRCLE`/`LINE`）与 2 对指向它们的 `Connect` 被原样带进导出图；② 矩形母版两行示例形状数据（`my_property_label: property value`）复制到每个节点。
+  - **修复（`backend/netpulse/topology_export.py`，三处 + 一道自检）**：`_clear_template_page()` 清模板页形状与胶点；`_strip_shape_data()` 删形状数据占位行；`_sanitize_package()` 落盘后按 PartName 去重 Override、按 `(Type, Target)` 去重关系；`package_problems()` 做 OPC 自检并在 `render()` 末尾强制执行——**不合规直接抛错不发文件**（发一个 Visio 打不开的文件，用户只能得到「文件已损坏」五个字，比 500 更难查）。另把字号从 `8 pt` 改写成 Visio 内部单位数值（原生文件 `V` 一律纯数值）。
+  - **验证**：旧包自检 3 条（各 ×32），去重后 0 条；按最大连通分量（`root=320`，hops=5）真机重导出 **58 节点 / 57 边 / 115 形状 / 114 胶点 / 9 个 Override**，自检 0 问题。单测 25 → **28**（新增「包是合法 OPC」「页面上只有我们画的形状」「自检能报出重复并修干净」），后端全量 **635 全绿**。
+  - **产物**：`smoke-export-fixed.vsdx`（可交付样例）、`probe-dedup-only.vsdx`（**只去重、其余与旧包一模一样**，用于二分定位：若修复版仍打不开，用它区分「重复项」还是「别的原因」）、`smoke-export.vsdx` 保留作失败证据。G2 复测仍待人工。
+  - V7 §24.5 已回写本节全部数据与根因。
+
 - **2026-10-28 10:24:06** **交换机端口面板可视化技术评估（V7 §二十五 新增）**：需求为「交换机登记页 id 列前加一列可点击图标按钮 → 打开该台端口面板」，产出技术栈推荐。**纯评估**：未写代码、未加依赖、未连设备、未改库结构。
   - **结论：这一层零新增依赖**。解析与布局放后端（`port_panel_service`，9 种端口名前缀 + 缩写并存 + 数字开头 + 逻辑口混入 + 1 台 5 舱异形，属领域逻辑须单测）；渲染用 **Vue 模板 + CSS Grid + DOM**；图标用**内联 SVG**（实测 vendored `element-plus.full.min.js` 内 `Connection`/`Monitor`/`el-icon-connection` 各 0 命中，图标在独立包 `@element-plus/icons-vue`）；容器用 `el-dialog`，不引 `el-drawer` 新范式。
   - **库内实测（只读）**：2485 端口 / 77 台（全在册、零端口台 0）；每台 28 口 × 57 台，最大 818 台 101 口；端口名 9 种前缀（`GigabitEthernet` 2221 / `XGigabitEthernet` 136 / `Ethernet` 41 / `GE` 24 / `MultiGE` 24 / `40GE` 6 / `10GE` 4 / `Eth-Trunk` 16 / `MEth` 7）；逻辑口 23 行分布 10 台；多舱台 1 台（818：`0/0 1/0 1/1 2/0 2/1`）。字段非空率：`admin/oper/last_poll_time` 100%、`link_type` 62%、`access_vlan` 55%、`description` 14%、`allowed_vlans` 7%、**`native_vlan`/`voice_vlan` 0%、`poe_enabled=1` 记录 0 条**。**库里没有 `speed` 列**。
