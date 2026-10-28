@@ -110,7 +110,7 @@
 | **FreeRADIUS** | **服务器 GPL-2.0-or-later，客户端库 BSD，`libradius` LGPL-2.1**（2026-10-26 核 freeradius.org 组件说明、OIN Linux System Definition、Wikipedia 三处一致） | **不作依赖、不拷源码**，与 PacketFence / ntopng / LibreNMS 同样处理（GPL 边界） | **本行 2026-10-26 补入**——它是「802.1X / MAB 引入可行性」评估时发现的表内缺口：表内原有项目里只有 PacketFence 涉及 RADIUS，而它是 GPL-2.0、不能作依赖。**只借语义**：RADIUS Accounting 的 `Start` / `Stop` / `Interim-Update` 状态机，以及 `Calling-Station-Id`(31，MAC) / `NAS-Port-Id`(87，端口名) / `Framed-IP-Address`(8) / `Acct-Terminate-Cause`(49) 四个属性的用法，依据 RFC 2866 与 RFC 3580。**不借它的服务器、策略语言与数据库 schema**：本方案 §22.3 定案不用 RADIUS 作判决器，只需要一个 UDP 1813 的 Accounting 接收端，报文格式简单、自写即可，不进依赖树。**注意它恰恰是判决型 NAC 的 RADIUS 实现**（认证结果决定能否接入），与本方案 L1 的「只当事件源、不当判决器」方向相反，见 §二十二 |
 | ntc-templates（TextFSM） | Apache-2.0，锁定版本后依赖 | 只解析华为 VRP 的 CLI 回退文本 | 不用于华为以外的设备，也不用于海康摄像头 |
 | Oxidized | Apache-2.0，Ruby 进程 | 不嵌进运行时。§2.5 已引用它的工时算法 | 凭证预设的**分层优先级**：全局 `vars:` → model/group `vars` → 每节点 `vars_map`，后者由 source 的一列映射而来；source 文件可用 GPG 加密（`gpg: true`）。见 §7.6。**注意该优先级是 5 级不是 3 级**（`docs/Configuration.md` 原文的 *least to most important* 列表含 "model specific options in groups"，同一个模型在不同组里可以有不同 vars）。**轮询口径（2026-10-22 核 `docs/Configuration.md` 原文）**：`interval: 3600`（**配置备份每小时一次**）、`timeout: 20`（单次操作上限）、`timelimit: 300`（整趟抓取 5 分钟上限）、`threads: 30`、`use_max_threads: false`（**线程数按 interval 自动选，不超过上限**）。另有一条与本方案 §4.3.9 同向的做法：`output_store_mode: on_significant` —— *"only to store the configuration when significant changes occurred"*，**内容没变就不落一份**。**可借的是「配置类数据低频 + 没变不存」这个结构**，不借它的绝对数值（本方案的配置备份是人工触发的 SSH 只读，本就不进 beat）。**Trap：上游没有，2026-10-14 四路核验**——`docs/Inputs.md` 只列 SSH/SCP/FTP/telnet/http/tftp/exec 且零处提 snmp；`git commits --path lib/oxidized/input/snmp.rb`（及 `snmp.rb`、`snmptrap.rb`）**均返回 0 条，这三个文件在 ytti/oxidized 历史上从未存在过**；`oxidized.gemspec` 的依赖里**连 SNMP 库都没有**。**所以"V7 借 Oxidized 接 trap"是错的，不得这样写。** 它只读不写（gemspec 自述 *"software to fetch configuration from network devices and store them"*），配置设备是它照顾不到的场景 |
-| NetBox | Apache-2.0，Django 应用 | 不作依赖，本方案不用它的 ORM 或插件体系 | **反面参照**：核心不存设备凭证，`netbox.netbox.netbox_device` 模块没有任何用户名/口令参数，凭证要靠 `netbox-plugin-ansible` 之类的插件或外部 inventory。因此不能照它做成「设备上不带凭证」。**序列号判据是正面参照（2026-10-22 核官方文档 snmp_discovery 的 Device serial 章节）**：取序列号**只认 chassis 行**，部件（module / port）行上的 serial **一律不选**——部件的号（光模块、板卡）被选成整机号，等于把一个不存在的身份写进台账；chassis 行读不到就**留空不猜**。本方案照此实现（§4.3.1 的 `parse_entity_serial`），并把「留空」细化为「**保持原值不覆盖**」，与 model / firmware 并成同一条纪律。**现场反例（2026-10-22，S2700 / V100R006 三台）**：chassis 行 serial 恒空、整机 ESN 在唯一 module 行——按「留空」这三台会放弃真实 ESN，本方案增设**唯一非空 module 回退**（≥2 个 module 仍留空；`display elabel` 的 `[Main_Board] BarCode` 与 module 行逐字相同作证据）。**该回退 NetBox 没有，是自写扩展**，边界与风险见 §4.3.1 |
+| NetBox | Apache-2.0，Django 应用 | 不作依赖，本方案不用它的 ORM 或插件体系 | **反面参照**：核心不存设备凭证，`netbox.netbox.netbox_device` 模块没有任何用户名/口令参数，凭证要靠 `netbox-plugin-ansible` 之类的插件或外部 inventory。因此不能照它做成「设备上不带凭证」。**序列号判据是正面参照（2026-10-22 核官方文档 snmp_discovery 的 Device serial 章节）**：取序列号**只认 chassis 行**，部件（module / port）行上的 serial **一律不选**——部件的号（光模块、板卡）被选成整机号，等于把一个不存在的身份写进台账；chassis 行读不到就**留空不猜**。本方案照此实现（§4.3.1 的 `parse_entity_serial`），并把「留空」细化为「**保持原值不覆盖**」，与 model / firmware 并成同一条纪律。**现场反例（2026-10-22，S2700 / V100R006 三台）**：chassis 行 serial 恒空、整机 ESN 在唯一 module 行——按「留空」这三台会放弃真实 ESN，本方案增设**唯一非空 module 回退**（≥2 个 module 仍留空；`display elabel` 的 `[Main_Board] BarCode` 与 module 行逐字相同作证据）。**该回退 NetBox 没有，是自写扩展**，边界与风险见 §4.3.1。**2026-10-28 补**：① 机柜立面自 v2.7 起**由服务端渲染 SVG**（`/api/dcim/racks/{id}/elevation/?render=svg`），官方发布说明原文称被替换掉的 HTML+CSS 方式「cumbersome and had several shortcomings」，动机之一是让用户能拿去做自己的工具；② `FrontPortTemplate` / `RearPortTemplate` 是**设备类型上的端口模板**，实例化时展开成 Front/RearPort。端口面板（§二十五）只借「先有座位表、再叠实时状态」的语义，**首版仍用 DOM 网格**，但布局做成数据契约以便将来加 SVG 渲染器（理由见 §25.4） |
 | ntopng | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | 每台设备各自保存一份 SNMP 读/写 community 与 v3 九字段，另有 Preferences 里的默认 community 用于预填；CSV/JSON 按固定列序批量导入。批量登记的列序可参照；「逐台各存一份」不采用，见 §7.6。**Trap：无采集能力**——`ntop/ntopng` 的 issue #2903「Add the ability to collect SNMP traps」至今**未实现**，官方文档只有 SNMP 轮询。**轮询口径（2026-10-22 核）**：**ntopng 本体没有可借的「按类别分频率的 SNMP 采集」口径**——它的 SNMP 设备采集由**外部 `snmp_collector` 进程**承担（ntopng 仓库 5673 个文件里 `poll` 只命中两个无关文件，没有 Poller 源码），ntopng 自己的 pollers 是 **host / flow 层面**的，与设备侧 SNMP 表无关。**所以本条不借**，§4.3.9 的分档结构借的是 Netdisco 与 SolarWinds（见那两行） |
 | LibreNMS | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | `devices.features` 一列存设备已启用的软件特性，由 OS discovery **一次性写入**，不是每轮重算；discovery YAML 用 `sysObjectID` / `sysDescr` 匹配到 OS 模板后写入 `features`、`version`、`hardware`、`serial`。「能力探测结论落库、采集路径按该列分叉」这个做法**采用**，见 §4.3.1 的 `mac_source`（`unknown` / `snmp` / `snmp_l2mam` / `cli` 四级，探测一次写 `devices.features` 式的单列，K_i 只看派生位 `mac_via_snmp`）。不采用它的轮询框架与告警体系。**Trap 四条（2026-10-14 核 `LibreNMS/Snmptrap/` 与 `doc/Extensions/SNMP-Trap-Handler.md`）**：① **poll 与 trap 是两条独立链路，trap 不触发 poll**——`Dispatcher::handle()` 里只有 `Eventlog::log()` 与 `AlertRules`，无任何 poll/discover 调度；`lnms device:discover` 与 `lnms device:poll` 是两个独立 Job。**这条正面印证本方案 §3.3 第 2 条与 §4.5。** ② **它不管 SNMPv3 的 trap 凭据**——官方文档通篇只给 v2c 的 `authCommunity log,execute,net COMMUNITYSTRING`，`doc/Support/SNMP-Configuration-Examples.md` 的 v3 内容全是设备侧；架构上它读的是 snmptrapd 已解密完的**文本输出**（`Trap.php` 从 `"[UDP: [1.2.3.4]:162]"` 文本正则取源 IP），**engineID discovery 与 USM 解密全在 snmptrapd 进程里**。故**没有可借用的 v3 凭据管理实现**，§21.6 的 v3 接收端配置另按 net-snmp 官方写法，见 §15.10。③ **MIB 自检**（见 §3.2）。④ 告警聚合：一分钟内 N 条合并成 1 条并带计数，可借作 §3.3 的抑制。
 **⑤ 容量判据可借（2026-10-16 核官方 Dispatcher 文档 `Optimization / Worker Count`）**：
@@ -126,6 +126,7 @@ optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**�
 | **vis-network**（vis.js） | **Apache-2.0 OR MIT 双许可**（2026-10-28 核 `package.json` 表达式 `(Apache-2.0 OR MIT)` 与仓库双 LICENSE 文件；**二次复核 10.1.4 为 dist-tags.latest**，tgz 头注 `@version 10.1.4` `@date 2026-10-27`），锁定版本后依赖 | **前端拓扑渲染**（§二十四）。UMD standalone `standalone/umd/vis-network.min.js`（**653,617 B，二次复核实测存在，`.js` 直接可用，无需改名**）进 `frontend/static/vendor/`，免构建，与无构建前端（`index.html`+`app.js`）同构 | 坐标来自后端（§24.2 共用坐标，`nodes[].x/y` 格点）、`edges.label` 边文本（上下联接口）、`nodes.label` 多行（名称 + IP）、`DataSet` 增量更新。**落地时订正**：不用 `layout.hierarchical.sortMethod='directed'`——它会在初始化时按自己的算法重排 y 与层内 x，把后端下发的坐标覆盖掉，「页面与 Visio 共用坐标」就只剩字面意义（2026-10-28 实现，`check_topology_page.js` [5] 钉成回归项）。层深由 BFS 的 `hops_from_root` 给。**落地硬约束**：① 必须取 `exports["./standalone"]`，主入口 `./peer/umd/…` 有 **6 个 peerDependencies**（`@egjs/hammerjs`/`component-emitter`/`keycharm`/`uuid`/`vis-data`/`vis-util`），无构建前端引主入口会报 `hammerjs is not defined`；② 包内 `exports` 把 `.js` 名映射到 `.cjs` 文件，但 `.js` 实体一并提供，直接引 `.js`。**本行 2026-10-28 补入、同日二次复核订正**——§三 原本只在技术栈行点名、§1.6 没有它，按「表内没有但功能相关的成熟项目补进本表」的规矩归位。大规模（>200 节点）外接 dagre/elkjs 的既有口径不变 |
 | **vsdx**（Python） | **BSD**（PyPI 0.6.1，2026-01-04，纯 Python；**2026-10-28 二次复核实装**：`requires_dist` 原文 `["Jinja2","deprecation"]`，加上传递依赖 `deprecation→packaging`、`Jinja2→MarkupSafe`，**离线需 5 个轮子**；Python 3.14.5 实装成功），锁定版本后依赖 | **Visio `.vsdx` 生成**（§二十四）：`Media().rectangle` / `Media().straight_connector` 自带形状（**不必自备模板**）、`Shape.copy()`、设 `text`/`x`/`y`、`Connect.create(page, from_shape, to_shape)` 连线、`save_vsdx()`。轮子进 `vendor/wheels`，`vsdx==0.6.1` 进 `requirements.txt`（只锁直接依赖） | **连接线 API 官方 changelog 自述 *better (but still incomplete)***（0.5.4/0.5.17）——**2026-10-28 PoC 实测通过**（10 节点 9 边，9/9 Connect 胶点，见 §24.5 与 `test/2026-10-28-topology-eval/poc_topology_10n9e.vsdx`）；仍需人工 Visio 打开确认（门禁）。**已知库内问题**：活跃路径约 20 处裸 `print()` 需压制；`Media()` 在「包与 cwd 不同盘」时抛 `relpath` 异常。**本行 2026-10-28 补入、同日二次复核订正**：「网络拓扑 → 直接生成 .vsdx」在 §1.6 全表与开源生态里**没有现成实现可整段搬**（Netdisco 出图不出 vsdx、netbox-topology-views 止步 drawio XML/PNG），生成管线为自写、库只做形状与连线操作。**2026-10-28 实现完成**：`backend/netpulse/topology_export.py`，真机数据（`root=2894`，31 条边）导出 230,466 字节、回读 31/31 连接胶点 |
 | netbox-topology-views（NetBox 插件） | 随 NetBox 生态（Apache-2.0 系，LICENSE 随仓库；2026-10-28 核 README），不拷源码 | 不依赖（它绑定 NetBox ORM 与 cable 数据） | **只借语义**：① 导出给**可编辑图格式**（它出 drawio XML + PNG，本方案目标格式换成 Visio，drawio XML 留兜底）；② **坐标可保存复用**（Coordinate Groups，重进不重排）——留二期；③ 设备图标按角色区分。**不取**：它的 cable 数据源（本方案用 LLDP 自动发现，见 §十二）。**本行 2026-10-28 补入** |
+| Switchmap / PortGrid（端口格视图） | Switchmap 为 Perl、2016 年后停更、生成静态 HTML 页并自带 SNMP 轮询；PortGrid 为 **MIT**、Next.js 15 + React 19 + **TanStack Table**，从 LibreNMS API 取数（2026-10-28 核 README 与作者案例页）。两者均不拷源码 | 不作依赖（前者 Perl 且过时，后者 React 应用与本仓库无构建 Vue 栈不兼容） | **省代的正面证据与反面参照**：① PortGrid 这个「SwitchMap 现代替代品」用的是 **DOM 表格**而非 canvas/SVG——端口面板（§二十五）因此选 DOM；② 状态色语义 green=up / amber=inactive / red=disabled / gray=unknown 可借，但它同时提醒「状态已占满颜色」→ 角色必须换编码（§25.6 D1）；③ **反面**：Switchmap 死于「静态 HTML + 自建轮询」，本方案端口状态一律复用采集结果、不新增任何设备轮询；④ 它 README 明示**无导出能力**，与 §二十四 同结论：图形生成管线属自写 |
 
 > **2026-10-16 补一条一手实证（用户在生产内网现场观察，值得单列）**：
 > 用户内网部署的 SolarWinds NPM **只配了 SNMP 账号密码、没有做任何 trap 相关配置**，
@@ -845,7 +846,7 @@ S = Load × P / W
 * **协议交互**：PySNMP（锁定版本）做全部 SNMP；Netmiko（锁定版本）做全部 SSH。不自写 SNMP 编解码，不自写 Paramiko 会话层。
 * **异步与调度**：Celery + Redis。队列为 `collect`（采集）、`enforce`（阻断）、`ops`（§二十一）。同一 `worker-enforce` 镜像里起两个进程，一个只消费 `enforce`，一个只消费 `ops`。不另起镜像，不另写代理。
 * **数据库**：SQLAlchemy + 达梦 DM8。模型只用标准类型。建表语句见 §7.4。以后换库只改 SQL，不改模型。
-* **前端**：Vue 3 + Element Plus + Vis-network（大规模拓扑外接 dagre/elkjs。**2026-10-28 核实维持**，拓扑页选型与 Visio 导出见 §二十四）
+* **前端**：Vue 3 + Element Plus + Vis-network（大规模拓扑外接 dagre/elkjs。**2026-10-28 核实维持**，拓扑页选型与 Visio 导出见 §二十四）。**端口面板不加任何依赖**（§二十五）：Vue 模板 + CSS Grid 渲染 DOM 格子、图标用内联 SVG；vis-network **不用于**面板（它是点+边的图，面板是网格）
 * **部署**：Docker Compose（api / worker-collect / worker-enforce / beat / trap-listener / nginx）
 
 ### 3.1 采集调度
@@ -6132,3 +6133,88 @@ MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1
 粗估 **3.0–4.0 人日**（依赖落盘+契约 0.5 / 推导服务 1–1.25 / 前端页 1–1.25 / Visio 导出 0.75–1.0 / 留档回归 0.25–0.5）。
 > 2026-10-28 二次复核后由原估 3.5–5.5 **下修上限 1 天**：不是工作变少，而是 vsdx 连接线 PoC 与 vis-network 包内文件已当场验掉，开发阶段不必再留试错缓冲。**前提**：服务常驻/代码刷新（D14）不在本工作量内，但在关键路径上。
 **不做**：拓扑编辑（拖线改接）、LLDP 之外的链路推断（MAC 学习推链路属后续）、自动布局保存（Netdisco 的坐标持久化留二期）、对外导出接口。
+
+---
+
+## 二十五、 交换机端口面板可视化（2026-10-28 评估定案）
+
+需求：交换机登记页列表在 **id 列前**加一列图标按钮，点开该台的**端口面板**（一屏看全端口状态）。
+评估正文与实测数据见 `test/2026-10-28-port-viz-eval/`（正文 + `NOTES.md`）。
+
+### 25.1 边界
+
+**做**：只读可视化。数据全部来自已有采集结果（`switch_ports` + `lldp_neighbors` + `block_records`），
+**不新增任何设备轮询**、不改采集通道、不改库结构。
+**不做**：端口配置下发（与 §二十一 上联 trunk、二期端口角色页的动作严格分开）、导出图片、流量/速率曲线。
+
+### 25.2 数据基础与三条必须先接受的现实（2026-10-28 库内实测）
+
+**2485 个端口 / 77 台**（全部在册、零端口台 0）；每台 28 口为主（**57 台**），最大 **818 台 101 口**。
+
+1. **端口名不统一，不能按 `0..N` 循环画**：前缀 9 种——`GigabitEthernet` 2221 / `XGigabitEthernet` 136 /
+   `Ethernet` 41 / `GE` 24（与全称**同义缩写并存**）/ `MultiGE` 24 / `40GE` 6 / `10GE` 4（**数字开头**）/
+   `Eth-Trunk` 16 / `MEth` 7。解析层必须容忍缩写与数字开头，否则那几台会画成空白。
+2. **逻辑口混在物理口里**：23 行（`Eth-Trunk` 16、`MEth` 7）分布在 10 台。**不能画成物理格**，
+   否则会出现「Eth-Trunk1 在第 25 格」这种错位；单列一节。
+3. **有 1 台是 5 舱异形**：818 有 `0/0 1/0 1/1 2/0 2/1` 五个 `unit/slot`、四种前缀。布局必须支持多舱堆叠。
+
+**空列陷阱**（比缺字段更危险）：`native_vlan` / `voice_vlan` **非空率 0%**，`poe_enabled` **`=1` 记录 0 条**
+且从未被采集写入。**一律不画**——把它们渲染成「无 VLAN / 无 PoE」是凭空结论，会让人排查错方向。
+覆盖率可用的是 `admin_status`/`oper_status`/`last_poll_time`（100%）、`link_type` 62%、`access_vlan` 55%、
+`description` 14%、`allowed_vlans` 7%（只 trunk 有）。**库里没有 `speed` 列**，千兆/万兆只能由端口名**推断**，
+推断值必须弱化呈现、不得与读到的状态并列。
+
+### 25.3 技术栈：三层，零新增依赖
+
+| 层 | 选型 | 理由 |
+|---|---|---|
+| 解析与布局 | 后端 `port_panel_service.py`：端口名 → `(类型, unit, slot, 序号)`，按 `(unit, slot)` 分舱，逻辑口单列，出布局契约 | 9 种前缀 + 缩写并存 + 数字开头 + 逻辑口 + 5 舱异形 = **领域逻辑**，必须在有单测的后端钉住。与 §24.2「后端算结构、前端只线性渲染」同一原则 |
+| 渲染 | **Vue 模板 + CSS Grid + DOM**，零新增依赖 | 均匀格子适用 CSS Grid；需要 hover 提示、文本可选中、键盘可达（canvas 全丢）；**PortGrid 这个 SwitchMap 的现代替代品本身就是 DOM 表格**；单台最多 101 格无性能压力 |
+| 图标 | **内联 SVG 16×16** | vendored Element Plus **不含图标集**（实测 `Connection`/`Monitor`/`el-icon-connection` 各 0 命中，图标在独立包 `@element-plus/icons-vue`）；为一个图标多锁一个 vendor 包不值，内联 SVG 与既有 `⌕`/`＋` 字形惯例同源 |
+| 容器 | `el-dialog`（`destroy-on-close`） | 与仓库既有 5 处弹层一致，**不引入 `el-drawer` 新范式** |
+
+### 25.4 为什么首版不走 SVG / canvas（正面回应 NetBox 的反向证据）
+
+NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说明原文称旧法
+「cumbersome and had several shortcomings」——这是**对本方案选型的反向证据**，必须正面回答而不是略过。
+三条差异：① 机柜立面是**非均匀几何**（设备跨 U、含图片、绝对定位），端口面板是**均匀网格**；
+② NetBox 的明确动机之一是「让用户拿去做自己的工具」，本方案**首版不需要导出**；③ 面板无图片元素。
+因此首版 DOM 成立。
+
+但把教训吸收进设计，代价近乎为零：
+
+> **布局是一份数据契约，不是一段模板。** 前端拿 `bays[].cells[]` 线性渲染；将来要「导出图片进工单」，
+> 用同一份数据加一个渲染器即可，**不重算几何、不产生两套布局漂移**。
+
+这与 §二十四（页面与 Visio 共用坐标）是同一模式，提前做省掉一次返工。
+
+### 25.5 接口与列表入口
+
+- **接口**：新增 `GET /api/v1/switches/{switch_id}/port-panel`，返回
+  `switch / collected_at / stale / bays[]{unit,slot,label,cells[]} / logical[] / stats`。
+  格子字段：`port_ifindex, name, short, media, admin, oper, role, vlan, vlan_known, mac_count, neighbor, flags`。
+  **不复用** `GET /switches/{id}/ports`——那是端口角色表格的契约（含 `suggestion` 等交互字段），
+  两套形状混在一起会让两边都改不动。`vlan_known=false` 表示**没采到**，不是「无 VLAN」。
+- **列表入口**：`frontend/static/index.html` 交换机表格中，插在 `type="selection"`(≈439) 之后、
+  `prop="id"`(≈440) 之前；**宽度 56、`align="center"`、不加 `fixed`**（右侧已有 `fixed="right"` 操作列，
+  左侧再固定会与 selection 抢定位）；点击必须 `@click.stop`（表格有 `@selection-change`）。
+  端口数为 0 时按钮置灰并给空态——不要白屏。
+
+### 25.6 设计决定与风险
+
+| # | 决定 | 理由 |
+|---|---|---|
+| D1 | **颜色分两组语义**：填充=状态（up/down/未采集），角色用**顶部色条或角标**，阻断中用红色描边 | 状态已占满绿/灰（PortGrid 用 green/amber/red/gray），角色 6 类再抢填充色会导致看图即误读 |
+| D2 | 验收顺序：**先 818（5 舱 101 口），再一台 28 口常规台** | 反了会漏掉异形，上线才发现一台画不出来 |
+| D3 | 无速率/无流量 → 面板不显示这两项 | 库里没有；只留「按端口名推断」的弱化标记 |
+| D4 | `native_vlan`/`voice_vlan`/`poe_enabled` 不画 | 见 §25.2 空列陷阱 |
+| D5 | 顶部固定「采集于 X 前」，`stale` 时格子降透明度 + 横幅 | 复用 `collectStale()`。10-27/10-28 两次采集停 16 小时，不是假想风险 |
+| D6 | **不逐格挂 `el-tooltip`**（101 格 = 101 个 popover 实例） | 格子用原生 `title`，点击在侧边显示详情；整体只一个 tooltip 用于说明按钮 |
+| D7 | 面板组件要在端口角色页复用（同一份 `bays` 两种容器） | 否则「列表能看、专业页不能看」的倒挂 |
+
+### 25.7 工作量与不做
+
+粗估 **2.25–3 人日**（后端服务+契约+≥8 场景单测 1–1.25 / 前端列+弹层+网格+图例+空态陈旧态+结构测试 1–1.5 /
+回归 0.25）。属二期新增项，**不改变 §二十四 拓扑工期**。
+**不做**：面板图片导出、面板内改配置、按端口跑 LLDP 二次探测。
+**待拍板**：P-1 形态=弹层（建议）；P-2 同批接端口角色页（建议，+0.25 人日）；P-3 导出本期不做。

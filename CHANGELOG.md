@@ -10,6 +10,14 @@
 
 ## [未发布]
 
+- **2026-10-28 10:24:06** **交换机端口面板可视化技术评估（V7 §二十五 新增）**：需求为「交换机登记页 id 列前加一列可点击图标按钮 → 打开该台端口面板」，产出技术栈推荐。**纯评估**：未写代码、未加依赖、未连设备、未改库结构。
+  - **结论：这一层零新增依赖**。解析与布局放后端（`port_panel_service`，9 种端口名前缀 + 缩写并存 + 数字开头 + 逻辑口混入 + 1 台 5 舱异形，属领域逻辑须单测）；渲染用 **Vue 模板 + CSS Grid + DOM**；图标用**内联 SVG**（实测 vendored `element-plus.full.min.js` 内 `Connection`/`Monitor`/`el-icon-connection` 各 0 命中，图标在独立包 `@element-plus/icons-vue`）；容器用 `el-dialog`，不引 `el-drawer` 新范式。
+  - **库内实测（只读）**：2485 端口 / 77 台（全在册、零端口台 0）；每台 28 口 × 57 台，最大 818 台 101 口；端口名 9 种前缀（`GigabitEthernet` 2221 / `XGigabitEthernet` 136 / `Ethernet` 41 / `GE` 24 / `MultiGE` 24 / `40GE` 6 / `10GE` 4 / `Eth-Trunk` 16 / `MEth` 7）；逻辑口 23 行分布 10 台；多舱台 1 台（818：`0/0 1/0 1/1 2/0 2/1`）。字段非空率：`admin/oper/last_poll_time` 100%、`link_type` 62%、`access_vlan` 55%、`description` 14%、`allowed_vlans` 7%、**`native_vlan`/`voice_vlan` 0%、`poe_enabled=1` 记录 0 条**。**库里没有 `speed` 列**。
+  - **三条写进规格的硬约束**：① 空列不得渲染成「无」（`native_vlan`/`voice_vlan`/`poe` 一律不画，画了就是凭空结论）；② 逻辑口不占物理格；③ 验收顺序先 818（异形）再 28 口常规台。
+  - **正面回应反向证据**：NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG（官方说明原文称旧法 *cumbersome and had several shortcomings*，动机含「让用户拿去做自己的工具」）。本文逐条对比（非均匀几何 vs 均匀网格、首版无导出需求、无图片元素）后仍选 DOM，但把**布局做成数据契约**，将来加 SVG 渲染器不重算几何——与 §二十四「页面与 Visio 共用坐标」同一模式。
+  - **参照核查（§1.6）**：新增 `Switchmap / PortGrid` 一行（PortGrid MIT、Next.js 15 + React 19 + **TanStack Table**，即「现代替代品」本身用 DOM 表格 → 正面证据；Switchmap 2016 停更 + 静态 HTML + 冗余轮询 → 反面参照；README 明示无导出）；**NetBox 行补**机柜立面 SVG 与 `FrontPortTemplate`/`RearPortTemplate` 语义。**查不到并留痕**：无「Python + Vue/无构建」可直接搬的面板实现，无面板图片导出件。
+  - **列表落点**：`frontend/static/index.html` 交换机表格插在 `type="selection"`(≈439) 之后、`prop="id"`(≈440) 之前；宽 56、`align="center"`、**不加 `fixed`**（右侧已有 `fixed="right"`）、点击必须 `@click.stop`；加列后复跑 `check_page_structure.js`(16) 与 `test_switch_paging.js`(10)。
+  - 评估正文与 NOTES：`test/2026-10-28-port-viz-eval/`。工作量粗估 **2.25–3 人日**，属二期新增项，不改变 §二十四 拓扑工期。
 - **2026-10-28 10:08:48** **拓扑功能实现（V7 §二十四 全部落地）**：推导服务 + 拓扑页 + Visio 导出 + 依赖落盘。**只读功能**：不连设备、不写库、不改库结构。实现说明与测试记录 `test/2026-10-28-topology-impl/`。
   - **新增 3 个模块**：`topology_schema.py`（三方共用契约常量 + `problems()` 自检 + 共用文本函数）、`topology_service.py`（`build()` 纯函数 + `layout()` 共用坐标 + `load()` 薄 DB 层）、`topology_export.py`（vsdx 渲染）。路由 56 → **59**：`GET /api/v1/topology`、`/topology/schema`、`/topology/export.vsdx`。**不进 §8.3 对外清单**，走会话鉴权。
   - **★ 本仓库第一条文件流路由**：`export.vsdx` 用 `Response` 直出字节 + `application/vnd.ms-visio.drawing` + `Content-Disposition: attachment` + `Cache-Control: no-store`（换根走同一 URL 形态，缓存住就会拿到别人那张图）；渲染放线程池。`api()` 那套 JSON 假定在这儿不适用，前端改用 `fetch` + Bearer 取 blob。
