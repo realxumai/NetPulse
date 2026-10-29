@@ -10,6 +10,13 @@
 
 ## [未发布]
 
+- **2026-10-28 16:33:01** **端口面板「四台空白」定位为「新前端 + 旧后端」的契约错位；补渲染前契约自检，把空白换成显式报错（V7 §25.10，D11）**（现场报 10.51.6.62 / 192.127.8.2 / 192.127.8.10 / 192.127.8.26 打开面板是空白的）。
+  - **不是数据缺口**：只读查库四台全为 `vendor=huawei` + `is_active=1`，`switch_ports` 有 **55 / 52 / 101 / 58 行**，直接调 `build_port_panel` 也拿到完整布局（52~97 格 + 3~4 个逻辑口）。**数据一份不缺**，所以问题在渲染侧。
+  - **真因**：静态文件改了立刻生效，Python 进程要重启才换代码。生产 :8080 的进程起于 **14:04:39**，而 §25.9 的聚合改动在 **14:19** 之后落地，于是浏览器跑**新模板**、接口回**旧契约**（`logical[]` 无 `members` 键、顶层无 `config_backup_at`）；模板里 `v-else-if="!item.members.length"` 读 `undefined.length` 抛 `TypeError: Cannot read properties of undefined (reading 'length')`，Vue 把**整个组件**渲染成 `<!---->`——标题正常、正文全空、**界面上没有任何报错**（控制台有，运维看不到）。
+  - **受影响是六台不是四台**：判据是「有没有 `Eth-Trunk` 逻辑口」，全库扫为 **406 / 818 / 819 / 2894 / 2895 / 3173**。现场报的 `192.127.8.10`（id 362）**不在其中**，实测在 :8080 上正常画出 52 格（弹层与折叠区都是），属误报。空白与「是不是路由器/安全设备/服务器区」**无关**——这条差异本身是定位线索。
+  - **为什么补自检而不只写「重启一下」**：版本错位是本仓库已经第二次遇到的常态运维状态（生产进程跑旧代码），而它的表现是**「这台交换机没有端口」——一个看起来合理的假结论**。`frontend/static/app.js` 新增 `portPanelContractIssue(panel)`，只查模板真会读、读不到会出错或给假结论的三项：`bays[].groups`、有聚合口时的 `logical[].members`、有聚合口时的 `config_backup_at`（缺它会把「后端没告诉它」显示成「这台没有可用的配置备份」）；命中则 `#pp-body` 渲染一条 `el-alert` **整块不画**，文案点名缺哪些字段并指向「重启服务后刷新」。**没有聚合口的台缺 `config_backup_at` 不报**——那样会把一张本来正常的面板藏掉，比空白更糟。
+  - **验证**：新增 `test/2026-10-28-port-viz-eval/pp_contract_check.js`（不启浏览器：沙箱内 `Vue.compile` 模板 + 真接口对照）——模板编译通过；5 个合成用例（字段齐全 / 缺 `members` / 缺 `config_backup_at` / 无聚合口两键都缺 / 舱没有 `groups`）判据逐一符合；**:8080 旧后端**六台全部报出 `config_backup_at、logical[].members`，**:8090 新后端**六台全部空串，362 / 3172 两边都不误报。浏览器实点：:8080 的 3173、818 现为红色报错条（正文不再空白），:8080 的 362 仍正常 52 格，:8090 的 3173 为 52 格 + 3 个聚合块 + 7 成员标签 + 7 个 `T1` 角标。后端全量 **681 全绿**（未改后端代码）。
+  - **待人工执行**：`sudo scripts/netpulse_manager.sh` → 选项 3 重启生产 :8080，再 Ctrl+F5 刷新——重启后六台恢复显示，这条报错分支退回成只在真错位时出现的兜底。
 - **2026-10-28 15:02:35** **补齐 Linux 离线轮子集：`vendor/wheels-linux` 原来装不出 `vsdx`（拓扑导出在 Linux 上装不上）**。
   - **为什么**：`vendor/wheels`（Windows）里有 `vsdx-0.6.1` 与三个传递依赖，但 `vendor/wheels-linux` 只按 `requirements.txt` 的直接依赖抓了轮子，**漏了拓扑导出的四个**。其中 `MarkupSafe` 是**平台轮子**——`vendor/wheels` 里只有 `cp314-win_amd64`，Linux 上 `--find-links=../vendor/wheels-linux` 离线装会直接断在 `vsdx`；`requirements.txt` 原注释却写着「传递依赖已在 ../vendor/wheels」，对 Linux 是错的。
   - **改法**：补 `vsdx-0.6.1`（py3-none-any）、`jinja2-3.1.6`（py3-none-any）、`deprecation-2.1.0`（py2.py3-none-any）、`markupsafe-3.0.4`（**cp311-manylinux**）到 `vendor/wheels-linux`（46 → **54** 个轮子）。`requirements.txt` 注释改写为「两份目录都有」，并写明 `MarkupSafe` 两边不能互相顶替。

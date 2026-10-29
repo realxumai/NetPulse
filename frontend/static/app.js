@@ -211,6 +211,37 @@ function portPanelBackupAge(value) {
   return ageText((Date.now() - t) / 1000) + "前"
 }
 
+// 契约自检：静态文件一改就生效，后端进程却要重启才换代码，所以「新前端 + 旧后端」
+// 是一个会真实出现的状态（2026-10-28 生产实例跑 14:04 的旧后端，缺 `logical[].members`，
+// 模板里 `!item.members.length` 抛 TypeError，Vue 把整个组件渲染成 `<!---->`——
+// 六个有聚合口的交换机全部显示为空白，且没有任何报错可见）。
+// 这里把「缺哪个字段」变成一句话，宁可整块不画也不要画成空白。
+// 只查**模板真会读、读不到就出错或给出假结论**的字段：没有聚合口的台缺
+// `config_backup_at` 是无害的，报出来会把一张本来正常的面板藏掉。
+function portPanelContractIssue(panel) {
+  if (!panel) return ""
+  const missing = []
+  for (const bay of panel.bays || []) {
+    if (!Array.isArray(bay.groups)) {
+      missing.push("bays[].groups")
+      break
+    }
+  }
+  const aggregates = (panel.logical || []).filter((item) => item.kind === "aggregate")
+  if (aggregates.length) {
+    if (!Object.prototype.hasOwnProperty.call(panel, "config_backup_at")) {
+      missing.push("config_backup_at")
+    }
+    for (const item of aggregates) {
+      if (!Object.prototype.hasOwnProperty.call(item, "members")) {
+        missing.push("logical[].members")
+        break
+      }
+    }
+  }
+  return missing.join("、")
+}
+
 const PortPanelBody = {
   props: {
     panel: { type: Object, default: null },
@@ -219,6 +250,11 @@ const PortPanelBody = {
   },
   data() {
     return { selected: null }
+  },
+  computed: {
+    contractIssue() {
+      return portPanelContractIssue(this.panel)
+    },
   },
   // 换了一台交换机时旧选中必须清掉，否则详情区还挂着上一台的口。
   watch: {

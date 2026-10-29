@@ -1600,6 +1600,10 @@
       <el-empty description="正在读取端口…"></el-empty>
     </div>
     <el-alert v-else-if="error" type="error" :closable="false" show-icon :title="error"></el-alert>
+    <!-- 新前端配旧后端时宁可显式报错：缺字段会让整块渲染成空白，运维看到的
+         「这台没有端口」是假的结论（§25.10 现场：六个有聚合口的交换机空白）。 -->
+    <el-alert v-else-if="panel && contractIssue" type="error" :closable="false" show-icon
+              :title="'端口面板没有渲染：接口返回里缺 ' + contractIssue + '。页面已是新版、后端进程还是旧版，重启服务（scripts/netpulse_manager.sh）后刷新本页即可。'"></el-alert>
     <template v-else-if="panel">
       <div class="pp-head">
         <strong>{{ panel.switch.name }}</strong>
