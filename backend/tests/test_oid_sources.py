@@ -129,6 +129,53 @@ class OidSourceTests(unittest.TestCase):
                 self.assertEqual(hit[0][1], "ENTITY-MIB",
                                  "依据必须是 ENTITY-MIB 原文（RFC 4133）")
 
+    def test_the_load_columns_are_traceable_to_the_bundled_entity_extent_mib(self):
+        """CPU / 内存两个叶子必须能从落盘的 `HUAWEI-ENTITY-EXTENT-MIB` 原文里逐字解出。
+
+        2026-10-29 补这份原文之前，`hwEntityCpuUsage` / `hwEntityMemUsage` 在本仓库里
+        **只算叶名线索**（Zabbix 模板里有这两个名字，但那是别人的模板，不是原文），
+        按 AGENTS.md「OID 必须对着原文核」不许写进代码。补原文后 `resolve_oids.py`
+        解出的列号是 5 / 7，`hwEntityStateEntry` 的 INDEX 是 `entPhysicalIndex`（单段）。
+
+        **反过来也守着**：原文被删或列号变了，这条会红——不然代码会继续拿一个
+        不能复核的数字去读设备，而读出来的值（0..100 的整数）看起来完全合理。
+        """
+        from netpulse.checks import HW_ENTITY_CPU_USAGE, HW_ENTITY_MEM_USAGE
+
+        expected = {
+            HW_ENTITY_CPU_USAGE: "hwEntityCpuUsage",
+            HW_ENTITY_MEM_USAGE: "hwEntityMemUsage",
+        }
+        for oid, name in expected.items():
+            with self.subTest(oid=oid):
+                self.assertNotIn(oid, self.checker.KNOWN_UNDOCUMENTED,
+                                 "原文已落盘，就不该登记成「无原文」")
+                hit = self.index.get(oid)
+                self.assertIsNotNone(hit, f"{oid} 在原文里找不到")
+                self.assertEqual(hit[0][0], name)
+                self.assertEqual(hit[0][1], "HUAWEI-ENTITY-EXTENT-MIB",
+                                 "依据必须是 HUAWEI-ENTITY-EXTENT-MIB 原文，不能是 ROOTS 常量")
+
+    def test_the_futurematrix_load_columns_are_registered_as_exceptions(self):
+        """FutureMatrix（56813）的负载两列**必须留在例外表里**，不许变成「可核」。
+
+        这条守的是方向：56813 没有公开 MIB，如果哪天有人给它编一份假的原文、
+        或者把它从例外表挪走当成「可核」，`test_no_oid_is_unaccounted_for`
+        会照样绿——**可核与不可核的区别就在这里**。
+        依据是实测（全网 77 台归属扫描 + 三台真机与 CLI 对拍），写在
+        `KNOWN_UNDOCUMENTED` 的说明里，不许只写「没有」。
+        """
+        from netpulse.checks import HW_ENTITY_CPU_USAGE_FM, HW_ENTITY_MEM_USAGE_FM
+
+        for oid in (HW_ENTITY_CPU_USAGE_FM, HW_ENTITY_MEM_USAGE_FM):
+            with self.subTest(oid=oid):
+                self.assertIn(oid, self.checker.KNOWN_UNDOCUMENTED,
+                              "56813 没有公开 MIB，必须登记成例外")
+                self.assertGreater(len(self.checker.KNOWN_UNDOCUMENTED[oid]), 30,
+                                   "例外理由要写清依据，不能只写名字")
+                self.assertIsNone(self.index.get(oid),
+                                  "原文里本来就没有 56813 的条目——出现了就说明索引里混进了别的东西")
+
     def test_every_exception_carries_a_reason_not_just_a_name(self):
         """例外表登记的是**为什么没有原文**，不是「暂时没查」。
 

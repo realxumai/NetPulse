@@ -93,6 +93,16 @@ NAME_ONLY = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
 HEADER_ON_SAME_LINE = re.compile(
     r"^\s*([A-Za-z][A-Za-z0-9_-]*)\s+(" + "|".join(DEF_KEYWORDS) + r")\b")
 
+# 回溯上限（行）。原先是 400，2026-10-29 补 `HUAWEI-ENTITY-EXTENT-MIB` 时撞上了：
+# 它的 `hwEntityExtentMIB MODULE-IDENTITY` 在第 35 行，而 `::= { hwDatacomm 31 }`
+# 在第 522 行——中间 487 行全是 REVISION/DESCRIPTION，**语句本身没断**，
+# 只是两个端点隔得远。400 行的窗口让整棵 `hwEntity*` 子树解析成 None。
+# 实测把窗口放到 4000 只多解出 2 个定义（本 MIB 的模块根与一个 `cx6601`），
+# `WANT` 里既有的解析结果**一条都没变**——所以放大窗口不会挪动旧结论。
+# 仍保留上限而不做无界回溯：最近的语句头没被 `STMT_START` 认出来时，
+# 退回 None 比认错一个更远的头安全（AGENTS.md：查不到会被人看见，认错不会）。
+LOOKBACK_LINES = 4000
+
 
 def load():
     """扫出 (名字 -> (父级引用, 文件名, 行号))。
@@ -128,7 +138,7 @@ def load():
             name = h.group(1) if h and h.group(1) not in CLAUSES else None
             # 规则二：回溯到最近的一条语句头
             if name is None:
-                for j in range(i - 1, max(-1, i - 400), -1):
+                for j in range(i - 1, max(-1, i - LOOKBACK_LINES), -1):
                     s = STMT_START.match(lines[j])
                     if s and s.group(1) not in CLAUSES:
                         name = s.group(1)

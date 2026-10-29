@@ -29,6 +29,7 @@ MIB 正文取自四个来源，按 §1.6 只借语义/取原文、保留原文�
 | 目录内文件 | 来源 | 取得方式 |
 |---|---|---|
 | `HUAWEI-*.MIB` | LibreNMS `mibs/huawei/`（Apache-2.0 项目内分发的华为原文） | 随项目下载 |
+| `HUAWEI-ENTITY-EXTENT-MIB` | 同上（LibreNMS `mibs/huawei/HUAWEI-ENTITY-EXTENT-MIB`，华为原文 **V3.84**，2022-11-24） | **2026-10-29 直连下载**，`raw.githubusercontent.com/librenms/librenms/master/mibs/huawei/HUAWEI-ENTITY-EXTENT-MIB`，落盘 sha256 `ebadc333257701692bfc1b956bf3202c3e921065eb365278b7b5f166b9ef270e`（291,707 字节 / 8069 行）。**补它的理由**：交换机 CPU / 内存两个叶子（`hwEntityCpuUsage` / `hwEntityMemUsage`）原先在本仓库里没有可核来源（V7 §15.11.1） |
 | `Q-BRIDGE-MIB`、`P-BRIDGE-MIB`、`BRIDGE-MIB`、`RMON-MIB` 等 | netdisco-mibs `rfc/` | 随项目下载 |
 | `LLDP-MIB` | IEEE 802.1 MIB 模块页发布的 `LLDP-MIB-200505060000Z.mib`（= IEEE Std 802.1AB-2005 §12.1，2005-05-06 版） | **直连下载**，该页明写 *"Users may freely reproduce the MIB modules"* |
 | `IF-MIB` | **RFC 2863**（rfc-editor.org）的 MIB 正文 | 从 RFC 正文抽取，**只剔除分页页眉页脚** |
@@ -169,9 +170,10 @@ backend/.venv/bin/python vendor/mibs/check_closure.py      # Linux
 backend\.venv\Scripts\python.exe vendor\mibs\check_closure.py   # Windows
 ```
 
-当前状态（2026-10-22 更新；目录内文件 **24** 个，2026-10-12 时是 19 个，
+当前状态（2026-10-29 更新；目录内文件 **25** 个，2026-10-12 时是 19 个，
 2026-10-15 新增 `LLDP-MIB` / `IF-MIB` / `IANAifType-MIB` / `IANA-ADDRESS-FAMILY-NUMBERS-MIB`，
-2026-10-22 再补 `ENTITY-MIB`——序列号列的四个 OID 要对着原文核）：
+2026-10-22 再补 `ENTITY-MIB`——序列号列的四个 OID 要对着原文核，
+2026-10-29 补 `HUAWEI-ENTITY-EXTENT-MIB`——CPU / 内存两个 OID 要对着原文核）：
 
 - 闭包 **31 个模块**，其中 18 个已落盘，13 个由 PySNMP 自带
   （`SNMPv2-SMI` / `SNMPv2-TC` / `SNMPv2-CONF` / `SNMPv2-MIB` 等）
