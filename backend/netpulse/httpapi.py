@@ -26,6 +26,13 @@ from netpulse.false_positive import mark_false_positive
 from netpulse.manual_collect import ManualCollector
 from netpulse.policies import create_policy, disable_policy, list_policies, update_policy
 from netpulse.release_service import run_release
+from netpulse.status_service import (
+    dashboard_enabled,
+    list_status,
+    series as status_series,
+    switch_detail,
+    unreachable_hour_histogram,
+)
 from netpulse.task_runs import recent_runs
 from netpulse.services import (
     confirm_replicas,
@@ -40,6 +47,7 @@ from netpulse.services import (
     create_whitelist,
     deactivate_credential_profile,
     deactivate_switch,
+    set_collect_pause,
     device_view,
     issue_api_token,
     list_api_clients,
@@ -531,6 +539,132 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                 ip_source=request.client.host if request.client else None,
             )
             session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/switches/{switch_id}/collect-pause")
+    async def collect_pause(switch_id: int, request: Request):
+        """人工停采 / 恢复采集（V7 §10.1、§26.4）。**唯一的跨轮开关，只能人工操作。**
+
+        请求体 `{"paused": true|false, "note": "…"}`。**`paused` 必须是布尔**：
+        缺省、`"true"`、`1` 一律 `400`——把「没说」当成「停采」会让一台设备
+        在没有人为它做决定的情况下退出采集，而且没有任何地方记着是谁停的。
+        """
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = user_from_session(session, bearer(request.headers), master_raw, clock())
+            data = set_collect_pause(
+                session,
+                operator=user.username,
+                switch_id=switch_id,
+                paused=body.get("paused"),
+                note=body.get("note"),
+                now=clock(),
+                ip_source=request.client.host if request.client else None,
+            )
+            session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
+
+    # ---- 设备状态看板（V7 §二十六）。总开关关掉一律 404，**不是空数组**——
+    # 空数组会被前端读成「全网没有交换机」，那是比 404 更糟的假结论（§26.8）。----
+
+    def status_guard():
+        if not dashboard_enabled():
+            raise ApiError(404, "status_disabled")
+
+    def _switch_exists(session, switch_id: int) -> None:
+        from netpulse.models import Switch
+
+        if session.get(Switch, switch_id) is None:
+            raise ApiError(404, "switch")
+
+    @app.get("/api/v1/status/switches")
+    async def status_switches(request: Request, include_inactive: int = 0):
+        status_guard()
+        with Session(engine) as session:
+            _session_user(session, request)
+            data = list_status(session, now=clock(),
+                               period_sec=configured_period(replicas),
+                               include_inactive=bool(include_inactive))
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/status/switches/{switch_id}")
+    async def status_switch_detail(switch_id: int, request: Request):
+        status_guard()
+        with Session(engine) as session:
+            _session_user(session, request)
+            data = switch_detail(session, switch_id, now=clock(),
+                                 period_sec=configured_period(replicas))
+            if data is None:
+                raise ApiError(404, "switch")
+            data["unreachable_hours"] = unreachable_hour_histogram(session, switch_id)
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.get("/api/v1/status/switches/{switch_id}/series")
+    async def status_switch_series(switch_id: int, request: Request,
+                                   granularity: str = "5m",
+                                   from_at: str | None = None, to: str | None = None):
+        """曲线桶数组（§26.7）。`from_at` / `to` 是 ISO 时间；缺省给最近 24 小时。"""
+        status_guard()
+        from datetime import datetime as _dt, timedelta as _td
+
+        def _parse(value, default):
+            if not value:
+                return default
+            try:
+                return _dt.fromisoformat(str(value).replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ApiError(400, "time") from exc
+
+        moment = clock()
+        start = _parse(from_at, moment - _td(hours=24))
+        end = _parse(to, moment)
+        if end <= start:
+            raise ApiError(400, "time")
+        with Session(engine) as session:
+            _session_user(session, request)
+            _switch_exists(session, switch_id)
+            data = status_series(session, switch_id, granularity=granularity,
+                                 from_at=start, to=end)
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/status/switches/{switch_id}/probe")
+    async def status_switch_probe(switch_id: int, request: Request):
+        """单台手动刷新：只做门控、只更新最新态。**不写历史桶、不结算 MAC**（§26.2）。"""
+        status_guard()
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            data = probe_switch_status(
+                session, operator=user.username, switch_id=switch_id,
+                keys=app.state.keys,
+                now=clock(),
+                ip_source=request.client.host if request.client else None,
+            )
+            session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/status/refresh")
+    async def status_refresh(request: Request):
+        """整网手动刷新：投递一次与 beat 相同的采集轮（§26.2）。
+
+        已有轮次在跑返回 **202「本轮进行中」**，不叠加第二轮——两轮同时跑会让
+        同一轮数据被算两次（§2.5.2）。实现上就是 `POST /api/v1/collect/round` 的
+        同一个 `ManualCollector`，不另起第二套轮次。
+        """
+        status_guard()
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = manual.start(
+                    operator=user.username,
+                    ip_source=request.client.host if request.client else None,
+                    now=clock(),
+                )
+            except ApiError as exc:
+                if exc.message != "round_busy":
+                    raise
+                return JSONResponse(status_code=202, content={
+                    "code": 0, "message": "本轮进行中", "data": {"round_busy": True}})
         return {"code": 0, "message": "ok", "data": data}
 
     @app.post("/api/v1/switches/{switch_id}/deactivate")

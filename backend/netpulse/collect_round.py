@@ -11,22 +11,17 @@ AGENTS.md 要求「采集 worker 共用一个 `collect` 队列，**禁止按 IP 
 判据用 `fixtures/rounds_sequence_observed.json`（**真机派生的相邻抓取**），
 而不是造一份「看起来像」的时序。
 
-## 五条不可回退的约束（AGENTS.md 原文对应）
+## 六条不可回退的约束（AGENTS.md 原文对应）
 
 | # | 约束 | 本模块怎么保证 |
 |---|---|---|
 | 1 | **自动阻断必须晚于本轮 MAC 结算** | `run_round` **不投递任何 enforce**，只返回结算结果与一个 `enqueue_enforce` 提示位。投递是调用方的事，且必须在拿到 `SettleOutcome` 之后 |
 | 2 | **单台回调只入缓冲**，不得给「本表没有的 MAC」加一 | `fetch` 的返回值直接进 `sightings`，**回调路径里没有任何一处碰 `LedgerRow.miss_rounds`** |
-| 3 | **`miss_rounds` 只在一轮成功采集结算时更新** | `settle` 的 `success_ids` 由 barrier 给出，失败/丢弃/超时/熔断**不在其中** |
-| 4 | **五种终态**，熔断在投递前就记为终态 | `TERMINALS = success/failure/drop/timeout/circuit`；`circuit` 由 `already_open` 预置，`waiting` 里不含它 |
+| 3 | **`miss_rounds` 只在一轮成功采集结算时更新** | `settle` 的 `success_ids` 由 barrier 给出，失败/丢弃/超时/不可达**不在其中** |
+| 4 | **六种终态**，没有「投递前预置」 | `TERMINALS = success/failure/drop/timeout/unreachable/unreachable_snmp`；**每一台都真的走过门控**，自动熔断已按 §10.1 撤销 |
 | 5 | **上一轮 barrier 未结束时不投下一轮** | `start_round` 在 `gate.current` 未 ready 时抛 `RoundBusy`，**不做任何取数** |
-
-## 还要守两条本模块特有的
-
-6. **熔断的设备不在分母里**——`barrier` 的分母是「本轮 `vendor=huawei` 且 `is_active` 的设备」，
-   而熔断设备**已经在跑**，不能重复投递，也不能等它。
-7. **`fetch` 抛什么不影响其余设备**——一台失败记 `failure`，其余照常；
-   **一台的失败绝不能把整轮记成失败**。
+| 6 | **门控不通过的设备不进结算** | 两种不可达都是终态；它们没有 sightings，`success_ids` 里也没有它们 |
+| 7 | **`fetch` 抛什么不影响其余设备** | 一台失败记 `failure`，其余照常；**一台的失败绝不能把整轮记成失败** |
 
 ## 并发（2026-10-20，计划 3-1）
 
@@ -34,9 +29,9 @@ AGENTS.md 要求「采集 worker 共用一个 `collect` 队列，**禁止按 IP 
 （§2.5 的并发度，不是每台再乘一次的系数）。三条不能因为并发而变：
 
 - **结算仍然只做一次**，且在**所有终态收齐之后**。池子 `join` 完才走 `settle`。
-- **`sightings` 的归并顺序只由 `switch_id` 决定**，不由完成先后决定——
+- **归并顺序只由 `switch_id` 决定**，不由完成先后决定——
   `settle` 对「同一 MAC 出现在两台」判 `mac_flap`，输入顺序变了结果可能跟着变。
-- **熔断的预置终态不经过池子**，也不占一个工人位。
+- **没有预置终态**：每一台都进池子，都要真的走一次门控。
 
 `W` 是**设备并发数**，不是 `K_ssh`：一台走 CLI 的回退合并进它自己那次取数，
 不额外乘系数（AGENTS.md「并发度分两项」）。
@@ -50,7 +45,7 @@ from dataclasses import dataclass, field
 from netpulse.barrier import CollectRound, RoundGate
 from netpulse.settlement import LedgerRow, PortState, Sighting, SettleOutcome, settle
 
-# 一台取数的失败分类。**与 barrier 的五种终态对齐**，不要自己发明。
+# 一台取数的失败分类。**与 barrier 的终态集合对齐**，不要自己发明。
 # 键是**失败原因**，不是异常类名——理由见 `terminal_of`。
 FAILURE_TO_TERMINAL = {
     "partial_walk": "failure",       # 残表：§4.3.3「残表不能进结算」
@@ -64,6 +59,10 @@ FAILURE_TO_TERMINAL = {
     "cli_incomplete": "failure",
     # SSH 连不上 / 读不回。与 cli_parse 分开：一个是通道问题，一个是设备或模板问题。
     "cli_connect": "failure",
+    # 门控的两种不可达（§10.1、§26.3）。**必须分开**：前者说明这台设备答不上来，
+    # 后者说明设备在转发流量、只是监控这一路断了——页面上是两句不同的话。
+    "unreachable": "unreachable",
+    "unreachable_snmp": "unreachable_snmp",
 }
 
 
@@ -117,14 +116,12 @@ class RoundOutcome:
         return out
 
 
-def start_round(gate: RoundGate, round_id: str, switch_ids: set[int],
-                already_open: set[int] | None = None) -> CollectRound:
+def start_round(gate: RoundGate, round_id: str, switch_ids: set[int]) -> CollectRound:
     """开一轮。**上一轮没收齐就抛 `RoundBusy`，此处不做任何取数。**
 
-    `already_open` 是熔断中的设备：它们**在投递前就已是终态 `circuit`**，
-    所以既不在 `waiting` 里，也不该被重复投递（约束 4 与 6）。
+    没有 `already_open` 了：自动熔断已撤销（§10.1），**每一台都要真的走一次门控**。
     """
-    return gate.start(round_id, set(switch_ids), already_open or set())
+    return gate.start(round_id, set(switch_ids))
 
 
 def run_round(barrier: CollectRound, *, fetch, ledger: list[LedgerRow],
@@ -147,7 +144,6 @@ def run_round(barrier: CollectRound, *, fetch, ledger: list[LedgerRow],
     排（同一 MAC 出现在两台时要判 `mac_flap`，输入顺序变了结果会变）。
     """
     outcome = RoundOutcome(round_id=barrier.round_id, barrier=barrier)
-    outcome.terminals.update(barrier.outcomes)          # 熔断的预置终态
 
     pending = sorted(barrier.waiting)
     if order:
@@ -186,7 +182,7 @@ def run_round(barrier: CollectRound, *, fetch, ledger: list[LedgerRow],
         outcome.terminals[switch_id] = kind
         barrier.mark(switch_id, kind)
 
-    # **五种终态收齐才结算**（约束 3、5）。没收齐说明有任务没回音——不猜、不补。
+    # **终态收齐才结算**（约束 3、5）。没收齐说明有任务没回音——不猜、不补。
     if not barrier.ready():
         return outcome
 

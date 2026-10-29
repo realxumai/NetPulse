@@ -18,7 +18,6 @@ from netpulse.checks import (
     require_enum,
     require_min_chars,
 )
-from netpulse.circuit import backoff_seconds, circuit_open, next_fail_count
 from netpulse.errors import ApiError
 from netpulse.fingerprint import request_fingerprint
 from netpulse.guard import chosen_action, may_block, phase1_enforce_jobs
@@ -84,18 +83,8 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(phase1_enforce_jobs(), [])
 
 
-class CircuitTests(unittest.TestCase):
-    def test_drop_does_not_move_the_count(self):
-        self.assertEqual(next_fail_count(2, "drop"), 2)
-        self.assertEqual(next_fail_count(4, "failure"), 5)
-        self.assertTrue(circuit_open(5))
-        self.assertFalse(circuit_open(4))
-        self.assertEqual(next_fail_count(5, "success"), 0)
-
-    def test_backoff(self):
-        self.assertEqual(backoff_seconds(60, 0), 60)
-        self.assertEqual(backoff_seconds(60, 1), 120)
-        self.assertEqual(backoff_seconds(60, 10), 15 * 60)
+# 「熔断计数 / 退避」的判据随 §10.1 撤销自动熔断一并删除（2026-10-29）：
+# 连续失败只是只读指标，不再有 `circuit_open()` 与 `backoff_seconds()`。
 
 
 class WizardTests(unittest.TestCase):
@@ -129,7 +118,7 @@ class SettlementTests(unittest.TestCase):
         row = LedgerRow(mac="aa:bb:cc:dd:ee:01", current_switch_id=1, miss_rounds=2)
         out = settle([row], [], set(), period_sec=60)
         self.assertEqual(out.rows[row.mac].miss_rounds, 2)
-        self.assertEqual(touch_last_collect({1: "failure", 2: "drop", 3: "timeout", 4: "circuit", 5: "success"}), {5})
+        self.assertEqual(touch_last_collect({1: "failure", 2: "drop", 3: "timeout", 4: "unreachable", 5: "success"}), {5})
 
     def test_flap_does_not_move_or_enforce(self):
         row = LedgerRow(mac="aa:bb:cc:dd:ee:02", current_switch_id=1, current_port_ifindex=5, current_port_name="GE0/0/5")
@@ -237,21 +226,23 @@ class TerminalPlaceTests(unittest.TestCase):
 
 
 class BarrierTests(unittest.TestCase):
-    def test_gate_waits_and_circuit_is_terminal(self):
+    def test_gate_waits_until_all_terminals(self):
+        """上一轮没收齐不投下一轮。没有 `already_open` 预置终态了（§10.1）：
+        每一台都要真的走一次门控，`unreachable` 也是要收齐的终态之一。"""
         gate = RoundGate()
-        first = gate.start("r1", {1, 2, 3}, already_open={3})
-        self.assertEqual(first.outcomes[3], "circuit")
+        first = gate.start("r1", {1, 2, 3})
         first.mark(1, "success")
         with self.assertRaises(RoundBusy):
             gate.start("r2", {1})
         self.assertFalse(first.ready())
         first.mark(2, "drop")
+        first.mark(3, "unreachable")
         self.assertTrue(first.ready())
         self.assertEqual(first.success_ids(), {1})
         gate.start("r2", {1})
 
     def test_running_is_not_a_terminal(self):
-        rnd = CollectRound("r", {1}, set())
+        rnd = CollectRound("r", {1})
         with self.assertRaises(ValueError):
             rnd.mark(1, "running")
 

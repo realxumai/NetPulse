@@ -46,7 +46,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from netpulse.models import (
@@ -121,15 +121,23 @@ class PersistSummary:
 
 # --------------------------------------------------------------------------- 读取
 def collect_targets(session: Session) -> list[Switch]:
-    """本轮该采的设备：**`vendor=huawei` 且 `is_active`**。
+    """本轮该采的设备：**`vendor=huawei`、`is_active`、未人工停采**。
 
-    这是 barrier 的分母口径（AGENTS.md）。**不要在这里按 `mac_source` 过滤**：
-    `unknown` 与 `cli` 的设备属于「还不采」，它们在 `run_round` 里记 `drop`，
-    由 worker 决定要不要排除——**过滤掉会让分母与实际投递的不一致**。
+    这是 barrier 的分母口径（AGENTS.md / V7 §10.1）。**不要在这里按 `mac_source`
+    过滤**：`unknown` 与 `cli` 的设备属于「还不采」，它们在 `run_round` 里记
+    `drop`，由 worker 决定要不要排除——**过滤掉会让分母与实际投递的不一致**。
+
+    `collect_paused` 是**唯一**的跨轮开关，且只能人工设置（§26.4）。停采的台
+    不进分母、不投递、`miss_rounds` 不增不减。列可能为 NULL（016 加列不回填，
+    NULL 与 0 同义），所以用 `== False OR IS NULL` 而不是 `!= True`——
+    后者在 SQL 三值逻辑下会把 NULL 行整个漏掉，**表现为「停采开关一加，
+    存量设备全不采了」**。
     """
     return list(session.scalars(
         select(Switch)
-        .where(Switch.vendor == "huawei", Switch.is_active == True)  # noqa: E712
+        .where(Switch.vendor == "huawei", Switch.is_active == True,  # noqa: E712
+               or_(Switch.collect_paused == False,  # noqa: E712
+                   Switch.collect_paused.is_(None)))
         .order_by(Switch.id)))
 
 

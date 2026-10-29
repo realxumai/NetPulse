@@ -1,0 +1,381 @@
+"""设备状态看板的读侧（V7 §26.3、§26.5、§26.7）。
+
+## 三条读侧铁律
+
+1. **派生值只在读时算，不落库**（§26.3）：轮询停摆 / 人工停采 / 未配置 / 采样过期
+   四个派生态按优先级链在 这里算出，库里只有观测事实。
+2. **覆盖率按请求窗口算，不按已有的行算**（§26.5）：分母是 `窗口秒数 / P`，
+   上限截到 1。缺桶会让它偏低——保守方向，安全。
+3. **覆盖率 < 50% 或样本 < 5 不给百分比**（D15）：`displayable=False` 由服务端算好，
+   前端只负责照着显示「样本不足」，**前端不做可用性算术**（§26.7）。
+
+「可达」的口径见 §26.5：`可达 = up_samples + snmp_down_samples`（ICMP 通 SNMP 不通
+的设备在转发流量，算可用）。`up_samples` 列名容易骗人，别按字面用。
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session
+
+from netpulse.collect_health import freshness
+from netpulse.status_probe import load_poll_enabled
+from netpulse.models import (
+    DetectionEvent,
+    Switch,
+    SwitchPort,
+    SwitchStatusHistoryModel,
+    SwitchStatusModel,
+)
+
+#: 页面与接口的总开关（§26.8）。**关掉返回 404，不是空数组**——
+#: 空数组会被读成「全网没有交换机」。
+ENV_ENABLED = "STATUS_DASHBOARD_ENABLED"
+
+STATE_LABELS = {
+    "online": "在线",
+    "snmp_down": "SNMP 不可达",
+    "unreachable": "网络不可达",
+    "unconfigured": "未配置采集凭证",
+    "stale": "采样过期",
+    "paused": "人工停采",
+    "never": "未采样",
+}
+
+#: 可用性窗口。24h / 7d 用 1h 桶，180d 用 1d 桶（§26.7 的列）。
+WINDOWS = (
+    ("24h", timedelta(hours=24), "1h"),
+    ("7d", timedelta(days=7), "1d"),
+    ("180d", timedelta(days=180), "1d"),
+)
+
+#: D15 的显示门槛。覆盖率或样本任一不达标就不显示百分比。
+MIN_COVERAGE = 0.5
+MIN_SAMPLES = 5
+
+#: 抖动角标：最近 30 分钟翻转 ≥ 3 次（§26.3）。
+FLAP_WINDOW = timedelta(minutes=30)
+FLAP_THRESHOLD = 3
+
+
+def dashboard_enabled() -> bool:
+    return os.environ.get(ENV_ENABLED, "1") != "0"
+
+
+def _aware(moment: datetime) -> datetime:
+    """库里读出的 TIMESTAMP 是 naive（UTC），HTTP 的 clock() 也是 naive UTC；
+    测试可能传 aware。归一到 aware UTC 再做减法，**不猜时区**。"""
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
+def _naive(moment: datetime) -> datetime:
+    """给**数据库绑定参数**用的形态：naive UTC。
+
+    DM8 的 TIMESTAMP 列没有时区，读出来是 naive；aware 参数能不能被驱动
+    正确换算没有实测依据——**等值比较恰好能对上**（P1 的桶查询全是 `==`），
+    范围比较（`>=`）在 2026-10-29 实测会把 aware 参数比丢（samples 恒 0）。
+    入库读出两头都按 naive 处理，只有给前端的时间戳才转 aware 加 Z。
+    """
+    moment = _aware(moment)
+    return moment.replace(tzinfo=None)
+
+
+def _iso(moment: datetime | None) -> str | None:
+    if not moment:
+        return None
+    return _aware(moment).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _availability_bucket(session: Session, switch_ids: list[int], *,
+                         granularity: str, since: datetime) -> dict[int, dict]:
+    rows = session.execute(
+        select(
+            SwitchStatusHistoryModel.switch_id,
+            func.sum(SwitchStatusHistoryModel.samples),
+            func.sum(SwitchStatusHistoryModel.up_samples),
+            func.sum(SwitchStatusHistoryModel.snmp_down_samples),
+        ).where(
+            SwitchStatusHistoryModel.granularity == granularity,
+            SwitchStatusHistoryModel.switch_id.in_(switch_ids),
+            SwitchStatusHistoryModel.bucket_at >= since,
+        ).group_by(SwitchStatusHistoryModel.switch_id)
+    ).all()
+    # `up` 是「可达」= 在线 + SNMP 不可达；`snmp_up` 是纯在线数（§26.5）。
+    # 详情抽屉的「设备可用性 / 采集成功率」双条就差在这两个分子上。
+    return {row[0]: {"samples": int(row[1] or 0),
+                     "up": int(row[2] or 0) + int(row[3] or 0),
+                     "snmp_up": int(row[2] or 0)}
+            for row in rows}
+
+
+def _flap_counts(session: Session, switch_ids: list[int], *, since: datetime) -> dict[int, int]:
+    rows = session.execute(
+        select(
+            SwitchStatusHistoryModel.switch_id,
+            func.sum(SwitchStatusHistoryModel.state_changes),
+        ).where(
+            SwitchStatusHistoryModel.granularity == "5m",
+            SwitchStatusHistoryModel.switch_id.in_(switch_ids),
+            SwitchStatusHistoryModel.bucket_at >= since,
+        ).group_by(SwitchStatusHistoryModel.switch_id)
+    ).all()
+    return {row[0]: int(row[1] or 0) for row in rows}
+
+
+def _window_payload(count: dict | None, *, window: timedelta, period_sec: int) -> dict:
+    """一个窗口的可用性。**服务端算好**，前端不做算术（§26.7）。
+
+    `availability` 在样本不足时是 `None`——不是 1.0，也不是 0.0。
+    """
+    samples = int((count or {}).get("samples") or 0)
+    up = int((count or {}).get("up") or 0)
+    snmp_up = int((count or {}).get("snmp_up") or 0)
+    expected = max(1, round(window.total_seconds() / max(1, period_sec)))
+    coverage = min(1.0, samples / expected)
+    displayable = samples >= MIN_SAMPLES and coverage >= MIN_COVERAGE
+    return {
+        "samples": samples,
+        "up": up,
+        # 采集成功率 = SNMP 读成功 / 样本。与「设备可用性」并排看：
+        # 两条差得多说明 ICMP 通而 SNMP 不通，问题在监控这一路（§26.7）。
+        "snmp_up": snmp_up,
+        "coverage": round(coverage, 4),
+        "availability": round(up / samples, 4) if displayable and samples else None,
+        "collect_rate": round(snmp_up / samples, 4) if displayable and samples else None,
+        "displayable": displayable,
+    }
+
+
+def list_status(session: Session, *, now: datetime, period_sec: int,
+                include_inactive: bool = False) -> dict:
+    """看板列表。**服务端算好派生状态与百分比再下发**（§26.7）。"""
+    moment = _naive(now)
+    query = select(Switch).where(Switch.vendor == "huawei")
+    if not include_inactive:
+        query = query.where(Switch.is_active == True)  # noqa: E712
+    switches = list(session.scalars(query.order_by(Switch.id)))
+    ids = [s.id for s in switches]
+    statuses = {}
+    if ids:
+        for row in session.scalars(select(SwitchStatusModel).where(
+                SwitchStatusModel.switch_id.in_(ids))):
+            statuses[row.switch_id] = row
+    ports = {}
+    if ids:
+        for row in session.execute(
+                select(SwitchPort.switch_id,
+                       func.count(),
+                       func.sum(case((SwitchPort.admin_status == "up", 1), else_=0)))
+                .where(SwitchPort.switch_id.in_(ids))
+                .group_by(SwitchPort.switch_id)):
+            ports[row[0]] = (int(row[1] or 0), int(row[2] or 0))
+    stall = freshness(session, moment, period_sec=period_sec)
+    stalled = bool(stall.get("stale"))
+    avail = {}
+    flap = {}
+    if ids:
+        for label, window, granularity in WINDOWS:
+            counts = _availability_bucket(session, ids, granularity=granularity,
+                                          since=moment - window)
+            avail[label] = {
+                sid: _window_payload(counts.get(sid), window=window,
+                                     period_sec=period_sec)
+                for sid in ids
+            }
+        flap = _flap_counts(session, ids, since=moment - FLAP_WINDOW)
+
+    rows = []
+    for switch in switches:
+        status = statuses.get(switch.id)
+        row = _row(switch, status, now=moment, period_sec=period_sec,
+                   stalled=stalled, availability={
+                       label: avail[label].get(switch.id) for label, _, _ in WINDOWS
+                   },
+                   flapping=flap.get(switch.id, 0) >= FLAP_THRESHOLD)
+        counts = ports.get(switch.id)
+        row["ports_total"] = int(counts[0] or 0) if counts else 0
+        row["ports_up"] = int(counts[1] or 0) if counts else 0
+        rows.append(row)
+
+    summary = {
+        "period_sec": period_sec,
+        "stalled": stalled,
+        "stall_age_sec": stall.get("age_sec"),
+        "stall_threshold_sec": stall.get("threshold_sec"),
+        "last_collect_at": stall.get("last_collect_at"),
+        "icmp_enabled": None,       # 由调用方（有通道实例的一方）补
+        "counts": {},
+    }
+    for row in rows:
+        summary["counts"][row["display_state"]] = \
+            summary["counts"].get(row["display_state"], 0) + 1
+    return {"summary": summary, "switches": rows}
+
+
+def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
+         period_sec: int, stalled: bool, availability: dict,
+         flapping: bool) -> dict:
+    """一行的派生链（§26.3）：停摆 > 停采 > 未配置 > 采样过期 > 状态本身。"""
+    paused = bool(switch.collect_paused)
+    observed = _aware(status.observed_at) if status else None
+    stale = bool(
+        status is None or observed is None
+        or (_naive(now) - _naive(observed)).total_seconds() > 2 * max(1, period_sec)
+    )
+    if stalled:
+        display = "stale"
+    elif paused:
+        display = "paused"
+    elif status is None:
+        display = "never"
+    elif status.state == "unconfigured":
+        display = "unconfigured"
+    elif stale:
+        display = "stale"
+    else:
+        display = status.state
+    note = None
+    if display == "unreachable" and status is not None and status.icmp_ok is None:
+        note = "（ICMP 未启用，无法区分关机与断网）"
+    if display == "online" and status is not None and status.collect_ok is False:
+        note = "本轮采集失败"
+    paused_info = None
+    if paused:
+        paused_info = {
+            "paused_at": _iso(switch.collect_paused_at),
+            "note": switch.collect_paused_note,
+        }
+    return {
+        "id": int(switch.id),
+        "name": switch.name,
+        "ip_address": switch.ip_address,
+        "is_active": bool(switch.is_active),
+        # CPU / 内存的采集开关是全局的（§26.8），页面上「未启用」与「未采到」靠它区分
+        "load_enabled": load_poll_enabled(),
+        "state": status.state if status else None,
+        "observed_at": _iso(observed),
+        "state_since": _iso(status.state_since) if status else None,
+        "display_state": display,
+        "state_label": STATE_LABELS.get(display, display),
+        "note": note,
+        "icmp_ok": status.icmp_ok if status else None,
+        "icmp_rtt_ms": status.icmp_rtt_ms if status else None,
+        "snmp_ok": status.snmp_ok if status else None,
+        "uptime_seconds": status.uptime_seconds if status else None,
+        "cpu_percent": status.cpu_percent if status else None,
+        "mem_percent": status.mem_percent if status else None,
+        "collect_ok": status.collect_ok if status else None,
+        "last_error": status.last_error if status else None,
+        "round_no": status.round_no if status else None,
+        "availability": availability,
+        "flapping": flapping,
+        "paused": paused,
+        "paused_info": paused_info,
+    }
+
+
+def switch_detail(session: Session, switch_id: int, *, now: datetime,
+                  period_sec: int) -> dict | None:
+    """详情：`switch_status` 全字段 + 停采信息 + 可用性 + 最近事件（§26.7）。
+
+    「最近 20 条 last_error 变化」没有存储来源（错误史不落任何表），这里的
+    「最近事件」取该台的 `detection_events`（collect_stale / block.* 等），
+    与 §26.7「复用现成接口，不新建」一致。
+    """
+    switch = session.get(Switch, switch_id)
+    if switch is None:
+        return None
+    status = session.scalars(select(SwitchStatusModel).where(
+        SwitchStatusModel.switch_id == switch_id)).one_or_none()
+    stall = freshness(session, _naive(now), period_sec=period_sec)
+    row = _row(switch, status, now=_naive(now), period_sec=period_sec,
+               stalled=bool(stall.get("stale")), availability={}, flapping=False)
+    counts = session.execute(
+        select(func.count(),
+               func.sum(case((SwitchPort.admin_status == "up", 1), else_=0)))
+        .where(SwitchPort.switch_id == switch_id)).one()
+    row["ports_total"] = int(counts[0] or 0)
+    row["ports_up"] = int(counts[1] or 0)
+    events = list(session.execute(
+        select(DetectionEvent.event_type, DetectionEvent.severity,
+               DetectionEvent.detail, DetectionEvent.created_at)
+        .where(DetectionEvent.switch_id == switch_id)
+        .order_by(DetectionEvent.created_at.desc(), DetectionEvent.id.desc())
+        .limit(20)).all())
+    row["recent_events"] = [
+        {"event_type": item[0], "severity": item[1], "detail": item[2],
+         "created_at": _iso(item[3])}
+        for item in events
+    ]
+    return row
+
+
+def series(session: Session, switch_id: int, *, granularity: str,
+           from_at: datetime, to: datetime) -> list[dict]:
+    """曲线桶数组。granularity 只收 `5m|1h|1d`，越界直接 ValueError。"""
+    if granularity not in ("5m", "1h", "1d"):
+        raise ValueError("granularity")
+    from_at, to = _naive(from_at), _naive(to)
+    rows = list(session.execute(
+        select(
+            SwitchStatusHistoryModel.bucket_at,
+            SwitchStatusHistoryModel.samples,
+            SwitchStatusHistoryModel.up_samples,
+            SwitchStatusHistoryModel.snmp_down_samples,
+            SwitchStatusHistoryModel.unreachable_samples,
+            SwitchStatusHistoryModel.state_changes,
+            SwitchStatusHistoryModel.rtt_sum_ms,
+            SwitchStatusHistoryModel.rtt_samples,
+            SwitchStatusHistoryModel.cpu_sum,
+            SwitchStatusHistoryModel.cpu_samples,
+            SwitchStatusHistoryModel.mem_sum,
+            SwitchStatusHistoryModel.mem_samples,
+        ).where(
+            SwitchStatusHistoryModel.switch_id == switch_id,
+            SwitchStatusHistoryModel.granularity == granularity,
+            SwitchStatusHistoryModel.bucket_at >= from_at,
+            SwitchStatusHistoryModel.bucket_at <= to,
+        ).order_by(SwitchStatusHistoryModel.bucket_at)))
+    out = []
+    for item in rows:
+        (bucket_at, samples, up, snmp_down, unreachable, changes,
+         rtt_sum, rtt_n, cpu_sum, cpu_n, mem_sum, mem_n) = item
+        out.append({
+            "bucket_at": _iso(bucket_at),
+            "samples": int(samples or 0),
+            "up": int(up or 0) + int(snmp_down or 0),
+            "online": int(up or 0),
+            "snmp_down": int(snmp_down or 0),
+            "unreachable": int(unreachable or 0),
+            "state_changes": int(changes or 0),
+            # 「可达」= up + snmp_down（§26.5）；avg 只在分母存在时给
+            "avg_rtt_ms": round(int(rtt_sum or 0) / rtt_n, 1) if rtt_n else None,
+            "cpu": round(int(cpu_sum or 0) / cpu_n, 1) if cpu_n else None,
+            "mem": round(int(mem_sum or 0) / mem_n, 1) if mem_n else None,
+        })
+    return out
+
+
+def unreachable_hour_histogram(session: Session, switch_id: int) -> list[int]:
+    """180 天不可达时段按一天 24 小时聚合（§26.7 详情抽屉第 3 项）。
+
+    区分「排班关机」与「随机掉线」的唯一判据。`unreachable_samples` 是
+    桶内的计数，不除以桶数——看的是分布形状，不是百分比。
+    """
+    counts = [0] * 24
+    rows = session.execute(
+        select(SwitchStatusHistoryModel.bucket_at,
+               SwitchStatusHistoryModel.unreachable_samples)
+        .where(
+            SwitchStatusHistoryModel.switch_id == switch_id,
+            SwitchStatusHistoryModel.granularity == "1h",
+            SwitchStatusHistoryModel.unreachable_samples > 0,
+        )).all()
+    for bucket_at, unreachable in rows:
+        counts[_aware(bucket_at).hour] += int(unreachable or 0)
+    return counts

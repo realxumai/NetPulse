@@ -1,4 +1,13 @@
-"""一轮 barrier。五种终态收齐才结算。不把还在跑的交换机改成失败。
+"""一轮 barrier。六种终态收齐才结算。不把还在跑的交换机改成失败。
+
+## 为什么没有「投递前预置终态」了（2026-10-29，V7 §10.1）
+
+自动熔断已撤销，所以**没有任何设备会在投递前就拿到终态**——每一台都真的走了一次
+门控。原来那个 `already_open` 参数（给熔断设备预置 `circuit`）随之一并删掉：
+留着它就是给「跳过某台」留了一个入口，而 §10.1 明确禁止任何跨轮跳过。
+
+**不可达是这一轮的结果，不是设备身上的状态**：门控判出来的两种不可达
+（`unreachable` / `unreachable_snmp`）照样是本轮的终态，下一轮从零开始重新试。
 
 **并发安全（2026-10-20，3-1）**：`run_round` 现在是工人池，`mark` 会从多个线程进来。
 `check -> remove -> assign` 三步必须原子，否则同一台设备被两个线程标记时，
@@ -8,7 +17,11 @@
 
 import threading
 
-TERMINALS = frozenset({"success", "failure", "drop", "timeout", "circuit"})
+TERMINALS = frozenset({
+    "success", "failure", "drop", "timeout",
+    "unreachable",       # ICMP 与 SNMP 都不通
+    "unreachable_snmp",  # ICMP 通、SNMP 不通
+})
 
 
 class RoundBusy(Exception):
@@ -16,18 +29,15 @@ class RoundBusy(Exception):
 
 
 class CollectRound:
-    def __init__(self, round_id: str, switch_ids: set[int], already_open: set[int]):
-        unknown = already_open - switch_ids
-        if unknown:
-            raise ValueError("circuit switch is not in this round")
+    def __init__(self, round_id: str, switch_ids: set[int]):
         self.round_id = round_id
-        self.outcomes = {switch_id: "circuit" for switch_id in already_open}
-        self.waiting = set(switch_ids) - already_open
+        self.outcomes: dict[int, str] = {}
+        self.waiting = set(switch_ids)
         self._lock = threading.Lock()
 
     def mark(self, switch_id: int, kind: str) -> None:
-        if kind not in TERMINALS or kind == "circuit":
-            raise ValueError("terminal must be recorded by the task, circuit is pre-marked")
+        if kind not in TERMINALS:
+            raise ValueError(f"unknown terminal: {kind}")
         with self._lock:
             if switch_id not in self.waiting:
                 raise KeyError(switch_id)
@@ -51,10 +61,9 @@ class RoundGate:
         self.current: CollectRound | None = None
         self._lock = threading.Lock()
 
-    def start(self, round_id: str, switch_ids: set[int],
-              already_open: set[int] | None = None) -> CollectRound:
+    def start(self, round_id: str, switch_ids: set[int]) -> CollectRound:
         with self._lock:
             if self.current is not None and not self.current.ready():
                 raise RoundBusy(self.current.round_id)
-            self.current = CollectRound(round_id, switch_ids, already_open or set())
+            self.current = CollectRound(round_id, switch_ids)
             return self.current

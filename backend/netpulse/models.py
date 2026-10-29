@@ -1,6 +1,7 @@
 """与 V7 §7.3 对齐的模型。不调用 create_all，表已经在达梦里。"""
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Column,
@@ -142,6 +143,11 @@ class Switch(Base):
     side_tiers_done = Column(String(64))
     last_collect_time = Column(DateTime(timezone=True))
     last_backup_time = Column(DateTime(timezone=True))
+    # 人工停采（V7 §10.1、§26.4）。**唯一的跨轮开关是它**，自动熔断已按 §10.1 撤销。
+    # NULL 与 0 同义：未停采。停采的台不进 barrier 分母、不写状态历史。
+    collect_paused = Column(Boolean, default=False)
+    collect_paused_at = Column(DateTime(timezone=True))
+    collect_paused_note = Column(String(765))
     created_at = Column(DateTime(timezone=True), server_default=_now())
     updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
 
@@ -470,3 +476,74 @@ class TaskRun(Base):
     message = Column(Text)
     started_at = Column(DateTime(timezone=True))
     finished_at = Column(DateTime(timezone=True))
+
+
+class SwitchStatusModel(Base):
+    """设备状态：一行一台，保存最近一次采样（V7 §7.4 第 27 张、§26.3）。
+
+    **只存观测到的事实**。「采样过期 / 轮询停摆 / 人工停采」全在读时派生，
+    所以这里没有 `status` 一类的派生列——派生值入库就会和事实脱钩。
+    """
+
+    __tablename__ = "switch_status"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('online', 'snmp_down', 'unreachable', 'unconfigured')",
+            name="ck_switch_status_state",
+        ),
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    switch_id = Column(Integer, ForeignKey("switches.id", ondelete="CASCADE"),
+                       nullable=False, unique=True)
+    # 本轮门控的时间，**不是写入时间**。采样是否过期只按它算（§26.3）
+    observed_at = Column(DateTime(timezone=True), nullable=False)
+    state = Column(String(20), nullable=False)
+    # 当前这段状态从什么时候开始。状态不变就不动它——「持续时长」列读这一列，
+    # 不去翻历史表
+    state_since = Column(DateTime(timezone=True), nullable=False)
+    # ICMP 三列：icmp_ok 为 NULL 表示**这条通道不可用**（自检失败），与「探测失败」不同
+    icmp_ok = Column(Boolean, nullable=True)
+    icmp_rtt_ms = Column(Integer, nullable=True)
+    snmp_ok = Column(Boolean, nullable=True)
+    uptime_seconds = Column(BigInteger, nullable=True)   # sysUpTime.0 ÷ 100
+    # 负载两列：NULL = 未启用或没采到。**不许写 0**（0% 是「闲着」，不是「不知道」）
+    cpu_percent = Column(Integer, nullable=True)
+    mem_percent = Column(Integer, nullable=True)
+    # 门控通过之后，本轮完整采集是否成功。门控通而 walk 失败时 state 仍是 online，
+    # 靠这一列区分「设备在线」与「这台的数据是新的」
+    collect_ok = Column(Boolean, nullable=True)
+    last_error = Column(String(255), nullable=True)
+    round_no = Column(BigInteger, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+
+
+class SwitchStatusHistoryModel(Base):
+    """状态历史：桶聚合，5m / 1h / 1d 同表（V7 §7.4 第 28 张、§26.6）。
+
+    `samples` 是可用性的分母（**实际尝试的轮次**）。覆盖率**不存列**：
+    它必须按请求窗口与当时的 `P` 读时算，存成列会在「应用整段没跑」时把缺口抹掉。
+    """
+
+    __tablename__ = "switch_status_history"
+    __table_args__ = (
+        UniqueConstraint("switch_id", "granularity", "bucket_at", name="uq_ssh_bucket"),
+        CheckConstraint("granularity IN ('5m', '1h', '1d')", name="ck_ssh_granularity"),
+        Index("ix_ssh_switch_gran_time", "switch_id", "granularity", "bucket_at"),
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    switch_id = Column(Integer, ForeignKey("switches.id", ondelete="CASCADE"),
+                       nullable=False)
+    bucket_at = Column(DateTime(timezone=True), nullable=False)   # 桶起点，UTC
+    granularity = Column(String(4), nullable=False)
+    samples = Column(Integer, nullable=False, default=0)
+    period_sec = Column(Integer, nullable=False)
+    up_samples = Column(Integer, nullable=False, default=0)
+    snmp_down_samples = Column(Integer, nullable=False, default=0)
+    unreachable_samples = Column(Integer, nullable=False, default=0)
+    state_changes = Column(Integer, nullable=False, default=0)
+    rtt_sum_ms = Column(BigInteger, nullable=True)
+    rtt_samples = Column(Integer, nullable=True)
+    cpu_sum = Column(BigInteger, nullable=True)
+    cpu_samples = Column(Integer, nullable=True)
+    mem_sum = Column(BigInteger, nullable=True)
+    mem_samples = Column(Integer, nullable=True)

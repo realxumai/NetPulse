@@ -251,6 +251,34 @@ ENT_PHYS_DESCR = "1.3.6.1.2.1.47.1.1.1.1.2"
 ENT_PHYS_CONTAINED_IN = "1.3.6.1.2.1.47.1.1.1.1.4"
 ENT_PHYS_CLASS = "1.3.6.1.2.1.47.1.1.1.1.5"
 ENT_PHYS_SERIAL = "1.3.6.1.2.1.47.1.1.1.1.11"
+# 交换机 CPU / 内存（HUAWEI-ENTITY-EXTENT-MIB，2026-10-29 补原文后从原文解出）。
+# `hwEntityStateEntry` 的 INDEX 是 `entPhysicalIndex`（单段），所以值 OID 是「列 + 实体号」。
+# 两个叶子都是 `Integer32 (0..100)`、`read-only`，单位是百分比。
+#
+# **来源必须可核**：`vendor/mibs/huawei/HUAWEI-ENTITY-EXTENT-MIB`（V3.84）
+# 第 904 / 924 行，由 `test/2026-10-13-measure-plan/resolve_oids.py` 解出，
+# `backend/tests/test_oid_sources.py` 钉住。**不许照 Zabbix 模板或网上编号抄**。
+# 取值前先看开关：`LOAD_POLL_ENABLED` 默认 0，真机实测通过才开（V7 §15.11.1）。
+HW_ENTITY_CPU_USAGE = "1.3.6.1.4.1.2011.5.25.31.1.1.1.1.5"
+HW_ENTITY_MEM_USAGE = "1.3.6.1.4.1.2011.5.25.31.1.1.1.1.7"
+
+# FutureMatrix（华为智选）同一张表挂在它自己的企业号 56813 下（V7 §15.11.1、§4.3.4）。
+# **这两个数字没有 MIB 原文可核**——56813 没有公开 MIB，登记在
+# `KNOWN_UNDOCUMENTED` 里。依据是实测而不是推断：
+#   - 全网 77 台逐台探过：23 台在 2011 树、**54 台在 56813 树**、0 台两棵都没有；
+#   - 56813 树的表结构与 2011 逐段同构（同 83 行、同 entPhysicalIndex 值域、
+#     负载同样落在 `entPhysicalClass=9` 的行）；
+#   - 2026-10-29 真机对拍：`switches.id=3172`（V200R024C00SPC500）SNMP 7/13
+#     与 `display cpu-usage` / `display memory-usage` 的 7% / 13% 逐字相同。
+HW_ENTITY_CPU_USAGE_FM = "1.3.6.1.4.1.56813.5.25.31.1.1.1.1.5"
+HW_ENTITY_MEM_USAGE_FM = "1.3.6.1.4.1.56813.5.25.31.1.1.1.1.7"
+
+# 取数顺序：2011 在前、56813 在后。两棵树在设备上**互斥**（§4.3.4 实测），
+# 先走那棵有原文的，读不到（0 行）才退到 56813——与 FDB 的取数阶梯同一个形态。
+HW_ENTITY_LOAD_TREES = (
+    (HW_ENTITY_CPU_USAGE, HW_ENTITY_MEM_USAGE),
+    (HW_ENTITY_CPU_USAGE_FM, HW_ENTITY_MEM_USAGE_FM),
+)
 
 
 def derive_security_level(auth_protocol: str | None, priv_protocol: str | None) -> str:

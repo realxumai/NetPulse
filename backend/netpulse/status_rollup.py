@@ -1,0 +1,288 @@
+"""历史桶滚动与清理（V7 §26.6）。**纯 SQL，不联网，独立于采集。**
+
+## 三条设计决定
+
+1. **重算整桶，不做增量加法**：把一个 1h 桶所属的 6 个 5m 桶从头 SUM 一遍再覆盖。
+   任务重跑、补跑、并发都不会重复计数——这条比「写入时原子累加」简单得多，
+   也更容易验证（再跑一遍结果必须一样）。
+2. **空桶要补出来（`samples=0`）**：应用整段没跑的那几个小时，如果一行都不写，
+   覆盖率会在读时被静默抬高（分母变小）。补出 `samples=0` 的行，「这段没采到」
+   才是显式事实。**但只对「有过至少一个 5m 样本」的设备补**——从未采样过的设备
+   写 0 行等于把「从未启用」伪装成「采了 0 次」。
+3. **`180 天` 是硬上限**（§26.6，用户口径：只保留最近半年），写成常量，
+   **不提供把它配大的入口**。5m 7 天 / 1h 30 天同理，都是定案不是调参。
+
+## 人工停采的历史窗口
+
+停采期间没有 5m 样本，滚动会把那几个小时补成 `samples=0`。读侧对**当前**停采的
+设备不显示百分比（§26.4）；历史窗口里停采造成的 0 是事实（那段时间确实没采），
+不回填、不抹平——抹平就是编造数据。
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+
+from netpulse.models import Switch, SwitchStatusHistoryModel, TaskRun
+
+GRAN_5M = "5m"
+GRAN_1H = "1h"
+GRAN_1D = "1d"
+
+RETENTION = {
+    GRAN_5M: timedelta(days=7),
+    GRAN_1H: timedelta(days=30),
+    GRAN_1D: timedelta(days=180),   # **硬上限**，不允许配大
+}
+
+#: 回填窗口。比保留期短得多：更早的缺口反正没有数据，补 0 行没有信息量，
+#: 只会让首跑把几十万行 0 写进库。
+HOUR_BACKFILL = timedelta(days=7)
+DAY_BACKFILL = timedelta(days=31)
+
+#: 单批删除上限（§26.6）：避免一次长事务把库锁住。
+CLEAN_BATCH = 5000
+
+# 三个任务的 task_name。**与 V7 §26.6 的名字一致**，运维按名字查 `task_runs`。
+TASK_ROLLUP_1H = "status_rollup_1h"
+TASK_ROLLUP_1D = "status_rollup_1d"
+TASK_CLEANUP = "status_cleanup"
+
+
+def hour_start(moment: datetime) -> datetime:
+    return moment.replace(minute=0, second=0, microsecond=0)
+
+
+def day_start(moment: datetime) -> datetime:
+    return moment.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _eligible_switch_ids(session: Session) -> list[int]:
+    """参与滚动的设备：`vendor=huawei`、`is_active`、未人工停采。
+
+    与 `collect_targets` 同一口径，但**不要求有凭证**——有过 5m 样本就说明
+    曾经采过，滚动看的是历史数据，不看现在的凭证。
+    """
+    return list(session.scalars(
+        select(Switch.id).where(
+            Switch.vendor == "huawei",
+            Switch.is_active == True,  # noqa: E712
+            (Switch.collect_paused == False) | (Switch.collect_paused.is_(None)),  # noqa: E712
+        )))
+
+
+def _sums_from(rows: list) -> dict:
+    """把一组桶行 SUM 成滚动值。空列表 → 全 0（samples=0 的空桶）。"""
+    if not rows:
+        return {"samples": 0, "up_samples": 0, "snmp_down_samples": 0,
+                "unreachable_samples": 0, "state_changes": 0,
+                "rtt_sum_ms": None, "rtt_samples": None,
+                "cpu_sum": None, "cpu_samples": None,
+                "mem_sum": None, "mem_samples": None}
+    return {
+        "samples": sum(r.samples for r in rows),
+        "up_samples": sum(r.up_samples for r in rows),
+        "snmp_down_samples": sum(r.snmp_down_samples for r in rows),
+        "unreachable_samples": sum(r.unreachable_samples for r in rows),
+        "state_changes": sum(r.state_changes for r in rows),
+        "rtt_sum_ms": sum((r.rtt_sum_ms or 0) for r in rows) or None,
+        "rtt_samples": (sum((r.rtt_samples or 0) for r in rows) or None),
+        "cpu_sum": sum((r.cpu_sum or 0) for r in rows) or None,
+        "cpu_samples": (sum((r.cpu_samples or 0) for r in rows) or None),
+        "mem_sum": sum((r.mem_sum or 0) for r in rows) or None,
+        "mem_samples": (sum((r.mem_samples or 0) for r in rows) or None),
+    }
+
+
+def _bucket_row(session: Session, switch_id: int, granularity: str, bucket_at: datetime):
+    return session.scalars(
+        select(SwitchStatusHistoryModel).where(
+            SwitchStatusHistoryModel.switch_id == switch_id,
+            SwitchStatusHistoryModel.granularity == granularity,
+            SwitchStatusHistoryModel.bucket_at == bucket_at,
+        )).one_or_none()
+
+
+def _write_bucket(session: Session, switch_id: int, granularity: str,
+                  bucket_at: datetime, values: dict, period_sec: int) -> bool:
+    """写一个滚动桶。返回是否真的写了（内容没变的行不动，省一次 UPDATE）。"""
+    row = _bucket_row(session, switch_id, granularity, bucket_at)
+    if row is None:
+        session.add(SwitchStatusHistoryModel(
+            switch_id=switch_id, granularity=granularity, bucket_at=bucket_at,
+            period_sec=max(1, int(period_sec)), **values))
+        return True
+    changed = any(getattr(row, key) != value for key, value in values.items())
+    if not changed:
+        return False
+    for key, value in values.items():
+        setattr(row, key, value)
+    return True
+
+
+def rollup_hours(session: Session, *, now: datetime, period_sec: int,
+                 horizon: timedelta = HOUR_BACKFILL) -> dict:
+    """把窗口内每个小时的 6 个 5m 桶重算求和，覆盖 1h 桶。
+
+    每小时第一跑会新建/更新；之后 59 分钟里只有内容变化的行会被写。
+    首跑把回填窗口的空桶一次补齐（有样本历史的设备才补）。
+    """
+    switch_ids = _eligible_switch_ids(session)
+    if not switch_ids:
+        return {"task": TASK_ROLLUP_1H, "written": 0, "hours": 0, "switches": 0}
+    current = hour_start(now)
+    first = current - horizon
+    hours = [first + timedelta(hours=k)
+             for k in range(int(horizon.total_seconds() // 3600) + 1)]
+    data_rows = session.execute(
+        select(SwitchStatusHistoryModel).where(
+            SwitchStatusHistoryModel.granularity == GRAN_5M,
+            SwitchStatusHistoryModel.switch_id.in_(switch_ids),
+            SwitchStatusHistoryModel.bucket_at >= first,
+        )).scalars().all()
+    grouped: dict[tuple[int, datetime], list] = {}
+    # 每台有样本的最早小时（决定零桶从哪里开始补；见模块头第 2 条）
+    earliest = {}
+    data_rows = session.execute(
+        select(SwitchStatusHistoryModel).where(
+            SwitchStatusHistoryModel.granularity == GRAN_5M,
+            SwitchStatusHistoryModel.switch_id.in_(switch_ids),
+            SwitchStatusHistoryModel.bucket_at >= first,
+        )).scalars().all()
+    for row in data_rows:
+        key = (row.switch_id, hour_start(row.bucket_at))
+        grouped.setdefault(key, []).append(row)
+        if row.switch_id not in earliest or row.bucket_at < earliest[row.switch_id]:
+            earliest[row.switch_id] = row.bucket_at
+
+    written = 0
+    touched_hours = 0
+    for switch_id in switch_ids:
+        origin = earliest.get(switch_id)
+        if origin is None:
+            continue                      # 从未采样过：不补零桶（见模块头第 2 条）
+        start = max(first, hour_start(origin))
+        for hour in hours:
+            if hour < start:
+                continue
+            touched_hours += 1
+            rows = [row for row in grouped.get((switch_id, hour), [])]
+            values = _sums_from(rows)
+            if _write_bucket(session, switch_id, GRAN_1H, hour, values, period_sec):
+                written += 1
+    session.flush()
+    return {"task": TASK_ROLLUP_1H, "written": written,
+            "hours": len(hours), "switches": len(switch_ids)}
+
+
+def rollup_days(session: Session, *, now: datetime, period_sec: int,
+                horizon: timedelta = DAY_BACKFILL) -> dict:
+    """把窗口内每天的 24 个 1h 桶重算求和，覆盖 1d 桶。与 `rollup_hours` 同构。"""
+    switch_ids = _eligible_switch_ids(session)
+    if not switch_ids:
+        return {"task": TASK_ROLLUP_1D, "written": 0, "days": 0, "switches": 0}
+    today = day_start(now)
+    first = today - horizon
+    days = [first + timedelta(days=k)
+            for k in range(int(horizon.total_seconds() // 86400) + 1)]
+    data_rows = session.execute(
+        select(SwitchStatusHistoryModel).where(
+            SwitchStatusHistoryModel.granularity == GRAN_1H,
+            SwitchStatusHistoryModel.switch_id.in_(switch_ids),
+            SwitchStatusHistoryModel.bucket_at >= first,
+        )).scalars().all()
+    grouped: dict[tuple[int, datetime], list] = {}
+    earliest = {}
+    for row in data_rows:
+        key = (row.switch_id, day_start(row.bucket_at))
+        grouped.setdefault(key, []).append(row)
+        if row.switch_id not in earliest or row.bucket_at < earliest[row.switch_id]:
+            earliest[row.switch_id] = row.bucket_at
+    written = 0
+    for switch_id in switch_ids:
+        origin = earliest.get(switch_id)
+        if origin is None:
+            continue
+        start = max(first, day_start(origin))
+        for day in days:
+            if day < start:
+                continue
+            values = _sums_from(grouped.get((switch_id, day), []))
+            if _write_bucket(session, switch_id, GRAN_1D, day, values, period_sec):
+                written += 1
+    session.flush()
+    return {"task": TASK_ROLLUP_1D, "written": written,
+            "days": len(days), "switches": len(switch_ids)}
+
+
+def cleanup(session: Session, *, now: datetime, batch: int = CLEAN_BATCH) -> dict:
+    """按保留期删过期桶。**分批**，每批 ≤ `batch` 行，删完为止。
+
+    **不用 `DROP PARTITION`**：同一张表里三种粒度混放，整月 DROP 会把还没到
+    180 天的 `1d` 行一起带走（§26.6）。
+    """
+    deleted: dict[str, int] = {}
+    for granularity, keep in RETENTION.items():
+        cut = now - keep
+        total = 0
+        while True:
+            result = session.execute(text(
+                "DELETE FROM switch_status_history "
+                "WHERE granularity = :g AND bucket_at < :cut "
+                "AND ROWNUM <= :batch"
+            ), {"g": granularity, "cut": cut, "batch": max(1, int(batch))})
+            count = result.rowcount or 0
+            total += count
+            if count < batch:
+                break
+        deleted[granularity] = total
+    session.flush()
+    return {"task": TASK_CLEANUP, "deleted": deleted,
+            "cut": {g: (now - keep).strftime("%Y-%m-%dT%H:%M:%SZ")
+                    for g, keep in RETENTION.items()}}
+
+
+def _record_task_run(session: Session, task_name: str, started_at: datetime,
+                     finished_at: datetime, ok: bool, summary: dict) -> None:
+    """滚动 / 清理也写 `task_runs`（§26.6）：排查「数据为什么没滚上去」就靠它。"""
+    session.add(TaskRun(
+        task_name=task_name,
+        status="ok" if ok else "failed",
+        message=_message(summary),
+        started_at=started_at,
+        finished_at=finished_at,
+    ))
+
+
+def _message(summary: dict) -> str | None:
+    import json
+
+    text_json = json.dumps(summary, ensure_ascii=False, default=str)
+    return text_json[:4000] or None
+
+
+def run_maintenance(session: Session, *, now: datetime, period_sec: int) -> dict:
+    """三个任务按顺序跑一遍，各记一条 `task_runs`。给 celery 任务调用。
+
+    `finished_at` 就用 `now`：任务本身是纯 SQL，用真实时钟算出的「耗时」
+    只反映机器负载，不反映任何有用的东西。
+    """
+    out = {}
+    steps = (
+        (TASK_ROLLUP_1H, lambda: rollup_hours(session, now=now, period_sec=period_sec)),
+        (TASK_ROLLUP_1D, lambda: rollup_days(session, now=now, period_sec=period_sec)),
+        (TASK_CLEANUP, lambda: cleanup(session, now=now)),
+    )
+    for name, step in steps:
+        try:
+            result = step()
+            ok = True
+        except Exception as exc:                   # noqa: BLE001
+            result = {"task": name, "error": f"{type(exc).__name__}: {exc}"[:300]}
+            ok = False
+        _record_task_run(session, name, now, now, ok, result)
+        out[name] = result
+    return out

@@ -121,14 +121,19 @@ class BeatScheduleTests(unittest.TestCase):
 
         return _cm()
 
-    def test_beat_registers_nothing_when_the_switch_is_off(self):
+    def test_beat_registers_only_maintenance_when_the_switch_is_off(self):
+        """§26.2 / §26.6：滚动与清理是纯 SQL 任务，**不依赖采集开关**；
+        开关关着时登记的只有它们。"""
         with self._with_env(SNMP_COLLECT_ENABLED=None):
             import importlib
 
             from netpulse import celery_app
 
             importlib.reload(celery_app)
-            self.assertEqual(celery_app.beat_schedule(), {})
+            schedule = celery_app.beat_schedule()
+            self.assertEqual(list(schedule), ["status-maintenance"])
+            self.assertEqual(schedule["status-maintenance"]["task"],
+                             "netpulse.status_maintenance")
 
     def test_beat_registers_the_task_with_the_configured_period(self):
         """**`app.conf.beat_schedule` 必须真的被赋值**——原来的缺陷就在这。"""

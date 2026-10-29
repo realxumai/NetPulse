@@ -172,6 +172,10 @@ class TerminalTests(unittest.TestCase):
         self.assertEqual(terminal_of(FetchNotReady("x")), "drop")
         self.assertEqual(terminal_of(CollectionFailed("brand_new_reason", "x")),
                          "failure", "表里没有的理由不许被当成 timeout")
+        # 门控的两种不可达（§10.1）：**必须分开**，页面上是两句不同的话。
+        self.assertEqual(terminal_of(CollectionFailed("unreachable", "x")), "unreachable")
+        self.assertEqual(terminal_of(CollectionFailed("unreachable_snmp", "x")),
+                         "unreachable_snmp")
 
     def test_not_ready_is_drop_not_failure(self):
         """判据 6：`not_ready` 说的是「我们还没准备好采它」，不是「采了没成」。"""
@@ -185,45 +189,56 @@ class TerminalTests(unittest.TestCase):
     def test_only_success_refreshes_last_collect_time(self):
         """判据 7。采集健康度看 `last_collect_time` 是否超过 `2 × P`，判错就误报离线。"""
         outcome = RoundOutcome(round_id="r1", terminals={
-            1: "success", 2: "failure", 3: "drop", 4: "timeout", 5: "circuit"})
+            1: "success", 2: "failure", 3: "drop", 4: "timeout", 5: "unreachable"})
         self.assertEqual(touch_last_collect(outcome.terminals), {1})
         self.assertEqual(outcome.counts(),
                          {"success": 1, "failure": 1, "drop": 1, "timeout": 1,
-                          "circuit": 1})
+                          "unreachable": 1})
 
 
-class CircuitTests(unittest.TestCase):
-    """判据 2：熔断设备在投递前已是终态。"""
+class UnreachableTests(unittest.TestCase):
+    """判据 2（2026-10-29 改写）：自动熔断已撤销，**没有投递前预置的终态**。
 
-    def test_circuit_devices_are_not_refetched_and_are_already_terminal(self):
-        gate = RoundGate()
+    每一台都要真的走一次门控：不可达是 `fetch` 抛 `CollectionFailed` 得来的终态，
+    不是谁提前写好的。旧的 `CircuitTests` 守的是「熔断设备不被再取数」——
+    那条判据随 §10.1 一并作废，这里守它的反面：**关机的台每轮都被试探**。
+    """
+
+    def test_unreachable_is_a_real_terminal_earned_by_the_gate(self):
         calls: list[int] = []
-        barrier = start_round(gate, "r1", {1, 2}, already_open={2})
-        self.assertEqual(barrier.outcomes, {2: "circuit"})
-        self.assertEqual(barrier.waiting, {1})
 
-        seen = [Sighting(switch_id=1, port_ifindex=7, port_name="GE0/0/7",
-                         role="user", mac="aa:bb:cc:dd:ee:01")]
-        outcome = run_round(barrier, fetch=scripted({1: seen}, calls), ledger=[],
-                            period_sec=60, whitelisted={"aa:bb:cc:dd:ee:01"})
-        self.assertEqual(calls, [1], "熔断中的设备又被取了一次数")
-        self.assertEqual(outcome.terminals, {1: "success", 2: "circuit"})
-        self.assertEqual(outcome.success_ids, {1}, "熔断不是成功")
+        def fetch(switch_id: int):
+            calls.append(switch_id)
+            if switch_id == 2:
+                raise CollectionFailed("unreachable", "icmp_failed: exit=1")
+            return [Sighting(switch_id=1, port_ifindex=7, port_name="GE0/0/7",
+                             role="user", mac="aa:bb:cc:dd:ee:01")]
+
+        outcome = run_round(start_round(RoundGate(), "r1", {1, 2}), fetch=fetch,
+                            ledger=[], period_sec=60)
+        self.assertEqual(calls, [1, 2], "门控不通过的台也必须被试探一次")
+        self.assertEqual(outcome.terminals, {1: "success", 2: "unreachable"})
+        self.assertEqual(outcome.success_ids, {1}, "不可达不是成功")
         self.assertTrue(outcome.ready)
 
-    def test_an_all_circuit_round_settles_with_nobody_advancing(self):
-        """全网都在熔断：分母为零、sightings 为空，谁也不该推进。"""
-        barrier = start_round(RoundGate(), "r1", {1, 2}, already_open={1, 2})
-        outcome = run_round(barrier, fetch=lambda s: [], ledger=[
-            LedgerRow(mac="aa:bb:cc:dd:ee:01", current_switch_id=1, current_port_ifindex=7)],
-            period_sec=60)
+    def test_an_all_unreachable_round_settles_with_nobody_advancing(self):
+        """全网都不可达：sightings 为空，谁也不该推进 miss_rounds。"""
+        def fetch(_switch_id):
+            raise CollectionFailed("unreachable", "icmp_failed: exit=1")
+
+        outcome = run_round(start_round(RoundGate(), "r1", {1, 2}), fetch=fetch,
+                            ledger=[LedgerRow(mac="aa:bb:cc:dd:ee:01",
+                                              current_switch_id=1,
+                                              current_port_ifindex=7)],
+                            period_sec=60)
         self.assertTrue(outcome.ready)
         self.assertEqual(outcome.settled.rows["aa:bb:cc:dd:ee:01"].miss_rounds, 0)
 
-    def test_a_circuit_switch_outside_the_round_is_rejected(self):
-        """分母必须与本轮设备一致，否则 barrier 会等一台不在这一轮的设备。"""
+    def test_unknown_terminal_is_rejected(self):
+        """`circuit` 已随熔断删除；终态集合之外的值一律拒绝。"""
+        barrier = start_round(RoundGate(), "r1", {1})
         with self.assertRaises(ValueError):
-            start_round(RoundGate(), "r1", {1}, already_open={9})
+            barrier.mark(1, "circuit")
 
 
 class GateTests(unittest.TestCase):

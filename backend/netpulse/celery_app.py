@@ -12,12 +12,19 @@ app.conf.task_routes = {
     "netpulse.collect_tick": {"queue": "collect"},
     # 阻断单独一个队列：采集轮不能因为等 SSH 而被拖住，反过来也一样。
     "netpulse.enforce_round": {"queue": "enforce"},
+    # 状态看板的滚动与清理（§26.6）：纯 SQL、不联网。放进 collect 队列——
+    # 低频轻任务，不值得为它单开一个 worker。
+    "netpulse.status_maintenance": {"queue": "collect"},
 }
 app.conf.beat_schedule = {}
 
 
 def beat_schedule() -> dict:
-    """默认空。只有 `SNMP_COLLECT_ENABLED=1` 才登记周期采集任务。
+    """登记 beat 任务。
+
+    **滚动与清理不受采集开关约束**（§26.2、§26.6）：纯 SQL 任务、不联网，
+    采集停摆时照样要跑——停摆期间的缺口正要靠它显式补成 `samples=0`，
+    覆盖率才能诚实地降下去。**周期采集只在 `SNMP_COLLECT_ENABLED=1` 时登记**。
 
     **周期用配置里的 `P`**（`COLLECT_PERIOD_SEC`，默认 90 秒），**不写死 60**：
     2026-10-22 的 W5-2 实测（20 轮真机、77/77 零失败）给出整轮墙钟中位 **62.4 秒**，
@@ -29,20 +36,27 @@ def beat_schedule() -> dict:
     """
     from netpulse.collect_shell import snmp_enabled
 
+    schedules = {
+        # 1h 滚动每 10 分钟（§26.6）；1d 滚动与清理搭同一班车，不单列。
+        "status-maintenance": {
+            "task": "netpulse.status_maintenance",
+            "schedule": 600.0,
+            "options": {"queue": "collect"},
+        },
+    }
     if not snmp_enabled():
-        return {}
+        return schedules
     from netpulse.stores import configured_period
 
     period = configured_period()
-    return {
-        "collect-huawei": {
-            "task": "netpulse.collect_tick",
-            # **beat 的间隔就是 `P`**。上一轮还没跑完时，下一次任务会拿到
-            # 全局轮次锁失败 → 记 `round_busy` 并跳过（**不排队、不叠加**）。
-            "schedule": float(period),
-            "options": {"queue": "collect"},
-        }
+    schedules["collect-huawei"] = {
+        "task": "netpulse.collect_tick",
+        # **beat 的间隔就是 `P`**。上一轮还没跑完时，下一次任务会拿到
+        # 全局轮次锁失败 → 记 `round_busy` 并跳过（**不排队、不叠加**）。
+        "schedule": float(period),
+        "options": {"queue": "collect"},
     }
+    return schedules
 
 
 # **★ 修掉一个既有缺陷（2026-10-22，W2-4）**：原来这里写的是
@@ -97,6 +111,42 @@ def collect_tick():
     finally:
         engine.dispose()
     return _public(result)
+
+
+@app.task(name="netpulse.status_maintenance")
+def status_maintenance():
+    """状态看板的滚动与清理（V7 §26.6）。**纯 SQL，不联网，不依赖采集开关。**
+
+    三个任务一次跑完：1h 滚动（每 10 分钟一班）、1d 滚动（搭同一班）与
+    清理（每天一班的工作量在这里只按天自然发生，5m/1h/1d 各自到点才删）。
+    **采集停摆时它照样跑**：停摆期间的缺口要被显式补成 `samples=0`，
+    覆盖率才能诚实地降下去——这正是 §26.6 要的行为。
+
+    每个任务各写一条 `task_runs`；「数据为什么没滚上去」按 task_name 查它。
+    """
+    from datetime import datetime, timezone
+
+    from sqlalchemy.orm import Session
+
+    from netpulse import status_rollup
+    from netpulse.db import make_engine
+    from netpulse.main import load_password
+    from netpulse.stores import configured_period
+
+    engine = make_engine(load_password())
+    try:
+        with Session(engine) as session:
+            result = status_rollup.run_maintenance(
+                session, now=datetime.now(timezone.utc),
+                period_sec=configured_period())
+            session.commit()
+    finally:
+        engine.dispose()
+    errors = [name for name, item in result.items() if item.get("error")]
+    return {"ok": not errors, "errors": errors,
+            "rollup_1h": result.get("status_rollup_1h"),
+            "rollup_1d": result.get("status_rollup_1d"),
+            "cleanup": result.get("status_cleanup")}
 
 
 @app.task(name="netpulse.enforce_round")

@@ -151,18 +151,27 @@ class WorkerPoolTests(unittest.TestCase):
         self.assertEqual(outcome.skipped[1]["reason"], "timeout")
         self.assertEqual(outcome.skipped[2]["reason"], "not_ready")
 
-    def test_a_circuit_switch_does_not_take_a_worker_slot(self):
-        """熔断的预置终态不经过取数，也不占工人位。"""
+    def test_an_unreachable_switch_is_fetched_and_does_not_block_the_pool(self):
+        """§10.1（2026-10-29）：没有「投递前预置终态」，每台都进池子。
+
+        旧的 `already_open={2}` 让熔断设备完全不进 barrier——那个入口已随
+        自动熔断删除。现在门控失败的台由 `fetch` 自己抛终态，工人位照占、
+        其余设备照常成功。
+        """
+        from netpulse.snmp_source import CollectionFailed
+
         calls = []
 
         def fetch(switch_id):
             calls.append(switch_id)
+            if switch_id == 2:
+                raise CollectionFailed("unreachable", "icmp_failed: exit=1")
             return []
 
-        outcome = run_round(start_round(RoundGate(), "r1", {1, 2}, already_open={2}),
+        outcome = run_round(start_round(RoundGate(), "r1", {1, 2}),
                             fetch=fetch, ledger=[], period_sec=60, workers=4)
-        self.assertEqual(calls, [1], "熔断设备被取数了")
-        self.assertEqual(outcome.terminals, {1: "success", 2: "circuit"})
+        self.assertEqual(calls, [1, 2], "门控不通过的台也要被试探一次")
+        self.assertEqual(outcome.terminals, {1: "success", 2: "unreachable"})
 
 
 class SideBlobTests(unittest.TestCase):

@@ -21,9 +21,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from netpulse.barrier import RoundGate
-from netpulse.circuit import circuit_open, next_fail_count
+from netpulse import icmp_probe, status_probe
 from netpulse.collect_columns import (
     ColumnIncomplete,
     SIDE_TIERS,
@@ -77,6 +78,54 @@ from netpulse.snmp_source import (
 )
 
 COLLECT_TIMEOUT_SEC = 60
+
+
+def _next_fail_count(fail_count: int, kind: str) -> int:
+    """连续失败计数。**只是只读指标**（日志 / 看板排序），不参与任何调度决策。
+
+    原来的熔断判定（`CIRCUIT_FAILS` / `circuit_open` / `backoff_seconds`）已按
+    V7 §10.1 删除——**自动熔断会让关机 16 小时的班次设备在恢复后第一轮采不到**。
+    这里保留计数，是因为「这台连续失败了几轮」仍然是排障时最容易看的一项。
+    两种不可达也算失败：设备确实没答上来。
+    """
+    if kind == "drop":
+        return fail_count
+    if kind == "success":
+        return 0
+    return fail_count + 1
+
+
+def _write_status(session, *, samples, terminals, skipped, unconfigured, now,
+                  period_sec: int, round_no: int, enabled: bool = True) -> dict:
+    """写状态看板的两张表（V7 §26.2）。**用独立会话**，失败不影响本轮结算。
+
+    为什么要另开一个：`record_round` 出错时会 `rollback()`，而采集轮那个会话里
+    还挂着没提交的 MAC 结算——同一个会话回滚会把整轮结果一起丢掉。
+    **看板是辅助面，MAC 结算才是主线**，所以这里宁可写不进去也要让轮次跑完。
+    写不进去的原因会原样放进轮次结果（`status.error`），运维看得见——
+    例如「016 还没跑」，那是部署顺序问题，不该表现为「看板是空的」。
+    """
+    from sqlalchemy.orm import Session as OrmSession
+
+    from netpulse import status_store
+
+    report = {"written": 0, "unconfigured": len(unconfigured), "error": None,
+              "bucket_sec": status_store.BUCKET_SEC}
+    if not enabled:
+        return report
+    try:
+        with OrmSession(bind=session.get_bind()) as status_session:
+            for switch, why in unconfigured:
+                status_store.record_unconfigured(
+                    status_session, switch.id, why, now=now, round_no=round_no)
+            part = status_store.record_round(
+                status_session, samples, terminals, now=now, period_sec=period_sec,
+                round_no=round_no, skipped=skipped)
+            status_session.commit()
+        report.update(part)
+    except SQLAlchemyError as exc:
+        report["error"] = f"{type(exc).__name__}: {exc}"[:300]
+    return report
 
 # ---------------------------------------------------------------------------
 # 轮次号（2026-10-22，W2-1 旁路列降频）
@@ -379,13 +428,24 @@ def _walk_mac(source: MacSource, switch, credentials: dict, walk_fn, timeout_sec
 
 
 def fetch_switch(switch, *, source, credentials, walk_fn, port_views, lock, timeout_sec,
-                 cli_text=None, renewer=None):
-    """单台取数。锁、未探测、CLI 门槛都在进 `walk` 之前处理。
+                 cli_text=None, renewer=None, gate_fn=None, icmp=None, on_gate=None):
+    """单台取数。锁、门控、未探测、CLI 门槛都在进 `walk` 之前处理。
 
     **锁的层级（§2.4，W2-2）**：优先取 Redis per-host 锁（跨进程），
     Redis 不可用时回落进程内锁——**读侧可以降级**（多读一遍只是浪费）。
     拿到锁之后登记给续租任务；**续租失败就放弃这台**，
     因为锁过期之后别的进程可能已经拿到同一台（§2.4 第 4 条）。
+
+    **门控（§10.1、§26.2）**：拿到锁之后、取任何一列之前，先做一次
+    `/usr/bin/ping` + SNMP GET `sysUpTime.0`。不通就抛带原因的
+    `CollectionFailed`（终态 `unreachable` / `unreachable_snmp`），**不 walk**。
+    门控结果通过 `on_gate(switch_id, GateResult)` 回传，由主线程写状态表——
+    `fetch` 在工人池里跑，**这里不许碰 SQLAlchemy Session**。
+
+    `gate_fn=None` 表示**不做门控**：只有单测直接调本函数时才允许。生产的
+    唯一入口 `run_collect_round` 一定会传——**门控是每轮的硬规则，不是可选项**，
+    所以「不传」必须在调用方一眼可见，而不是这里给个默认的真门控让离线测试
+    意外发包。
     """
     if not lock.try_acquire(switch.id):
         raise FetchNotReady("per-host lock busy")
@@ -393,6 +453,13 @@ def fetch_switch(switch, *, source, credentials, walk_fn, port_views, lock, time
     if tracked:
         renewer.track(switch.id)
     try:
+        if gate_fn is not None:
+            gate_result = gate_fn(credentials, icmp=icmp)
+            if on_gate is not None:
+                on_gate(switch.id, gate_result)
+            if not gate_result.passed:
+                raise CollectionFailed(gate_result.reason or "unreachable",
+                                       gate_result.last_error or "")
         if switch.mac_source == "cli":
             from netpulse.snmp_source import cli_fallback
 
@@ -769,11 +836,9 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
     ids = {switch.id for switch in targets}
     if not ids:
         return {"dispatched": False, "reason": "no_switches"}
-    open_ids = {switch.id for switch in targets
-                if circuit_open(runtime.fail_counts.get(switch.id, 0))}
     # 手工触发时由调用方给号，便于先返回给界面再等结果（计划 2-2）。
     round_id = round_id or now.strftime("%Y%m%dT%H%M%S%f")
-    barrier = start_round(runtime.gate, round_id, ids, open_ids)
+    barrier = start_round(runtime.gate, round_id, ids)
     by_id = {switch.id: switch for switch in targets}
 
     def _fetch(switch_id: int):
@@ -783,13 +848,10 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
         barrier, fetch=_fetch, ledger=ledger, period_sec=period_sec,
         whitelisted=authorized, ports=ports, workers=workers, order=order,
     )
+    # 连续失败计数**只是指标**：不参与投递，也没有「到几次就不试」的阈值（§10.1）。
     for switch_id, kind in outcome.terminals.items():
-        if kind == "circuit":
-            continue
-        runtime.fail_counts[switch_id] = next_fail_count(
-            runtime.fail_counts.get(switch_id, 0),
-            "success" if kind == "success" else kind if kind in ("failure", "timeout", "drop") else "drop",
-        )
+        runtime.fail_counts[switch_id] = _next_fail_count(
+            runtime.fail_counts.get(switch_id, 0), kind)
     plan = EnforcePlan()
     if outcome.settled is not None:
         keyed = {}
@@ -1102,7 +1164,8 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
                       column_fn=None, cli_text_fn=None, runtime: CollectRuntime | None = None,
                       source: MacSource | None = None, policies=None, side_walk=None,
                       on_progress=None, round_id: str | None = None,
-                      workers: int | None = None, channel_for=None) -> dict:
+                      workers: int | None = None, channel_for=None,
+                      gate_fn=None, icmp_channel=None) -> dict:
     """从库里取出目标，跑完一轮，成功的才落库。
 
     **并发的边界**：只有 `fetch`（取数）进工人池；`load_inputs` 与 `persist_round`
@@ -1157,6 +1220,23 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
     if policies is None:
         policies = enabled_policies(session)
     targets = collect_targets(session)
+    from netpulse.stores import configured_period
+
+    period_sec = configured_period()
+    # **没有可用 SNMP 凭证的设备不进本轮**（§26.3、§10.1 的分母口径）：
+    # 那是配置错，不是设备故障。它们也不产生历史样本，只写一行
+    # `state='unconfigured'`，好让看板说清「这一台是没配好，不是不在线」。
+    # 判据读的是采集真正会用的那份解析快照，不查档案表。
+    unconfigured: list[tuple[Switch, str]] = []
+    if keys is not None:
+        ready = []
+        for switch in targets:
+            gap = status_probe.snmp_credential_gap(switch)
+            if gap:
+                unconfigured.append((switch, gap))
+            else:
+                ready.append(switch)
+        targets = ready
     switch_ids = [switch.id for switch in targets]
     # **投递顺序改 LPT（D19）**：慢台先派，压掉负载不均造成的尾部空转。
     # 只影响入池顺序与旁路列的派发顺序，不影响结算（归并仍按 switch_id）。
@@ -1175,6 +1255,25 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
     side_seconds: dict[int, float] = {}
     from netpulse.services import _probe_credentials, latest_config_block_names
 
+    # **离线回放模式**（注入了 `walk_fn` 且没有主密钥）：既不发包也不写看板。
+    # 拿夹具 IP 去 ping / GET 只会得到「不可达」，那是探针的错，不是设备的。
+    fixture_mode = walk_fn is not None and keys is None
+    if fixture_mode:
+        icmp = icmp_probe.Channel(False, "fixture")
+        effective_gate = gate_fn
+    else:
+        # 第 4 项自检要「对一台在册交换机 ping 通」。样本优先取**最近采到过**的设备：
+        # 拿一台长期关机的当样本，会把「设备关机」误判成「本机 ICMP 被禁」。
+        sample_ips = [switch.ip_address for switch in targets
+                      if switch.last_collect_time is not None][:3]
+        icmp = icmp_channel or icmp_probe.channel(sample_ips)
+        effective_gate = gate_fn or status_probe.gate
+
+    gate_reports: dict[int, status_probe.GateResult] = {}
+
+    def _collect_gate(switch_id: int, result) -> None:
+        gate_reports[switch_id] = result
+
     def fetch(switch):
         started = time.monotonic()
         if on_progress is not None:
@@ -1183,7 +1282,7 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
             # **只对 `mac_source='cli'` 的设备开 SSH**，规则见 `cli_text_for`。
             text = cli_text_for(switch, cli_text_fn=cli_text_fn, walk_fn=walk_fn,
                                 column_fn=column_fn, keys=keys)
-            if walk_fn is not None and keys is None:
+            if fixture_mode:
                 credentials = {
                     "ip_address": switch.ip_address,
                     "snmp_version": switch.snmp_version or "v2c",
@@ -1195,6 +1294,8 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
                 switch, source=source, credentials=credentials, walk_fn=walk_fn,
                 port_views=loaded.ports, lock=runtime.lock, timeout_sec=runtime.timeout_sec,
                 cli_text=text, renewer=runtime.renewer,
+                gate_fn=effective_gate, icmp=icmp,
+                on_gate=None if fixture_mode else _collect_gate,
             )
         finally:
             mac_seconds[switch.id] = round(time.monotonic() - started, 3)
@@ -1216,6 +1317,22 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
         order=order,
     )
     outcome = result.get("outcome")
+    # 轮次号在**写状态之前**取，且一轮只取一次——旁路列降频与状态桶都要用同一个数。
+    round_no = None
+    if result.get("dispatched"):
+        round_no = next_round_no_shared(session, runtime.redis)
+        result["round_no"] = round_no
+        result["status"] = _write_status(
+            session,
+            samples=gate_reports,
+            terminals=outcome.terminals if outcome is not None else {},
+            skipped=outcome.skipped if outcome is not None else {},
+            unconfigured=unconfigured,
+            now=moment,
+            period_sec=period_sec,
+            round_no=round_no,
+            enabled=not fixture_mode,
+        )
     if outcome is not None and outcome.settled is not None:
         from netpulse.binding_rules import binding_violation_events
         from netpulse.collect_health import stale_collect_events
@@ -1234,7 +1351,6 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
         persist_decision_events(session, list(result["events"]) + extra + drift, now=moment)
         # **旁路列按档位降频**（W2-1，V7 §4.3.8）：每台本轮要采哪几档，
         # 按 `round_no % N == switch_id % N` 错开；从没试过的档这轮必采。
-        round_no = next_round_no_shared(session, runtime.redis)
         tier_by_switch: dict[int, tuple[str, ...]] = {}
         for switch in targets:
             tier_by_switch[switch.id] = tiers_for_switch(

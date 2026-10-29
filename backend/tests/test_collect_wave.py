@@ -66,7 +66,7 @@ class TickRoundTests(unittest.TestCase):
         runtime = CollectRuntime()
         from netpulse.collect_round import start_round
 
-        start_round(runtime.gate, "old", {7}, set())
+        start_round(runtime.gate, "old", {7})
         calls = []
         result = assemble_round(
             [_switch()], ports=[], ledger=[], authorized=set(),
@@ -101,7 +101,12 @@ class TickRoundTests(unittest.TestCase):
         self.assertIn("isolate_vlan", event["detail"])
         self.assertEqual(result["plan"].enqueue, [])
 
-    def test_five_failures_open_the_circuit_without_a_sixth_fetch(self):
+    def test_five_failures_still_get_a_sixth_attempt(self):
+        """§10.1（2026-10-29）：自动熔断已撤销。**连败多少轮，下一轮照样试探。**
+
+        旧判据「第 5 次失败后不再取数」会让关机 16 小时的班次设备在恢复后
+        第一轮采不到，本测试守它的反面：计数涨到 5、10 都不影响下一轮投递。
+        """
         runtime = CollectRuntime()
         calls = []
 
@@ -121,11 +126,12 @@ class TickRoundTests(unittest.TestCase):
             [_switch()], ports=ports, ledger=[], authorized=set(),
             fetch=fetch, runtime=runtime, now=NOW,
         )
-        self.assertEqual(result["outcome"].terminals[7], "circuit")
-        self.assertEqual(calls, [])
-        self.assertEqual(runtime.fail_counts[7], 5)
+        self.assertEqual(result["outcome"].terminals[7], "timeout",
+                         "第 6 轮照样真的取数，不得被任何跨轮状态跳过")
+        self.assertEqual(calls, [1])
+        self.assertEqual(runtime.fail_counts[7], 6)
 
-    def test_drop_does_not_count_toward_the_circuit(self):
+    def test_drop_does_not_count_as_a_failure(self):
         runtime = CollectRuntime()
         from netpulse.collect_round import FetchNotReady
 
@@ -242,6 +248,56 @@ class FetchTests(unittest.TestCase):
         self.assertIn("V600R023C00SPC500", str(ctx.exception))
         self.assertEqual(len(CLI_GATE_FIRMWARES), 11)
         self.assertNotIn("V600R023C00SPC500", CLI_GATE_FIRMWARES)
+
+    def test_gate_failure_stops_the_walk_before_any_column(self):
+        """门控不通过 → `CollectionFailed(unreachable)`，**一列都不走**（§10.1）。"""
+        from netpulse.collect_worker import MemoryHostLock
+        from netpulse.status_probe import GateResult
+
+        walked = []
+
+        async def _walk(*_args, **_kwargs):
+            walked.append(1)
+            return [], {"completed": True, "stop_reason": "end_of_column"}
+
+        with self.assertRaises(CollectionFailed) as ctx:
+            fetch_switch(
+                _switch(),
+                source=MacSource(),
+                credentials={"ip_address": "198.51.100.7", "snmp_version": "v2c", "community": "fixture"},
+                walk_fn=_walk, port_views=[], lock=MemoryHostLock(), timeout_sec=5,
+                gate_fn=lambda cred, icmp=None: GateResult(
+                    "unreachable", False, None, False, None,
+                    "icmp_failed: exit=1", "unreachable"),
+            )
+        self.assertEqual(ctx.exception.reason, "unreachable")
+        self.assertEqual(walked, [], "门控不通过还 walk 了")
+
+    def test_gate_pass_then_collection_proceeds(self):
+        """门控通过 → 照常取数，`on_gate` 收到的是**通过**的结果。
+
+        取数走 CLI 原文（与 `test_gated_cli_text_becomes_sightings` 同一条路）：
+        SNMP 假 walk 的 0 行会触发「阶梯全空」失败，那与本测试要验的
+        「门控之后流程没变」无关。
+        """
+        from netpulse.collect_worker import MemoryHostLock
+        from netpulse.status_probe import GateResult
+
+        reported = []
+        views = [PortView(362, 6, "GE0/0/6", "user")]
+        rows = fetch_switch(
+            _switch(id=362, mac_source="cli", firmware_version="V200R021C00SPC100"),
+            source=MacSource(), credentials={}, walk_fn=None, port_views=views,
+            lock=MemoryHostLock(), timeout_sec=1,
+            cli_text=CLI.read_text(encoding="utf-8"),
+            gate_fn=lambda cred, icmp=None: GateResult(
+                "online", None, None, True, 86400, None, None),
+            on_gate=lambda switch_id, result: reported.append((switch_id, result)),
+        )
+        self.assertEqual(rows[0].port_ifindex, 6)
+        self.assertEqual(len(reported), 1)
+        self.assertTrue(reported[0][1].passed)
+        self.assertEqual(reported[0][1].state, "online")
 
     def test_short_timeout_does_not_wait_out_the_minute(self):
         from netpulse.collect_worker import MemoryHostLock

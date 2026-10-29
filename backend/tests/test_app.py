@@ -118,14 +118,22 @@ class AppTests(unittest.TestCase):
         self.assertNotIn("/vendor/vue.global.prod.js?v=", body)
 
     def test_collect_queue_only(self):
-        """两个队列：采集与阻断。**阻断单独一个**，免得 SSH 把采集轮拖住。"""
+        """三个队列路由：采集、阻断、状态滚动。**阻断单独一个**，免得 SSH 把采集轮拖住。"""
         self.assertEqual(list(celery_app.conf.task_routes),
-                         ["netpulse.collect_tick", "netpulse.enforce_round"])
+                         ["netpulse.collect_tick", "netpulse.enforce_round",
+                          "netpulse.status_maintenance"])
         self.assertEqual(celery_app.conf.task_routes["netpulse.collect_tick"]["queue"], "collect")
         self.assertEqual(celery_app.conf.task_routes["netpulse.enforce_round"]["queue"], "enforce")
+        self.assertEqual(
+            celery_app.conf.task_routes["netpulse.status_maintenance"]["queue"], "collect")
         old = os.environ.pop("SNMP_COLLECT_ENABLED", None)
         try:
-            self.assertEqual(beat_schedule(), {})
+            # §26.2：滚动与清理是纯 SQL 任务，**不依赖采集开关**，开关关着也登记。
+            schedule = beat_schedule()
+            self.assertEqual(list(schedule), ["status-maintenance"])
+            self.assertEqual(schedule["status-maintenance"]["task"],
+                             "netpulse.status_maintenance")
+            self.assertEqual(schedule["status-maintenance"]["schedule"], 600.0)
         finally:
             if old is not None:
                 os.environ["SNMP_COLLECT_ENABLED"] = old

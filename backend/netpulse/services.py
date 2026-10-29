@@ -1958,6 +1958,115 @@ def set_admission_exempt(
     return {"admission_exempt": flag, "updated": updated}
 
 
+def set_collect_pause(session: Session, *, operator: str, switch_id: int, paused,
+                      note: str | None, now: datetime,
+                      ip_source: str | None = None) -> dict:
+    """人工停采 / 恢复采集（V7 §10.1、§26.4）。**这是唯一的跨轮开关。**
+
+    **不自动停**：不按连续失败次数停、不按「长期不在线」停、不按时间窗停。
+    自动停采在设备恢复后会让它永久采不到，而那种沉默比误报更难发现
+    （2026-10-29 用户拍板）。也**不走 `deactivate`**——那会写
+    `switches_deleted_log`、置 `is_active=0`，且没有恢复入口，语义是「已退役」。
+
+    停采后的效果：不进轮次分母、不投递任务、`miss_rounds` 不增不减；
+    看板显示「人工停采（自 <时间>）」且**不显示可用性百分比**（分母是 0）。
+    """
+    switch = session.get(Switch, switch_id)
+    if switch is None or not switch.is_active:
+        raise ApiError(404, "switch")
+    if not isinstance(paused, bool):
+        raise ApiError(400, "paused")
+    switch.collect_paused = paused
+    # 时间戳每次都写：停采时它是「自何时起」，恢复时它是「何时恢复的」。
+    switch.collect_paused_at = now
+    # 备注只在停采时有意义；恢复时清掉，免得界面上留一句「换设备」配着在采的设备。
+    switch.collect_paused_note = ((note or "").strip()[:255] or None) if paused else None
+    _audit(session, operator, "switch.collect_pause", "switch", switch.id,
+           {"paused": paused, "note": switch.collect_paused_note or ""}, now, ip_source)
+    return {
+        "id": int(switch.id),
+        "collect_paused": bool(switch.collect_paused),
+        "collect_paused_at": _iso(now),
+        "collect_paused_note": switch.collect_paused_note,
+    }
+
+
+def probe_switch_status(session: Session, *, operator: str, switch_id: int, keys,
+                        now: datetime, ip_source: str | None = None,
+                        icmp=None, gate_fn=None, lock=None,
+                        lock_wait_sec: float = 10.0) -> dict:
+    """单台手动刷新状态（V7 §26.2 表格第二行）。**只做门控，只更新 `switch_status`。**
+
+    四条约束，每条都对应一种做错的姿势：
+
+    - **不写历史桶、不结算 MAC、不推进 `miss_rounds`**（`record_sample(probe=True)`）：
+      手动探测不是一轮采集，把它算进可用性分母会污染 24h/7d 的曲线。
+    - **等 per-host 锁，不抢占正在跑的那一轮**：拿不到锁就等（最多
+      `lock_wait_sec` 秒），等不到给 409——`dry_run` 时代就有「手动动作不打断
+      周期动作」这条纪律。
+    - **写审计 `switch.status_probe`**：它是人工动作。
+    - ICMP 通道与采集轮**同一个**（`icmp_probe.channel` 的进程内单例），
+      不另做一套自检。
+    """
+    import time as _time
+
+    from netpulse import icmp_probe, status_probe, status_store
+    from netpulse.host_lock import MemoryHostLock, lock_mode, redis_client
+
+    switch = session.get(Switch, switch_id)
+    if switch is None or not switch.is_active or switch.vendor != "huawei":
+        raise ApiError(404, "switch")
+    gap = status_probe.snmp_credential_gap(switch)
+    if gap is not None:
+        result = status_store.record_sample(
+            session, switch_id, status_probe.unconfigured(f"snmp_credential_gap: {gap}"),
+            now=now, period_sec=1, probe=True)
+        _audit(session, operator, "switch.status_probe", "switch", switch.id,
+               {"state": "unconfigured", "reason": gap}, now, ip_source)
+        return result
+    credentials = _probe_credentials(keys, switch)
+
+    # **等锁，不抢占**。周期轮正在采这台时，探测在门外等；等不到就 409。
+    if lock is None:
+        # 与采集轮同一把锁（§2.4）。Redis 不可用时**读侧可降级**到进程内锁——
+        # 探测是只读动作，和采集的读侧同一档。
+        kind = lock_mode()
+        if kind == "memory":
+            lock = MemoryHostLock()
+        else:
+            from netpulse.host_lock import RedisHostLock
+
+            try:
+                redis = redis_client()
+            except Exception:                      # noqa: BLE001
+                redis = None
+            lock = MemoryHostLock() if redis is None else RedisHostLock(
+                redis, ttl_sec=60)
+    deadline = _time.monotonic() + max(0.0, lock_wait_sec)
+    while not lock.try_acquire(switch.id):
+        if _time.monotonic() >= deadline:
+            raise ApiError(409, "per_host_lock_busy")
+        _time.sleep(0.3)
+    try:
+        if icmp is None:
+            sample_ips = [row[0] for row in session.execute(
+                select(Switch.ip_address).where(
+                    Switch.vendor == "huawei",
+                    Switch.is_active == True,  # noqa: E712
+                    Switch.last_collect_time.is_not(None),
+                ).order_by(Switch.last_collect_time.desc()).limit(3))]
+            icmp = icmp_probe.channel(sample_ips)
+        gate_result = (gate_fn or status_probe.gate)(credentials, icmp=icmp)
+        result = status_store.record_sample(
+            session, switch_id, gate_result, now=now, period_sec=1, probe=True)
+        _audit(session, operator, "switch.status_probe", "switch", switch.id,
+               {"state": gate_result.state, "snmp_ok": gate_result.snmp_ok,
+                "icmp_ok": gate_result.icmp_ok, "sends": False}, now, ip_source)
+        return result
+    finally:
+        lock.release(switch.id)
+
+
 def deactivate_switch(session: Session, *, operator: str, switch_id: int, reason: str, now: datetime, ip_source: str | None = None) -> dict:
     switch = session.get(Switch, switch_id)
     if switch is None or not switch.is_active:
@@ -2296,7 +2405,12 @@ def switch_public(row: Switch, profiles: dict[int, CredentialProfile] | None = N
         "is_active": bool(row.is_active),
         "is_top": bool(row.is_top),
         "admission_exempt": bool(row.admission_exempt),
-        "status": row.status,
+        # **不再回 `switches.status`**（V7 §2.5、§26.3，D12）：那一列有建表默认值
+        # `'online'`、全仓没有写入方，回给前端就是一个恒真的假值。设备状态由
+        # §二十六 的 `switch_status` 按「本轮观测到的事实」给。
+        "collect_paused": bool(row.collect_paused),
+        "collect_paused_at": _iso(row.collect_paused_at),
+        "collect_paused_note": row.collect_paused_note,
         "snmp_profile_id": int(row.snmp_profile_id) if row.snmp_profile_id else None,
         "snmp_profile_name": snmp_profile.name if snmp_profile else None,
         "ssh_profile_id": int(row.ssh_profile_id) if row.ssh_profile_id else None,

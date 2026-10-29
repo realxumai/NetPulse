@@ -66,6 +66,8 @@ from netpulse.models import (
     Switch,
     SwitchDeleted,
     SwitchPort,
+    SwitchStatusHistoryModel,
+    SwitchStatusModel,
     TaskRun,
     User,
     Whitelist,
@@ -76,6 +78,7 @@ from netpulse.release_service import run_release
 from netpulse.task_runs import _duration, recent_runs, record_round
 from netpulse.services import (
     batch_probe_switches,
+    set_collect_pause,
     batch_register_switches,
     change_own_password,
     confirm_replicas,
@@ -97,6 +100,7 @@ from netpulse.services import (
     list_whitelists,
     mark_access_ports_user,
     probe_mac_source,
+    probe_switch_status,
     rebind_switch_credentials,
     resolve_profile,
     set_manual_whitelist_status,
@@ -104,6 +108,13 @@ from netpulse.services import (
     set_whitelist_status,
     update_credential_profile,
     update_manual_whitelist,
+)
+from netpulse.services import switch_public
+from netpulse.status_probe import GateResult
+from netpulse.status_store import (
+    record_round as status_record_round,
+    record_sample,
+    record_unconfigured,
 )
 from netpulse.stores import FileReplicaStore, MemoryNonce
 from netpulse.settlement import Sighting
@@ -3546,3 +3557,362 @@ class EnforceServiceDbTests(DmFixture, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusStoreTests(DmFixture, unittest.TestCase):
+    """状态看板两张表的往返（V7 §26.2、§26.6）。表由 016 建出，连不上就跳过。
+
+    状态行挂在测试交换机的外键上（CASCADE），_wipe 删交换机时一并清掉，
+    不需要单独的水位线。
+    """
+
+    def _gate(self, state="online", icmp_ok=None, snmp_ok=True, rtt=None,
+              uptime=None, error=None):
+        from netpulse.status_probe import (
+            STATE_ONLINE,
+            STATE_SNMP_DOWN,
+            STATE_UNREACHABLE,
+        )
+
+        mapping = {"online": STATE_ONLINE, "snmp_down": STATE_SNMP_DOWN,
+                   "unreachable": STATE_UNREACHABLE}
+        return GateResult(mapping.get(state, state), icmp_ok, rtt, snmp_ok,
+                          uptime, error,
+                          "unreachable_snmp" if state == "snmp_down" else None)
+
+    def test_state_since_only_moves_on_a_state_change(self):
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            first = record_sample(session, switch["id"], self._gate(),
+                                  now=NOW, period_sec=90)
+            second = record_sample(session, switch["id"], self._gate(),
+                                   now=NOW, period_sec=90)
+            session.commit()
+            self.assertEqual(first["bucket_at"], "2026-10-11T08:00:00Z")
+            self.assertFalse(second["changed"])
+            row = session.scalars(select(SwitchStatusModel).where(
+                SwitchStatusModel.switch_id == switch["id"])).one()
+            self.assertEqual(row.state, "online")
+            self.assertEqual(row.state_since, NOW)
+            # 状态不变：observed_at 走、state_since 不走（「持续时长」的真相）
+            later = NOW + timedelta(seconds=90)
+            record_sample(session, switch["id"],
+                          self._gate(state="unreachable", icmp_ok=False, snmp_ok=False),
+                          now=later, period_sec=90)
+            session.commit()
+            session.refresh(row)
+            self.assertEqual(row.state, "unreachable")
+            self.assertEqual(row.state_since, later)
+
+    def test_bucket_counts_are_disjoint_and_sum_to_samples(self):
+        """`ck_ssh_samples`：三列互斥，求和必须等于 samples。"""
+        moment = datetime(2026, 10, 11, 8, 2, 0, tzinfo=timezone.utc)
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            record_sample(session, switch["id"], self._gate(),
+                          now=moment, period_sec=90)
+            record_sample(session, switch["id"],
+                          self._gate(state="snmp_down", icmp_ok=True, snmp_ok=False, rtt=3),
+                          now=moment, period_sec=90)
+            record_sample(session, switch["id"],
+                          self._gate(state="unreachable", icmp_ok=False, snmp_ok=False),
+                          now=moment, period_sec=90)
+            session.commit()
+            bucket = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == switch["id"],
+                SwitchStatusHistoryModel.granularity == "5m")).one()
+            self.assertEqual((bucket.samples, bucket.up_samples,
+                              bucket.snmp_down_samples, bucket.unreachable_samples),
+                             (3, 1, 1, 1))
+            self.assertEqual(bucket.state_changes, 2)
+            self.assertEqual(bucket.rtt_sum_ms, 3)
+            self.assertEqual(bucket.rtt_samples, 1)
+
+    def test_collect_ok_is_set_after_the_round(self):
+        """门控通、walk 失败 → state 仍是 online 但 `collect_ok=0`（§26.3）。"""
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            # record_round 自己会写采样（samples=门控结果），不要再手动写一次
+            status_record_round(session, {switch["id"]: self._gate()},
+                                {switch["id"]: "success"}, now=NOW, period_sec=90)
+            session.commit()
+            row = session.scalars(select(SwitchStatusModel).where(
+                SwitchStatusModel.switch_id == switch["id"])).one()
+            self.assertEqual(row.collect_ok, 1)
+            self.assertIsNone(row.last_error)
+            # 下一轮：门控仍通，采集失败
+            record_sample(session, switch["id"], self._gate(),
+                          now=NOW + timedelta(seconds=90), period_sec=90)
+            status_record_round(session, {switch["id"]: self._gate()},
+                                {switch["id"]: "failure"},
+                                now=NOW + timedelta(seconds=90),
+                                period_sec=90,
+                                skipped={switch["id"]: {"reason": "partial_walk"}})
+            session.commit()
+            session.refresh(row)
+            self.assertEqual(row.state, "online", "设备答了 SNMP，它就在线")
+            self.assertEqual(row.collect_ok, 0)
+            self.assertEqual(row.last_error, "partial_walk")
+
+    def test_unconfigured_writes_no_bucket(self):
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            record_unconfigured(session, switch["id"], "snmp_community_encrypted 为空",
+                                now=NOW)
+            session.commit()
+            row = session.scalars(select(SwitchStatusModel).where(
+                SwitchStatusModel.switch_id == switch["id"])).one()
+            self.assertEqual(row.state, "unconfigured")
+            self.assertIsNone(row.snmp_ok)
+            buckets = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == switch["id"])).all()
+            self.assertEqual(buckets, [], "未配置凭证的台不产生历史样本")
+
+    def test_collect_pause_takes_the_switch_out_of_the_denominator(self):
+        with Session(self.engine) as session:
+            switch = self._switch(session, name="停采机", ip="10.255.8.21")
+            session.commit()
+            self.assertIn(switch["id"], [s.id for s in collect_targets(session)])
+            data = set_collect_pause(session, operator=USER, switch_id=switch["id"],
+                                     paused=True, note="换设备", now=NOW)
+            session.commit()
+            self.assertTrue(data["collect_paused"])
+            self.assertNotIn(switch["id"], [s.id for s in collect_targets(session)],
+                             "停采的台必须退出分母")
+            audits = self._audits(session, "switch.collect_pause")
+            self.assertTrue(any(a.target_id == str(switch["id"]) for a in audits))
+            with self.assertRaises(ApiError):
+                set_collect_pause(session, operator=USER, switch_id=switch["id"],
+                                  paused="true", note=None, now=NOW)
+
+    def test_stale_collect_events_are_one_per_switch_per_hour(self):
+        """§26.4：去重键 `(switch_id, hour)`。旧写法一夜上万行，告警被埋掉。"""
+        from netpulse.collect_health import stale_collect_events
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            self.assertEqual(
+                stale_collect_events(session, [switch["id"]], NOW, period_sec=90),
+                [], "last_collect_time 为空是「从未采过」，不算过期")
+            row = session.get(Switch, switch["id"])
+            row.last_collect_time = NOW - timedelta(hours=2)
+            session.commit()
+            first = stale_collect_events(session, [switch["id"]], NOW, period_sec=90)
+            self.assertEqual(len(first), 1)
+            # 第一条由 persist_decision_events 落库；同一小时不得再来一条
+            session.add(DetectionEvent(
+                event_type="collect_stale", switch_id=switch["id"],
+                severity="warning", created_at=NOW, detail=first[0]["detail"]))
+            session.commit()
+            self.assertEqual(
+                stale_collect_events(session, [switch["id"]], NOW, period_sec=90), [])
+            # 下一个小时允许再来一条
+            self.assertEqual(len(stale_collect_events(
+                session, [switch["id"]], NOW + timedelta(hours=1), period_sec=90)), 1)
+
+    def test_list_status_derives_chain_and_availability_gate(self):
+        """§26.3 派生链 + D15 显示门槛：样本不足时 `availability` 是 None 不是 0/1。"""
+        from netpulse.status_service import list_status
+
+        with Session(self.engine) as session:
+            online = self._switch(session)
+            paused = self._switch(session, name="停采看板机", ip="10.255.8.12")
+            session.commit()
+            record_sample(session, online["id"], self._gate(), now=NOW, period_sec=90)
+            record_sample(session, paused["id"], self._gate(), now=NOW, period_sec=90)
+            session.commit()
+            set_collect_pause(session, operator=USER, switch_id=paused["id"],
+                              paused=True, note="换设备", now=NOW)
+            session.commit()
+            # 24h 可用性读 1h 桶（§26.7），先滚动出桶再读
+            from netpulse.status_rollup import rollup_hours
+
+            rollup_hours(session, now=NOW, period_sec=90,
+                         horizon=timedelta(hours=1))
+            data = list_status(session, now=NOW, period_sec=90)
+            rows = {row["id"]: row for row in data["switches"]}
+            self.assertEqual(rows[online["id"]]["display_state"], "online")
+            self.assertEqual(rows[online["id"]]["state_label"], "在线")
+            # 样本只有 1 个 → displayable False → availability None（不是 100%）
+            win = rows[online["id"]]["availability"]["24h"]
+            self.assertEqual(win["samples"], 1)
+            self.assertFalse(win["displayable"])
+            self.assertIsNone(win["availability"])
+            self.assertEqual(rows[paused["id"]]["display_state"], "paused")
+            self.assertEqual(rows[paused["id"]]["paused_info"]["note"], "换设备")
+            self.assertIn("online", data["summary"]["counts"])
+
+    def test_stall_overrides_every_row(self):
+        """D16：采集停摆时全部行降为「采样过期」，不许出现「全网离线」。"""
+        from netpulse.status_service import list_status
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            record_sample(session, switch["id"], self._gate(), now=NOW, period_sec=90)
+            session.commit()
+            # NOW + 4 小时没有任何新样本：远超 2×P
+            data = list_status(session, now=NOW + timedelta(hours=4), period_sec=90)
+            rows = {row["id"]: row for row in data["switches"]}
+            self.assertEqual(rows[switch["id"]]["display_state"], "stale")
+            self.assertEqual(rows[switch["id"]]["state_label"], "采样过期")
+            # 库里的 state 仍是观测事实，不许被覆盖
+            self.assertEqual(rows[switch["id"]]["state"], "online")
+
+    def test_series_and_probe_do_not_touch_buckets(self):
+        """§26.2：单台手动探测**不写历史桶**，也不清 `collect_ok`。"""
+        from netpulse.status_service import series as series_of
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            # record_round 自己会写采样（samples=门控结果），不要再手动写一次
+            status_record_round(session, {switch["id"]: self._gate()},
+                                {switch["id"]: "success"}, now=NOW, period_sec=90)
+            session.commit()
+            from netpulse.collect_worker import MemoryHostLock
+
+            probed = probe_switch_status(
+                session, operator=USER, switch_id=switch["id"], keys=self.keys,
+                now=NOW + timedelta(minutes=1), lock=MemoryHostLock(),
+                gate_fn=lambda cred, icmp=None: self._gate(state="snmp_down",
+                                                           icmp_ok=True, snmp_ok=False,
+                                                           rtt=5, error="snmp_get_failed"))
+            session.commit()
+            self.assertEqual(probed["state"], "snmp_down")
+            row = session.scalars(select(SwitchStatusModel).where(
+                SwitchStatusModel.switch_id == switch["id"])).one()
+            self.assertEqual(row.collect_ok, 1, "手动探测不许抹掉上一轮的采集结果")
+            buckets = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == switch["id"])).all()
+            self.assertEqual(len(buckets), 1, "探测写历史桶就是污染分母")
+            points = series_of(session, switch["id"], granularity="5m",
+                               from_at=NOW - timedelta(minutes=5), to=NOW + timedelta(hours=1))
+            self.assertEqual(len(points), 1)
+            self.assertEqual(points[0]["samples"], 1)
+            audits = self._audits(session, "switch.status_probe")
+            self.assertTrue(any(a.target_id == str(switch["id"]) for a in audits))
+
+    def test_switch_public_no_longer_exposes_status(self):
+        """D12 / §26.3：`switches.status` 恒真，不再回给前端。"""
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            row = session.get(Switch, switch["id"])
+            payload = switch_public(row)
+            self.assertNotIn("status", payload)
+            self.assertIn("collect_paused", payload)
+
+    def test_rollup_hours_recomputes_whole_buckets_idempotently(self):
+        """§26.6：重算整桶，不是增量加法——重跑一遍结果必须一样。"""
+        from netpulse.status_rollup import (
+            GRAN_1H,
+            rollup_hours,
+            rollup_days,
+        )
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            base = datetime(2026, 10, 11, 8, 0, 0)
+            record_sample(session, switch["id"], self._gate(), now=base, period_sec=90)
+            record_sample(session, switch["id"], self._gate(), now=base + timedelta(minutes=1),
+                          period_sec=90)
+            record_sample(session, switch["id"],
+                          self._gate(state="snmp_down", icmp_ok=True, snmp_ok=False, rtt=2),
+                          now=base + timedelta(minutes=2), period_sec=90)
+            session.commit()
+            first = rollup_hours(session, now=base + timedelta(minutes=3), period_sec=90,
+                                 horizon=timedelta(hours=2))
+            self.assertGreaterEqual(first["written"], 1)
+            bucket = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == switch["id"],
+                SwitchStatusHistoryModel.granularity == GRAN_1H)).one()
+            self.assertEqual((bucket.samples, bucket.up_samples,
+                              bucket.snmp_down_samples, bucket.state_changes),
+                             (3, 2, 1, 1))
+            # **重跑不得重复计数**：整桶重算的判据
+            second = rollup_hours(session, now=base + timedelta(minutes=4), period_sec=90,
+                                  horizon=timedelta(hours=2))
+            self.assertEqual(second["written"], 0, "内容没变就不该写")
+            session.refresh(bucket)
+            self.assertEqual(bucket.samples, 3)
+            day = rollup_days(session, now=base + timedelta(minutes=5), period_sec=90,
+                              horizon=timedelta(days=2))
+            self.assertGreaterEqual(day["written"], 1)
+            daily = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == switch["id"],
+                SwitchStatusHistoryModel.granularity == "1d")).one()
+            self.assertEqual(daily.samples, 3)
+
+    def test_rollup_does_not_zero_fill_devices_that_never_sampled(self):
+        """§26.6 模块头第 2 条：从未采样的设备不补零桶——那会把「从未启用」
+        伪装成「采了 0 次」。"""
+        from netpulse.status_rollup import GRAN_1H, rollup_hours
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            rollup_hours(session, now=NOW, period_sec=90,
+                         horizon=timedelta(hours=2))
+            rows = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == switch["id"],
+                SwitchStatusHistoryModel.granularity == GRAN_1H)).all()
+            self.assertEqual(rows, [])
+
+    def test_cleanup_respects_each_granularity_retention(self):
+        """5m 7 天 / 1h 30 天 / 1d 180 天；**180 天是硬上限**（§26.6）。"""
+        from netpulse.status_rollup import cleanup
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+
+            def bucket(granularity, age_days):
+                return SwitchStatusHistoryModel(
+                    switch_id=switch["id"], granularity=granularity,
+                    bucket_at=NOW - timedelta(days=age_days), samples=1,
+                    period_sec=90, up_samples=1, snmp_down_samples=0,
+                    unreachable_samples=0, state_changes=0)
+
+            expired = [bucket("5m", 8), bucket("1h", 31), bucket("1d", 181)]
+            kept = [bucket("5m", 6), bucket("1h", 29), bucket("1d", 179)]
+            for row in expired + kept:
+                session.add(row)
+            session.commit()
+            result = cleanup(session, now=NOW)
+            self.assertEqual(result["deleted"],
+                             {"5m": 1, "1h": 1, "1d": 1})
+            left = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == switch["id"])).all()
+            self.assertEqual(len(left), 3, "保留期内的行不许被带走")
+            self.assertEqual({row.granularity for row in left}, {"5m", "1h", "1d"})
+
+    def test_maintenance_records_task_runs(self):
+        """§26.6：滚动与清理写 `task_runs`，「数据为什么没滚上去」按 task_name 查它。"""
+        from netpulse.status_rollup import (
+            TASK_CLEANUP,
+            TASK_ROLLUP_1D,
+            TASK_ROLLUP_1H,
+            run_maintenance,
+        )
+        from netpulse.task_runs import ROUND_TASK
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            watermark = int(session.scalar(select(func.max(TaskRun.id))) or 0)
+            run_maintenance(session, now=NOW, period_sec=90)
+            session.commit()
+            rows = list(session.scalars(
+                select(TaskRun).where(TaskRun.id > watermark,
+                                      TaskRun.task_name.in_(
+                                          [TASK_ROLLUP_1H, TASK_ROLLUP_1D, TASK_CLEANUP]))))
+            self.assertEqual({row.task_name for row in rows},
+                             {TASK_ROLLUP_1H, TASK_ROLLUP_1D, TASK_CLEANUP})
+            self.assertTrue(all(row.status == "ok" for row in rows))
