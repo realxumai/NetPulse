@@ -38,14 +38,18 @@ PROFILE_KINDS = frozenset({"snmp", "ssh"})
 # - ISOLATE_VLAN_CONFIRMED_FIRMWARES：隔离动作的固件白名单（当时 8 条）。
 #
 # **恢复条件写在 V7 §5.2**：若重新拍板要「保留二层可达的温和阻断」，
-# 白名单的 8 个固件串从 	est/2026-10-21-firmware-whitelist/results.json 取（它们与
-# SHUTDOWN_TESTED_FIRMWARES **固件串完全相同**），预检设计与实测证据在 V7 §15.9.2。
-# **删掉的是代码，不是证据：证据在 	est/ 与 V7 里，删干净就再也拼不回来。
+# 白名单的 8 个固件串从 test/2026-10-21-firmware-whitelist/results.json 取，**就取那 8 条**。
+# **别再照抄「与 SHUTDOWN_TESTED_FIRMWARES 固件串完全相同」**：隔离清单随退场冻结在 8 条，
+# 而 SHUTDOWN_TESTED_FIRMWARES 2026-10-27 起是 9 条（多一条 V200R024C00SPC500，只在 .27 那台上实测过
+# **shutdown**，隔离预检在那台上一次都没跑过）。抄 9 条等于把没有证据的能力写进白名单。
+# 预检设计与实测证据在 V7 §15.9.2，两清单分叉的理由见 V7 §5.2 恢复条件 ③。
+# **删掉的是代码，不是证据：证据在 test/ 与 V7 里，删干净就再也拼不回来。
 
 # 已实测可以下发 `shutdown` 的固件。**与上面的隔离清单是两回事**：
 # `shutdown` 是通用命令，每个固件上都实测过完整的「下发 → 独立 ` shutdown` 行 → `*down`
 # → 幂等 `Info: ... has already been shutdown.` → `undo shutdown` → 哈希回基线」，
-# 所以两个清单现在有同样的 8 条。§15.9.1 的逐条对照见 V7。
+# 2026-10-21 退场时两个清单同以 8 条入册。**现在不相同了**：本清单 2026-10-27 起为 9 条，
+# 隔离清单冻结在 8 条。§15.9.1 的逐条对照见 V7。
 #
 # **键是精确固件串，不做前缀/通配**（§5.6 第 2 条给了理由：
 # 通配会把一份实测结论扩到没测过的固件上）。全网 13 种固件，
@@ -78,7 +82,8 @@ SHUTDOWN_TESTED_FIRMWARES: frozenset[str] = frozenset({
 # 阻断动作枚举。**`alert` 必须是默认**。
 # 2026-10-21 起 `isolate_vlan` **已退场**（退场计划 2026-10-21-shutdown-first 第 5 步）：
 # 预检三列全网 2469 行全 `unknown`，隔离路径一台都执行不了；而 `shutdown` 实测
-# 已覆盖 8 种固件（71/77 台）。接口、界面与引擎都只认 `alert` / `shutdown`——
+# 已覆盖 8 种固件（71/77 台；**2026-10-27 起本清单是 9 条，覆盖台数不变**，
+# 见上面「2026-10-27 扩充 1 条」那段注释）。接口、界面与引擎都只认 `alert` / `shutdown`——
 # 库里手工插进来的历史 `isolate_vlan` 策略按 `action_disabled` 跳过，**一条命令都不发**。
 BLOCK_ACTIONS = ("alert", "shutdown")
 

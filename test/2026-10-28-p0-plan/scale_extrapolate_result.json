@@ -1,0 +1,373 @@
+{
+  "seed": 20261028,
+  "plan_n": 200,
+  "current_n": 77,
+  "reproduction": {
+    "wall_median_77": 62.36,
+    "model_wall": 60.45,
+    "error": 0.0306,
+    "passed": true
+  },
+  "fixed_overhead_sec": {
+    "median": 16.49,
+    "range": [
+      14.63,
+      18.73
+    ]
+  },
+  "C_at_W19": {
+    "window_n20": 43.96,
+    "calib_n2": 49.23
+  },
+  "C_at_W8": 52.43,
+  "calibration": [
+    {
+      "run": 550,
+      "W": 19,
+      "wall": 67.15,
+      "sigma_T": 920.0,
+      "S_model": 48.42,
+      "fixed": 18.73,
+      "p95_of_round": 19.71
+    },
+    {
+      "run": 551,
+      "W": 19,
+      "wall": 67.3,
+      "sigma_T": 950.8,
+      "S_model": 50.04,
+      "fixed": 17.26,
+      "p95_of_round": 22.86
+    },
+    {
+      "run": 552,
+      "W": 13,
+      "wall": 67.58,
+      "sigma_T": 663.4,
+      "S_model": 51.03,
+      "fixed": 16.55,
+      "p95_of_round": 18.7
+    },
+    {
+      "run": 553,
+      "W": 13,
+      "wall": 66.07,
+      "sigma_T": 645.3,
+      "S_model": 49.64,
+      "fixed": 16.43,
+      "p95_of_round": 15.21
+    },
+    {
+      "run": 554,
+      "W": 8,
+      "wall": 65.55,
+      "sigma_T": 407.3,
+      "S_model": 50.91,
+      "fixed": 14.63,
+      "p95_of_round": 10.03
+    },
+    {
+      "run": 555,
+      "W": 8,
+      "wall": 69.36,
+      "sigma_T": 431.6,
+      "S_model": 53.95,
+      "fixed": 15.41,
+      "p95_of_round": 11.86
+    }
+  ],
+  "w25_20rounds": {
+    "label": "W2-5 的 20 轮（W=19, memory）",
+    "rounds": 20,
+    "switches": 77,
+    "lock_modes": [
+      "memory"
+    ],
+    "wall_median": 62.36,
+    "wall_min": 59.71,
+    "wall_max": 79.36,
+    "sigma_T_median": 835.2,
+    "per_switch_p95_sum": 1425.5,
+    "per_switch_p95_median": 18.42,
+    "per_switch_p95_max": 36.63,
+    "W_used": 19,
+    "sigmaT_over_W": 43.96,
+    "fixed_overhead": 18.41,
+    "per_switch_median": 10.17
+  },
+  "memory_batch": {
+    "label": "全部 memory 锁轮次",
+    "rounds": 29,
+    "switches": 77,
+    "lock_modes": [
+      "memory"
+    ],
+    "wall_median": 62.65,
+    "wall_min": 0.36,
+    "wall_max": 85.18,
+    "sigma_T_median": 833.9,
+    "per_switch_p95_sum": 1546.9,
+    "per_switch_p95_median": 19.6,
+    "per_switch_p95_max": 36.63,
+    "W_used": null,
+    "sigmaT_over_W": null,
+    "fixed_overhead": null,
+    "per_switch_median": 9.9
+  },
+  "redis_batch": {
+    "label": "全部 redis 锁轮次",
+    "rounds": 14,
+    "switches": 77,
+    "lock_modes": [
+      "redis"
+    ],
+    "wall_median": 104.85,
+    "wall_min": 0.35,
+    "wall_max": 142.83,
+    "sigma_T_median": 990.8,
+    "per_switch_p95_sum": 2045.4,
+    "per_switch_p95_median": 23.79,
+    "per_switch_p95_max": 63.03,
+    "W_used": null,
+    "sigmaT_over_W": null,
+    "fixed_overhead": null,
+    "per_switch_median": 10.24
+  },
+  "samples": {
+    "light_W8_n": 154,
+    "heavy_W19_n": 154
+  },
+  "grid": [
+    {
+      "W": 8,
+      "P": 60,
+      "B_wall": 152.0,
+      "B_ok": false,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 8,
+      "P": 90,
+      "B_wall": 150.2,
+      "B_ok": false,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 8,
+      "P": 120,
+      "B_wall": 150.5,
+      "B_ok": false,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 8,
+      "P": 180,
+      "B_wall": 155.5,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": true
+    },
+    {
+      "W": 13,
+      "P": 60,
+      "B_wall": 101.5,
+      "B_ok": false,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 13,
+      "P": 90,
+      "B_wall": 99.6,
+      "B_ok": false,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 13,
+      "P": 120,
+      "B_wall": 102.6,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 13,
+      "P": 180,
+      "B_wall": 99.3,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": true
+    },
+    {
+      "W": 19,
+      "P": 60,
+      "B_wall": 70.3,
+      "B_ok": false,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 19,
+      "P": 90,
+      "B_wall": 77.7,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 19,
+      "P": 120,
+      "B_wall": 72.0,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 19,
+      "P": 180,
+      "B_wall": 72.4,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": true
+    },
+    {
+      "W": 28,
+      "P": 60,
+      "B_wall": 52.0,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 28,
+      "P": 90,
+      "B_wall": 57.3,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 28,
+      "P": 120,
+      "B_wall": 56.5,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 28,
+      "P": 180,
+      "B_wall": 53.4,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": true
+    },
+    {
+      "W": 38,
+      "P": 60,
+      "B_wall": 45.6,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 38,
+      "P": 90,
+      "B_wall": 43.7,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 38,
+      "P": 120,
+      "B_wall": 45.2,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": false
+    },
+    {
+      "W": 38,
+      "P": 180,
+      "B_wall": 44.9,
+      "B_ok": true,
+      "A_wall_lo": 130.7,
+      "A_wall_hi": 144.4,
+      "A_ok": true
+    }
+  ],
+  "fixed_decomposition": {
+    "source": "lock_tail.py E5_dispatch_memory",
+    "imbalance_sec": 15.26,
+    "true_fixed_sec": 3.36,
+    "LPT_saves_sec": 12.18,
+    "simulator_check": {
+      "predicted_mac_makespan": 31.5,
+      "replayed_mac_wall": 32.78,
+      "error": "+4%"
+    },
+    "wall_77_at_W19_after_LPT": 50.2,
+    "grid_200_with_true_fixed": [
+      {
+        "W": 8,
+        "B_wall_minus_13": 137.1
+      },
+      {
+        "W": 13,
+        "B_wall_minus_13": 86.5
+      },
+      {
+        "W": 19,
+        "B_wall_minus_13": 64.6
+      },
+      {
+        "W": 28,
+        "B_wall_minus_13": 44.2
+      },
+      {
+        "W": 38,
+        "B_wall_minus_13": 30.6
+      }
+    ],
+    "note": "把 fixed 从 16.5s 换成 3.36s 后，200 台乐观口径整体下移约 13 秒；保守口径（C ∝ N）同样下移 13 秒，但**它仍由标度假设卡着，不是由 fixed 卡着**。"
+  },
+  "worst_case": {
+    "19": 156.3,
+    "38": 86.4
+  },
+  "verdict": {
+    "question": "200 台 / 5000 端口下 P=90 是否满足 S ≤ P",
+    "answer": "现有数据无法判定",
+    "optimistic_W19": 77.7,
+    "optimistic_W38": 43.7,
+    "conservative_range": [
+      130.7,
+      144.4
+    ],
+    "blocking_assumption": "并发争抢是否随台数线性增长（C ∝ N）——只有一个规模样本，不可验证",
+    "next_measurement": "放量到 120–150 台时在同一窗口跑 20 轮，直接测 C 的标度"
+  }
+}

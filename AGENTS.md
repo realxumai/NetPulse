@@ -89,7 +89,10 @@
   而它是**停用**不是「不可用」）。预检服务、预检端点与出口位图模块**代码已删**；
   三列与 `block_policies.isolate_vlan_id` **保留但不再写入**。**恢复条件与落点写在 V7 §5.2**；
   **删掉的是代码，不是证据**——V7 §5.5 / §5.6 第 2 条 / §15.9.2 的设计与留档不删。
-  ② **`shutdown` 的固件白名单**：`checks.SHUTDOWN_TESTED_FIRMWARES` 共 **8 条**，覆盖 **71/77 台**。
+  ② **`shutdown` 的固件白名单**：`checks.SHUTDOWN_TESTED_FIRMWARES` 现共 **9 条**，覆盖 **71/77 台**
+  （**2026-10-28 查库实测**：入册 9 条 / 在册 `is_active` 77 台 / 13 种固件 / 已覆盖 71 台；
+  **第 9 条是 2026-10-27 入册的 `V200R024C00SPC500`**，所以「8 条」是 2026-10-21 到 2026-10-26 之间的旧口径，
+  **也已不是隔离清单当年的条数**——`ISOLATE_VLAN_CONFIRMED_FIRMWARES` 退场时停在 8 条，两清单自 2026-10-27 起**不再相同**）。
   **键是 `switches.firmware_version`，不是型号**；**不做前缀/通配**（通配会把一份实测结论扩到没测过的固件上）。
   **入册只认实测**，不认官方文档，也不做自动探测（判定能力要发**写**命令）。
   不在清单里的固件**一条命令都不发**（`firmware_not_tested`）。
@@ -98,7 +101,7 @@
   ④ **四种固件入不了册**（是「测不了」不是「没测」）：`V200R008C00SPC500`（全网只有 821 一台，up 的口全挂终端）、
   `V200R011C10SPC600`（全网只有 2876 一台，同上）、`V200R019C00SPC500`（三台同上）、
   `V600R023C00SPC500`（**CE / YunShan OS 不是 VRP**，且无 access 口）。
-  **别把「清单有 8 条」当成「全网 77 台都能阻断」**——那 6 台口上全挂着真实终端或不是 VRP，**测不了就不可用**。
+  **别把「清单有 9 条」当成「全网 77 台都能阻断」**——那 6 台口上全挂着真实终端或不是 VRP，**测不了就不可用**。
   ⑤ **★ 端口名是另一个端口名的前缀时，设备端过滤与本地 `include` 一样会错**：
   `display interface brief | include Ethernet0/0/1` 会把 `Ethernet0/0/10`~`18` 一起捞出来。
   `NetmikoChannel.read_port_oper_line` 已改成**读全量再按整列相等挑行**——**别再改回 `| include`**
@@ -115,17 +118,29 @@
   两道闸（2026-10-21 落地）：判定层 `reason=skipped_port_name_mismatch`（拿该台
   `config_backups` 的块名校验，**缺备份就不校验**，不拿过期备份误拒）；
   登记端口只改 `role` 不改 `port_name`（人工覆盖 `ifName` 正是 2815 那次报错的成因）。
+  **同一个「短名 / 全名」陷阱也存在于 CLI 回退**（2026-10-29 实测修复）：
+  `display mac-address` 的 `Learned-From` 是短名（`GE0/0/25`）、`switch_ports.port_name` 是
+  `ifName` 全名（`GigabitEthernet0/0/25`），`collect_worker._sightings_from_names` 必须按
+  `running_config.name_keys` 互认、**唯一命中才认**，且**整份解析一条都对不上时抛
+  `CollectionFailed('cli_port_names')`**。2026-10-29 前它只做精确匹配，2825 上 **62 行全丢而本轮仍记
+  `success`**（等于静默把 62 条在线终端判成离线）。**别改回精确匹配。** 见 V7 §4.3。
   见 V7 §5.6 第 2 条「端口名自检」与 §5.1 同名段。
 - **阻断执行与判定是两个开关，`ENFORCE_MODE` 默认 `off`。** `off` 只判定、记 `enforce_held`、**一条 SSH 都不开**；`dry_run` 读端口配置但**不写库、不发命令**；`apply` 才走「快照 → 下发 → 回显 + 读回 → `block_records`」。**不要把 `off` 改成默认 `dry_run`**：那会让「建了一条 `shutdown` 策略」等于「每轮去连那台设备」。同端口只保留一条未释放成功记录（原地更新，`created_at` 不动）；失败写 `result='failed'` 且 `released=true`。见 V7 §5.6.1。
 - **解除阻断的「当前配置」只能由服务端从设备读，不接受请求体里的 `current_config`。** 带这个字段直接 `400`。以前收它等于让调用方自己宣布「端口已恢复」——`released=true` 进库而设备上的 `shutdown` 还在，运维只看库里那一行。原文命令与快照同源：`display current-configuration interface <port>`。模式沿用 `ENFORCE_MODE`：`off` 一律 `409 enforce_off` 且**不连设备**；`dry_run` 读设备但**不改记录**；`apply` 才在**配置与快照一致**时标 `released=true`。响应里 `mark_released`（配置已一致）/ `released`（真改了库）/ `sendable`（补偿命令能否照抄）**三个布尔不许混用**，`dry_run` 下第一个是 `true` 而库一行没动。设备读不到**不抛 5xx**：返回 `released=false` 并写 `audit_logs.action='block.release'`（抛异常会把审计行一起回滚掉）；**空原文按读失败**，不当成「配置全是默认值」。**不一致时只给草稿、不发恢复命令**——`shutdown` 的补偿是 `undo shutdown`（固件在实测清单里时可照抄，`sendable=true`），而 PVID / trunk 放行这类补偿没有实测，**草稿不可发送**。**点一次解除不等于端口复原了**：第一次点它给的是草稿（设备还关着），人照草稿下发之后再点一次，配置一致才 `released=true`。见 V7 §5.6.2。
 - **只有显式标注 `role='user'` 的端口才可能被阻断。** 护栏为白名单式（V4 审计 `V5-P0-4` 引入）：`uplink`/`downlink`/`trusted`/`phone`/`ap`/`unknown`/`management` 全部永不阻断，`unknown`（含新纳管端口）降级为 `alert`。`uplink` 只指朝上游的那一端。`downlink` 是朝下游交换机的口（**判据是朝向，不看 `link_type`——access 下联也算**，2026-10-26 现场定案：2894 `GE0/0/30` 是 access，下挂非网管 PoE 交换机带 6 个摄像头，关断等于整串掉电），不做准入，也不作为终端位置，更不是 trunk 追加的起点。**标 `downlink` 不等于不做准入**：`unauthorized` 只看白名单，与 `port.role`、与 `admission_exempt` 都无关，告警照常产生。`management` 是管理端口，不做准入，也不当上联。`switches.admission_exempt` 是整台交换机不做准入，端口角色即使是 `user` 也不下发。任何新增阻断路径都必须先过这一关。
 - **★ 端口类型与 voice VLAN 两道闸（2026-10-21 新增，`isolate_vlan` 退场后补齐）**：`shutdown` 路径原先只认 `role='user'`，而 `link_type` 与 voice VLAN 的检查**只存在于隔离 VLAN 的预检里**，隔离退场后这两道闸会跟着消失，所以补到 `shutdown` 路径上。
   - **trunk / hybrid 不自动阻断**（`reason=skipped_not_access`），带 `port trunk allow-pass vlan` 的口同样排除。**判据是「没有 trunk 特征」不是「`link_type == 'access'`」**——VRP 上 access 是默认值，`display current-configuration` 常常不打印 `port link-type access`，全库 917 个 `link_type IS NULL` 的口绝大多数就是这种默认 access 口，要求显式 `access` 会把它们全误伤。
+    **★ `load_inputs` 必须把 `link_type` / `allowed_vlans` 搬进 `PortState`**（2026-10-29 修复）：漏搬这两列不会报错，只会让 `is_access_port` 把真 trunk 口判成 access——**护栏静默失效，单测还全绿**（用例直接构造 `PortState`，测的是判定，不是数据到判定之间的那段路）。回归用例见 `test_dm.py::test_load_inputs_carries_trunk_columns_into_port_state`。
   - **带 voice VLAN 的口不自动阻断**（`reason=voice_vlan_present`）。**库里的 `switch_ports.voice_vlan` 恒为空**（没有任何解析器写它），所以判据只能读**设备原文**（`undo voice-vlan` 撤销行不算）。PC + 话机共口关断会把话机一起踢下线。
   - **执行器要再判一遍**（`enforce_exec.live_refusal_reason`），读的是设备原文而不是库里的 `link_type`（配置备份刷新，可能过期）；**拒绝时不写快照**。
   - **单台单轮最多 5 个**（`checks.MAX_BLOCKS_PER_SWITCH_PER_ROUND`），超出的记 `skipped_quota`，只写 `detection_events`，不写 `block_records`、不下发命令，下一轮重新判定。**`isolate_vlan` 时代靠预检天然限流，`shutdown` 没有这道闸。**
 - **`miss_rounds` 只在一轮成功采集结算时更新。** 禁止每台交换机返回时给「本表没有的 MAC」加一。只处理 `current_switch_id` 落在本轮成功交换机上的台账行；采集失败、被丢弃、超时、熔断期间不增不减，也不刷新 `last_collect_time`。barrier 的分母是本轮 `vendor=huawei` 且 `is_active=true` 的设备。熔断在投递前就记为终态。终态是成功、失败、丢弃、超时、熔断。上一轮 barrier 未结束时不投下一轮。不在时钟到达时把还在执行的交换机当成失败。离线阈值是 `ceil(MAC_AGING_SEC / P) + 1`（默认老化 300 秒），不是固定 3 轮。采集健康度看 `last_collect_time` 是否超过 `2 × P`（V6-P0-2、V6-P1-7）。
 - **并发度分两项。** `K_i` 只数 SSH，默认 `K_ssh(P) = P/3600`（MAC、ARP、LLDP 走 SNMP，只把每小时一次的配置备份摊进 VTY）。净空是 `S = Σ(T_round,i) / W`，`T_round` 是该设备这一轮的墙钟秒数。工人副本数按 V7 §2.5 的工时 `Load` 计算。周期采集每轮算一次，禁止把 `T_snmp` 或 `T_round` 乘上 `K_ssh` / `K_cli`。全网退回 CLI 时才使用 V6 的包络 `K(P) = 1 + P/1800 + P/3600`，此时 `T_round = T × K(P)`，已生效的副本数不得低于 2 / 5 / 14。禁止把这份包络当成 SNMP 主路径的建议 `W`。向导用 `T_onboard = 15s` 预填初值（默认档 8 / 18 / 48），这个数不是建议 `W`，也不是 `T_snmp`。建议值未经人工确认不得改 `COLLECT_REPLICAS`。应用不挂载 Docker socket，不自己启停容器。禁止使用未分项的常数 `1.2`。同一台的 CLI 回退合并进一次 SSH，用实测秒数作为 `T_round`，禁止把全网 K 写成 `2.2`（V6-P0-1，V7 §2.1、§2.2、§2.5）。
+- **★ per-host 锁必须覆盖两段取数，且「派发顺序」与「归并顺序」是两件事（2026-10-29，D18 / D19）。**
+  - **旁路列段也要持锁**：`collect_side_blobs` 的 `lock` 是**必填关键字**（显式传 `None` 只允许出现在离线调度夹具里），段内按台 `try_acquire → 续租登记 → 取数 → 查 `renew_failed` → finally 释放`；拿不到锁按 `side_walk` 跳过（记 `side_skipped`），**不影响 MAC 结算、不推进 `miss_rounds`**。**别把它改回可选默认 `None`**——W2-1 降频后旁路列是 `T_round` 的大头，补锁前锁只覆盖 `mac` 段、覆盖率 **46.5%**（`test/2026-10-28-p0-plan/lock_coverage.py`），漏传的表现是护栏静默失效而不是报错。
+  - **派发用 LPT（慢的先派）**：`collect_worker.dispatch_order` 读最近若干轮 `task_runs.message.per_switch_sec`，逐台取 `mac+side` 的**中位**降序；**缺历史的台按已知台的中位处理**（不排最后、也不假设它快）。**只认覆盖了本轮目标一半以上的轮次**——`task_runs` 里混着单台探针轮，不过滤会让除那一台外全无历史，LPT **静默退化成按 id 排**。
+  - **归并 / 结算顺序仍必须按 `switch_id` 排序**：`run_round(order=...)` 只改入池顺序；同一 MAC 出现在两台时要判 `mac_flap`，输入顺序变了结果就变（`test_run_round_dispatches_in_order_but_settles_by_switch_id` 钉住）。
+  - **真机 A/B（2026-10-29，各 8 轮随机分配）**：中位 301.38 → **282.72 秒（−18.66 秒，6.2%）**，成功台数中位 76.5 / 76.0。**但这一轮跑在 CPU 饱和的开发机上（墙钟是生产口径的 4–5 倍），只可用于臂间比较，不足以改 `P`——`P` 仍 90**。
 - **端口下发的变更不回写 `switch_ports` 配置列**，一律由采集轮询回写（单一真相原则）。阻断前必须快照到 `port_config_snapshots`，否则解除阻断时无原值可恢复（V4-P0-3）。
 - **单端口 MAC 数大于阈值标记 `suspect_cascade`，该端口禁止自动阻断。** 每轮按当前 MAC 数重算，小于或等于阈值必须清除，禁止一次误标后永久粘住。下挂小交换机/AP/话机共口会导致按端口阻断连带切断合法设备（V4-P0-5，V6-P1-4）。
 - **准入的 `shutdown` 与 `isolate_vlan` 绝不下发保存命令。** 不执行 `write memory` / `save`。设备重启后端口必须自动恢复——这是最后一道兜底。重启或人工把端口带回启动配置后，下一轮可以再次下发，仍然不保存。**例外只有两处，都不是准入路径**——V7 §二十一 上联 trunk 追加在读回成功后按 PoC 记录的命令保存这一跳；V7 §21.6 Trap destination 下发**默认不保存**，保存是 **per-operation 显式勾选项**（照 SolarWinds NCM 的形态），勾选后仍在读回一致才保存。任何路径都禁止调用 Netmiko `save_config()`。
@@ -173,7 +188,15 @@
   **且撤销后必须读回确认**——`trap enable` 那次撤销就留下了不可再撤的 `undo …` 残留行。
 - **★ 定位"那台可写设备"不要用 `ssh_profile_id`。** 它是**共享档案**——`151` 绑着 **76 台**。按它查出来的第一条是另一台**生产设备**，本次因此在一台上进了 `system-view`。**按 `switches.id = 3172` 精确定位**，并在连上后**先比 sysname，不符立即断开、一条命令都不跑**。§15.9 记的写入实验机是 `id=3172`（S5735S-S48T4X-A / V200R022C00SPC500 / sysname `test`）。
 - **★ 写类实验前后要比 running config 的哈希。** 本次就是靠它抓到了 `?` 静默执行导致的配置变化——**那一发无回显、不报错，只表现为哈希变了**，没有这道比对就发现不了。这是 §15.9「写动作与记录动作分离」的延伸：**记录动作本身也要能被校验**。
-- **达梦两个已踩到的写法坑**：`model` 是**保留字**，`where(Switch.model == ...)` 报 `[CODE:-2007]`；`dm_dialect.DMBoolean` **只重写了 `bind_processor`、没重写 `literal_processor`**，所以 `.is_(True)` 生成 `= true` 同样报错，要用 `== True`。**待确认生产代码里有没有 `is_(True)` 的用法——若有则是潜伏缺陷。**
+- **达梦两个已踩到的写法坑**：`model` 是**保留字**，`where(Switch.model == ...)` 报 `[CODE:-2007]`；布尔列**必须用 `== True` / `== False`，不能写 `.is_(True)`**。
+  ~~`DMBoolean` 只重写了 `bind_processor`、没重写 `literal_processor`，所以 `.is_(True)` 生成 `= true`~~
+  **2026-10-28 真库只读实测更正机制**：`DMDialect.supports_native_boolean = False`，SQLAlchemy 先把布尔字面量渲染成 `1`，
+  于是 `.is_(True)` 编译出的是 **`switches.is_active IS 1`**（不是 `= true`）——达梦照样报 `[CODE:-2007] 语法分析出错`。
+  **结论不变（`.is_()` 布尔不能用），但成因不同**：写修复时若按「生成 `= true`」去补 `literal_processor`，
+  只会把 `IS 1` 变成 `IS true`，**`IS` 后面接值这件事本身就不合法**。
+  **`.is_(None)` 不受影响**（渲染成 `IS NULL`，实测通过），`collect_store.py:171/185/197` 那三处是安全的。
+  ~~待确认生产代码里有没有 `is_(True)` 的用法~~ **已闭合（2026-10-28）**：全仓（除 `.venv`）布尔 `is_()` **零调用点**，
+  唯一命中是 `port_panel_service.py:224` 的 docstring 警示语本身。**不是潜伏缺陷，是已防住的写法约定。**
 - **自动阻断必须晚于本轮 MAC 结算。** 单台采集回调只入缓冲。先合并本轮成功表、处理 `mac_flap` 与 `suspect_cascade`，再投递 `enforce`。同一端口已有未释放成功阻断、且采集仍看到阻断效果时，不再投递。采集看到端口已回到启动配置时写 `block_drift`，记录保持未释放，下一轮可以再下发，下发前重新快照。同一端口不保留两条未释放成功记录。采集 worker 共用一个 `collect` 队列，禁止按 IP 哈希到固定队列（V6-P0-4、V6-P1-9）。
 - **MAC 地址在所有入口统一归一化为小写冒号格式**（`aa:bb:cc:dd:ee:ff`）。示例中出现的 `AA-BB-CC-DD-EE-FF` 必须在入库前归一化。
 - **端口双字段存储** —— `port_ifindex`（定位用）与 `port_name`（展示用）。绑定与阻断都以 ifIndex 为准。各厂商命名不同（`Gi0/5` / `GigabitEthernet0/5` / `GE0/0/5`）。

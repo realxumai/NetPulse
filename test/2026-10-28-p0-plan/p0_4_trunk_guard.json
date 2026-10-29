@@ -1,0 +1,167 @@
+{
+  "probe": "P0-4 trunk 拒绝护栏 dry_run",
+  "started_at": "2026-10-29T01:08:44+00:00",
+  "enforce_mode": "dry_run",
+  "switch_id": 111,
+  "inject_ports": [
+    12
+  ],
+  "switch": {
+    "name": "241.26|4#3F_ICN",
+    "ip": "192.127.241.26",
+    "firmware": "V200R010C00SPC600",
+    "mac_source": "snmp_l2mam",
+    "admission_exempt": false,
+    "side_tiers_done": "T0,T1,T2,T3,T4",
+    "last_collect_time_before": "2026-10-28 01:35:45.305001",
+    "targets": [
+      {
+        "ifindex": 12,
+        "name": "GigabitEthernet0/0/8",
+        "role": "downlink",
+        "link_type": "trunk",
+        "allowed_vlans": "93 177 179 189 to 193 195 241 300 to 301 321",
+        "mac_count": 4,
+        "mac_count_threshold": 5,
+        "suspect_cascade": false,
+        "enforce_suppressed": false,
+        "voice_vlan": null,
+        "ledger_rows": 0,
+        "is_access_port": false
+      }
+    ]
+  },
+  "injected": {
+    "111/12": {
+      "port_name": "GigabitEthernet0/0/8",
+      "role_in_db": "downlink",
+      "link_type": "trunk",
+      "allowed_vlans": "93 177 179 189 to 193 195 241 300 to 301 321",
+      "is_access_port_after_fix": false
+    }
+  },
+  "round": {
+    "round_id": "20261029T010844302171",
+    "terminals": {
+      "111": "success"
+    },
+    "settled": true,
+    "sightings": 415,
+    "settled_events": 74,
+    "timings": {
+      "111": {
+        "mac": 3.693,
+        "side": 2.486
+      }
+    },
+    "side_tiers": {
+      "111": [
+        "T0"
+      ]
+    },
+    "side_skipped": 0,
+    "lock_mode": "redis",
+    "lock_degraded": false,
+    "task_run": {
+      "id": 796,
+      "round_id": "20261029T010844302171",
+      "status": "ok",
+      "counts": {
+        "success": 1
+      },
+      "failed": []
+    },
+    "decision_counts": {
+      "skip": 68,
+      "alert": 6
+    },
+    "decision_reasons": [
+      "no_policy",
+      "skipped_not_access",
+      "uplink_only"
+    ]
+  },
+  "product_path_decisions": {
+    "111/12": [
+      {
+        "mac": "24:97:ed:1b:d3:29",
+        "kind": "skip",
+        "reason": "skipped_not_access",
+        "port_role": "user",
+        "detail": "link_type='trunk' port_name=None"
+      },
+      {
+        "mac": "3c:c7:86:de:22:42",
+        "kind": "skip",
+        "reason": "skipped_not_access",
+        "port_role": "user",
+        "detail": "link_type='trunk' port_name=None"
+      },
+      {
+        "mac": "a8:4a:63:0f:d5:1a",
+        "kind": "skip",
+        "reason": "skipped_not_access",
+        "port_role": "user",
+        "detail": "link_type='trunk' port_name=None"
+      }
+    ]
+  },
+  "enqueue": [],
+  "enforce_called": false,
+  "enforce": null,
+  "channel_factory_calls": 0,
+  "block_records_before": 6,
+  "block_records_after": 6,
+  "last_collect_time_after": "2026-10-29 01:08:44.302171",
+  "event_evidence": "settled_events",
+  "injected_port_sightings": {
+    "count": 4,
+    "whitelisted": [
+      "00:2b:67:cf:24:52"
+    ]
+  },
+  "control_offline": {
+    "note": "把注入口的 link_type/allowed_vlans 抹掉 = 修复前 load_inputs 的形态；策略是一条内存里的 ghost switch 级 shutdown（不写库）；config_names=None 是为了隔离变量（端口名自检不参与）",
+    "counts": {
+      "skip": 69,
+      "enqueue": 5
+    },
+    "enqueue": 5,
+    "injected_port_decisions": {
+      "111/12": [
+        {
+          "mac": "24:97:ed:1b:d3:29",
+          "kind": "enqueue",
+          "reason": "queued",
+          "port_role": "user",
+          "detail": ""
+        },
+        {
+          "mac": "3c:c7:86:de:22:42",
+          "kind": "enqueue",
+          "reason": "queued",
+          "port_role": "user",
+          "detail": ""
+        },
+        {
+          "mac": "a8:4a:63:0f:d5:1a",
+          "kind": "skip",
+          "reason": "skipped_quota",
+          "port_role": "user",
+          "detail": "单台单轮上限 5，本轮已投递 5 个端口"
+        }
+      ]
+    }
+  },
+  "checks": {
+    "① 本轮采集成功": true,
+    "② 注入口有决策": true,
+    "③ 注入口全部 skipped_not_access": true,
+    "④ 零入队": true,
+    "⑤ 执行器未被调起": true,
+    "⑥ block_records 未变": true,
+    "⑦ 对照（抹掉两列）会入队": true
+  },
+  "verdict": "PASS",
+  "finished_at": "2026-10-29T01:08:53+00:00"
+}

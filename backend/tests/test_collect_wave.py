@@ -181,6 +181,48 @@ class FetchTests(unittest.TestCase):
         self.assertEqual(rows[0].port_ifindex, 6)
         self.assertEqual(rows[0].mac, "00:16:31:d9:64:ee")
 
+    def test_cli_short_names_match_full_ifname_ports(self):
+        """CLI 的短名 `GE0/0/6` 必须认得出库里 `ifName` 全名那一行。
+
+        **回归用例（2026-10-29 真机）**：2825 上 `display mac-address` 打的是
+        `GE0/0/25`，`switch_ports.port_name` 是 `GigabitEthernet0/0/25`。
+        旧实现只做精确匹配 → 62 行全部落空 → 本轮仍记 `success`、0 条 sightings，
+        等于把 62 条在线终端判成离线。测试夹具以前把 `port_name` 直接写成短名，
+        所以这条路径一直没被覆盖到。
+        """
+        text = CLI.read_text(encoding="utf-8")
+        short_ports = (6, 10, 1, 4, 8, 2, 12, 47)
+        views = [PortView(362, ifindex, f"GigabitEthernet0/0/{ifindex}", "user")
+                 for ifindex in short_ports]
+        from netpulse.collect_worker import MemoryHostLock
+
+        rows = fetch_switch(
+            _switch(id=362, mac_source="cli", firmware_version="V200R021C00SPC100"),
+            source=MacSource(), credentials={}, walk_fn=None, port_views=views,
+            lock=MemoryHostLock(), timeout_sec=1, cli_text=text,
+        )
+        self.assertEqual(len(rows), 8)
+        self.assertEqual({row.port_ifindex for row in rows}, set(short_ports))
+        self.assertEqual(rows[0].port_name, "GigabitEthernet0/0/6")
+
+    def test_cli_names_that_match_nothing_fail_the_round(self):
+        """一个端口名都对不上时**不能当成功空表**：抛 `CollectionFailed`。
+
+        成功空表会推进 `miss_rounds`——把「我们没认出来」伪装成「设备上没有」。
+        """
+        text = CLI.read_text(encoding="utf-8")
+        from netpulse.collect_worker import MemoryHostLock
+        from netpulse.snmp_source import CollectionFailed
+
+        with self.assertRaises(CollectionFailed) as ctx:
+            fetch_switch(
+                _switch(id=362, mac_source="cli", firmware_version="V200R021C00SPC100"),
+                source=MacSource(), credentials={}, walk_fn=None,
+                port_views=[PortView(362, 99, "GigabitEthernet0/0/99", "user")],
+                lock=MemoryHostLock(), timeout_sec=1, cli_text=text,
+            )
+        self.assertEqual(ctx.exception.reason, "cli_port_names")
+
     def test_cli_without_text_does_not_open_ssh(self):
         from netpulse.collect_round import FetchNotReady
         from netpulse.collect_worker import MemoryHostLock

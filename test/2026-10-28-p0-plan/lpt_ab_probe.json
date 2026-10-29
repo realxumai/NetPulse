@@ -1,0 +1,444 @@
+{
+  "probe": "D19 LPT 派发顺序真机 A/B",
+  "started_at": "2026-10-29T01:55:52+00:00",
+  "workers": 19,
+  "rounds_per_arm": 8,
+  "seed": 20261029,
+  "enforce_mode": "off",
+  "rounds": [
+    {
+      "arm": "baseline",
+      "wall_sec": 319.179,
+      "dispatched": true,
+      "round_id": "20261029T020107735232",
+      "task_run": 814,
+      "task_status": "partial",
+      "counts": {
+        "success": 73,
+        "failure": 4
+      },
+      "settled": true,
+      "side_skipped": 8,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1821.7,
+      "sum_side_sec": 2601.9,
+      "max_mac_sec": 39.75,
+      "dispatch_head": []
+    },
+    {
+      "arm": "baseline",
+      "wall_sec": 324.304,
+      "dispatched": true,
+      "round_id": "20261029T020626935816",
+      "task_run": 815,
+      "task_status": "partial",
+      "counts": {
+        "success": 74,
+        "failure": 3
+      },
+      "settled": true,
+      "side_skipped": 10,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1856.9,
+      "sum_side_sec": 2861.0,
+      "max_mac_sec": 38.35,
+      "dispatch_head": []
+    },
+    {
+      "arm": "baseline",
+      "wall_sec": 337.063,
+      "dispatched": true,
+      "round_id": "20261029T021151257397",
+      "task_run": 816,
+      "task_status": "ok",
+      "counts": {
+        "success": 77
+      },
+      "settled": true,
+      "side_skipped": 12,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1795.5,
+      "sum_side_sec": 3121.8,
+      "max_mac_sec": 36.37,
+      "dispatch_head": []
+    },
+    {
+      "arm": "lpt",
+      "wall_sec": 286.16,
+      "dispatched": true,
+      "round_id": "20261029T021728353274",
+      "task_run": 817,
+      "task_status": "partial",
+      "counts": {
+        "success": 75,
+        "failure": 2
+      },
+      "settled": true,
+      "side_skipped": 8,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1722.7,
+      "sum_side_sec": 2468.8,
+      "max_mac_sec": 34.07,
+      "dispatch_head": [
+        111,
+        319,
+        320,
+        340,
+        362,
+        405,
+        406,
+        407
+      ]
+    },
+    {
+      "arm": "baseline",
+      "wall_sec": 291.202,
+      "dispatched": true,
+      "round_id": "20261029T022214537809",
+      "task_run": 818,
+      "task_status": "partial",
+      "counts": {
+        "success": 74,
+        "failure": 3
+      },
+      "settled": true,
+      "side_skipped": 4,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1726.8,
+      "sum_side_sec": 2152.0,
+      "max_mac_sec": 30.29,
+      "dispatch_head": []
+    },
+    {
+      "arm": "baseline",
+      "wall_sec": 311.552,
+      "dispatched": true,
+      "round_id": "20261029T022705761709",
+      "task_run": 819,
+      "task_status": "partial",
+      "counts": {
+        "success": 76,
+        "failure": 1
+      },
+      "settled": true,
+      "side_skipped": 7,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1750.8,
+      "sum_side_sec": 2419.9,
+      "max_mac_sec": 33.85,
+      "dispatch_head": []
+    },
+    {
+      "arm": "lpt",
+      "wall_sec": 267.56,
+      "dispatched": true,
+      "round_id": "20261029T023217355028",
+      "task_run": 820,
+      "task_status": "partial",
+      "counts": {
+        "success": 75,
+        "failure": 2
+      },
+      "settled": true,
+      "side_skipped": 3,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1847.7,
+      "sum_side_sec": 2040.1,
+      "max_mac_sec": 34.14,
+      "dispatch_head": [
+        111,
+        319,
+        320,
+        340,
+        362,
+        405,
+        406,
+        407
+      ]
+    },
+    {
+      "arm": "lpt",
+      "wall_sec": 258.395,
+      "dispatched": true,
+      "round_id": "20261029T023644944043",
+      "task_run": 821,
+      "task_status": "partial",
+      "counts": {
+        "success": 76,
+        "failure": 1
+      },
+      "settled": true,
+      "side_skipped": 3,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1592.6,
+      "sum_side_sec": 2100.5,
+      "max_mac_sec": 36.85,
+      "dispatch_head": [
+        111,
+        319,
+        320,
+        340,
+        362,
+        405,
+        406,
+        407
+      ]
+    },
+    {
+      "arm": "baseline",
+      "wall_sec": 280.297,
+      "dispatched": true,
+      "round_id": "20261029T024103359783",
+      "task_run": 822,
+      "task_status": "ok",
+      "counts": {
+        "success": 77
+      },
+      "settled": true,
+      "side_skipped": 6,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1610.8,
+      "sum_side_sec": 2469.6,
+      "max_mac_sec": 36.23,
+      "dispatch_head": []
+    },
+    {
+      "arm": "lpt",
+      "wall_sec": 286.763,
+      "dispatched": true,
+      "round_id": "20261029T024543702997",
+      "task_run": 823,
+      "task_status": "ok",
+      "counts": {
+        "success": 77
+      },
+      "settled": true,
+      "side_skipped": 6,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1787.3,
+      "sum_side_sec": 2463.3,
+      "max_mac_sec": 31.56,
+      "dispatch_head": [
+        111,
+        319,
+        320,
+        340,
+        362,
+        405,
+        406,
+        407
+      ]
+    },
+    {
+      "arm": "lpt",
+      "wall_sec": 279.272,
+      "dispatched": true,
+      "round_id": "20261029T025030508204",
+      "task_run": 824,
+      "task_status": "partial",
+      "counts": {
+        "success": 71,
+        "failure": 6
+      },
+      "settled": true,
+      "side_skipped": 7,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1716.2,
+      "sum_side_sec": 2256.9,
+      "max_mac_sec": 30.4,
+      "dispatch_head": [
+        111,
+        319,
+        320,
+        340,
+        362,
+        405,
+        406,
+        407
+      ]
+    },
+    {
+      "arm": "lpt",
+      "wall_sec": 293.856,
+      "dispatched": true,
+      "round_id": "20261029T025509816557",
+      "task_run": 825,
+      "task_status": "ok",
+      "counts": {
+        "success": 77
+      },
+      "settled": true,
+      "side_skipped": 9,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1823.5,
+      "sum_side_sec": 2616.5,
+      "max_mac_sec": 31.71,
+      "dispatch_head": [
+        111,
+        319,
+        320,
+        340,
+        362,
+        405,
+        406,
+        407
+      ]
+    },
+    {
+      "arm": "lpt",
+      "wall_sec": 309.856,
+      "dispatched": true,
+      "round_id": "20261029T030003703825",
+      "task_run": 826,
+      "task_status": "ok",
+      "counts": {
+        "success": 77
+      },
+      "settled": true,
+      "side_skipped": 10,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1821.0,
+      "sum_side_sec": 2593.5,
+      "max_mac_sec": 32.17,
+      "dispatch_head": [
+        111,
+        319,
+        320,
+        340,
+        362,
+        405,
+        406,
+        407
+      ]
+    },
+    {
+      "arm": "baseline",
+      "wall_sec": 281.171,
+      "dispatched": true,
+      "round_id": "20261029T030513584450",
+      "task_run": 827,
+      "task_status": "ok",
+      "counts": {
+        "success": 77
+      },
+      "settled": true,
+      "side_skipped": 5,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1772.1,
+      "sum_side_sec": 2361.3,
+      "max_mac_sec": 31.83,
+      "dispatch_head": []
+    },
+    {
+      "arm": "lpt",
+      "wall_sec": 278.492,
+      "dispatched": true,
+      "round_id": "20261029T030954788449",
+      "task_run": 828,
+      "task_status": "partial",
+      "counts": {
+        "success": 76,
+        "failure": 1
+      },
+      "settled": true,
+      "side_skipped": 6,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1813.4,
+      "sum_side_sec": 2466.5,
+      "max_mac_sec": 31.93,
+      "dispatch_head": [
+        111,
+        319,
+        320,
+        340,
+        362,
+        405,
+        406,
+        407
+      ]
+    },
+    {
+      "arm": "baseline",
+      "wall_sec": 290.012,
+      "dispatched": true,
+      "round_id": "20261029T031433302738",
+      "task_run": 829,
+      "task_status": "ok",
+      "counts": {
+        "success": 77
+      },
+      "settled": true,
+      "side_skipped": 5,
+      "lock_mode": "redis",
+      "lock_degraded": false,
+      "sum_mac_sec": 1827.4,
+      "sum_side_sec": 2440.0,
+      "max_mac_sec": 41.05,
+      "dispatch_head": []
+    }
+  ],
+  "warmup": {
+    "arm": "lpt",
+    "wall_sec": 315.516,
+    "dispatched": true,
+    "round_id": "20261029T015552199993",
+    "task_run": 813,
+    "task_status": "partial",
+    "counts": {
+      "success": 76,
+      "failure": 1
+    },
+    "settled": true,
+    "side_skipped": 6,
+    "lock_mode": "redis",
+    "lock_degraded": false,
+    "sum_mac_sec": 1960.3,
+    "sum_side_sec": 2568.8,
+    "max_mac_sec": 38.44,
+    "dispatch_head": [
+      111,
+      319,
+      320,
+      340,
+      362,
+      405,
+      406,
+      407
+    ]
+  },
+  "finished_at": "2026-10-29T03:19:23+00:00",
+  "summary": {
+    "baseline": {
+      "n": 8,
+      "wall_median_sec": 301.377,
+      "wall_min_sec": 280.297,
+      "wall_max_sec": 337.063,
+      "success_median": 76.5
+    },
+    "lpt": {
+      "n": 8,
+      "wall_median_sec": 282.716,
+      "wall_min_sec": 258.395,
+      "wall_max_sec": 309.856,
+      "success_median": 76.0
+    }
+  },
+  "delta_median_sec": 18.661,
+  "delta_pct": 6.2,
+  "verdict": "PASS（LPT 更快）"
+}

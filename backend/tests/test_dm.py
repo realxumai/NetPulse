@@ -42,6 +42,7 @@ from netpulse.collect_store import (
 from netpulse.crypto import decrypt, load_keys
 from netpulse.db import make_engine
 from netpulse.dm_dialect import DMDialect  # noqa: F401
+from netpulse.enforce_plan import is_access_port
 from netpulse.enforce_service import (
     drift_announced,
     load_block_effect,
@@ -2276,6 +2277,50 @@ class CollectPersistDmTests(DmFixture, unittest.TestCase):
         return list(session.scalars(query))
 
     # ---- 判据
+    def test_load_inputs_carries_trunk_columns_into_port_state(self):
+        """`load_inputs` 必须把 `link_type` / `allowed_vlans` 搬进 `PortState`。
+
+        **回归用例（2026-10-28）**：`load_ports` 明明给出了 `trunk` 与放行位图，
+        `load_inputs` 却只搬了 7 个字段，两列到 `PortState` 就成了 `None`，
+        于是 `is_access_port` 把真 trunk 口判成 access ——
+        **trunk 拒绝护栏自 2026-10-21 落地起在真实轮次里从未生效过**。
+        此前测不出来，是因为既有用例直接构造 `PortState`，绕过了这条搬运。
+        """
+        with Session(self.engine) as session:
+            created = self._switch(session)
+            switch_id = int(created["id"])
+            self._port(session, switch_id, 7, name="GE0/0/7")
+            session.add_all([
+                # 真 trunk：`link_type` 与放行位图都有
+                SwitchPort(switch_id=switch_id, port_ifindex=8, port_name="GE0/0/8",
+                           role="user", admin_status="up", oper_status="up",
+                           mac_count=0, suspect_cascade=False, mac_count_threshold=5,
+                           link_type="trunk", allowed_vlans="93 177 179"),
+                # 只有放行位图、`link_type` 没采到：第二条 trunk 判据单独覆盖
+                SwitchPort(switch_id=switch_id, port_ifindex=9, port_name="GE0/0/9",
+                           role="user", admin_status="up", oper_status="up",
+                           mac_count=0, suspect_cascade=False, mac_count_threshold=5,
+                           link_type=None, allowed_vlans="321"),
+            ])
+            session.commit()
+
+            ports = {(p.switch_id, p.port_ifindex): p
+                     for p in load_inputs(session, [switch_id], now=NOW).ports}
+
+            access = ports[(switch_id, 7)]
+            self.assertIsNone(access.link_type, "默认 access 口的 link_type 不该被填值")
+            self.assertTrue(is_access_port(access), "默认 access 口被误排除")
+
+            trunk = ports[(switch_id, 8)]
+            self.assertEqual(trunk.link_type, "trunk")
+            self.assertEqual(trunk.allowed_vlans, "93 177 179")
+            self.assertFalse(is_access_port(trunk), "真 trunk 口被判成 access")
+
+            trunk_only_vlans = ports[(switch_id, 9)]
+            self.assertEqual(trunk_only_vlans.allowed_vlans, "321")
+            self.assertFalse(is_access_port(trunk_only_vlans),
+                             "只有放行位图的 trunk 口被判成 access")
+
     def test_a_good_round_writes_ledger_events_and_collect_time(self):
         with Session(self.engine) as session:
             created = self._switch(session)

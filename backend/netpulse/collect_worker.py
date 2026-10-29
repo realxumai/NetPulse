@@ -10,7 +10,9 @@ barrier 在同一次调用里收齐。拆成每台一个 Celery 任务要有结�
 
 from __future__ import annotations
 
+import json
 import os
+import statistics
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -423,17 +425,38 @@ def fetch_switch(switch, *, source, credentials, walk_fn, port_views, lock, time
 
 
 def _sightings_from_names(switch_id: int, parsed: list[dict], port_views):
-    by_name = {}
-    for view in port_views:
-        if view.switch_id == switch_id and view.port_name:
-            by_name[view.port_name] = view
+    """CLI 原文里的端口名 -> `switch_ports` 的那一行。
+
+    **设备打印的是短名，库里存的是 SNMP `ifName` 全名**：
+    `display mac-address` 的 `Learned-From` 列是 `GE0/0/25`，
+    而 `switch_ports.port_name` 是 `GigabitEthernet0/0/25`（全库同一口径，
+    2469/2469 与 `ifName` 逐字相等）。2026-10-29 在 2825 真机实测：
+    **只做精确匹配时 62 行一条都匹配不上**，而这一轮仍然记 `success`、
+    留下 0 条 sightings —— 等于凭空把 62 条在线终端判成离线。
+    所以这里用 `name_keys` 做长短名互认；**只在对上唯一一个端口时才认**，
+    对上多个就放弃（不猜），一个都没对上则整轮按失败记（残表不结算）。
+    """
+    from netpulse.running_config import name_keys
+    from netpulse.snmp_source import CollectionFailed
     from netpulse.settlement import Sighting
+
+    by_name = {}
+    by_alias: dict[str, list] = {}
+    for view in port_views:
+        if view.switch_id != switch_id or not view.port_name:
+            continue
+        by_name[view.port_name] = view
+        for key in name_keys(view.port_name):
+            by_alias.setdefault(key, []).append(view)
 
     out = []
     for row in parsed:
         view = by_name.get(row["port_name"])
         if view is None:
-            continue
+            matches = by_alias.get(row["port_name"]) or []
+            if len(matches) != 1:
+                continue
+            view = matches[0]
         out.append(Sighting(
             switch_id=switch_id,
             port_ifindex=view.port_ifindex,
@@ -441,30 +464,61 @@ def _sightings_from_names(switch_id: int, parsed: list[dict], port_views):
             role=view.role,
             mac=row["mac"],
         ))
+    if parsed and not out:
+        raise CollectionFailed(
+            "cli_port_names",
+            f"CLI 解析出 {len(parsed)} 行，但端口名一个都对不上本台 switch_ports"
+            f"（例：{parsed[0]['port_name']!r}），不用残表结算")
     return out
 
 
 def collect_side_blobs(switches, *, walker, credentials_for, timeout_sec: float,
-                       workers: int = 1, on_progress=None):
+                       workers: int = 1, on_progress=None, lock, renewer=None):
     """旁路列的取数段：**只走网络，不碰 Session**，返回
     `[(switch_id, blob, error, seconds)]`，顺序由 `switch_id` 决定。
 
     抽出来是为了能离线验两件事：① 多台并发时墙钟接近 `ΣT/W`；
     ② 一台读不回（16 列各等单包超时，真机实测 4 分钟）**只把这一台记成
     `side_walk` 跳过**，不拖住整轮、也不让 MAC 结算失败——旁路列不是结算输入。
+
+    **★ 这一段也持 per-host 锁（D18，2026-10-29）**：W2-1 降频之后旁路列是
+    `T_round` 的大头（redis 批实测 mac 中位 4.4 秒、整轮中位 10.2 秒），
+    只锁 MAC 段等于护栏没盖住大头——双副本整轮重叠时的 29% busy 正是这个缺口。
+    `lock` 是**必填关键字**（可以显式传 `None` 给纯调度用的离线夹具），
+    这样新增调用方必须对「要不要锁」做一次有意识的选择，而不是漏传后静默失效。
+    **拿不到锁按 `side_walk` 跳过**（与 mac 段的 `host_lock_busy` 同语义），
+    不重试、不等待；**续租失败就不落这一台的结果**。
     """
     def one(switch):
         if on_progress is not None:
             on_progress({"switch_id": switch.id, "phase": "side"})
         started = time.monotonic()
+        acquired = False
+        tracked = False
         try:
+            if lock is not None:
+                if not lock.try_acquire(switch.id):
+                    raise FetchNotReady("per-host lock busy")
+                acquired = True
+                if renewer is not None:
+                    renewer.track(switch.id)
+                    tracked = True
             blob = _run_with_timeout(
                 lambda: walker(switch, credentials_for(switch)),
                 timeout_sec, "SIDE_TIMEOUT_SEC",
             )
+            # 与 mac 段同一条：锁可能在这段时间里过期并被别人拿走，
+            # 这时这份旁路列可能已经被另一副本写过，**不再落库**。
+            if tracked and lock.renew_failed(switch.id):
+                raise FetchNotReady("per-host lock renew failed")
             return switch.id, blob, None, time.monotonic() - started
         except Exception as exc:                       # noqa: BLE001
             return switch.id, None, f"{type(exc).__name__}: {exc}", time.monotonic() - started
+        finally:
+            if tracked:
+                renewer.untrack(switch.id)
+            if acquired:
+                lock.release(switch.id)
 
     size = max(1, int(workers))
     if size == 1 or len(switches) <= 1:
@@ -700,7 +754,7 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
                    now: datetime, period_sec: int = 60, policies=(), firmware_by_switch=None,
                    round_id: str | None = None, workers: int = 1,
                    open_blocks=None, block_effect=None, drift_announced=None,
-                   config_names=None):
+                   config_names=None, order=None):
     """不碰数据库的一轮。`fetch(switch)` 抛 `FetchNotReady` / `CollectionFailed`。
 
     `workers` 是**同时取数的设备数**（§2.5 的 `W`）。默认 1 = 原来的串行语义，
@@ -727,7 +781,7 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
 
     outcome = run_round(
         barrier, fetch=_fetch, ledger=ledger, period_sec=period_sec,
-        whitelisted=authorized, ports=ports, workers=workers,
+        whitelisted=authorized, ports=ports, workers=workers, order=order,
     )
     for switch_id, kind in outcome.terminals.items():
         if kind == "circuit":
@@ -978,6 +1032,72 @@ def _enforce_with_host_lock(decisions, *, channel_for, context, lock, renewer, m
             "results": results, **_tally(results)}
 
 
+def dispatch_order(session, switch_ids, *, rounds: int = 5) -> list[int]:
+    """投递顺序（LPT，长的先派）：按**最近若干轮的逐台耗时取中位**降序。
+
+    为什么改顺序：W2-5 那 16 秒固定开销里真固定开销只有 3.36 秒，其余是
+    **负载不均**（§2.5.3 更正框）——按 `switch_id` 派发时慢台可能排到最后，
+    尾部剩一台孤零零地跑，`W` 个工人位有 `W-1` 个空转。慢台先派能压掉这块。
+
+    **排序键只用已有数据**：`task_runs.message.per_switch_sec`（`{"sid": {"mac", "side"}}`，
+    `record_round` 每轮都写），不新增表、不多连一次设备。
+    **缺历史的台按已知台的中位耗时处理**——不假设它快（排最后会让它变成新的尾部），
+    也不假设它慢（排最前会挤掉真正该先跑的）。取中位而不是均值：
+    `n=5` 时一个离群轮（设备重启、链路闪断）就能把均值拉偏。
+    `rounds<=0` 或无历史时退回原序，调用方不必判断。
+    **只认覆盖了本轮目标一半以上的轮次**：`task_runs` 里混着单台探针轮
+    （P0-3 对账、手工复核），拿它们当历史会让绝大多数台「没历史」，
+    LPT 静默退化成按 id 排。
+
+    口径纪律（§2.5.3）：`mac` 与 `side` 两段各自计时，这里相加只是**排序用的权重**，
+    不是 `T_round` 的对外口径，也不进任何 P95 表。
+    """
+    wanted = list(switch_ids)
+    if rounds <= 0 or not wanted:
+        return wanted
+    from netpulse.models import TaskRun
+    from netpulse.task_runs import ROUND_TASK
+
+    rows = session.scalars(
+        select(TaskRun)
+        .where(TaskRun.task_name == ROUND_TASK)
+        .order_by(TaskRun.id.desc())
+        .limit(max(1, int(rounds)))
+    ).all()
+    # **单台探针轮不能当历史**：`task_runs` 里混着手工对账 / P0 探针留下的 1 台轮次，
+    # 只按最近 N 条取会让「除那一台外全都没历史」——LPT 退化成按 id 排，且没人看得出来。
+    # 判据是「这一轮覆盖了本轮目标的一半以上」，不是绝对台数：
+    # 小规模部署（5 台）与 77 台用同一个比例。
+    minimum = max(1, len(wanted) // 2)
+    samples: dict[int, list[float]] = {}
+    for row in rows:
+        try:
+            message = json.loads(row.message or "{}")
+        except ValueError:
+            continue
+        per_switch = message.get("per_switch_sec") or {}
+        if len(per_switch) < minimum:
+            continue
+        for key, value in per_switch.items():
+            if not isinstance(value, dict):
+                continue
+            try:
+                switch_id = int(key)
+            except (TypeError, ValueError):
+                continue
+            parts = [float(value[name]) for name in ("mac", "side")
+                     if isinstance(value.get(name), (int, float))]
+            if parts:
+                samples.setdefault(switch_id, []).append(sum(parts))
+    if not samples:
+        return wanted
+    history = {switch_id: statistics.median(values)
+               for switch_id, values in samples.items()}
+    fallback = statistics.median(history.values())
+    return sorted(wanted, key=lambda switch_id: (-history.get(switch_id, fallback),
+                                                 switch_id))
+
+
 def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_fn=None,
                       column_fn=None, cli_text_fn=None, runtime: CollectRuntime | None = None,
                       source: MacSource | None = None, policies=None, side_walk=None,
@@ -1038,6 +1158,10 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
         policies = enabled_policies(session)
     targets = collect_targets(session)
     switch_ids = [switch.id for switch in targets]
+    # **投递顺序改 LPT（D19）**：慢台先派，压掉负载不均造成的尾部空转。
+    # 只影响入池顺序与旁路列的派发顺序，不影响结算（归并仍按 switch_id）。
+    order = dispatch_order(session, switch_ids)
+    dispatch_rank = {switch_id: index for index, switch_id in enumerate(order)}
     loaded = load_inputs(session, switch_ids, now=moment)
     # 阻断上下文：**在取数之前读**，所以 `block_effect` 用的是上一轮旁路列的结果。
     # 差一轮是刻意的保守方向：看不到就按「仍在阻断」，最多多等一轮，
@@ -1089,6 +1213,7 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
         open_blocks=open_blocks, block_effect=block_effect,
         drift_announced=drift_announced,
         config_names=config_names,
+        order=order,
     )
     outcome = result.get("outcome")
     if outcome is not None and outcome.settled is not None:
@@ -1130,6 +1255,11 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
         if walker is not None:
             pending = [switch for switch in targets
                        if outcome.terminals.get(switch.id) == "success"]
+            # 旁路列也按同一份 LPT 顺序派发：慢台在 MAC 段已经先跑，
+            # 但旁路列的耗时并不跟 MAC 段同分布（W2-1 降频后它就是大头），
+            # 所以这里同样按历史总耗时降序，不退回 `switch_id`。
+            pending.sort(key=lambda switch: (dispatch_rank.get(switch.id, len(dispatch_rank)),
+                                             switch.id))
 
             def _side_credentials(switch):
                 if column_fn is not None:
@@ -1148,6 +1278,7 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
             walked = collect_side_blobs(
                 pending, walker=walker, credentials_for=_side_credentials,
                 timeout_sec=runtime.timeout_sec, workers=workers, on_progress=on_progress,
+                lock=runtime.lock, renewer=runtime.renewer,
             )
             for switch_id, blob, error, seconds in walked:
                 if error is not None:

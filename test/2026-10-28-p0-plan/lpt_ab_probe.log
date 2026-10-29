@@ -1,0 +1,25 @@
+目标 77 台，W=19，每支 8 轮（随机序，种子 20261029）
+预热 1: {'arm': 'lpt', 'wall_sec': 315.516, 'dispatched': True, 'round_id': '20261029T015552199993', 'task_run': 813, 'task_status': 'partial', 'counts': {'success': 76, 'failure': 1}, 'settled': True, 'side_skipped': 6, 'lock_mode': 'redis', 'lock_degraded': False, 'sum_mac_sec': 1960.3, 'sum_side_sec': 2568.8, 'max_mac_sec': 38.44, 'dispatch_head': [111, 319, 320, 340, 362, 405, 406, 407]}
+[01/16] baseline wall= 319.18s success=73 side_skipped=8 task=814 status=partial
+[02/16] baseline wall= 324.30s success=74 side_skipped=10 task=815 status=partial
+[03/16] baseline wall= 337.06s success=77 side_skipped=12 task=816 status=ok
+[04/16] lpt      wall= 286.16s success=75 side_skipped=8 task=817 status=partial
+[05/16] baseline wall= 291.20s success=74 side_skipped=4 task=818 status=partial
+[06/16] baseline wall= 311.55s success=76 side_skipped=7 task=819 status=partial
+[07/16] lpt      wall= 267.56s success=75 side_skipped=3 task=820 status=partial
+[08/16] lpt      wall= 258.39s success=76 side_skipped=3 task=821 status=partial
+[09/16] baseline wall= 280.30s success=77 side_skipped=6 task=822 status=ok
+[10/16] lpt      wall= 286.76s success=77 side_skipped=6 task=823 status=ok
+[11/16] lpt      wall= 279.27s success=71 side_skipped=7 task=824 status=partial
+[12/16] lpt      wall= 293.86s success=77 side_skipped=9 task=825 status=ok
+[13/16] lpt      wall= 309.86s success=77 side_skipped=10 task=826 status=ok
+[14/16] baseline wall= 281.17s success=77 side_skipped=5 task=827 status=ok
+[15/16] lpt      wall= 278.49s success=76 side_skipped=6 task=828 status=partial
+[16/16] baseline wall= 290.01s success=77 side_skipped=5 task=829 status=ok
+
+=== 汇总（只算成功台数 ≥60 的整轮）===
+  baseline {'n': 8, 'wall_median_sec': 301.377, 'wall_min_sec': 280.297, 'wall_max_sec': 337.063, 'success_median': 76.5}
+  lpt      {'n': 8, 'wall_median_sec': 282.716, 'wall_min_sec': 258.395, 'wall_max_sec': 309.856, 'success_median': 76.0}
+  Δ中位 = 18.661s (6.2%)
+  结论：PASS（LPT 更快）
+  已写 lpt_ab_probe.json

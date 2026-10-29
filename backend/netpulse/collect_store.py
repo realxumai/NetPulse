@@ -212,7 +212,14 @@ def load_inputs(session: Session, switch_ids: list[int], *, now: datetime) -> Ro
                        role=view.role, port_name=view.port_name,
                        mac_count_threshold=view.mac_count_threshold,
                        enforce_suppressed=view.enforce_suppressed,
-                       suspect_cascade=view.suspect_cascade)
+                       suspect_cascade=view.suspect_cascade,
+                       # ★ 这两列必须带过去：`enforce_plan.is_access_port` 靠它们
+                       # 排除 trunk / hybrid。漏掉的后果不是报错，是**护栏静默失效**
+                       # （`None` 被当成 access，真 trunk 口照样进阻断候选）。
+                       # 2026-10-28 实测：修复前 `load_ports` 有 `link_type='trunk'`，
+                       # 到这里变成 `None`，`is_access_port` 返回 True。
+                       link_type=view.link_type,
+                       allowed_vlans=view.allowed_vlans)
              for view in load_ports(session, switch_ids)]
     return RoundInputs(ledger=ledger, ports=ports,
                        authorized=effective_authorized_macs(session, now=now),

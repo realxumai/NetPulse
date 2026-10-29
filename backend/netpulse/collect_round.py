@@ -130,7 +130,7 @@ def start_round(gate: RoundGate, round_id: str, switch_ids: set[int],
 def run_round(barrier: CollectRound, *, fetch, ledger: list[LedgerRow],
               period_sec: int, whitelisted: set[str] | None = None,
               ports: list[PortState] | None = None,
-              workers: int = 1) -> RoundOutcome:
+              workers: int = 1, order: list[int] | None = None) -> RoundOutcome:
     """逐台取数 → 全部终态 → **结算一次**。
 
     `fetch(switch_id) -> list[Sighting]`：单台取数。**它抛异常不影响其余设备**
@@ -141,11 +141,18 @@ def run_round(barrier: CollectRound, *, fetch, ledger: list[LedgerRow],
     `fetch` 会被多个线程同时调用，所以它**必须是线程安全的**：不碰 SQLAlchemy
     `Session`、不写共享可变状态。`run_collect_round` 里传进来的闭包只读设备对象与
     解密后的凭证，不查库。
+
+    `order`：**投递顺序**（LPT，慢的排前面）。`None` 或空就是原来的按 `switch_id` 升序。
+    它只决定 `pool.map` 的入池顺序，**不影响归并顺序**——`sightings` 仍按 `switch_id`
+    排（同一 MAC 出现在两台时要判 `mac_flap`，输入顺序变了结果会变）。
     """
     outcome = RoundOutcome(round_id=barrier.round_id, barrier=barrier)
     outcome.terminals.update(barrier.outcomes)          # 熔断的预置终态
 
     pending = sorted(barrier.waiting)
+    if order:
+        rank = {switch_id: index for index, switch_id in enumerate(order)}
+        pending.sort(key=lambda switch_id: (rank.get(switch_id, len(rank)), switch_id))
     size = max(1, int(workers))
 
     def _one(switch_id: int):

@@ -183,7 +183,7 @@ class SideBlobTests(unittest.TestCase):
         started = time.monotonic()
         rows = collect_side_blobs(self._switches(40), walker=walker,
                                   credentials_for=lambda switch: {},
-                                  timeout_sec=5, workers=8)
+                                  timeout_sec=5, workers=8, lock=None)
         elapsed = time.monotonic() - started
 
         self.assertEqual([row[0] for row in rows], list(range(1, 41)))
@@ -199,7 +199,7 @@ class SideBlobTests(unittest.TestCase):
 
         rows = collect_side_blobs(self._switches(4), walker=walker,
                                   credentials_for=lambda switch: {},
-                                  timeout_sec=5, workers=4)
+                                  timeout_sec=5, workers=4, lock=None)
         failed = [row for row in rows if row[0] == 3][0]
         self.assertIsNone(failed[1])
         self.assertIn("RuntimeError", failed[2])
@@ -216,10 +216,58 @@ class SideBlobTests(unittest.TestCase):
         started = time.monotonic()
         rows = collect_side_blobs(self._switches(3), walker=walker,
                                   credentials_for=lambda switch: {},
-                                  timeout_sec=0.05, workers=3)
+                                  timeout_sec=0.05, workers=3, lock=None)
         elapsed = time.monotonic() - started
         self.assertLess(elapsed, 0.4, f"超时没有截断，用了 {elapsed:.2f}s")
         self.assertIn("timeout", rows[1][2].lower())
+
+    def test_side_walk_takes_the_host_lock(self):
+        """D18：旁路列段也要拿 per-host 锁。
+
+        以前只锁 MAC 段，而 W2-1 降频后旁路列才是 `T_round` 的大头——
+        锁没盖住大头等于护栏只护了尾巴。
+        """
+        from netpulse.host_lock import MemoryHostLock
+
+        lock = MemoryHostLock()
+        lock.try_acquire(2)          # 另一条路径正占着这台
+        walked = []
+
+        def walker(switch, credentials):
+            walked.append(switch.id)
+            return {}
+
+        rows = collect_side_blobs(self._switches(3), walker=walker,
+                                  credentials_for=lambda switch: {},
+                                  timeout_sec=5, workers=3, lock=lock)
+        busy = [row for row in rows if row[0] == 2][0]
+        self.assertIn("lock busy", busy[2])
+        self.assertNotIn(2, walked, "锁被占用时仍然去读了设备")
+        self.assertTrue(all(row[2] is None for row in rows if row[0] != 2))
+        for switch_id in (1, 3):
+            self.assertTrue(lock.try_acquire(switch_id),
+                            f"switch {switch_id} 的锁没有释放")
+
+    def test_side_walk_fails_when_the_lease_was_lost(self):
+        """续租失败就不落这一台的结果——锁已经不是自己的了。"""
+        from netpulse.host_lock import MemoryHostLock
+
+        class _Lost(MemoryHostLock):
+            def renew_failed(self, switch_id):
+                return True
+
+        class _Track:
+            def track(self, switch_id):
+                pass
+
+            def untrack(self, switch_id):
+                pass
+
+        rows = collect_side_blobs(self._switches(2), walker=lambda s, c: {},
+                                  credentials_for=lambda switch: {},
+                                  timeout_sec=5, workers=2, lock=_Lost(),
+                                  renewer=_Track())
+        self.assertTrue(all("renew failed" in row[2] for row in rows))
 
 
 class ThreadSafeBarrierTests(unittest.TestCase):
@@ -288,6 +336,88 @@ class ConfiguredWorkersTests(unittest.TestCase):
                 raise StoreDown("redis down")
 
         self.assertEqual(configured_workers(Store()), DEFAULT_COLLECT_WORKERS)
+
+
+class DispatchOrderTests(unittest.TestCase):
+    """D19：派发顺序按历史耗时降序（LPT），且结算顺序不跟着变。"""
+
+    def _session(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from sqlalchemy.pool import StaticPool
+
+        from netpulse.models import Base
+
+        engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+        )
+        Base.metadata.create_all(engine)
+        return Session(engine)
+
+    def _round(self, session, timings, *, task_name="collect_snmp"):
+        import json
+
+        from netpulse.models import TaskRun
+
+        session.add(TaskRun(task_name=task_name, switch_id=None, status="ok",
+                            message=json.dumps({"per_switch_sec": timings})))
+        session.commit()
+
+    def test_slow_switches_are_dispatched_first(self):
+        from netpulse.collect_worker import dispatch_order
+
+        session = self._session()
+        self._round(session, {"1": {"mac": 1.0, "side": 0.5},
+                              "2": {"mac": 10.0, "side": 5.0},
+                              "3": {"mac": 3.0, "side": 2.0}})
+        self.assertEqual(dispatch_order(session, [1, 2, 3]), [2, 3, 1])
+
+    def test_switch_without_history_lands_at_the_median_not_the_tail(self):
+        """缺历史的台不能排最后——那会把它变成新的尾部空转。"""
+        from netpulse.collect_worker import dispatch_order
+
+        session = self._session()
+        self._round(session, {"1": {"mac": 1.0}, "2": {"mac": 10.0},
+                              "3": {"mac": 5.0}})
+        self.assertEqual(dispatch_order(session, [1, 2, 3, 4]), [2, 3, 4, 1])
+
+    def test_median_ignores_a_single_outlier_round(self):
+        from netpulse.collect_worker import dispatch_order
+
+        session = self._session()
+        for mac in (2.0, 2.0, 2.0, 90.0):
+            self._round(session, {"1": {"mac": mac}, "2": {"mac": 1.0}})
+        self.assertEqual(dispatch_order(session, [1, 2]), [1, 2])
+
+    def test_zero_rounds_and_empty_history_keep_the_input_order(self):
+        from netpulse.collect_worker import dispatch_order
+
+        session = self._session()
+        self.assertEqual(dispatch_order(session, [3, 1, 2], rounds=0), [3, 1, 2])
+        self.assertEqual(dispatch_order(session, [3, 1, 2]), [3, 1, 2])
+
+    def test_single_switch_probe_rounds_are_not_used_as_history(self):
+        """P0 探针轮只有 1 台，不能让它把其余 3 台判成「没历史」。"""
+        from netpulse.collect_worker import dispatch_order
+
+        session = self._session()
+        for _ in range(5):
+            self._round(session, {"1": {"mac": 30.0}})
+        self.assertEqual(dispatch_order(session, [1, 2, 3, 4]), [1, 2, 3, 4])
+
+    def test_run_round_dispatches_in_order_but_settles_by_switch_id(self):
+        calls = []
+
+        def fetch(switch_id):
+            calls.append(switch_id)
+            return [Sighting(switch_id=switch_id, port_ifindex=1, port_name="GE0/0/1",
+                             role="user", mac=f"aa:bb:cc:dd:ee:0{switch_id}")]
+
+        outcome = run_round(start_round(RoundGate(), "r1", {1, 2, 3}), fetch=fetch,
+                            ledger=[], period_sec=60, workers=1, order=[3, 1, 2])
+        self.assertEqual(calls, [3, 1, 2], "投递顺序没有按 order 走")
+        self.assertEqual([s.switch_id for s in outcome.sightings], [1, 2, 3],
+                         "归并顺序不该跟着投递顺序变")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,1088 @@
+{
+  "script": "lock_tail.py",
+  "started_at": "2026-10-28 17:04:12",
+  "steps": [
+    {
+      "step": "env",
+      "redis_version": "7.4.11",
+      "redis_uptime_days": 0,
+      "evicted_keys": 0,
+      "test_db": 9,
+      "app_minus_redis_sec": {
+        "min": -0.0015,
+        "max": -0.0003,
+        "spread": 0.0013
+      },
+      "max_abs_skew_sec": 0.0015,
+      "lock_ttl_sec": 300,
+      "renew_interval_sec": 10.0,
+      "collect_timeout_sec": 60.0
+    },
+    {
+      "step": "durations",
+      "source": "task_runs.message.per_switch_sec, lock_mode='redis'  only",
+      "rounds_n": 14,
+      "rounds_used": [
+        600,
+        620,
+        693,
+        694,
+        725,
+        732,
+        733,
+        734,
+        741,
+        742,
+        743,
+        750,
+        769,
+        770
+      ],
+      "memory_rounds_excluded_n": 29,
+      "switches_in_scope": 77,
+      "T_round_distribution_占用工人": {
+        "n": 1078,
+        "mean": 11.478,
+        "p50": 10.241,
+        "p95": 24.954,
+        "p99": 38.596,
+        "max": 63.029
+      },
+      "lock_hold_distribution_MAC段": {
+        "n": 1078,
+        "mean": 5.0241,
+        "p50": 4.4,
+        "p95": 15.301,
+        "p99": 20.123,
+        "max": 29.468
+      },
+      "T_round_over_collect_timeout_n": 2,
+      "lock_hold_over_collect_timeout_n": 0,
+      "lock_hold_over_ttl_n": 0
+    },
+    {
+      "step": "E5_dispatch_redis",
+      "W": 19,
+      "rounds_n": 14,
+      "per_round": [
+        {
+          "run": 600,
+          "n": 77,
+          "wall": 94.73,
+          "mean_mac": 21.94,
+          "mean_side": 23.18,
+          "mean_total": 45.12,
+          "makespan_random": 78.65,
+          "makespan_LPT": 62.68,
+          "imbalance_sec": 33.53,
+          "LPT_saves_sec": 15.97,
+          "residual_after_imbalance": 16.08
+        },
+        {
+          "run": 620,
+          "n": 77,
+          "wall": 99.14,
+          "mean_mac": 25.54,
+          "mean_side": 26.46,
+          "mean_total": 52.0,
+          "makespan_random": 82.69,
+          "makespan_LPT": 57.33,
+          "imbalance_sec": 30.69,
+          "LPT_saves_sec": 25.36,
+          "residual_after_imbalance": 16.45
+        },
+        {
+          "run": 693,
+          "n": 77,
+          "wall": 64.03,
+          "mean_mac": 17.91,
+          "mean_side": 25.75,
+          "mean_total": 43.66,
+          "makespan_random": 56.79,
+          "makespan_LPT": 46.38,
+          "imbalance_sec": 13.13,
+          "LPT_saves_sec": 10.41,
+          "residual_after_imbalance": 7.24
+        },
+        {
+          "run": 694,
+          "n": 77,
+          "wall": 63.2,
+          "mean_mac": 17.91,
+          "mean_side": 26.98,
+          "mean_total": 44.89,
+          "makespan_random": 63.35,
+          "makespan_LPT": 48.38,
+          "imbalance_sec": 18.46,
+          "LPT_saves_sec": 14.97,
+          "residual_after_imbalance": -0.15
+        },
+        {
+          "run": 725,
+          "n": 77,
+          "wall": 96.08,
+          "mean_mac": 21.25,
+          "mean_side": 29.34,
+          "mean_total": 50.59,
+          "makespan_random": 76.13,
+          "makespan_LPT": 57.67,
+          "imbalance_sec": 25.54,
+          "LPT_saves_sec": 18.46,
+          "residual_after_imbalance": 19.95
+        },
+        {
+          "run": 732,
+          "n": 77,
+          "wall": 87.95,
+          "mean_mac": 21.83,
+          "mean_side": 30.47,
+          "mean_total": 52.3,
+          "makespan_random": 75.18,
+          "makespan_LPT": 54.49,
+          "imbalance_sec": 22.88,
+          "LPT_saves_sec": 20.69,
+          "residual_after_imbalance": 12.77
+        },
+        {
+          "run": 733,
+          "n": 77,
+          "wall": 124.93,
+          "mean_mac": 28.6,
+          "mean_side": 25.89,
+          "mean_total": 54.49,
+          "makespan_random": 103.7,
+          "makespan_LPT": 90.18,
+          "imbalance_sec": 49.21,
+          "LPT_saves_sec": 13.52,
+          "residual_after_imbalance": 21.23
+        },
+        {
+          "run": 734,
+          "n": 77,
+          "wall": 112.82,
+          "mean_mac": 24.11,
+          "mean_side": 29.15,
+          "mean_total": 53.26,
+          "makespan_random": 90.19,
+          "makespan_LPT": 70.77,
+          "imbalance_sec": 36.93,
+          "LPT_saves_sec": 19.42,
+          "residual_after_imbalance": 22.63
+        },
+        {
+          "run": 741,
+          "n": 77,
+          "wall": 142.83,
+          "mean_mac": 24.72,
+          "mean_side": 31.87,
+          "mean_total": 56.59,
+          "makespan_random": 104.02,
+          "makespan_LPT": 84.46,
+          "imbalance_sec": 47.43,
+          "LPT_saves_sec": 19.56,
+          "residual_after_imbalance": 38.81
+        },
+        {
+          "run": 742,
+          "n": 77,
+          "wall": 112.29,
+          "mean_mac": 21.95,
+          "mean_side": 31.75,
+          "mean_total": 53.7,
+          "makespan_random": 89.8,
+          "makespan_LPT": 70.74,
+          "imbalance_sec": 36.1,
+          "LPT_saves_sec": 19.06,
+          "residual_after_imbalance": 22.49
+        },
+        {
+          "run": 743,
+          "n": 77,
+          "wall": 112.58,
+          "mean_mac": 22.29,
+          "mean_side": 35.19,
+          "mean_total": 57.48,
+          "makespan_random": 84.03,
+          "makespan_LPT": 62.99,
+          "imbalance_sec": 26.55,
+          "LPT_saves_sec": 21.04,
+          "residual_after_imbalance": 28.55
+        },
+        {
+          "run": 750,
+          "n": 77,
+          "wall": 141.74,
+          "mean_mac": 22.85,
+          "mean_side": 30.54,
+          "mean_total": 53.39,
+          "makespan_random": 90.65,
+          "makespan_LPT": 70.76,
+          "imbalance_sec": 37.26,
+          "LPT_saves_sec": 19.89,
+          "residual_after_imbalance": 51.09
+        },
+        {
+          "run": 769,
+          "n": 77,
+          "wall": 0.35,
+          "mean_mac": 0.0,
+          "mean_side": 0.0,
+          "mean_total": 0.0,
+          "makespan_random": 0.0,
+          "makespan_LPT": 0.0,
+          "imbalance_sec": 0.0,
+          "LPT_saves_sec": 0.0,
+          "residual_after_imbalance": 0.35
+        },
+        {
+          "run": 770,
+          "n": 77,
+          "wall": 110.57,
+          "mean_mac": 14.17,
+          "mean_side": 19.62,
+          "mean_total": 33.79,
+          "makespan_random": 62.31,
+          "makespan_LPT": 51.46,
+          "imbalance_sec": 28.52,
+          "LPT_saves_sec": 10.85,
+          "residual_after_imbalance": 48.26
+        }
+      ],
+      "median_imbalance_sec": 29.61,
+      "median_LPT_saves_sec": 18.76,
+      "median_residual_after_imbalance_sec": 20.59,
+      "median_wall": 104.85
+    },
+    {
+      "step": "E5_dispatch_memory",
+      "W": 19,
+      "rounds_n": 29,
+      "per_round": [
+        {
+          "run": 530,
+          "n": 77,
+          "wall": 61.4,
+          "mean_mac": 17.57,
+          "mean_side": 25.04,
+          "mean_total": 42.61,
+          "makespan_random": 53.35,
+          "makespan_LPT": 45.95,
+          "imbalance_sec": 10.74,
+          "LPT_saves_sec": 7.4,
+          "residual_after_imbalance": 8.05
+        },
+        {
+          "run": 531,
+          "n": 77,
+          "wall": 62.1,
+          "mean_mac": 17.89,
+          "mean_side": 26.14,
+          "mean_total": 44.03,
+          "makespan_random": 57.73,
+          "makespan_LPT": 46.19,
+          "imbalance_sec": 13.7,
+          "LPT_saves_sec": 11.54,
+          "residual_after_imbalance": 4.37
+        },
+        {
+          "run": 532,
+          "n": 77,
+          "wall": 62.28,
+          "mean_mac": 17.73,
+          "mean_side": 26.11,
+          "mean_total": 43.84,
+          "makespan_random": 56.72,
+          "makespan_LPT": 47.36,
+          "imbalance_sec": 12.88,
+          "LPT_saves_sec": 9.36,
+          "residual_after_imbalance": 5.56
+        },
+        {
+          "run": 533,
+          "n": 77,
+          "wall": 60.26,
+          "mean_mac": 17.74,
+          "mean_side": 26.06,
+          "mean_total": 43.8,
+          "makespan_random": 61.33,
+          "makespan_LPT": 46.24,
+          "imbalance_sec": 17.53,
+          "LPT_saves_sec": 15.09,
+          "residual_after_imbalance": -1.07
+        },
+        {
+          "run": 534,
+          "n": 77,
+          "wall": 60.1,
+          "mean_mac": 17.44,
+          "mean_side": 25.82,
+          "mean_total": 43.26,
+          "makespan_random": 56.74,
+          "makespan_LPT": 46.26,
+          "imbalance_sec": 13.48,
+          "LPT_saves_sec": 10.48,
+          "residual_after_imbalance": 3.36
+        },
+        {
+          "run": 535,
+          "n": 77,
+          "wall": 60.42,
+          "mean_mac": 17.7,
+          "mean_side": 26.06,
+          "mean_total": 43.76,
+          "makespan_random": 59.0,
+          "makespan_LPT": 46.33,
+          "imbalance_sec": 15.24,
+          "LPT_saves_sec": 12.67,
+          "residual_after_imbalance": 1.42
+        },
+        {
+          "run": 536,
+          "n": 77,
+          "wall": 62.45,
+          "mean_mac": 17.65,
+          "mean_side": 26.55,
+          "mean_total": 44.2,
+          "makespan_random": 59.31,
+          "makespan_LPT": 46.97,
+          "imbalance_sec": 15.11,
+          "LPT_saves_sec": 12.34,
+          "residual_after_imbalance": 3.14
+        },
+        {
+          "run": 537,
+          "n": 77,
+          "wall": 62.07,
+          "mean_mac": 17.67,
+          "mean_side": 27.15,
+          "mean_total": 44.82,
+          "makespan_random": 61.48,
+          "makespan_LPT": 46.72,
+          "imbalance_sec": 16.66,
+          "LPT_saves_sec": 14.76,
+          "residual_after_imbalance": 0.59
+        },
+        {
+          "run": 538,
+          "n": 77,
+          "wall": 65.32,
+          "mean_mac": 17.65,
+          "mean_side": 28.24,
+          "mean_total": 45.89,
+          "makespan_random": 65.18,
+          "makespan_LPT": 53.0,
+          "imbalance_sec": 19.29,
+          "LPT_saves_sec": 12.18,
+          "residual_after_imbalance": 0.14
+        },
+        {
+          "run": 539,
+          "n": 77,
+          "wall": 64.0,
+          "mean_mac": 17.66,
+          "mean_side": 26.23,
+          "mean_total": 43.89,
+          "makespan_random": 57.94,
+          "makespan_LPT": 46.8,
+          "imbalance_sec": 14.05,
+          "LPT_saves_sec": 11.14,
+          "residual_after_imbalance": 6.06
+        },
+        {
+          "run": 540,
+          "n": 77,
+          "wall": 62.64,
+          "mean_mac": 17.73,
+          "mean_side": 24.96,
+          "mean_total": 42.69,
+          "makespan_random": 52.78,
+          "makespan_LPT": 46.43,
+          "imbalance_sec": 10.09,
+          "LPT_saves_sec": 6.35,
+          "residual_after_imbalance": 9.86
+        },
+        {
+          "run": 541,
+          "n": 77,
+          "wall": 59.73,
+          "mean_mac": 17.69,
+          "mean_side": 25.22,
+          "mean_total": 42.91,
+          "makespan_random": 54.42,
+          "makespan_LPT": 46.48,
+          "imbalance_sec": 11.51,
+          "LPT_saves_sec": 7.94,
+          "residual_after_imbalance": 5.31
+        },
+        {
+          "run": 542,
+          "n": 77,
+          "wall": 62.65,
+          "mean_mac": 17.83,
+          "mean_side": 25.0,
+          "mean_total": 42.83,
+          "makespan_random": 53.09,
+          "makespan_LPT": 46.19,
+          "imbalance_sec": 10.26,
+          "LPT_saves_sec": 6.9,
+          "residual_after_imbalance": 9.56
+        },
+        {
+          "run": 543,
+          "n": 77,
+          "wall": 59.71,
+          "mean_mac": 17.58,
+          "mean_side": 26.07,
+          "mean_total": 43.65,
+          "makespan_random": 59.38,
+          "makespan_LPT": 46.37,
+          "imbalance_sec": 15.73,
+          "LPT_saves_sec": 13.01,
+          "residual_after_imbalance": 0.33
+        },
+        {
+          "run": 544,
+          "n": 77,
+          "wall": 61.33,
+          "mean_mac": 17.75,
+          "mean_side": 26.92,
+          "mean_total": 44.67,
+          "makespan_random": 60.19,
+          "makespan_LPT": 47.66,
+          "imbalance_sec": 15.52,
+          "LPT_saves_sec": 12.53,
+          "residual_after_imbalance": 1.14
+        },
+        {
+          "run": 545,
+          "n": 77,
+          "wall": 63.74,
+          "mean_mac": 17.97,
+          "mean_side": 27.94,
+          "mean_total": 45.91,
+          "makespan_random": 66.0,
+          "makespan_LPT": 51.15,
+          "imbalance_sec": 20.09,
+          "LPT_saves_sec": 14.85,
+          "residual_after_imbalance": -2.26
+        },
+        {
+          "run": 546,
+          "n": 77,
+          "wall": 75.75,
+          "mean_mac": 20.89,
+          "mean_side": 33.26,
+          "mean_total": 54.15,
+          "makespan_random": 79.93,
+          "makespan_LPT": 63.51,
+          "imbalance_sec": 25.78,
+          "LPT_saves_sec": 16.42,
+          "residual_after_imbalance": -4.18
+        },
+        {
+          "run": 547,
+          "n": 77,
+          "wall": 75.45,
+          "mean_mac": 20.32,
+          "mean_side": 32.6,
+          "mean_total": 52.92,
+          "makespan_random": 76.68,
+          "makespan_LPT": 62.37,
+          "imbalance_sec": 23.76,
+          "LPT_saves_sec": 14.31,
+          "residual_after_imbalance": -1.23
+        },
+        {
+          "run": 548,
+          "n": 77,
+          "wall": 79.36,
+          "mean_mac": 20.47,
+          "mean_side": 33.09,
+          "mean_total": 53.56,
+          "makespan_random": 80.15,
+          "makespan_LPT": 67.83,
+          "imbalance_sec": 26.59,
+          "LPT_saves_sec": 12.32,
+          "residual_after_imbalance": -0.79
+        },
+        {
+          "run": 549,
+          "n": 77,
+          "wall": 68.8,
+          "mean_mac": 19.97,
+          "mean_side": 30.27,
+          "mean_total": 50.24,
+          "makespan_random": 65.07,
+          "makespan_LPT": 53.23,
+          "imbalance_sec": 14.83,
+          "LPT_saves_sec": 11.84,
+          "residual_after_imbalance": 3.73
+        },
+        {
+          "run": 550,
+          "n": 77,
+          "wall": 67.15,
+          "mean_mac": 19.76,
+          "mean_side": 28.66,
+          "mean_total": 48.42,
+          "makespan_random": 60.75,
+          "makespan_LPT": 51.55,
+          "imbalance_sec": 12.33,
+          "LPT_saves_sec": 9.2,
+          "residual_after_imbalance": 6.4
+        },
+        {
+          "run": 551,
+          "n": 77,
+          "wall": 67.3,
+          "mean_mac": 19.75,
+          "mean_side": 30.29,
+          "mean_total": 50.04,
+          "makespan_random": 68.62,
+          "makespan_LPT": 53.28,
+          "imbalance_sec": 18.58,
+          "LPT_saves_sec": 15.34,
+          "residual_after_imbalance": -1.32
+        },
+        {
+          "run": 552,
+          "n": 77,
+          "wall": 67.58,
+          "mean_mac": 13.56,
+          "mean_side": 21.36,
+          "mean_total": 34.92,
+          "makespan_random": 50.18,
+          "makespan_LPT": 37.38,
+          "imbalance_sec": 15.26,
+          "LPT_saves_sec": 12.8,
+          "residual_after_imbalance": 17.4
+        },
+        {
+          "run": 553,
+          "n": 77,
+          "wall": 66.07,
+          "mean_mac": 13.28,
+          "mean_side": 20.69,
+          "mean_total": 33.97,
+          "makespan_random": 54.03,
+          "makespan_LPT": 44.0,
+          "imbalance_sec": 20.06,
+          "LPT_saves_sec": 10.03,
+          "residual_after_imbalance": 12.04
+        },
+        {
+          "run": 554,
+          "n": 77,
+          "wall": 65.55,
+          "mean_mac": 8.65,
+          "mean_side": 12.79,
+          "mean_total": 21.44,
+          "makespan_random": 32.21,
+          "makespan_LPT": 25.17,
+          "imbalance_sec": 10.77,
+          "LPT_saves_sec": 7.04,
+          "residual_after_imbalance": 33.34
+        },
+        {
+          "run": 555,
+          "n": 77,
+          "wall": 69.36,
+          "mean_mac": 9.36,
+          "mean_side": 13.36,
+          "mean_total": 22.72,
+          "makespan_random": 38.34,
+          "makespan_LPT": 29.87,
+          "imbalance_sec": 15.62,
+          "LPT_saves_sec": 8.47,
+          "residual_after_imbalance": 31.02
+        },
+        {
+          "run": 580,
+          "n": 77,
+          "wall": 0.36,
+          "mean_mac": 0.0,
+          "mean_side": 0.0,
+          "mean_total": 0.0,
+          "makespan_random": 0.0,
+          "makespan_LPT": 0.0,
+          "imbalance_sec": 0.0,
+          "LPT_saves_sec": 0.0,
+          "residual_after_imbalance": 0.36
+        },
+        {
+          "run": 581,
+          "n": 77,
+          "wall": 61.35,
+          "mean_mac": 17.45,
+          "mean_side": 26.94,
+          "mean_total": 44.39,
+          "makespan_random": 62.86,
+          "makespan_LPT": 48.29,
+          "imbalance_sec": 18.47,
+          "LPT_saves_sec": 14.57,
+          "residual_after_imbalance": -1.51
+        },
+        {
+          "run": 601,
+          "n": 77,
+          "wall": 85.18,
+          "mean_mac": 19.16,
+          "mean_side": 29.93,
+          "mean_total": 49.09,
+          "makespan_random": 70.74,
+          "makespan_LPT": 50.73,
+          "imbalance_sec": 21.65,
+          "LPT_saves_sec": 20.01,
+          "residual_after_imbalance": 14.44
+        }
+      ],
+      "median_imbalance_sec": 15.26,
+      "median_LPT_saves_sec": 12.18,
+      "median_residual_after_imbalance_sec": 3.36,
+      "median_wall": 62.65
+    },
+    {
+      "step": "replay_sample",
+      "run": 600,
+      "started": "2026-10-26 02:24:08.207939",
+      "switches": 77,
+      "sigma_T_round": 857.3,
+      "sigma_lock_hold": 416.9,
+      "max_hold": 18.5,
+      "p95_hold": 13.35
+    },
+    {
+      "step": "E1_roundtrip_idle",
+      "acquire": {
+        "n": 77,
+        "mean": 0.0006,
+        "p50": 0.0004,
+        "p95": 0.0018,
+        "p99": 0.0022,
+        "max": 0.0022
+      },
+      "renew": {
+        "n": 77,
+        "mean": 0.0007,
+        "p50": 0.0005,
+        "p95": 0.002,
+        "p99": 0.0043,
+        "max": 0.0043
+      },
+      "release": {
+        "n": 77,
+        "mean": 0.0007,
+        "p50": 0.0005,
+        "p95": 0.0014,
+        "p99": 0.0017,
+        "max": 0.0017
+      },
+      "acquire_busy": {
+        "n": 77,
+        "mean": 0.0007,
+        "p50": 0.0005,
+        "p95": 0.0016,
+        "p99": 0.0033,
+        "max": 0.0033
+      }
+    },
+    {
+      "step": "E2_single_replica",
+      "replicas": 1,
+      "W_per_replica": 19,
+      "switches_in_round": 77,
+      "wall_sec": [
+        32.77
+      ],
+      "acquire_attempts": 77,
+      "acquire_ok": 77,
+      "busy": 0,
+      "busy_rate": 0.0,
+      "switches_missed_per_replica": [
+        0
+      ],
+      "acquire_latency_under_load": {
+        "n": 77,
+        "mean": 0.0023,
+        "p50": 0.0014,
+        "p95": 0.0103,
+        "p99": 0.0131,
+        "max": 0.0131
+      },
+      "renew_sweep": {
+        "single#0": {
+          "sweeps_n": 3,
+          "renews_per_sweep_max": 19,
+          "sweep_span_sec": {
+            "n": 2,
+            "mean": 0.0155,
+            "p50": 0.0093,
+            "p95": 0.0217,
+            "p99": 0.0217,
+            "max": 0.0217
+          },
+          "renew_latency_sec": {
+            "n": 30,
+            "mean": 0.0012,
+            "p50": 0.0012,
+            "p95": 0.0017,
+            "p99": 0.0018,
+            "max": 0.0018
+          },
+          "renew_failures_n": 0,
+          "renewer_reported_failures": [],
+          "sweep_span_max_vs_interval": {
+            "sweep_max": 0.0217,
+            "interval": 10.0,
+            "ok": true
+          }
+        }
+      }
+    },
+    {
+      "step": "E2_two_replicas_overlapping",
+      "replicas": 2,
+      "W_per_replica": 19,
+      "switches_in_round": 77,
+      "wall_sec": [
+        26.69,
+        19.83
+      ],
+      "acquire_attempts": 154,
+      "acquire_ok": 109,
+      "busy": 45,
+      "busy_rate": 0.2922,
+      "switches_missed_per_replica": [
+        22,
+        23
+      ],
+      "acquire_latency_under_load": {
+        "n": 154,
+        "mean": 0.0021,
+        "p50": 0.0015,
+        "p95": 0.0051,
+        "p99": 0.0107,
+        "max": 0.0128
+      },
+      "renew_sweep": {
+        "double#0": {
+          "sweeps_n": 2,
+          "renews_per_sweep_max": 19,
+          "sweep_span_sec": {
+            "n": 2,
+            "mean": 0.0146,
+            "p50": 0.0013,
+            "p95": 0.0278,
+            "p99": 0.0278,
+            "max": 0.0278
+          },
+          "renew_latency_sec": {
+            "n": 21,
+            "mean": 0.0015,
+            "p50": 0.0013,
+            "p95": 0.0021,
+            "p99": 0.0049,
+            "max": 0.0049
+          },
+          "renew_failures_n": 0,
+          "renewer_reported_failures": [],
+          "sweep_span_max_vs_interval": {
+            "sweep_max": 0.0278,
+            "interval": 10.0,
+            "ok": true
+          }
+        },
+        "double#1": {
+          "sweeps_n": 1,
+          "renews_per_sweep_max": 19,
+          "sweep_span_sec": {
+            "n": 1,
+            "mean": 0.0221,
+            "p50": 0.0221,
+            "p95": 0.0221,
+            "p99": 0.0221,
+            "max": 0.0221
+          },
+          "renew_latency_sec": {
+            "n": 19,
+            "mean": 0.0013,
+            "p50": 0.0012,
+            "p95": 0.0021,
+            "p99": 0.0021,
+            "max": 0.0021
+          },
+          "renew_failures_n": 0,
+          "renewer_reported_failures": [],
+          "sweep_span_max_vs_interval": {
+            "sweep_max": 0.0221,
+            "interval": 10.0,
+            "ok": true
+          }
+        }
+      }
+    },
+    {
+      "step": "E2_collect_plus_enforce",
+      "replicas": 1,
+      "W_per_replica": 19,
+      "switches_in_round": 77,
+      "wall_sec": [
+        32.77
+      ],
+      "acquire_attempts": 77,
+      "acquire_ok": 77,
+      "busy": 0,
+      "busy_rate": 0.0,
+      "switches_missed_per_replica": [
+        0
+      ],
+      "acquire_latency_under_load": {
+        "n": 77,
+        "mean": 0.0014,
+        "p50": 0.0013,
+        "p95": 0.0029,
+        "p99": 0.0051,
+        "max": 0.0051
+      },
+      "renew_sweep": {
+        "mixed#0": {
+          "sweeps_n": 3,
+          "renews_per_sweep_max": 19,
+          "sweep_span_sec": {
+            "n": 2,
+            "mean": 0.0212,
+            "p50": 0.0147,
+            "p95": 0.0278,
+            "p99": 0.0278,
+            "max": 0.0278
+          },
+          "renew_latency_sec": {
+            "n": 30,
+            "mean": 0.0015,
+            "p50": 0.0013,
+            "p95": 0.0026,
+            "p99": 0.0033,
+            "max": 0.0033
+          },
+          "renew_failures_n": 0,
+          "renewer_reported_failures": [],
+          "sweep_span_max_vs_interval": {
+            "sweep_max": 0.0278,
+            "interval": 10.0,
+            "ok": true
+          }
+        }
+      },
+      "enforce_contention": {
+        "tried": 20,
+        "busy": 2,
+        "hit_ids": [
+          2822,
+          2800,
+          320,
+          2884,
+          853,
+          2801,
+          848,
+          2820,
+          822,
+          821,
+          3173,
+          819,
+          2810,
+          2886,
+          2888,
+          362,
+          2879,
+          3172
+        ],
+        "latency": {
+          "n": 20,
+          "mean": 0.0014,
+          "p50": 0.0012,
+          "p95": 0.0019,
+          "p99": 0.0036,
+          "max": 0.0036
+        },
+        "busy_rate": 0.1
+      }
+    },
+    {
+      "step": "E4_safety",
+      "E4_1_never_acquired_release_noop": true,
+      "E4_2_wrong_owner_release_preserves_lock": true,
+      "E4_2_wrong_owner_renew_returns_false": true,
+      "E4_2_wrong_owner_renew_does_not_extend": true,
+      "E4_2_renew_failed_flag_set": true,
+      "E4_3_crash_holder_yields_after_ttl": true,
+      "E4_4_round_lock_first_acquire_ok": true,
+      "E4_4_round_lock_second_returns_false_immediately": true,
+      "E4_4_round_lock_acquire_ms": {
+        "first": 1.405,
+        "busy": 0.926
+      },
+      "E4_5_ttl_gt_timeout_plus_skew_window": null
+    },
+    {
+      "step": "cleanup",
+      "deleted_in_test_db": 0,
+      "test_db_now": 0,
+      "prod_round_seq_before": "2",
+      "prod_round_seq_after": "2",
+      "prod_key_untouched": true
+    }
+  ],
+  "criteria": {
+    "字面判据": {
+      "p99_锁等待": 0.0,
+      "说明": "产品里 try_acquire 非阻塞、busy 即跳过，**等待恒为 0**。这一项照字面算必然是 0 + max(单台持锁)，测的是 SNMP 而不是锁。",
+      "左边_max单台持锁_锁真实覆盖段": 29.47,
+      "左边_max单台T_round_占用工人": 63.03,
+      "右边_COLLECT_TIMEOUT_SEC": 60.0,
+      "满足与否_按锁覆盖段": true,
+      "满足与否_按T_round": false,
+      "两个口径为什么不一样": "COLLECT_TIMEOUT_SEC 分段各包一次（`:374` MAC 段、`:463` 旁路列段），所以 `mac+side` 可以合法地超过 60；而锁只包 MAC 段。**拿 T_round 去对 60 秒判「超时被击穿」是口径错。**"
+    },
+    "重新定义后": {
+      "E1_锁固有开销_每台_sec": {
+        "acquire": {
+          "n": 77,
+          "mean": 0.0006,
+          "p50": 0.0004,
+          "p95": 0.0018,
+          "p99": 0.0022,
+          "max": 0.0022
+        },
+        "release": {
+          "n": 77,
+          "mean": 0.0007,
+          "p50": 0.0005,
+          "p95": 0.0014,
+          "p99": 0.0017,
+          "max": 0.0017
+        },
+        "renew": {
+          "n": 77,
+          "mean": 0.0007,
+          "p50": 0.0005,
+          "p95": 0.002,
+          "p99": 0.0043,
+          "max": 0.0043
+        },
+        "平均续租次数_per_台": 0.44
+      },
+      "E1_一轮锁开销_sec_按统计量": {
+        "mean": 0.1,
+        "p95": 0.246,
+        "max": 0.3
+      },
+      "E1_一轮锁开销含续租_sec": 0.124,
+      "E1_样本量坑": "n=77 时 nearest-rank 的 p99 = 第 77 位 = max，**p99 与 max 是同一个数**，所以「一轮锁开销」用 p99/max 口径会被单个离群往返顶大数倍。期望值用 mean（0.1 秒），上界用 max（0.3 秒），两者都不改变结论。",
+      "E1_占实测固定开销比例": {
+        "mean": 0.0061,
+        "p95": 0.0149,
+        "max": 0.0182
+      },
+      "E2_busy率": {
+        "单副本": 0.0,
+        "双副本重叠": 0.2922,
+        "采集与下发争抢": 0.1,
+        "每副本漏采台数_单副本": [
+          0
+        ],
+        "每副本漏采台数_双副本": [
+          22,
+          23
+        ]
+      },
+      "E3_续租单遍耗时": {
+        "single#0": {
+          "sweep_max": 0.0217,
+          "interval": 10.0,
+          "ok": true
+        },
+        "double#0": {
+          "sweep_max": 0.0278,
+          "interval": 10.0,
+          "ok": true
+        },
+        "double#1": {
+          "sweep_max": 0.0221,
+          "interval": 10.0,
+          "ok": true
+        },
+        "mixed#0": {
+          "sweep_max": 0.0278,
+          "interval": 10.0,
+          "ok": true
+        }
+      },
+      "E4_TTL判定": {
+        "LOCK_TTL_SEC": 300,
+        "实测时钟跳变_sec": 0.0015,
+        "采集超时_sec": 60.0,
+        "需要_TTL_gt": 75.0,
+        "300_是否必要": "跳变已消失，300 属过度保守但无害",
+        "崩溃后锁占用时长_sec": 300,
+        "max单台持锁_是否可能打穿TTL": false,
+        "E4_5_ttl_gt_timeout_plus_skew_window": true
+      }
+    }
+  },
+  "spec_findings": [
+    {
+      "id": "F1",
+      "对象": "V7 §2.4 与 §15.2 第 3 项（**规格与实现分歧**）",
+      "事实": "§2.4 正文写「阻断到达时若锁被占用，则**等待到持有者释放**」，对外口径那条又写「设备正在采集时要等锁，最坏是一次 COLLECT_TIMEOUT_SEC」；但实现**完全不等待**：`RedisHostLock.try_acquire()` 是一次 `SET NX`、拿不到立即 False，读侧 `raise FetchNotReady('per-host lock busy')` （`collect_worker.py:388`）、写侧记 `skipped` + `host_lock_busy`（`:924-936`）。`host_lock.py` 里**没有任何等待辅助**（对照：`stores.py` 有带超时的 `wait_for_acquire` 语义）。",
+      "后果": "运维看到的不是「等最多 60 秒后下发」，而是「这一轮不下发，下一轮重新判定」—— 一个未授权终端可能因锁占用被推迟**一整个周期 P（90 秒）**。**§15.2 第 3 项的「锁等待尾延迟」因此没有对应路径**，照字面测只能测出一个我自己造的阻塞路径。",
+      "处置": "**两个方向都是拍板项**：① 承认现状，把 §2.4 与 §15.2-3 的「等待」改成「立即 busy、下轮重判」，并把最坏延迟从 60 秒改写成 `P`；② 或者照规格补 `wait_for_acquire(timeout)`（`stores.py` 有现成形态可仿）。本轮**不擅改代码、也不擅改规格结论**，只把分歧摆出来。"
+    },
+    {
+      "id": "F2",
+      "对象": "V7 §2.4 覆盖范围",
+      "事实": "per-host 锁**只包住 MAC 段**。`fetch_switch` 在 `_walk_mac` 前 acquire、finally 里 release（`:388/:422`），而旁路列整段 `collect_side_blobs`（`:1148`）**签名里没有 lock 参数，完全不拿锁**。",
+      "为什么重要": "W2-1 降频后旁路列是 `T_round` 的大头（实测 `side` 6.107s vs `mac` 3.902s），且 §2.4 的立论是「两副本各采一遍会把设备侧打慢」——旁路列同样打设备，却不在锁的保护范围内。**这是设计覆盖缺口，不是测速问题。**",
+      "处置": "列为待拍板：是否给旁路列段也上 per-host 锁。本轮**不擅自改代码**。"
+    },
+    {
+      "id": "F3",
+      "对象": "V7 §2.4 第 2 条 `LOCK_TTL_SEC=300`",
+      "事实": "300 秒的唯一理由是 Windows/Docker-WSL2 那台 Redis 时钟跳变 116.7 秒。2026-10-28 已在 Linux 原生 Redis 7.4.11 上重测：应用与 Redis 的时钟差 ≤ 0.0015 秒、采样极差 0.0013 秒、`evicted_keys=0`。",
+      "后果": "跳变窗口这一项≈0，按判据 TTL 只需 > 60+0+15 = 75 秒。**300 属过度保守但无害**，代价是持锁进程崩溃后该台最长 5 分钟采不到。",
+      "处置": "列为待拍板（下调或维持都合理），本轮不改值。"
+    },
+    {
+      "id": "F4",
+      "对象": "V7 §2.5 归因",
+      "事实": "锁的固有开销：每台每次内联往返 `acquire + release` 的**均值** 0.0013 秒，一轮 77 台 = **0.1 秒**（期望口径）；p95 口径 0.246 秒；max 口径 0.3 秒（含平均 0.44 次续租则 0.124 秒）。占实测每轮固定开销（14.6~18.8 秒）的 **0.6%**（期望口径）。★ **n=77 时 nearest-rank 的 p99 就是第 77 位 = max**，所以这一项**必须报口径**：均值口径在同日多次重放里稳定在 0.1~0.2 秒，而 max 口径在同一天跳到了 0.4~1.2 秒（其中一次还叠加了并发跑的探针，探针污染未排除前不要引用 max 口径）。**这是本仓库「统计量与判据不可互串」那条纪律的第 4 次实例，只不过这次踩的是自己的脚本。**",
+      "推论": "**「memory 锁轮次中位 62.65s vs redis 锁 104.85s」那 42 秒不能归因给锁。**两条独立证据：① 最坏口径 0.3 秒也装不下 42 秒；② 10-26 08:31 的 redis 锁轮次实测只要 63~64 秒，与 memory 锁同量级。差异应归因于当时的设备/网络状态，**不是锁模式**。这条要写进 §2.5，避免后续 Agent 拿它当「Redis 锁慢」的依据。"
+    },
+    {
+      "id": "F5",
+      "对象": "V7 §2.5.3 的「每轮固定开销 14.6~18.8 秒」归因",
+      "事实": "E2 重放（**只有 sleep 和本地锁，没有任何 DB / SNMP**）实测单副本墙钟 32.77 秒，而 `ΣT_mac/W` = 21.94 秒 —— 差 10.83 秒全部来自**派发负载不均**（W 个工人「谁空取下一台」的 list scheduling 尾巴）。E5 用纯计算把这件事在全库轮次上重算：memory 锁 29 轮里负载不均中位 15.26 秒、改 LPT（长的先派）可省 12.18 秒、扣掉之后剩下的**真·固定开销**中位只有 3.36 秒；redis 锁 14 轮同口径 不均 29.61 秒 / 真固定开销 20.59 秒。",
+      "后果": "W2-5 把 14.6~18.8 秒整个记成「结算、落库、事务提交与 barrier 等待」，**据此得出的「要压到 P=60 得先拆事务」方向仍然对，但收益上限被高估了**：其中大部分其实是调度尾巴，**把派发顺序从「按 id 取」改成「按预估耗时降序」（LPT）几乎是免费的**，不动事务就能回收。",
+      "处置": "列为拍板项。**注意 E5 是纯计算，`ΣT_mac + ΣT_side` 的分段模型来自读代码（`:1085` fetch 段、`:1148` side 段两个独立工人池），**尚未在真机一轮上做 A/B 验证**，投产前要用一轮真机对照确认。"
+    }
+  ],
+  "verdict": {
+    "语义更正": "§15.2 第 3 项的「锁等待尾延迟」在产品中**没有对应路径**（try_acquire 非阻塞、busy 即跳过、写侧记 skipped/host_lock_busy）。已改测：锁固有开销 / 争抢漏采率 / 续租单遍耗时 / 安全性质。**回写 V7 时这条判据要一并更正，否则下个 Agent 会照字面再造一次。**",
+    "安全性质全过": true,
+    "锁不是瓶颈_期望口径一轮小于1秒": true,
+    "锁开销口径说明": "n=77 时 p99=max，一个离群往返就能把 max 口径顶到 1 秒以上；**判定用均值口径，max 只作上界**，两者都不足以解释 42 秒差异。",
+    "TTL判定": {
+      "LOCK_TTL_SEC": 300,
+      "实测时钟跳变_sec": 0.0015,
+      "采集超时_sec": 60.0,
+      "需要_TTL_gt": 75.0,
+      "300_是否必要": "跳变已消失，300 属过度保守但无害",
+      "崩溃后锁占用时长_sec": 300,
+      "max单台持锁_是否可能打穿TTL": false,
+      "E4_5_ttl_gt_timeout_plus_skew_window": true
+    },
+    "需拍板": [
+      "LOCK_TTL_SEC 是否从 300 下调（跳变已随 Windows 环境退场）",
+      "双副本重叠的漏采率是否要在投产前用 Celery 多 worker 复测"
+    ]
+  }
+}
