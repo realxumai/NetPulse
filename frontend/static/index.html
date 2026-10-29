@@ -56,6 +56,7 @@
           <a :class="{ on: page === 'ports' }" href="#ports">端口角色</a>
           <a :class="{ on: page === 'backups' }" href="#backups">配置备份</a>
           <a :class="{ on: page === 'topology' }" href="#topology">拓扑</a>
+          <a :class="{ on: page === 'status' }" href="#status">设备状态</a>
           <a :class="{ on: page === 'whitelists' }" href="#whitelists">白名单</a>
           <a :class="{ on: page === 'devices' }" href="#devices">终端台账</a>
           <a :class="{ on: page === 'events' }" href="#events">告警</a>
@@ -72,6 +73,7 @@
             <el-menu-item index="ports">端口角色</el-menu-item>
             <el-menu-item index="backups">配置备份</el-menu-item>
             <el-menu-item index="topology">拓扑</el-menu-item>
+            <el-menu-item index="status">设备状态</el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="access">
             <template #title>准入</template>
@@ -1390,6 +1392,194 @@
                 <span>推导于 {{ fmtCollect(topoData.generated_at) }}</span>
               </div>
             </el-card>
+          </section>
+
+          <!-- 设备状态（V7 §二十六，2026-10-29）。只读 + 两个动作（单台刷新 / 停采）。
+               状态、可用性、覆盖率**全部由服务端算好再下发**（§26.7、D15），
+               前端不做算术，只按派生值渲染；「样本不足」也由服务端判定。 -->
+          <section v-show="page === 'status'" class="stack">
+            <!-- D17：静态文件即时生效、后端进程要重启才换代码，「新前端 + 旧后端」
+                 是必然出现的状态。缺键就整块不画并点名——否则一张空表会被读成
+                 「全网没有交换机」这个假结论。 -->
+            <el-alert v-if="statusContract" type="error" :closable="false" show-icon
+                      :title="'设备状态没有渲染：接口返回里缺 ' + statusContract + '。页面已是新版、后端进程还是旧版，重启服务（scripts/netpulse_manager.sh）后刷新本页即可。'"></el-alert>
+            <el-card v-else shadow="never">
+              <template #header>
+                设备状态
+                <span v-if="statusData" class="count">{{ statusData.switches.length }} 台</span>
+                <span class="st-actions">
+                  <el-button size="small" :loading="statusLoading" @click="loadStatus">刷新列表</el-button>
+                  <el-button size="small" @click="refreshAllStatus">整网跑一轮</el-button>
+                </span>
+              </template>
+
+              <!-- D16：停摆单独报一行，**不许画成「77 台同时离线」**——逐台判据
+                   分不开「轮子停了」与「设备真关机」，所以横幅说停摆，下面统一降级。 -->
+              <el-alert v-if="statusData && statusData.summary.stalled" class="page-hint"
+                        type="error" :closable="false" show-icon
+                        :title="'采集已停摆：' + (statusData.summary.last_collect_at ? '距上次成功采集 ' + durationText(statusData.summary.last_collect_at) + '，阈值 ' + statusData.summary.stall_threshold_sec + ' 秒' : '还从未成功采集过') + '。下面所有行都是「采样过期」——这是采集停了，不是这批设备同时掉线。'"></el-alert>
+
+              <div v-if="statusData" class="st-summary">
+                <span v-for="item in statusSummaryRows(statusData)" :key="item.state"
+                      class="st-chip" :class="item.cls">{{ item.label }}<b>{{ item.count }}</b></span>
+                <span class="hint">周期 {{ statusData.summary.period_sec }} 秒 · 超过 2 个周期没有采样即「采样过期」</span>
+              </div>
+
+              <el-table :data="(statusData && statusData.switches) || []" size="small"
+                        v-loading="statusLoading" empty-text="没有在册交换机"
+                        @row-click="openStatusDetail">
+                <el-table-column label="交换机" min-width="180">
+                  <template #default="scope">
+                    <el-button link @click.stop="openStatusDetail(scope.row)">{{ scope.row.name || scope.row.ip_address }}</el-button>
+                    <div class="hint">{{ scope.row.ip_address }}</div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="状态" min-width="240">
+                  <template #default="scope">
+                    <span class="st-state" :class="stateClass(scope.row.display_state)">
+                      <i class="st-dot"></i>{{ scope.row.state_label }}
+                    </span>
+                    <span v-if="scope.row.state_since && ['online', 'snmp_down', 'unreachable'].indexOf(scope.row.display_state) !== -1"
+                          class="hint">已持续 {{ durationText(scope.row.state_since) }}</span>
+                    <span v-if="scope.row.flapping" class="st-flap" title="最近 30 分钟状态翻转 ≥ 3 次">抖动</span>
+                    <div v-if="scope.row.note" class="hint">{{ scope.row.note }}</div>
+                    <div v-if="scope.row.paused_info" class="hint">
+                      停于 {{ fmtTime(scope.row.paused_info.paused_at) }}{{ scope.row.paused_info.note ? ' · ' + scope.row.paused_info.note : ' · 没写备注' }}
+                    </div>
+                    <div v-if="scope.row.last_error" class="hint">最近错误：{{ scope.row.last_error }}</div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="最后心跳" width="110">
+                  <template #default="scope">
+                    <span :title="scope.row.observed_at || ''">{{ heartbeatText(scope.row) }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="运行时长" width="110">
+                  <template #default="scope">{{ uptimeText(scope.row.uptime_seconds) }}</template>
+                </el-table-column>
+                <el-table-column label="端口 up" width="90">
+                  <template #default="scope">{{ scope.row.ports_up }} / {{ scope.row.ports_total }}</template>
+                </el-table-column>
+                <el-table-column label="CPU" width="80">
+                  <template #default="scope">{{ loadText(scope.row) }}</template>
+                </el-table-column>
+                <el-table-column label="内存" width="80">
+                  <template #default="scope">{{ memText(scope.row) }}</template>
+                </el-table-column>
+                <!-- 三个窗口的可用性。悬停看样本数与覆盖率——**没有覆盖率的 100%
+                     就是「这几个样本都成功」**（§26.7 文案纪律）。 -->
+                <el-table-column v-for="win in ['24h', '7d', '180d']" :key="win" :label="win" width="108">
+                  <template #default="scope">
+                    <span :title="availTitle(scope.row.availability[win])">{{ availText(scope.row.availability[win]) }}</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="操作" width="130">
+                  <template #default="scope">
+                    <el-button link size="small" @click.stop="probeStatus(scope.row)">刷新</el-button>
+                    <el-button link size="small" :disabled="statusPauseBusy" @click.stop="togglePause(scope.row)">{{ scope.row.paused ? '恢复' : '停采' }}</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+
+              <p class="hint">
+                「在线」= 这台答了 SNMP，不代表表读全了；「SNMP 不可达」= 管理面读不到（可能要查 community / ACL / VTY）；「网络不可达」= ICMP 与 SNMP 都不通，倒班环境里多数是下班关机。
+                可用性要连着覆盖率一起看；样本不足时不给百分比。「未启用 / 未采样」不是 0。
+              </p>
+            </el-card>
+
+            <!-- 详情抽屉（§26.7）。**数据全部来自接口**：状态时间线是桶数组，
+                 不可达分布是后端按 24 小时聚合好的，前端只画。 -->
+            <el-drawer v-model="statusDetailOpen"
+                       :title="'设备详情 · ' + ((statusDetail && (statusDetail.name || statusDetail.ip_address)) || '')"
+                       size="min(940px, 96vw)" @close="closeStatusDetail">
+              <div v-if="statusDetail">
+                <div class="st-facts">
+                  <span><b>状态</b><span class="st-state" :class="stateClass(statusDetail.display_state)"><i class="st-dot"></i>{{ statusDetail.state_label }}</span></span>
+                  <span><b>IP</b>{{ statusDetail.ip_address }}</span>
+                  <span><b>最后心跳</b>{{ heartbeatText(statusDetail) }}</span>
+                  <span><b>运行时长</b>{{ uptimeText(statusDetail.uptime_seconds) }}</span>
+                  <span><b>端口</b>{{ statusDetail.ports_up }} / {{ statusDetail.ports_total }} up</span>
+                  <span><b>ICMP</b>{{ statusDetail.icmp_ok === null || statusDetail.icmp_ok === undefined ? '未探测' : (statusDetail.icmp_ok ? '通' + (statusDetail.icmp_rtt_ms === null || statusDetail.icmp_rtt_ms === undefined ? '' : '（' + statusDetail.icmp_rtt_ms + ' ms）') : '不通') }}</span>
+                  <span><b>采集</b>{{ statusDetail.collect_ok === null || statusDetail.collect_ok === undefined ? '未采' : (statusDetail.collect_ok ? '本轮成功' : '本轮失败') }}</span>
+                </div>
+                <p v-if="statusDetail.last_error" class="hint">最近错误：{{ statusDetail.last_error }}</p>
+                <p v-if="statusDetail.note" class="hint">{{ statusDetail.note }}</p>
+
+                <!-- 可用性双条（§26.7）：两者差得多 = 监控这一路的问题，不是设备的问题。 -->
+                <div class="st-section">
+                  <h4>可用性</h4>
+                  <div v-for="win in ['24h', '7d', '180d']" :key="'av-' + win" class="st-bars">
+                    <div class="st-bar-row">
+                      <span class="st-bar-label">{{ win }} 设备可用性</span>
+                      <span class="st-bar"><i class="st-bar-avail" :style="barStyle(statusDetail.availability[win], 'avail')"></i></span>
+                      <span class="st-bar-value">{{ availText(statusDetail.availability[win]) }}</span>
+                    </div>
+                    <div class="st-bar-row">
+                      <span class="st-bar-label">{{ win }} 采集成功率</span>
+                      <span class="st-bar"><i class="st-bar-collect" :style="barStyle(statusDetail.availability[win], 'collect')"></i></span>
+                      <span class="st-bar-value">{{ collectRateText(statusDetail.availability[win]) }}</span>
+                    </div>
+                  </div>
+                  <p class="hint">
+                    设备可用性 =（在线 + SNMP 不可达）/ 样本：ICMP 通而 SNMP 不通的设备在转发流量，算可用。
+                    采集成功率 = 在线 / 样本。两条差得多说明网络是通的而管理面读不到，先查监控这一路，不要先怀疑设备。
+                  </p>
+                </div>
+
+                <div class="st-section">
+                  <h4>状态时间线</h4>
+                  <el-radio-group v-model="statusGranularity" size="small" @change="loadStatusSeries(statusDetail.id)">
+                    <el-radio-button label="5m">7 天 · 5 分钟</el-radio-button>
+                    <el-radio-button label="1h">30 天 · 1 小时</el-radio-button>
+                    <el-radio-button label="1d">180 天 · 1 天</el-radio-button>
+                  </el-radio-group>
+                  <p v-if="statusDetailLoading" class="hint">正在读取…</p>
+                  <template v-else-if="statusSeries.length">
+                    <!-- 灰格由前端按桶边界补齐：服务端只返回有行的桶，**不补灰
+                         会让「应用整段没跑」看起来像「一直在线」**。 -->
+                    <div class="st-timeline">
+                      <span v-for="cell in timelineCells()" :key="cell.key"
+                            :class="bucketClass(cell.point)" :title="bucketTitle(cell)"></span>
+                    </div>
+                    <div class="st-legend">
+                      <span><i class="tl-up"></i>在线</span>
+                      <span><i class="tl-snmpdown"></i>SNMP 不可达</span>
+                      <span><i class="tl-down"></i>网络不可达</span>
+                      <span><i class="tl-empty"></i>无样本（不知道，不是第四种状态）</span>
+                    </div>
+                  </template>
+                  <p v-else class="hint">这段时间没有任何样本（新库，或历史已被清理）。不画曲线，也不用 0% 代替「不知道」。</p>
+                </div>
+
+                <div class="st-section">
+                  <h4>不可达时段分布（180 天，按一天的 24 小时）</h4>
+                  <p class="hint">区分「排班关机」与「随机掉线」的唯一判据：前者集中在固定钟点，后者摊平。高度是累计的不可达样本数，不是百分比。</p>
+                  <div v-if="statusDetail.unreachable_hours && statusDetail.unreachable_hours.some((value) => value > 0)" class="st-hist">
+                    <div v-for="(value, hour) in statusDetail.unreachable_hours" :key="'h-' + hour"
+                         class="st-hist-col" :title="hour + ' 点 · 不可达样本 ' + value">
+                      <div class="st-hist-bar" :style="histHeight(value, statusDetail.unreachable_hours)"></div>
+                      <span class="st-hist-label">{{ hour % 3 === 0 ? hour : '' }}</span>
+                    </div>
+                  </div>
+                  <p v-else class="hint">180 天里没有不可达样本。</p>
+                </div>
+
+                <div class="st-section">
+                  <h4>最近事件</h4>
+                  <el-empty v-if="!statusDetail.recent_events || !statusDetail.recent_events.length" description="没有相关事件"></el-empty>
+                  <ul v-else class="st-events">
+                    <li v-for="(item, index) in statusDetail.recent_events" :key="'ev-' + index">{{ eventText(item) }}</li>
+                  </ul>
+                  <p class="hint">取这台最近的 detection_events（采集过期 / 阻断等），不新建事件表。</p>
+                </div>
+
+                <div class="st-actions st-drawer-actions">
+                  <el-button size="small" @click="probeStatus(statusDetail)">刷新这台</el-button>
+                  <el-button size="small" :disabled="statusPauseBusy" @click="togglePause(statusDetail)">{{ statusDetail.paused ? '恢复采集' : '停采' }}</el-button>
+                </div>
+              </div>
+              <el-empty v-else description="正在读取…"></el-empty>
+            </el-drawer>
           </section>
 
           <section v-show="page === 'wizard'" class="stack wizard-grid">

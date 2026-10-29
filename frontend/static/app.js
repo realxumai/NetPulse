@@ -324,6 +324,291 @@ createApp({
     // vis 的 Network 实例。**故意不用 ref**：它自带几百个内部字段与事件，
     // 套成响应式只会让 Vue 递归代理整个对象，图一多就卡。
     let topoNetwork = null
+    // 设备状态页（V7 §二十六，2026-10-29）。后端算好派生状态与百分比再下发，
+    // 前端只做展示：状态文案、覆盖率门槛、「样本不足」都由服务端给，这里不做可用性算术。
+    const statusData = ref(null)
+    const statusLoading = ref(false)
+    // 详情抽屉：一次只看一台。曲线与详情分开取，切换粒度只重取曲线。
+    const statusDetail = ref(null)
+    const statusDetailLoading = ref(false)
+    const statusSeries = ref([])
+    const statusGranularity = ref("5m")
+    const statusDetailOpen = ref(false)
+    // D17 契约自检的报错文本。null = 没做过自检（还没取到数据）。
+    const statusContract = ref(null)
+    const statusPauseBusy = ref(false)
+
+    // D17（同 D11 的教训）：静态文件即时生效、后端要重启才换代码，
+    // 「新前端 + 旧后端」是必然出现的状态。只查模板真会读、读不到就会
+    // 报错或给出假结论的键——`availability` 在任何一行都必须带上
+    // `samples` 与 `coverage`，缺了宁可整块不画也不能按 0% 或 100% 画。
+    function statusContractIssue(data) {
+      if (!data || !Array.isArray(data.switches)) return "switches"
+      const missing = new Set()
+      for (const row of data.switches) {
+        if (!Object.prototype.hasOwnProperty.call(row, "state")) missing.add("state")
+        if (!Object.prototype.hasOwnProperty.call(row, "observed_at")) missing.add("observed_at")
+        const win = row.availability && row.availability["24h"]
+        if (!win || !Object.prototype.hasOwnProperty.call(win, "samples")
+            || !Object.prototype.hasOwnProperty.call(win, "coverage")
+            || !Object.prototype.hasOwnProperty.call(win, "collect_rate")) {
+          missing.add("availability.samples / coverage / collect_rate")
+        }
+        if (row.paused && !(row.paused_info
+            && Object.prototype.hasOwnProperty.call(row.paused_info, "paused_at"))) {
+          missing.add("paused_info.paused_at")
+        }
+      }
+      return [...missing].join("、")
+    }
+
+    function stateClass(display) {
+      // 三色 + 灰：红只许出现在「设备确实答不上来」的行上（§26.7 颜色预算）。
+      return {
+        online: "st-online",
+        snmp_down: "st-snmpdown",
+        unreachable: "st-unreach",
+      }[display] || "st-muted"
+    }
+
+    function durationText(iso) {
+      // 「持续时长」读 state_since（§26.3）。解析不了就空着，不写 0。
+      if (!iso) return ""
+      const then = Date.parse(iso)
+      if (Number.isNaN(then)) return ""
+      let sec = Math.max(0, Math.floor((Date.now() - then) / 1000))
+      if (sec < 90) return sec + " 秒"
+      if (sec < 5400) return Math.round(sec / 60) + " 分钟"
+      if (sec < 129600) return Math.round(sec / 3600) + " 小时"
+      return Math.round(sec / 86400) + " 天"
+    }
+
+    function uptimeText(seconds) {
+      if (seconds === null || seconds === undefined) return "未采到"
+      const days = Math.floor(seconds / 86400)
+      const hours = Math.floor((seconds % 86400) / 3600)
+      return days ? days + " 天 " + hours + " 小时" : hours + " 小时"
+    }
+
+    function availText(win) {
+      // 服务端已算好 displayable / coverage / availability（D15）。
+      if (!win) return "未采样"
+      if (win.samples === 0) return "未采样"
+      if (!win.displayable) return "样本不足（覆盖率 " + Math.round(win.coverage * 100) + "%）"
+      return (win.availability * 100).toFixed(1) + "%"
+    }
+
+    function loadText(row) {
+      // 「未启用」与「未采到」是两件事（§26.8），0% 谁都不许写。
+      if (!row.load_enabled) return "未启用"
+      return row.cpu_percent === null || row.cpu_percent === undefined ? "未采到" : row.cpu_percent + "%"
+    }
+
+    function memText(row) {
+      if (!row.load_enabled) return "未启用"
+      return row.mem_percent === null || row.mem_percent === undefined ? "未采到" : row.mem_percent + "%"
+    }
+
+    function heartbeatText(row) {
+      if (!row.observed_at) return "从未采样"
+      const then = Date.parse(row.observed_at)
+      if (Number.isNaN(then)) return row.observed_at
+      const sec = Math.max(0, Math.floor((Date.now() - then) / 1000))
+      return durationText(row.observed_at) + "前"
+    }
+
+    async function loadStatus() {
+      statusLoading.value = true
+      try {
+        const data = (await api("/api/v1/status/switches")).data
+        const issue = statusContractIssue(data)
+        // **契约自检不过就整块不画**（D17）：宁可一行报错，不要一张假表。
+        statusContract.value = issue || null
+        statusData.value = data
+      } finally {
+        statusLoading.value = false
+      }
+    }
+
+    async function openStatusDetail(row) {
+      statusDetail.value = row
+      statusDetailOpen.value = true
+      statusSeries.value = []
+      try {
+        const detail = (await api("/api/v1/status/switches/" + row.id)).data
+        // 详情接口不算 24h/7d/180d 三个窗口（那是列表读侧的活，§26.7），
+        // 把点开的这一行已算好的搬过来。**前端不做可用性算术**（D15）。
+        detail.availability = row.availability
+        statusDetail.value = detail
+      } catch (exc) {
+        // 详情拿不到不算致命：列表行里已有的字段照样能看，只是少了最近事件
+        // 与不可达时段分布。报错但不把已画的清空。
+        error.value = exc.message
+      }
+      await loadStatusSeries(row.id)
+    }
+
+    function closeStatusDetail() {
+      statusDetailOpen.value = false
+      statusDetail.value = null
+      statusSeries.value = []
+    }
+
+    async function loadStatusSeries(switchId) {
+      statusDetailLoading.value = true
+      try {
+        // 粒度与窗口绑定（§26.7 时间线）：7 天按 5 分钟、30 天按小时、180 天按天。
+        const hours = { "5m": 168, "1h": 720, "1d": 4320 }[statusGranularity.value] || 168
+        const to = new Date().toISOString()
+        const from = new Date(Date.now() - hours * 3600 * 1000).toISOString()
+        const url = "/api/v1/status/switches/" + switchId + "/series"
+          + "?granularity=" + statusGranularity.value
+          + "&from_at=" + encodeURIComponent(from)
+          + "&to=" + encodeURIComponent(to)
+        statusSeries.value = (await api(url)).data
+      } finally {
+        statusDetailLoading.value = false
+      }
+    }
+
+    async function probeStatus(row) {
+      error.value = ""
+      try {
+        const result = (await api("/api/v1/status/switches/" + row.id + "/probe",
+                                  { method: "POST" })).data
+        notice.value = (row.name || row.ip_address) + "：已按门控刷新（" + (result.state || "?") + "）"
+        await loadStatus()
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    async function togglePause(row) {
+      // 停采是**唯一**的跨轮开关（§26.4）。停就要写备注：三个月后没人记得
+      // 「这台为什么不在采集」；恢复不需要备注。
+      const paused = !row.paused
+      let note = ""
+      if (paused) {
+        note = window.prompt("停采备注（设备更换 / 退网原因，会记进审计）：", "") || ""
+        if (!note) return
+      }
+      statusPauseBusy.value = true
+      try {
+        await api("/api/v1/switches/" + row.id + "/collect-pause", {
+          method: "POST",
+          body: JSON.stringify({ paused, note: note || null }),
+        })
+        await loadStatus()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        statusPauseBusy.value = false
+      }
+    }
+
+    // 状态时间线的色块。灰色是「无样本」，必须与三色可区分（§26.7 详情抽屉）。
+    function bucketClass(point) {
+      if (!point || !point.samples) return "tl-empty"
+      const ratio = point.up / point.samples
+      if (ratio >= 0.99) return "tl-up"
+      if (point.snmp_down && !point.unreachable) return "tl-snmpdown"
+      return "tl-down"
+    }
+
+    // 汇总条：按固定顺序列派生态。**只列真正出现过的态**——把「0 台未配置」
+    // 也画出来，会被读成「有这一栏要关注」（与 §26.7 文案纪律同一条）。
+    function statusSummaryRows(data) {
+      if (!data || !Array.isArray(data.switches)) return []
+      const order = ["online", "snmp_down", "unreachable", "unconfigured", "stale", "paused", "never"]
+      const seen = new Map()
+      for (const row of data.switches) {
+        const key = row.display_state
+        if (!seen.has(key)) {
+          seen.set(key, { state: key, label: row.state_label || key, count: 0, cls: stateClass(key) })
+        }
+        seen.get(key).count += 1
+      }
+      return order.filter((key) => seen.has(key)).map((key) => seen.get(key))
+    }
+
+    // 时间线补灰格。**只补「窗口内」的空桶**：服务端只返回有行的桶，
+    // 直接画出来会让「应用整段没跑」看起来像「这段一直在线」——灰色的含义
+    // 就是「不知道」，不能省略（D16 同一课）。
+    function timelineCells() {
+      const step = { "5m": 300, "1h": 3600, "1d": 86400 }[statusGranularity.value] || 300
+      const hours = { "5m": 168, "1h": 720, "1d": 4320 }[statusGranularity.value] || 168
+      const byBucket = new Map()
+      for (const point of statusSeries.value) {
+        const at = Date.parse(point.bucket_at)
+        if (Number.isNaN(at)) continue
+        byBucket.set(Math.floor(at / 1000 / step), point)
+      }
+      const last = Math.floor(Date.now() / 1000 / step)
+      const count = Math.round((hours * 3600) / step)
+      const cells = []
+      for (let index = last - count + 1; index <= last; index += 1) {
+        cells.push({ key: index, point: byBucket.get(index) || null })
+      }
+      return cells
+    }
+
+    function bucketTitle(cell) {
+      const point = cell.point
+      const step = { "5m": 300, "1h": 3600, "1d": 86400 }[statusGranularity.value] || 300
+      const at = new Date(cell.key * step * 1000)
+      const label = statusGranularity.value === "1d" ? at.toLocaleDateString() : at.toLocaleString()
+      if (!point) return label + " · 无样本（这段时间服务没在采）"
+      return label + " · 样本 " + point.samples
+        + " · 在线 " + point.online
+        + " · SNMP 不可达 " + point.snmp_down
+        + " · 网络不可达 " + point.unreachable
+    }
+
+    function availTitle(win) {
+      if (!win || !win.samples) return "这段时间没有任何样本"
+      return "样本 " + win.samples + " · 覆盖率 " + Math.round(win.coverage * 100) + "%"
+    }
+
+    function collectRateText(win) {
+      // 采集成功率 = SNMP 读成功 / 样本（§26.5 的口径，服务端已算好）。
+      if (!win || !win.samples) return "未采样"
+      if (!win.displayable || win.collect_rate === null || win.collect_rate === undefined) {
+        return "样本不足（覆盖率 " + Math.round(win.coverage * 100) + "%）"
+      }
+      return (win.collect_rate * 100).toFixed(1) + "%"
+    }
+
+    function barStyle(win, kind) {
+      const value = kind === "collect"
+        ? (win && win.collect_rate)
+        : (win && win.availability)
+      if (value === null || value === undefined) return { width: "0%" }
+      return { width: (Math.max(0, Math.min(1, value)) * 100).toFixed(1) + "%" }
+    }
+
+    function histHeight(value, counts) {
+      const max = Math.max.apply(null, (counts || []).concat([1]))
+      return { height: Math.round((value / max) * 100) + "%" }
+    }
+
+    function eventText(row) {
+      const at = row.created_at ? row.created_at.slice(0, 19).replace("T", " ") : ""
+      return at + " · " + (row.event_type || "") + (row.detail ? " · " + row.detail : "")
+    }
+
+    async function refreshAllStatus() {
+      error.value = ""
+      try {
+        const result = await api("/api/v1/status/refresh", { method: "POST" })
+        notice.value = result.data && result.data.round_busy
+          ? "本轮采集中，等它跑完再刷"
+          : "已投递一轮采集（进度在「采集副本」页看）"
+        if (!(result.data && result.data.round_busy)) await loadStatus()
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
     // 端口面板（V7 §二十五，2026-10-28）。**布局由后端算**：`bays[].groups[].cells[]` 是
     // 一份数据契约，前端只做线性渲染。这里**不再按端口名分段**——9 种前缀、
     // 缩写并存、数字开头、5 舱异形、舱内家族分组的顺序全在后端单测里钉着；
@@ -749,6 +1034,9 @@ createApp({
       // 拓扑页（2026-10-28，V7 §二十四）。**导语只留一句，其余全在页内**：
       // 「图是碎片」这件事必须在选根之后、对着具体的图说，放在页头会被当成套话跳过。
       topology: { group: "资产", title: "拓扑", lead: "按 LLDP 邻居推子图，只读：不连设备、不写库。选一台交换机作为根，从它往外推。" },
+      // 设备状态页（V7 §二十六，2026-10-29）。导语把最容易误读的两件事说在前头：
+      // 「在线」不等于「数据是新的」，「网络不可达」很可能是下班关机而不是故障。
+      status: { group: "资产", title: "设备状态", lead: "状态来自每一轮采集的门控（SNMP 为主，ICMP 只作第二通道）。「在线」指这台设备答了 SNMP，不代表表读全了；「网络不可达」在倒班环境里多数是下班关机，不是故障。停摆时全部行显示采样过期，横幅会单独说明。" },
       // 白名单页没有导语（2026-10-26 去掉「一期只做全局绑定。状态只有启用和停用。」）。
       // 那两句是阶段说明，不是操作提示：状态只有启用/停用，界面上筛选下拉和标签已经在说；
       // 「一期只做全局绑定」是路线图用词，对操作者没有可执行信息，只会占掉标题右侧一行。
@@ -1160,6 +1448,7 @@ createApp({
           // 隔一天回来看到的不该是昨天那张图。
           await loadTopology()
         }
+        if (page.value === "status") await loadStatus()
         if (page.value === "audits") audits.value = (await api("/api/v1/audit-logs")).data
         if (page.value === "wizard") {
           currentReplicas.value = (await api("/api/v1/wizard/replicas/current")).data.value
@@ -2919,6 +3208,14 @@ createApp({
       topoRoot, topoHops, topoData, topoLoading, topoExporting, topoCanvas,
       topoHopChoices, topoRootName, topoRootDegree, topoAdvice, topoAdviceTone,
       loadTopology, exportTopology, resetTopoRoot,
+      // 设备状态（V7 §二十六）
+      statusData, statusLoading, statusDetail, statusDetailLoading,
+      statusSeries, statusGranularity, statusContract, statusPauseBusy,
+      statusDetailOpen, closeStatusDetail,
+      loadStatus, openStatusDetail, loadStatusSeries, probeStatus, togglePause,
+      stateClass, durationText, uptimeText, availText, loadText, memText,
+      heartbeatText, bucketClass, statusSummaryRows, timelineCells, bucketTitle,
+      availTitle, collectRateText, barStyle, histHeight, eventText, refreshAllStatus,
       // 探测时效与采集时间
       probeAge, fmtCollect, collectStale, eventLabel, savePolicy, disablePolicy, changePolicyAction,
       addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addPort, addWhite, toggleWhite, preview,
