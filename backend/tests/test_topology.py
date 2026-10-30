@@ -259,6 +259,32 @@ class SchemaTests(unittest.TestCase):
         self.assertEqual(schema.node_label("X", None), "X\nIP 未知")
         self.assertEqual(schema.node_label("X", "1.1.1.1"), "X\n1.1.1.1")
 
+    def test_layout_block_validation(self):
+        """layout 块的校验：source 错 / positions 形状错要报出来；合法要通过。"""
+        switches, links = CHAIN
+        data = build(switches, links, {}, root=2, hops=3, now=NOW)
+
+        self.assertEqual(schema.problems(data), [])  # 无 layout 块 = 合法（现状路径）
+
+        data["layout"] = {"source": "calibrated", "positions": {"1": [1.0, 2.0]}}
+        self.assertEqual([i for i in schema.problems(data) if "layout" in i], [])
+
+        data["layout"] = {"source": "auto", "positions": {}}
+        self.assertTrue(any("source" in i for i in schema.problems(data)))
+
+        data["layout"] = {"source": "calibrated", "positions": {"1": [1.0]}}
+        self.assertTrue(any("positions" in i for i in schema.problems(data)))
+
+    def test_calibrated_positions_tolerates_json_keys(self):
+        """positions 的键 JSON 侧是字符串、Python 侧是 int，两种都收；坏条目跳过不抛。"""
+        payload = {"layout": {"source": "calibrated", "positions": {
+            "7": [1.5, 2.5], 11: [3.5, 4.5], "bad": "x", "9": None,
+        }}}
+        self.assertEqual(schema.calibrated_positions(payload),
+                         {7: (1.5, 2.5), 11: (3.5, 4.5)})
+        self.assertEqual(schema.calibrated_positions({}), {})
+        self.assertEqual(schema.calibrated_positions({"layout": "x"}), {})
+
 
 class ExportTests(unittest.TestCase):
     """vsdx 导出。**库的调试输出必须被压住**（计划 D2 / 门禁 G4）。"""
@@ -374,11 +400,13 @@ class ExportTests(unittest.TestCase):
         self.assertEqual([name for name, count in collections.Counter(targets).items() if count > 1], [])
 
     def test_page_carries_no_template_leftovers(self):
-        """模板页自带 6 个演示形状（RECTANGLE / STRAIGHT_CONNECTOR / CIRCLE ...）。
+        """成品页上**只有**我们画的节点与连线，一个不多。
 
-        打开 media.vsdx 当模板时它们就在页面上，导出的第一版把这些样例图一起交了。
-        这里钉死：页面上**只有**我们画的节点与连线，一个不多。
+        模板页自带 2 个母本形状（1 交换机 + 1 连接线），渲染前必须清掉。模具化后
+        节点是**组形状**（每个交换机带子形状），所以数形状必须数**顶层**——
+        `<ns0:Shape ID=` 的全文计数会把组内子形状一起数进去（3 节点 × 5 + 2 连线 = 17）。
         """
+        import xml.etree.ElementTree as ET
         import zipfile
 
         from netpulse.topology_export import render
@@ -387,13 +415,114 @@ class ExportTests(unittest.TestCase):
         links = [link(1, 2), link(2, 3, "GE0/0/2", "GE0/0/2")]
         data = build(switches, links, {}, root=1, hops=3, now=NOW)
 
-        page = zipfile.ZipFile(io.BytesIO(render(data))).read("visio/pages/page1.xml").decode("utf-8")
-        self.assertEqual(page.count("<ns0:Shape ID="), len(data["nodes"]) + len(data["edges"]))
+        raw = zipfile.ZipFile(io.BytesIO(render(data))).read("visio/pages/page1.xml").decode("utf-8")
+        namespace = "{http://schemas.microsoft.com/office/visio/2012/main}"
+        root = ET.fromstring(raw)
+        shapes_tag = root.find(f"{namespace}Shapes")
+        top_level = shapes_tag.findall(f"{namespace}Shape") if shapes_tag is not None else []
+        self.assertEqual(len(top_level), len(data["nodes"]) + len(data["edges"]))
         for leftover in ("RECTANGLE", "CONNECTED_SHAPE", "STRAIGHT_CONNECTOR",
                          "CURVED_CONNECTOR", "CIRCLE", "LINE"):
-            self.assertNotIn(leftover, page)
+            self.assertNotIn(leftover, raw)
         # 矩形母版还背着两行「形状数据」示例，别让它们出现在用户的形状数据面板里。
-        self.assertNotIn('N="Property"', page)
+        self.assertNotIn('N="Property"', raw)
+
+    def _page1_parts(self, body):
+        """解析导出包的 page1.xml，返回 (namespace, 顶层形状, Connect 行)。"""
+        import xml.etree.ElementTree as ET
+        import zipfile
+
+        raw = zipfile.ZipFile(io.BytesIO(body)).read("visio/pages/page1.xml")
+        namespace = "{http://schemas.microsoft.com/office/visio/2012/main}"
+        root = ET.fromstring(raw)
+        shapes_tag = root.find(f"{namespace}Shapes")
+        tops = shapes_tag.findall(f"{namespace}Shape") if shapes_tag is not None else []
+        connects = root.find(f"{namespace}Connects")
+        return namespace, tops, (list(connects) if connects is not None else [])
+
+    def _switch_id_of(self, namespace, shape) -> int:
+        """读形状上不可见的 User.switchId 行（导入匹配的机器可读标记）。"""
+        for section in shape.findall(f"{namespace}Section"):
+            if section.attrib.get("N") != "User":
+                continue
+            for row in section.findall(f"{namespace}Row"):
+                if row.attrib.get("N") != "switchId":
+                    continue
+                for cell in row.findall(f"{namespace}Cell"):
+                    if cell.attrib.get("N") == "Value":
+                        return int(cell.attrib.get("V"))
+        raise AssertionError("交换机形状缺 User.switchId 行")
+
+    def test_nodes_carry_user_switch_id(self):
+        """每个交换机形状带不可见 User.switchId——上传校准版面时靠它精确匹配。"""
+        from netpulse.topology_export import render
+
+        switches = [switch(7), switch(11), switch(23)]
+        links = [link(7, 11), link(11, 23)]
+        data = build(switches, links, {}, root=7, hops=3, now=NOW)
+
+        namespace, tops, _ = self._page1_parts(render(data))
+        groups = [item for item in tops if item.attrib.get("Master") == "2"]
+        self.assertEqual(sorted(self._switch_id_of(namespace, item) for item in groups),
+                         [7, 11, 23])
+
+    def test_render_uses_calibrated_positions(self):
+        """契约带 layout 块 → 坐标直接用基线英寸值（§24.2 修订：校准优先）。
+
+        基线是绝对英寸，导出会整体平移让内容落进页边距——**相对位置不变**，
+        所以这里断言的是两台之间的坐标差，不是绝对值。
+        """
+        from netpulse.topology_export import render
+
+        switches = [switch(1), switch(2)]
+        links = [link(1, 2)]
+        data = build(switches, links, {}, root=1, hops=3, now=NOW)
+        data["layout"] = {
+            "source": "calibrated",
+            "positions": {"1": [3.25, 7.5], "2": [8.75, 7.5]},  # 横向差 5.5 英寸
+        }
+
+        namespace, tops, _ = self._page1_parts(render(data))
+        groups = [item for item in tops if item.attrib.get("Master") == "2"]
+        positions = {}
+        for item in groups:
+            cells = {cell.attrib.get("N"): cell.attrib.get("V")
+                     for cell in item.findall(f"{namespace}Cell")}
+            positions[self._switch_id_of(namespace, item)] = (float(cells["PinX"]), float(cells["PinY"]))
+        self.assertEqual(len(positions), 2)
+        dx = positions[2][0] - positions[1][0]
+        dy = positions[2][1] - positions[1][1]
+        self.assertAlmostEqual(dx, 5.5, places=4)
+        self.assertAlmostEqual(dy, 0.0, places=4)
+
+    def test_connector_triggers_target_page_shapes(self):
+        """连接线的胶接公式与 Connect 行必须指向**本页**的节点形状。
+
+        公式里的 Sheet.N 指向已删除的形状 = Visio 里浮着的死线，拖节点不跟随。
+        """
+        import re
+
+        from netpulse.topology_export import render
+
+        switches = [switch(1), switch(2), switch(3)]
+        links = [link(1, 2), link(2, 3, "GE0/0/2", "GE0/0/2")]
+        data = build(switches, links, {}, root=1, hops=3, now=NOW)
+
+        namespace, tops, connect_rows = self._page1_parts(render(data))
+        node_ids = {item.attrib.get("ID") for item in tops if item.attrib.get("Master") == "2"}
+        connectors = [item for item in tops if item.attrib.get("Master") == "4"]
+        self.assertEqual(len(connectors), len(data["edges"]))
+        for connector in connectors:
+            cells = {cell.attrib.get("N"): cell
+                     for cell in connector.findall(f"{namespace}Cell")}
+            for name in ("BegTrigger", "EndTrigger"):
+                formula = cells[name].attrib.get("F") or ""
+                match = re.search(r"Sheet\.(\d+)!", formula)
+                self.assertIsNotNone(match, f"{name} 公式没有形状引用: {formula!r}")
+                self.assertIn(match.group(1), node_ids)
+        self.assertEqual(len(connect_rows), 2 * len(data["edges"]))
+        for row in connect_rows:
+            self.assertIn(row.attrib.get("ToSheet"), node_ids)
 
     def test_sanitizer_repairs_duplicate_parts(self):
         """把重复项塞进一个最小包，自检要报出来，修复后要干净。"""

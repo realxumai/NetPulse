@@ -6,6 +6,7 @@ from sqlalchemy import (
     CheckConstraint,
     Column,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -547,3 +548,22 @@ class SwitchStatusHistoryModel(Base):
     cpu_samples = Column(Integer, nullable=True)
     mem_sum = Column(BigInteger, nullable=True)
     mem_samples = Column(Integer, nullable=True)
+
+
+class TopologyNodeLayout(Base):
+    """拓扑版面校准基线：一行一台交换机的英寸坐标（V7 §7.4 第 29 张、§24.2 修订）。
+
+    坐标来自人工在 Visio 里整理过的导出文件（按 `User.switchId` 匹配，IP 兜底），
+    是「人工确认过的业务事实」，不是运行参数——所以进表、写审计，不落
+    .runtime / Redis（仓库口径：运行参数不进表，业务事实进表）。
+    导出与页面共用这一份；`x_in/y_in` 是 Visio 原生英寸，**不存像素、不存格点**。
+    """
+
+    __tablename__ = "topology_node_layout"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    switch_id = Column(Integer, ForeignKey("switches.id", ondelete="CASCADE"),
+                       nullable=False, unique=True)
+    x_in = Column(Float, nullable=False)
+    y_in = Column(Float, nullable=False)
+    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+    updated_by = Column(String(150), nullable=False)

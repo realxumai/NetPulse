@@ -59,6 +59,13 @@ PORT_PLACEHOLDER = "—"
 LABEL_SEP = "\n"
 EDGE_SEP = " ↔ "
 
+# 校准版面块（2026-10-30 增量，§24.2「共用坐标」的修订：人工在 Visio 里整理过版面
+# 并上传回写后，`layout` 块才出现；没有它，坐标就是纯算法格点）。
+# positions 的键是 switch_id（JSON 侧为字符串），值是 [x_in, y_in] **英寸**——
+# Visio 的原生单位，导出直接用、页面乘一个像素系数，不再经过格点换算。
+LAYOUT_SOURCE_CALIBRATED = "calibrated"
+LAYOUT_FIELDS = ("source", "positions")
+
 
 def node_label(name, ip_address, *, orphan: bool = False) -> str:
     """节点两行文本：名称 / IP。**页面与 Visio 都直接用这个函数的输出**。
@@ -74,6 +81,28 @@ def node_label(name, ip_address, *, orphan: bool = False) -> str:
 def edge_label(a_port, b_port) -> str:
     """边文本：`本端口 ↔ 对端口`。取不到的写 `—`，**线照画**。"""
     return f"{a_port or PORT_PLACEHOLDER}{EDGE_SEP}{b_port or PORT_PLACEHOLDER}"
+
+
+def calibrated_positions(payload) -> dict:
+    """`payload["layout"]["positions"]` → `{int switch_id: (x_in, y_in)}`。
+
+    键在 JSON 侧是字符串（JSON 对象键只能是字符串）、Python 侧是 int，两种都收。
+    解析不了的条目**跳过不抛**：调用方对缺坐标的节点回落算法布局；
+    严格校验是 `problems()` 的事，这里只管把能用的坐标掏出来。
+    """
+    layout = payload.get("layout") if isinstance(payload, dict) else None
+    if not isinstance(layout, dict):
+        return {}
+    raw = layout.get("positions")
+    if not isinstance(raw, dict):
+        return {}
+    result: dict = {}
+    for key, value in raw.items():
+        try:
+            result[int(key)] = (float(value[0]), float(value[1]))
+        except (TypeError, ValueError, IndexError, KeyError):
+            continue
+    return result
 
 
 def problems(payload) -> list[str]:
@@ -135,6 +164,22 @@ def problems(payload) -> list[str]:
     for field in STATS_FIELDS:
         if field not in stats:
             issues.append(f"stats 缺 {field}")
+
+    if "layout" in payload:
+        layout = payload["layout"]
+        if not isinstance(layout, dict):
+            issues.append("layout 不是对象")
+        else:
+            if layout.get("source") != LAYOUT_SOURCE_CALIBRATED:
+                issues.append(f"layout.source 必须是 {LAYOUT_SOURCE_CALIBRATED!r}")
+            positions = layout.get("positions")
+            if not isinstance(positions, dict):
+                issues.append("layout.positions 不是对象")
+            else:
+                for key, value in positions.items():
+                    if (not isinstance(value, (list, tuple)) or len(value) != 2
+                            or not all(isinstance(v, (int, float)) for v in value)):
+                        issues.append(f"layout.positions[{key!r}] 不是 [x_in, y_in] 数字对")
     return issues
 
 
@@ -156,4 +201,9 @@ def schema_doc() -> dict:
         "label_sep": LABEL_SEP,
         "edge_sep": EDGE_SEP,
         "orphan_id": "负数合成 id，身份以 confidence='orphan' 为准",
+        "layout": {
+            "fields": list(LAYOUT_FIELDS),
+            "source": LAYOUT_SOURCE_CALIBRATED,
+            "positions": "switch_id → [x_in, y_in]（英寸）；人工校准版面后由服务端叠加，可选",
+        },
     }

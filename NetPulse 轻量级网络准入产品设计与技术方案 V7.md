@@ -125,7 +125,7 @@ optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**�
 | SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借七条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。**⑥ 节点状态的主信号是 ICMP，不是 SNMP**（2026-10-29 按同一批文档口径复核，用于设备状态看板 §二十六）：NPM 判节点 Down 的入口是 ping 失败 → **fast-poll 120 秒**；接口/卷等子对象才是 *"polled via SNMP"*；SNMP 持续轮询错误 10 分钟才转 Critical。**本方案与它方向相反**：主判据是 SNMP（准入产品的每一轮本来就必须拿到表，SNMP 通不通直接决定这一轮有没有数据），ICMP 只作**第二通道**，用途是区分「设备关机/断网」与「SNMP 不可达/凭证错」——**ICMP 只允许把状态往「更保守」的方向修，不许单独判离线**（§26.3）。不采用它的「ping 失败即 Down」：现场有交换机禁 ICMP 但 SNMP 正常，照抄会把一整类健康设备画成红的。**⑦ 节点详情（Node Details）的四件套**：状态方块 + **可用性百分比** + Response Time / Packet Loss 曲线 + 最近事件。设备状态看板的列与曲线照这个形态裁剪（§26.7），**不搬它的 8 个状态枚举**——那是 NPM 自己的对象模型，搬过来只会多出没人能解释的状态名 |
 | **Zabbix**（server + 官方 HUAWEI VRP 模板） | **AGPL-3.0**。**2026-10-29 未逐字核 LICENSE 文件，按 AGPL 更严口径处理**：不作依赖、不拷源码、不读取其模板原文进仓库，与 PacketFence / LibreNMS / ntopng 同样按 GPL 边界执行 | — | **只借语义三条**：① 主机接口的**三态可用性** `Available` / `Not available` / `Unknown`——`Unknown` 是「**还没采过**」，与「采过但失败」严格分开；本方案的空值口径照此（§26.3 的「未采样」是独立状态，不是 0%）。② `nodata()` 触发器：**「这条数据多久没来了」独立于「值是多少」**，与 §23.4「最危险的失效是陈旧」同向；本方案把它落成**读时派生**的「采样过期」覆盖层，不写库（§26.3）。③ 官方华为 VRP 模板用 `hwEntityCpuUsage` / `hwEntityMemUsage` 两个**叶名**取负载——本方案**只取叶名作检索线索，数字 OID 一律按 `vendor/mibs` 原文核**（§15.11；仓库当前缺 `HUAWEI-ENTITY-EXTENT-MIB` 原文，核之前开关默认关）。**不取**它的轮询体系、触发器语言与数据库结构。**本行 2026-10-29 补入**——「设备状态看板」这一需求下 §1.6 原本的缺口（表内此前没有任何「主机可用性 + 无数据判定」的参照） |
 | **vis-network**（vis.js） | **Apache-2.0 OR MIT 双许可**（2026-10-28 核 `package.json` 表达式 `(Apache-2.0 OR MIT)` 与仓库双 LICENSE 文件；**二次复核 10.1.4 为 dist-tags.latest**，tgz 头注 `@version 10.1.4` `@date 2026-10-27`），锁定版本后依赖 | **前端拓扑渲染**（§二十四）。UMD standalone `standalone/umd/vis-network.min.js`（**653,617 B，二次复核实测存在，`.js` 直接可用，无需改名**）进 `frontend/static/vendor/`，免构建，与无构建前端（`index.html`+`app.js`）同构 | 坐标来自后端（§24.2 共用坐标，`nodes[].x/y` 格点）、`edges.label` 边文本（上下联接口）、`nodes.label` 多行（名称 + IP）、`DataSet` 增量更新。**落地时订正**：不用 `layout.hierarchical.sortMethod='directed'`——它会在初始化时按自己的算法重排 y 与层内 x，把后端下发的坐标覆盖掉，「页面与 Visio 共用坐标」就只剩字面意义（2026-10-28 实现，`check_topology_page.js` [5] 钉成回归项）。层深由 BFS 的 `hops_from_root` 给。**落地硬约束**：① 必须取 `exports["./standalone"]`，主入口 `./peer/umd/…` 有 **6 个 peerDependencies**（`@egjs/hammerjs`/`component-emitter`/`keycharm`/`uuid`/`vis-data`/`vis-util`），无构建前端引主入口会报 `hammerjs is not defined`；② 包内 `exports` 把 `.js` 名映射到 `.cjs` 文件，但 `.js` 实体一并提供，直接引 `.js`。**本行 2026-10-28 补入、同日二次复核订正**——§三 原本只在技术栈行点名、§1.6 没有它，按「表内没有但功能相关的成熟项目补进本表」的规矩归位。大规模（>200 节点）外接 dagre/elkjs 的既有口径不变 |
-| **vsdx**（Python） | **BSD**（PyPI 0.6.1，2026-01-04，纯 Python；**2026-10-28 二次复核实装**：`requires_dist` 原文 `["Jinja2","deprecation"]`，加上传递依赖 `deprecation→packaging`、`Jinja2→MarkupSafe`，**离线需 5 个轮子**；Python 3.14.5 实装成功），锁定版本后依赖 | **Visio `.vsdx` 生成**（§二十四）：`Media().rectangle` / `Media().straight_connector` 自带形状（**不必自备模板**）、`Shape.copy()`、设 `text`/`x`/`y`、`Connect.create(page, from_shape, to_shape)` 连线、`save_vsdx()`。轮子进 `vendor/wheels`，`vsdx==0.6.1` 进 `requirements.txt`（只锁直接依赖）。**这 5 个轮子在 Linux 那份 `vendor/wheels-linux` 里要各有一份**——`MarkupSafe` 是平台轮子（Windows `cp314-win_amd64` / Linux `cp311-manylinux`），不能互相顶替；2026-10-28 15:02 补齐，补齐前 Linux 离线装会断在 `vsdx` | **连接线 API 官方 changelog 自述 *better (but still incomplete)***（0.5.4/0.5.17）——**2026-10-28 PoC 实测通过**（10 节点 9 边，9/9 Connect 胶点，见 §24.5 与 `test/2026-10-28-topology-eval/poc_topology_10n9e.vsdx`）；仍需人工 Visio 打开确认（门禁）。**已知库内问题**：活跃路径约 20 处裸 `print()` 需压制；`Media()` 在「包与 cwd 不同盘」时抛 `relpath` 异常。**本行 2026-10-28 补入、同日二次复核订正**：「网络拓扑 → 直接生成 .vsdx」在 §1.6 全表与开源生态里**没有现成实现可整段搬**（Netdisco 出图不出 vsdx、netbox-topology-views 止步 drawio XML/PNG），生成管线为自写、库只做形状与连线操作。**2026-10-28 实现完成**：`backend/netpulse/topology_export.py`，真机数据（`root=2894`，31 条边）导出 230,466 字节、回读 31/31 连接胶点 |
+| **vsdx**（Python） | **BSD**（PyPI 0.6.1，2026-01-04，纯 Python；**2026-10-28 二次复核实装**：`requires_dist` 原文 `["Jinja2","deprecation"]`，加上传递依赖 `deprecation→packaging`、`Jinja2→MarkupSafe`，**离线需 5 个轮子**；Python 3.14.5 实装成功），锁定版本后依赖 | **Visio `.vsdx` 生成**（§二十四）：`Media().rectangle` / `Media().straight_connector` 自带形状（**不必自备模板**）、`Shape.copy()`、设 `text`/`x`/`y`、`Connect.create(page, from_shape, to_shape)` 连线、`save_vsdx()`。轮子进 `vendor/wheels`，`vsdx==0.6.1` 进 `requirements.txt`（只锁直接依赖）。**这 5 个轮子在 Linux 那份 `vendor/wheels-linux` 里要各有一份**——`MarkupSafe` 是平台轮子（Windows `cp314-win_amd64` / Linux `cp311-manylinux`），不能互相顶替；2026-10-28 15:02 补齐，补齐前 Linux 离线装会断在 `vsdx` | **连接线 API 官方 changelog 自述 *better (but still incomplete)***（0.5.4/0.5.17）——**2026-10-28 PoC 实测通过**（10 节点 9 边，9/9 Connect 胶点，见 §24.5 与 `test/2026-10-28-topology-eval/poc_topology_10n9e.vsdx`）；仍需人工 Visio 打开确认（门禁）。**已知库内问题**：活跃路径约 20 处裸 `print()` 需压制；`Media()` 在「包与 cwd 不同盘」时抛 `relpath` 异常。**本行 2026-10-28 补入、同日二次复核订正**：「网络拓扑 → 直接生成 .vsdx」在 §1.6 全表与开源生态里**没有现成实现可整段搬**（Netdisco 出图不出 vsdx、netbox-topology-views 止步 drawio XML/PNG），生成管线为自写、库只做形状与连线操作。**2026-10-28 实现完成**：`backend/netpulse/topology_export.py`，真机数据（`root=2894`，31 条边）导出 230,466 字节、回读 31/31 连接胶点。**2026-10-30 修订（§24.7）**：不再用 `Media()` 自带形状——模具取自**客户提供的 `工控网拓扑.vsdx`**（Visio 内置「基本网络图」模板，微软模具），一次生成自备模板 `backend/netpulse/templates/topology-template.vsdx` 后随仓库分发；`Media().rectangle` 那条路（矩形 + 直线）已废弃，`Connect.create()` 也不再使用（它写死自带模板的直线连接线，对已有模具的文件会走进带 `todo` 的坏分支，改为手工胶接）。**生成管线仍为自写**，库只做包读写与形状复制；模具的版权归属是 Visio 内置模板，**内部部署使用，对外分发前需另行评估** |
 | netbox-topology-views（NetBox 插件） | 随 NetBox 生态（Apache-2.0 系，LICENSE 随仓库；2026-10-28 核 README），不拷源码 | 不依赖（它绑定 NetBox ORM 与 cable 数据） | **只借语义**：① 导出给**可编辑图格式**（它出 drawio XML + PNG，本方案目标格式换成 Visio，drawio XML 留兜底）；② **坐标可保存复用**（Coordinate Groups，重进不重排）——留二期；③ 设备图标按角色区分。**不取**：它的 cable 数据源（本方案用 LLDP 自动发现，见 §十二）。**本行 2026-10-28 补入** |
 | Switchmap / PortGrid（端口格视图） | Switchmap 为 Perl、2016 年后停更、生成静态 HTML 页并自带 SNMP 轮询；PortGrid 为 **MIT**、Next.js 15 + React 19 + **TanStack Table**，从 LibreNMS API 取数（2026-10-28 核 README 与作者案例页）。两者均不拷源码 | 不作依赖（前者 Perl 且过时，后者 React 应用与本仓库无构建 Vue 栈不兼容） | **现代替代品的正面证据与反面参照**：① PortGrid 这个「SwitchMap 现代替代品」用的是 **DOM 表格**而非 canvas/SVG——端口面板（§二十五）因此选 DOM；② 状态色语义 green=up / amber=inactive / red=disabled / gray=unknown 可借，但它同时提醒「状态已占满颜色」→ 角色必须换编码（§25.6 D1）；③ **反面**：Switchmap 死于「静态 HTML + 自建轮询」，本方案端口状态一律复用采集结果、不新增任何设备轮询；④ 它 README 明示**无导出能力**，与 §二十四 同结论：图形生成管线属自写 |
 
@@ -2952,8 +2952,11 @@ sequenceDiagram
 **权限与鉴权**：`users`、`roles`、`permissions`、`user_roles`、`role_permissions`、`api_clients`、`api_tokens`、`api_idempotency`
 **运维与审计**：`audit_logs`、`config_backups`、`alert_channels`、`task_runs`、`switches_deleted_log`
 **状态看板**：`switch_status`、`switch_status_history`
+**拓扑版面**：`topology_node_layout`
 
-> 初稿写 23 张，并把未给 DDL 的表退回 V4，会丢掉 V5 才有的 `miss_rounds`。该做法已撤销。空库只执行 §7.4，28 张表都在那里 `CREATE`。`api_clients` 用来给幂等键一个稳定主体。`switch_svis` 用来定义「这个 VLAN 的网关是哪台 L3」（V6-P1-12）。`credential_profiles` 是 SNMP / SSH 凭证预设的真相来源（§7.6），`switches` 只引用它。
+> 初稿写 23 张，并把未给 DDL 的表退回 V4，会丢掉 V5 才有的 `miss_rounds`。该做法已撤销。空库只执行 §7.4，29 张表都在那里 `CREATE`。`api_clients` 用来给幂等键一个稳定主体。`switch_svis` 用来定义「这个 VLAN 的网关是哪台 L3」（V6-P1-12）。`credential_profiles` 是 SNMP / SSH 凭证预设的真相来源（§7.6），`switches` 只引用它。
+>
+> **第 29 张是拓扑版面校准基线（2026-10-30，§24.7）。** `topology_node_layout` 一行一台，存人工在 Visio 里整理过导出文件后回写的**英寸坐标**（`x_in` / `y_in`，Visio 原生单位）。**为什么进表而不是 `.runtime` / Redis**：仓库口径是「运行参数不进表、业务事实进表」（`COLLECT_REPLICAS` 走 Redis、`FileReplicaStore` 走 JSON），而校准是人工确认过的业务事实（同 `switches.is_top`），要跨副本一致、要审计追溯（`updated_by` + `audit_logs.action='topology.layout'`）。**为什么不按 (root, hops) 存**：坐标是每台交换机在画布上的位置，与从哪台推、推几跳无关；按图存会把同一台的坐标存 N 份，换根后互相矛盾。增量脚本 `sql/dm8/017_topology_node_layout.sql`。
 >
 > **第 27、28 张是设备状态看板（2026-10-29，§二十六）。** `switch_status` 存每台的**最近一次采样**（一行一台，看板直接读，不聚合）；`switch_status_history` 存**桶聚合历史**（5m / 1h / 1d 同结构，`granularity` 区分），半年为限（§26.6）。**为什么不复用 `task_runs`**：它一轮一行、`switch_id` 留空，按台拆开等于把每轮 JSON 重新展开；**为什么不复用 `switches.status`**：那一列没有写入方（§2.5）；**为什么不存「每轮每台一行」的原始表**：`P=90` 秒时一天 960 轮 × 77 台 ≈ 7.4 万行/天、半年 1350 万行，而看板只用到桶——原始样本进 5 分钟桶后即丢。
 >
@@ -3871,6 +3874,18 @@ INTERVAL (NUMTOYMINTERVAL(1, 'MONTH'))
     PARTITION p_init VALUES LESS THAN (TO_TIMESTAMP('2026-11-01 00:00:00', 'YYYY-MM-DD HH24:MI:SS'))
 );
 CREATE INDEX ix_ssh_switch_gran_time ON switch_status_history(switch_id, granularity, bucket_at);
+
+-- 29. 拓扑版面校准基线（2026-10-30，§24.7）。一行一台，英寸坐标。
+-- 人工在 Visio 里整理过导出文件后上传回写；导出与前端页面都按它出图。
+-- 坐标是 Visio 原生英寸（PinX/PinY 原样），不存像素、不存格点。
+CREATE TABLE topology_node_layout (
+    id          BIGINT IDENTITY(1,1) PRIMARY KEY,
+    switch_id   BIGINT NOT NULL UNIQUE REFERENCES switches(id) ON DELETE CASCADE,
+    x_in        DOUBLE NOT NULL,
+    y_in        DOUBLE NOT NULL,
+    updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_by  VARCHAR(450) NOT NULL     -- 150 字符 × 3（§17.2 加宽）
+);
 
 -- 界面默认账号。登录用户名 admin，口令原文 admin。库存 pbkdf2，不存明文。
 -- users.role 仍不参与鉴权，这里保持列默认 viewer。已有同名用户时不覆盖口令。
@@ -5751,7 +5766,7 @@ System will reboot! Continue?[Y/N]:
 - **★ 54/77 台的负载不在 2011 树下。** 全网 77 台逐台按两棵树各探一次：**23 台在 2011、54 台在 56813、0 台两棵都没有**。FutureMatrix（华为智选）**上报自有企业号 56813**（`sysDescr` 版权行是 `FutureMatrix Co., Ltd.`），表结构与 2011 逐段同构（同 83 行、同 `entPhysicalIndex` 值域、负载同样落在 `entPhysicalClass=9` 的行）。取数因此写成**两棵树依次试**：先走有原文的 2011，读到 0 行才退到 56813；两棵在设备上互斥，所以不会混读。
 - **56813 那两条叶子登记为「无原文」例外**（`test/2026-10-15-oid-closure/check_oid_sources.py` 的 `KNOWN_UNDOCUMENTED`），理由与 FDB 那两列同款：**没有公开 MIB，依据是真机实测**（上面的三台对拍 + 全网归属扫描）。`backend/tests/test_oid_sources.py` 反向钉住：它们**必须留在例外表里**，不许哪天被当成「可核」。
 
-**开关**：`LOAD_POLL_ENABLED` 仍默认 **0**（§26.8），P4 才接采集；本节通过的是「这两个数字能用」这件事，不是「已经上线」。看板的 CPU / 内存列在开关关闭或没采到时显示「**未启用 / 未采到**」而不是 `0%` —— **「不知道」与「0」是两件事**，写成 0% 会让一台满负载的交换机看起来闲着。
+**开关**：`LOAD_POLL_ENABLED` **默认已从 0 改成 1**（2026-10-29 人工拍板，§26.8），依据就是本节三关全过；P4 的接线同日完成（采集轮与单台手动刷新两条路径都会读，见 §26.6 的节奏与两种 NULL 语义）。**开着不等于每轮读**：节奏由 `LOAD_POLL_EVERY` 决定（默认 10 轮）。**离线夹具与批量写库必须显式设 0**，否则单测会对着 10.255.8.x 真发两趟 bulk walk。看板的 CPU / 内存列在开关被显式关掉时显示「**未启用**」、读了没读到时显示「**未采到**」而不是 `0%` —— **「不知道」与「0」是两件事**，写成 0% 会让一台满负载的交换机看起来闲着。
 
 #### 15.11.2 ICMP 通道：只用 `/usr/bin/ping` 子进程，不碰 sysctl
 
@@ -6661,8 +6676,8 @@ MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1
 |---|---|---|---|
 | 推导 | 后端 Python 新增 `topology_service`，复用 `trunk_path` 的 BFS/新鲜度语义 | — | `FRESH=60min`、`MAX_HOPS=8`、等长最短路的纪律与 §二十一 同源，不另起一套 |
 | 页面 | Vue 3 + Element Plus（既有）+ **vis-network** | **Apache-2.0 OR MIT**（核 package.json `(Apache-2.0 OR MIT)`） | 与 §三 既有行一致，本次核实无硬伤、维持；`layout.hierarchical.sortMethod='directed'` 按边方向定层（有根树）；`edges.label` 原生边文本；`nodes.label` 多行（名称+IP）；**standalone UMD 免构建**，契合无构建前端；几千节点内流畅，本场景单点子图几十节点 |
-| Visio 生成 | 后端 Python **`vsdx` 库（BSD，PyPI 0.6.1）+ 自带 `Media()` 形状** | BSD | 纯 Python、模板驱动（`Shape.copy()` 复制 master → 设 `text`/`x`/`y` → `save_vsdx()`），Jinja 循环可批量出节点。**连接线走 `Connect.create(page, from_shape, to_shape)`**（2026-10-28 PoC 实测通过，见 24.5）；库自带 `Media().rectangle` / `Media().straight_connector`，**不必自备 .vsdx 模板** |
-| 布局 | 后端算树坐标（y=层深、x=层内序），页面与 Visio **共用同一份坐标与文本函数** | — | Visio 侧没有布局引擎；两套实现必然画出两张不一样的图。**实现补充（2026-10-28）**：坐标随契约下发（`nodes[].x/y`），页面乘像素系数、导出乘英寸系数；**页面上必须关掉 vis-network 的 `layout.hierarchical`**——它会在初始化时按自己的算法重排 y 与层内 x，把下发的坐标覆盖掉，于是「共用坐标」只剩字面意义（而两边都不会报错）。层深由 BFS 的 `hops_from_root` 给，比 `sortMethod:'directed'` 按边方向猜更准 |
+| Visio 生成 | 后端 Python **`vsdx` 库（BSD，PyPI 0.6.1）+ 自备模具模板** | BSD | 纯 Python、模板驱动（`Shape.copy()` 复制 master → 设 `text`/`x`/`y` → `save_vsdx()`）。**2026-10-30 修订**：原定用库自带 `Media().rectangle` / `straight_connector`，导出物是「矩形 + 直线」，与客户参考文件（Visio 内置「基本网络图」模具）观感差距明显。现改为**自备模板** `backend/netpulse/templates/topology-template.vsdx`（从客户提供的 `工控网拓扑.vsdx` 一次性生成：保留 16 个微软模具、页面上只留 1 个交换机母本 + 1 根动态连接线母本），节点复制 Switch 组、连线**手工胶接**（库的 `Connect.create()` 写死用自带模板的直线连接线，对已有模具的文件会走进带 todo 的坏分支，见 §24.5） |
+| 布局 | 后端算树坐标（y=层深、x=层内序），页面与 Visio **共用同一份坐标与文本函数**；**人工校准基线优先** | — | Visio 侧没有布局引擎；两套实现必然画出两张不一样的图。**实现补充（2026-10-28）**：坐标随契约下发（`nodes[].x/y`），页面乘像素系数、导出乘英寸系数；**页面上必须关掉 vis-network 的 `layout.hierarchical`**——它会在初始化时按自己的算法重排 y 与层内 x，把下发的坐标覆盖掉。**2026-10-30 修订**：`layout()` 的算法布局是**兜底**，不是唯一来源——人工在 Visio 里整理过版面并上传回写后，契约带 `layout` 块（英寸坐标），导出与页面都改用它；未被基线覆盖的节点按算法坐标整块排在校准区下方（§24.7）。算法布局本身仍是纯函数且确定性不变（`test_layout_is_deterministic_and_shared` 保留） |
 | 兜底 | drawio XML 导出（借 netbox-topology-views 语义） | Apache-2.0 | PoC 不过时的降级路径；PNG 截图不算交付 |
 
 **不采用**：AntV X6（图编辑引擎定位过重，且 npm 有供应链污点版本 3.2.73/3.2.74——引任何第三方包一律锁版本进 `vendor/`）；cytoscape.js（备选，节点定制不如 vis-network 直接，无硬伤不换）；手写 VDX（新版 Visio 支持度未核）；Aspose.Diagram（商业授权）。dagre/elkjs **暂不引入**，§十二「大规模外接」原语义保留，>200 节点再议。
@@ -6690,7 +6705,8 @@ MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1
              "collected_at": "...", "tree": true, "confidence": "high|low",
              "label": "GE0/0/24 ↔ GE0/0/1"}],
   "stats": {"nodes": 22, "edges": 21, "tree_edges": 21, "redundant_edges": 0,
-            "orphans": 2, "max_hops_reached": 3, "truncated": false}
+            "orphans": 2, "max_hops_reached": 3, "truncated": false},
+  "layout": {"source": "calibrated", "positions": {"111": [3.25, 7.5]}}
 }
 ```
 
@@ -6705,10 +6721,20 @@ MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1
 
 | 接口 | 说明 |
 |---|---|
-| `GET /api/v1/topology?root={switch_id}&hops=N` | 只读推导，返回上列 JSON |
-| `GET /api/v1/topology/export.vsdx?root=&hops=` | 出 `.vsdx` 文件流 |
+| `GET /api/v1/topology?root={switch_id}&hops=N` | 只读推导，返回上列 JSON（有基线时带 `layout` 块） |
+| `GET /api/v1/topology/export.vsdx?root=&hops=` | 出 `.vsdx` 文件流（有基线时按基线坐标画） |
+| `GET /api/v1/topology/layout` | 当前校准基线概要（`count` / `positions` / `updated_at`）；空基线 `count=0`，不是 404 |
+| `POST /api/v1/topology/layout` | 上传人工整理过的 `.vsdx`（原始字节，≤10 MB，`PK` 魔数校验）→ 解析 → **整份替换**基线 → 审计。解析不出节点回 `400` 且**不动既有基线** |
+| `DELETE /api/v1/topology/layout` | 清除基线（回算法布局）+ 审计 |
 
-只读，不碰设备、不写库；走会话鉴权，**不进 §8.3 对外清单**（一期口径，与 §8.7 一致）。
+> **`layout` 块是可选字段（2026-10-30，§24.7）**：没有校准基线时契约**不出现该键**，
+> 消费方按 `nodes[].x/y` 走算法布局；出现时 `source="calibrated"`、`positions` 的键是
+> `switch_id` 字符串、值是 `[x_in, y_in]` **英寸**（Visio 原生单位）。**两个坐标系不许混用**——
+> 页面与导出各有一个换算系数（像素 / 英寸），把校准坐标当格点乘会画出两张不同的图且两边都不报错。
+> 契约自检在 `topology_schema.problems()`；`schema_doc()` 的 `layout` 段给出字段表。
+
+前两条只读，不碰设备、不写库；**后三条写库**（基线表 + 审计），五条都走会话鉴权，
+**不进 §8.3 对外清单**（一期口径，与 §8.7 一致）。
 
 ### 24.5 Visio 导出管线与 PoC 结论
 
@@ -6773,7 +6799,63 @@ G2 复测仍待人工；若修复后的文件仍打不开，用 `probe-dedup-onl
 
 粗估 **3.0–4.0 人日**（依赖落盘+契约 0.5 / 推导服务 1–1.25 / 前端页 1–1.25 / Visio 导出 0.75–1.0 / 留档回归 0.25–0.5）。
 > 2026-10-28 二次复核后由原估 3.5–5.5 **下修上限 1 天**：不是工作变少，而是 vsdx 连接线 PoC 与 vis-network 包内文件已当场验掉，开发阶段不必再留试错缓冲。**前提**：服务常驻/代码刷新（D14）不在本工作量内，但在关键路径上。
-**不做**：拓扑编辑（拖线改接）、LLDP 之外的链路推断（MAC 学习推链路属后续）、自动布局保存（Netdisco 的坐标持久化留二期）、对外导出接口。
+**不做**：拓扑编辑（拖线改接）、LLDP 之外的链路推断（MAC 学习推链路属后续）、对外导出接口。
+~~自动布局保存（Netdisco 的坐标持久化留二期）~~ **已于 2026-10-30 落地为「版面人工校准闭环」（§24.7）**：
+不是「拖完自动存」，而是「导出 → 人工在 Visio 里整理 → 上传回写」——页面上拖节点**仍然不保存**
+（vis-network 的 `dragNodes` 只影响当次观看，刷新即回基线），这一点是故意的：页面拖动的结果没有
+经过任何人的确认，而导出文件是人工整理并主动上传的，后者才配当基线。
+
+### 24.7 版面人工校准与模具化（2026-10-30 落地）
+
+**动机**：24.2 原定 `Media().rectangle` + 直线连接线的导出物，与客户参考文件 `工控网拓扑.vsdx`
+（Visio 内置「基本网络图」模具：交换机/服务器/防火墙等 16 个 master、92 根带直角路由的动态连接线）
+观感差距明显；而算法布局也永远复刻不了人工排版。两件事必须分开解决——**观感靠模具，版面靠回写**。
+
+**模具（一次性模板，产物入库）**
+
+- `backend/netpulse/templates/topology-template.vsdx`（86.6 KB）：由
+  `test/2026-10-30-topology-mold/build_template.py` 从参考文件生成——单页、页面上留
+  **1 个交换机母本（master 2）+ 1 根动态连接线母本（master 4）**，两者文本已清空，16 个模具全保留在
+  `visio/masters/`；`docProps/thumbnail.emf`（原始图样缩略图）与 `docProps/custom.xml` 整部件删除，
+  `core.xml` 作者字段改写。**参考文件含现场真实 IP 与设备名，不提交、不外发**（`.gitignore`）；
+  模板本身过逐部件泄漏扫描（扫**解压后的部件内容**——压缩包字节里搜不到明文，扫包体是假阴性）。
+- 渲染流程：取两个母本引用 → `_clear_template_page()` 清页（母本与胶点不进成品）→ 逐节点
+  `copy()` + `text`/`x`/`y` + 不可见 `User.switchId` → 逐边手工胶接。
+- **连线不走 `Connect.create()`**：它写死从库自带模板复制直线连接线，对已有模具的文件会走进
+  `connectors.py` 里带 `todo` 的 "not yet fully implemented" 分支。手工胶接四步：
+  ① 改写 `BegTrigger`/`EndTrigger` 的 `_XFTRIGGER(Sheet.N!EventXFMod)` 指向目标形状；
+  ② 写两条 `<Connect>`（`BeginX/FromPart=9`、`EndX/FromPart=12`）；
+  ③ **XForm/XForm1D/LocPin 全套写自洽**——参考文件实测约定 `Width = EndX − BeginX`（**可为负**，
+  92 条里 32 条为负）、`Pin = 中点`、`LocPin = Width/2`；只改 Begin/End 不改 Pin/LocPin 会带着母本
+  旧边的偏移量错位；
+  ④ 几何段替换为 `MoveTo(0,0) → LineTo(W,H)`（旧段是母本那条边的 NURBS 折线缓存，留着会把第一条边
+  画到所有节点上）。打开后拖动节点由 `_WALKGLUE` + `ConLineRouteExt=2` 接管，走线自动变直角。
+- **边文本保留**（`本端口 ↔ 对端口`）：参考文件的连接线本就带 `IP@端口--IP@端口` 文本，说明
+  「边上写字」不破坏模具观感；§24.1 第 4 条是硬要求，不因模具化退让，字号 7pt 弱化。
+
+**校准闭环（写库）**
+
+1. 页面/接口导出 `.vsdx`（每个节点带不可见 `User.switchId`）；
+2. 人工在 Visio 里整理版面、保存；
+3. `POST /api/v1/topology/layout` 上传该文件 → 解析（扫描**所有** `visio/pages/page*.xml`，
+   递归下钻形状；`User.switchId` 优先、文本里的 IP 兜底；缺 `PinX/PinY` 的形状记 `ignored`
+   而**不用 0 补**——0,0 是合法坐标，混进去看不出源）→ 对着 `switches`（在册 + active）匹配
+   → **整份替换** `topology_node_layout` + 审计；
+4. 之后的 `GET /api/v1/topology` 与导出都带 `layout` 块，页面与 Visio 同用这份英寸坐标。
+
+**三条判定纪律**
+
+- **整份替换而非增量合并**：上传文件代表整张版面，半份基线会让没在文件里的台回到算法位置；
+  想要「全部回自动」走 `DELETE`，不是传空文件。
+- **解析不出节点回 `400` 且不动既有基线**：「读不出」与「用户想清空」必须分开，否则一次格式兼容
+  问题就抹掉校准成果。**一台都对不上也不写库**（空基线等于清空）。
+- **页面拖动不保存**：`dragNodes` 只影响当次观看。可见的图例区分「版面：人工校准 / 自动布局」。
+
+**验证**：PoC（`poc_mold_export.py`）3 节点 2 边 → OPC 自检 0 问题、胶点 4/4、公式指向复制后的
+新形状 ID、零泄漏；单测新增 24 项（导出侧 `User.switchId` 回读、校准坐标生效且相对间距不变、
+公式指向本页形状、页面只留顶层形状；版面侧解析/匹配/存储/叠加/端到端闭环「导出→改坐标→
+入库→再导出，间距原样保留」）。**G2 人工门禁**（Visio 2016 打开与参考文件并排比对、拖动节点
+看连线跟随）仍需人工执行。
 
 ---
 
@@ -7232,7 +7314,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 | 同上，但应用停机 2 小时 | 880 | 320 | 36.4% | 91.7% | `36.4%`，覆盖率一并显示 |
 | 同上，但只跑了 3 轮就停了 | 3 | 1 | **不显示** | 0.3% | 「样本不足（覆盖率 0%）」 |
 
-- **夜间 16 小时的「网络不可达」是事实，不是缺陷**。看板不许把这种设备标成异常（没有红色、不进「异常」计数）；要判断它是「规律性关机」还是「随机掉线」，看详情页的**不可达时段分布**（§26.7）——180 天里按一天的 24 个小时聚合，22:00–06:00 高、白天低就是排班，白天随机就是真故障。
+- **夜间 16 小时的「网络不可达」是事实，不是缺陷**。看板不许把这种设备标成异常（没有红色、不进「异常」计数）；要判断它是「规律性关机」还是「随机掉线」，看详情页的**不可达时段分布**（§26.7）——按一天的 24 个小时聚合，22:00–06:00 高、白天低就是排班，白天随机就是真故障。**窗口是 1 小时桶的实际保留期（30 天，§26.6），不是 180 天**：钟点只能从小时粒度读出来，1d 桶聚不出「几点」；起止由接口一并下发，标题跟着数据走。**钟点轴按运维本机时区归格**（详情接口收 `offset_min`）：桶存的是 UTC，直接取 `.hour` 会把「晚 8 点关机」画进「中午 12 点」那一格，而这张图唯一的用途就是看钟点规律——轴一错，整张图就是一个看起来合理的错结论。
 - **不设「预期在线时段」**（2026-10-29 用户拍板）：现场是倒班制，开关机时刻不固定，任何「计划在线时间」都是编出来的假设；**只按采集到的事实判断**。
 
 ### 26.6 存储：两张表、三级桶、半年
@@ -7242,6 +7324,16 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 - 先用 `UPDATE … WHERE switch_id = ?`，`rowcount = 0` 再 `INSERT`。**不写 `ON CONFLICT`、不写 `MERGE`**（与 §7.3 的既有写法一致，跨库可移植）。
 - `switch_status.state_since`：新状态与库里旧状态**不同**才改成当前时间，相同就不动——「持续时长」列读它，不去翻历史表。
 - 5m 桶的 `bucket_at` = `floor(now / 300) * 300`（UTC）；`state_changes` 用**库里的旧状态**与新状态比，不同则 +1——这一步不需要额外列，因为旧状态就在 `switch_status` 里。跨桶的那次翻转记在新桶，不重复记。
+
+**负载两列的写入节奏（P4，2026-10-29 接线，开关仍默认 0）**：
+
+- **不是每轮读**。`read_load()` 要对两列各做一次 bulk walk，而实体表的行数按端口规模走（§15.11.1 实测 S5735S 83 行、S12700E 132 行）。W2-1 刚把旁路列按档位降频、整轮从 176.7 秒压到 60.7~69.7 秒（§4.3.9），再把两列**每轮**加回 77 台就是往回走。CPU / 内存是慢变量，15 分钟一次足够画日趋势。
+- **节奏用与旁路列档位同一个错开式**：`round_no % LOAD_POLL_EVERY == switch_id % LOAD_POLL_EVERY`，默认 **10 轮**（`P=90` 时约 15 分钟）。逐台错开 ⇒ 不会出现「所有设备同时到点」的那一轮；每轮的读数量 ≈ 总台数 / N。**取不到轮次号（`round_no is None`）时一台都不读**——宁可不采，也不要因为取号失败退化成「每轮全读」。**N=10 是待拍板项**，改成 1 就是每轮都读、5 分钟曲线连续，代价是要重测一次 `T_round`；用 `LOAD_POLL_EVERY` 覆盖，不必改代码。
+- **取数段复用旁路列那一段**（`collect_worker.collect_side_blobs`），因此自动带上工人池、per-host 锁、续租检查与单台超时（D18：读列的取数段必须在锁里）。只读**本轮门控通过且 MAC 采成功**的台：连基础列都答不上的台，再补两列只会把单包超时加进整轮，读回来的还是 0 行。
+- **两种 NULL 是两件事，写入形状也必须不同**：
+  - **这轮没试** = `load_by_switch` 里**没有这台**（`record_sample` 收到 `load=None`）→ `switch_status.cpu_percent` / `mem_percent` **保留上一次的真读数**，桶的 `cpu_samples` 不加一。「这轮没采的列，旧值保留」在 §4.3.9 是对描述列的承诺，这里同样成立——否则页面上的 CPU 每十分钟闪一次空白，而 `switch_status` 是界面唯一的当前值来源。
+  - **试过而没读到** = 传一条 `{"enabled": True, "cpu": None, "mem": None, "reason": ...}` → 如实写 NULL，界面显示「**未采到**」。**读失败不许兜底成 0**（§26.8 文案纪律）。
+- `fixture_mode`（离线批量写库的测试模式）与 `LOAD_POLL_ENABLED=0` 时**一个包都不发**，`switch_status` 的这两列不动。读侧由 `status_service.list_status()` 的 `summary.load_enabled` / `load_every_rounds` 告知界面：关着显示「未启用」，开着给 tooltip「每 N 轮 ≈ M 分钟读一次」。**不给「最后一次读数时间」这一列，库里没有它。**
 
 **三级桶与滚动**（都是纯 SQL，独立于采集）：
 
@@ -7271,8 +7363,8 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | `GET` | `/api/v1/status/switches` | 列表：每台一行 + 顶部 `summary`（按状态计数、停摆标记）。**服务端算好派生状态与百分比再下发**，前端不做可用性算术 |
-| `GET` | `/api/v1/status/switches/{id}` | 详情：`switch_status` 全字段 + 最近 20 条 `last_error` 变化 + 停采信息 |
-| `GET` | `/api/v1/status/switches/{id}/series` | 曲线：`?granularity=5m\|1h\|1d&from=&to=`，返回桶数组与每桶的 `samples` / `up` / `avg_rtt` / `cpu` / `mem` |
+| `GET` | `/api/v1/status/switches/{id}` | 详情：`switch_status` 全字段 + 停采信息 + **最近 20 条 `detection_events`**。**不是「`last_error` 变化」**——错误史不落任何表，`switch_status.last_error` 只有当前值，「最近 20 条」没有存储来源（P3 落地时更正）。24 小时不可达分布由 `/histogram` 口径单独挂在 `unreachable_hours` 上 |
+| `GET` | `/api/v1/status/switches/{id}/series` | 曲线：`?granularity=5m\|1h\|1d&from_at=&to=`（缺省最近 24 小时；`to <= from_at` 直接 `400`），返回桶数组与每桶的 `samples` / `up`（= 可达，读时相加）/ `online` / `snmp_down` / `unreachable` / `avg_rtt_ms` / `cpu` / `mem` |
 | `POST` | `/api/v1/status/switches/{id}/probe` | 单台手动刷新（只更新最新态） |
 | `POST` | `/api/v1/status/refresh` | 整网手动刷新（走轮次锁） |
 | `POST` | `/api/v1/switches/{id}/collect-pause` | 停采 / 恢复（§26.4） |
@@ -7282,14 +7374,14 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 `名称` / `IP` / `状态（含持续时长与抖动角标）` / `最后心跳（相对时间 + 绝对时间 tooltip）` / `运行时长（uptime）` / `端口 up/总数` / `CPU` / `内存` / `24h` / `7d` / `180d` 可用性（各带覆盖率） / `操作（刷新、停采）`
 
 - **`端口 up/总数` 读 `switch_ports` 现算，不落快照**：单一真相原则（§5.1），存一份就必然有一天和端口表不一致。
-- **CPU / 内存**在 `LOAD_POLL_ENABLED = 0` 时显示「未启用」；采到但为 NULL 显示「未采到」。**两者都不写 0%**。
+- **CPU / 内存**在 `LOAD_POLL_ENABLED = 0` 时显示「未启用」；采到但为 NULL 显示「未采到」。**两者都不写 0%**。这两列还是**降频列**（§26.6）：库里存的是「最近一次读到的值」，可能比「最后心跳」旧最多 `LOAD_POLL_EVERY` 轮（默认约 15 分钟），所以表头 tooltip 必须写明节奏（`summary.load_every_rounds`），不能让运维把 32% 读成「此刻 32%」。
 - **可用性列**：覆盖率不足时显示「样本不足」，停采时显示「—」，从未采样显示「未采样」。
 
 **详情抽屉**：
 
 1. **状态时间线**：180 天按天、30 天按小时、7 天按 5 分钟。每格只有三种颜色（在线 / SNMP 不可达 / 网络不可达）+ 灰色（无样本），**灰色必须与三色视觉可区分**——它是「不知道」，不是第四种状态。
 2. **可用性双条**：设备可用性 / 采集成功率，两条并排。两者差得多 = 监控这一路的问题，不是设备的问题。
-3. **不可达时段分布**：180 天按「一天的 24 个小时」聚合，直方图。这是区分「排班关机」与「随机掉线」的唯一判据（§26.5）。
+3. **不可达时段分布**：按「一天的 24 个小时」聚合，直方图；窗口 = 1 小时桶的实际保留期（30 天），由 `unreachable_hours.days` 下发给标题，**界面不许写死 180 天**。归格用运维本机钟点（详情接口的 `offset_min`）。这是区分「排班关机」与「随机掉线」的唯一判据（§26.5）。
 4. **负载曲线**：CPU / 内存（`LOAD_POLL_ENABLED = 1` 才有）。
 5. **最近事件**：`last_error` 的取值变化 + 该台的 `collect_stale` / `block.*` 审计（复用现成接口，不新建）。
 
@@ -7304,7 +7396,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 | 0% / 0 次 | **未启用** / **未采样** / **未采到** | 0 是「闲着」，不是「不知道」 |
 | 100% | 100%（**同时给出覆盖率**） | 没有覆盖率的 100% 就是「这三个样本都成功」 |
 
-**契约自检（D17）**：`statusContractIssue(payload)` 只查模板真会读、读不到会抛错或给出假结论的键——`state`、`observed_at`、`availability.samples`、`availability.coverage`、以及有 `paused` 时的 `paused_at`。命中就渲染报错条并**整块不画**，文案点名缺哪些字段并指向「重启服务后刷新」。
+**契约自检（D17）**：`statusContractIssue(payload)` 只查模板真会读、读不到会抛错或给出假结论的键——`state`、`observed_at`、`availability.samples`、`availability.coverage`、`availability.collect_rate`、以及有 `paused` 时的 `paused_info.paused_at`。命中就渲染报错条并**整块不画**，文案点名缺哪些字段并指向「重启服务后刷新」。**`collect_rate` 在键名单里是因为抽屉里那第二条进度条**：可用性是「可达」（`up + snmp_down` 读时相加，§26.5），采集成功率是纯 `up_samples` 占比，前端不做算术，所以两个分子都得由服务端算好下发——只给一个百分比的话，「设备 100% 可用 / 采集 50% 成功」这种真实形态在界面上画不出来。
 
 **颜色预算**：整页同一屏最多两处红色（停摆横幅 + 真不可达的行）。红成一片等于没有信号——这是 §25.6 D1「状态已占满颜色」的同一课。
 
@@ -7314,7 +7406,8 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 |---|---|---|---|
 | `STATUS_DASHBOARD_ENABLED` | `1` | 页面与接口 | 菜单项隐藏，接口 `404`（不是返回空数组——空数组会被读成「全网没有交换机」） |
 | `ICMP_PROBE_ENABLED` | `1`（启动自检失败自动置 `0`，§15.11.2） | ICMP 第二通道 | 状态只剩 SNMP 判据，文案加「（ICMP 未启用，无法区分关机与断网）」 |
-| `LOAD_POLL_ENABLED` | **`0`** | CPU / 内存采集 | 「未启用」；**§15.11.1 真机通过才改成 1** |
+| `LOAD_POLL_ENABLED` | **`1`**（2026-10-29 人工拍板，从 0 改成 1） | CPU / 内存采集 | 「未启用」。**改默认的前提是 §15.11.1 三关全过**（补 MIB 原文 → `resolve_oids.py` 核叶 → 三台两种固件与 `display cpu-usage` 对拍）；离线夹具与批量写库必须显式设 0（`tests/test_dm.py::DmFixture`），否则单测会对 10.255.8.x 真发包 |
+| `LOAD_POLL_EVERY` | **`10`** | 负载读的间隔（单位：**轮**），逐台错开 | 非法值回落 10、不抛（采集轮不能因为一个环境变量写错就崩）；`0` 与负数按 `1` 执行 = 每轮都读。**待拍板**，见 §26.6 |
 | `STATUS_RETENTION_DAYS` | `180` | 历史保留上限 | **不允许超过 180**，配置更大时按 180 执行并记一条告警日志 |
 
 **失效矩阵**：
@@ -7331,6 +7424,63 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 | 新前端 + 旧后端 | 报错条 + 整块不画（D17） | 空白 |
 
 ### 26.9 工时与验收
+
+> **落地状态（2026-10-29）**：P0 / P1 / P2 / P3 / P4 **已落地**（P3 = 六个接口 + 前端页 + 详情抽屉 + D17 契约自检；P4 = 负载两列接进采集轮与单台刷新，见 §26.6）。
+> **P6 进行中（2026-10-30）**：Redis / worker / beat 已部署并实跑，滚动时区缺陷已修（见下面第 4 条）；判据 1 与判据 6 的旧后端分支仍未做。
+> **`LOAD_POLL_ENABLED` 默认已改成 1**（2026-10-29 人工拍板，§26.8），节奏仍 `LOAD_POLL_EVERY=10`。
+> P4 的判据在真机跑之前先离线钉住：`test_status_probe.LoadCadenceTests`（错开式、默认 10、非法值回落、`round_no=None` 不读）、
+> `test_collect_concurrency.LoadPollTests`（只把到点的台放进取数段、读失败写 `cpu=None` + `reason` 不写 0、没到点的台**不在返回值里**、在同一把 per-host 锁里、凭证解析不出来不连坐）、
+> `test_dm.py::StatusStoreTests.test_load_absent_keeps_value_and_failed_read_writes_null`（两种 NULL 的落库形状）。
+> 七条验收判据：判据 2 / 3 / 4 / 5 / 7 各有对应单测（`test_dm.py::StatusStoreTests` 的
+> `test_shift_pattern_reads_33_percent_in_all_three_windows`、`test_icmp_reachable_switch_has_low_collect_rate`、
+> `test_stall_overrides_every_row`、`test_list_status_derives_chain_and_availability_gate`、
+> `test_switch_public_no_longer_exposes_status`、`test_collect_pause_takes_the_switch_out_of_the_denominator`）；
+> 判据 3 另外用真实数据核过——采集停摆期间全站 77 台同时显示「采样过期」且**没有一行是红色**，横幅出现。
+> **判据 1（真机断电 → 一轮内 `unreachable`、恢复供电 → 一轮内回 `online`）需要有人真的断一台设备的电，尚未做过。**
+> **判据 6 的新后端分支已实点通过**（2026-10-29，浏览器登录 `#status` 打开详情抽屉）：抽屉五段全渲染、
+> `unreachable_hours` 是 `{counts,from_at,to_at,days,buckets,offset_min}` 且 `offset_min=480` 原样回显、
+> `summary.load_enabled` / `load_every_rounds` 到位、无 D17 报错条。**旧后端分支仍未做**（要另起一个旧版进程才演得出来）。
+>
+> **★ 实点抓到三处「单测全绿也带着走」的东西，都记在这里：**
+>
+> 1. **单台手动刷新在 P3 提交里就是 500**——`httpapi.py` 引用了 `probe_switch_status` 却**没有 import 它**，
+>    每次点「刷新这台」都是 `NameError`。**本仓库没有 HTTP 层测试**（无 TestClient / httpx），
+>    端点函数体里的全局名只有真发一次请求才会解析，`import netpulse.httpapi` 对此完全无感。
+>    补了一次性扫描 `test/2026-10-29-p6-verify/scan_endpoint_names.py`（用 `dis` 取每个端点闭包里的
+>    `LOAD_GLOBAL`，逐个查模块命名空间），**并配了反向用例**：对 HEAD 版跑它恰好报出 `probe_switch_status`，
+>    对工作区版本报「无」——否则「扫出来是空」既可能是干净也可能是脚本坏了。
+> 2. **看板要出数还差一个进程**：实点时 5m 桶有行、**1h / 1d 桶 0 行**，因为
+>    `netpulse.status_maintenance`（beat 每 10 分钟）没有跑。于是 24h / 7d / 180d 三列永远是「未采样」、
+>    时段分布永远是空图。**这不是判据 2 的算术错**——读侧算的是「窗口里有没有桶」，没有就是「不知道」。
+>    部署上缺的是 worker/beat，不是代码。**2026-10-30 已补**：起了 `netpulse-redis-1` +
+>    Celery worker（`collect` / `enforce` 两队列）+ beat，**`SNMP_COLLECT_ENABLED` 仍保持默认关**
+>    （beat 只登记 `status-maintenance`，不会自动全网轮）。1h 写出 1386 行、1d 154 行（77 台 ×
+>    18 小时 / 2 天，缺口按 `samples=0` 显式补齐）；beat 08:31:21 自动投递、worker 2.4 秒执行成功，
+>    内容没变时 `written=0`（**幂等在生产路径上也验过**）。**注意：三列的百分比今天仍不会出现**——
+>    24h 窗口要 960 个样本、门槛是 `samples≥5` 且覆盖率 ≥50%，必须让周期采集连续跑满窗口；
+>    现在每台只有 2 个样本，接口如实回 `displayable=false` + `availability=null`。
+> 3. **「读可降级」在手动刷新这条路上原先从不成立**（§2.4 的判据被代码写歪了）。
+>    `services.probe_switch_status()` 用 `try: redis = redis_client() except: None` 判 Redis 是否可用，
+>    而 **`redis_client()` 是惰性的**（它自己的 docstring：「连不上不抛」，只造客户端不连接）——
+>    于是 `redis` 永远非 `None`，`RedisHostLock.try_acquire()` 在第一次真连接时抛 `StoreDown`，
+>    **没起 Redis 的机器上「刷新这台 / 整网跑一轮 / 停采」一律 503**，且 `on_store` 把所有 `StoreDown`
+>    都回成 `"nonce store"`（那个 handler 是为登录 nonce 写的），运维看了不会去查 Redis。
+>    **修法是拿锁之前 `redis.ping()` 一次**（`socket_connect_timeout=2`，最多多等 2 秒），
+>    连不上才回落 `MemoryHostLock`——探测只读设备，符合 §2.4「读可降级、写必须拒绝」。
+>    教训的形状与 §1.6 那条同款：**注释里的判据与代码里的判据不是同一件事**，
+>    「造客户端会不会抛」回答不了「Redis 现在连不连得上」。
+> 4. **★ 滚动任务在 beat 真跑的第一分钟里就全挂了**（2026-10-30）：
+>    `status_rollup_1h` 报 `TypeError: can't compare offset-naive and offset-aware datetimes`，
+>    每 10 分钟一次、一天 144 次全失败。成因是**两端口径不一致**：celery 任务传
+>    `datetime.now(timezone.utc)`（aware），而 `bucket_at` 从达梦读出来是 naive，
+>    `max(first, hour_start(origin))` 直接抛。**单测全绿是因为它们一律传 naive 常量**
+>    （`test_dm.py` 的 `NOW`）——和判据 3 那条「停摆形态」同一个形状：**测试用的形状与生产入口用的形状不是同一个**。
+>    修法：`status_rollup._naive()` 在三个任务入口把 `now` 归一到 naive UTC（与
+>    `status_service._naive` 同口径，后者早就记过「DM8 绑定 aware 参数做范围比较会被静默比丢」）；
+>    回归用例 `test_rollup_accepts_aware_now_from_beat` **专门喂 aware `now`**。
+>    顺带删掉 `rollup_hours` 里重复执行了两次的同一段 `data_rows` 查询。
+>    **1d 之所以只报 `written=0` 而不报错**：它依赖 1h 的行，1h 失败后 1d 自然没有可滚的数据，
+>    **静默 0 行和「真的没数据」在返回值上一模一样**——查这类问题要把三个任务的结果一起看。
 
 | 阶段 | 内容 | 人日 |
 |---|---|---|

@@ -13,3 +13,16 @@ docker-images/
 
 # 本机 AI 助手（WorkBuddy）的会话记忆目录。属于单机工具状态，不是项目产物。
 .workbuddy/
+
+# 本机 AI 助手（ZCode）的会话状态目录，同上。
+.zcode/
+
+# 客户提供的 Visio 参考文件（工控网拓扑.vsdx）。**含现场真实 IP 与设备名**，
+# 按 AGENTS.md「敏感信息一律用占位符」的口径不入库；导出用的模具模板已由
+# test/2026-10-30-topology-mold/build_template.py 去除真实数据后单独入库
+# （backend/netpulse/templates/topology-template.vsdx）。
+/工控网拓扑.vsdx
+
+# test/ 下临时工作区的产物（vsdx 导出检查件、原始抓包、临时 CSV 等）不进库；
+# 判定与结论以 V7 与 CHANGELOG 为准，test/ 随时可清理。
+test/**/*.vsdx

@@ -65,6 +65,7 @@ from netpulse.services import (
     preview_replicas,
     period_state,
     probe_mac_source,
+    probe_switch_status,
     rebind_switch_credentials,
     replica_state,
     resolve_profile,
@@ -589,7 +590,13 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         return {"code": 0, "message": "ok", "data": data}
 
     @app.get("/api/v1/status/switches/{switch_id}")
-    async def status_switch_detail(switch_id: int, request: Request):
+    async def status_switch_detail(switch_id: int, request: Request,
+                                   offset_min: int = 0):
+        """`offset_min` = 浏览器与 UTC 的分钟差，只给不可达时段分布的钟点轴用（§26.7）。
+
+        界面必须传：桶存的是 UTC，不传就按 UTC 聚合，东八区的「晚 8 点关机」会画在
+        「中午 12 点」那一格。缺省 0 是给脚本与旧调用方的，不是给页面用的。
+        """
         status_guard()
         with Session(engine) as session:
             _session_user(session, request)
@@ -597,7 +604,8 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                                  period_sec=configured_period(replicas))
             if data is None:
                 raise ApiError(404, "switch")
-            data["unreachable_hours"] = unreachable_hour_histogram(session, switch_id)
+            data["unreachable_hours"] = unreachable_hour_histogram(
+                session, switch_id, offset_min=max(-840, min(840, offset_min)))
         return {"code": 0, "message": "ok", "data": data}
 
     @app.get("/api/v1/status/switches/{switch_id}/series")
@@ -630,17 +638,28 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
 
     @app.post("/api/v1/status/switches/{switch_id}/probe")
     async def status_switch_probe(switch_id: int, request: Request):
-        """单台手动刷新：只做门控、只更新最新态。**不写历史桶、不结算 MAC**（§26.2）。"""
+        """单台手动刷新：只做门控、只更新最新态。**不写历史桶、不结算 MAC**（§26.2）。
+
+        **必须放线程池**：门控与负载读内部用 `asyncio.run` 驱动 PySNMP，而 `status_probe`
+        的两个入口都是同步函数——跑在事件循环上直接抛
+        `RuntimeError: asyncio.run() cannot be called from a running event loop`，
+        点一次「刷新」就是一个 500。和 `probe_mac_source` 同一处理。
+        """
         status_guard()
         with Session(engine) as session:
             user = _session_user(session, request)
-            data = probe_switch_status(
-                session, operator=user.username, switch_id=switch_id,
-                keys=app.state.keys,
-                now=clock(),
-                ip_source=request.client.host if request.client else None,
-            )
-            session.commit()
+            try:
+                data = await run_in_threadpool(
+                    probe_switch_status,
+                    session, operator=user.username, switch_id=switch_id,
+                    keys=app.state.keys,
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
         return {"code": 0, "message": "ok", "data": data}
 
     @app.post("/api/v1/status/refresh")
@@ -1156,6 +1175,11 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         with Session(engine) as session:
             _session_user(session, request)
             data = load(session, root, hops, clock())
+            # 校准基线叠加发生在 HTTP 层：`build()`/`load()` 保持纯函数（测试不连库），
+            # 而基线是库里的业务事实。空基线时 payload 原样返回，不带 `layout` 块。
+            from netpulse.topology_layout import overlay_layout
+
+            data = overlay_layout(session, data)
         return {"code": 0, "message": "ok", "data": data}
 
     @app.get("/api/v1/topology/schema")
@@ -1183,11 +1207,12 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         from fastapi.responses import Response
 
         from netpulse.topology_export import export_filename, render
+        from netpulse.topology_layout import overlay_layout
         from netpulse.topology_service import load
 
         with Session(engine) as session:
             _session_user(session, request)
-            data = load(session, root, hops, clock())
+            data = overlay_layout(session, load(session, root, hops, clock()))
         body = await run_in_threadpool(render, data)
         return Response(
             content=body,
@@ -1200,6 +1225,86 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             },
         )
 
+    # ------------------------------------------------------------------
+    # 拓扑版面校准基线（V7 §24.2 修订，2026-10-30）。**写库**，走会话鉴权。
+    # 上传收原始字节而不是 multipart：本仓库没有 multipart 先例，
+    # 原始 body + 自查大小/魔数最贴现有惯例（外部接口的 HMAC 验签也是这么收的）。
+    # ------------------------------------------------------------------
+
+    @app.get("/api/v1/topology/layout")
+    async def topology_layout_get(request: Request):
+        """当前校准基线的概要。空基线返回 `count=0`，不是 404——
+        「还没校准」是正常状态，不是错误。"""
+        from netpulse.topology_layout import layout_summary
+
+        with Session(engine) as session:
+            _session_user(session, request)
+            data = layout_summary(session)
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/topology/layout")
+    async def topology_layout_upload(request: Request):
+        """上传人工整理过的 `.vsdx` → 解析 → 整份替换基线 → 审计。
+
+        **整份替换而不是增量合并**：上传的文件代表整张版面，半份基线会让没在文件里的
+        台回到算法位置，与「我整理过的图」这个直觉不符。清空要走 DELETE。
+
+        **解析不出节点时 400 且不动既有基线**（`LayoutFileError`）——
+        「读不出」与「用户想清空」必须分开，否则一次格式兼容问题就把校准成果抹掉了。
+        """
+        from netpulse.topology_layout import match_upload, replace_topology_layout
+        from netpulse.topology_layout_io import LayoutFileError, parse_layout_vsdx
+
+        raw = await request.body()
+        user = None
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                entries = await run_in_threadpool(parse_layout_vsdx, raw)
+            except LayoutFileError as error:
+                raise ApiError(400, f"layout_file: {error}") from error
+            outcome = match_upload(session, entries=entries)
+            if not outcome["positions"]:
+                # 一台都对不上：**不写库**（空基线等于清空，而清空是 DELETE 的语义）。
+                raise ApiError(
+                    400, "layout_unmatched",
+                    {"unmatched": outcome["unmatched"][:20]},
+                )
+            data = replace_topology_layout(
+                session,
+                operator=user.username,
+                positions=outcome["positions"],
+                now=clock(),
+                ip_source=request.client.host if request.client else None,
+            )
+            session.commit()
+        return {
+            "code": 0,
+            "message": "ok",
+            "data": {
+                "saved": data["saved"],
+                "cleared": data["cleared"],
+                "unmatched": outcome["unmatched"],
+                "ignored": outcome["ignored"],
+            },
+        }
+
+    @app.delete("/api/v1/topology/layout")
+    async def topology_layout_clear(request: Request):
+        """清除校准基线（回到算法布局）+ 审计。"""
+        from netpulse.topology_layout import clear_topology_layout
+
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            data = clear_topology_layout(
+                session,
+                operator=user.username,
+                now=clock(),
+                ip_source=request.client.host if request.client else None,
+            )
+            session.commit()
+        return {"code": 0, "message": "ok", "data": data}
+
     if static_dir:
         from pathlib import Path
 
@@ -1207,7 +1312,6 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         from fastapi.staticfiles import StaticFiles
 
         _root = Path(static_dir)
-
         # **首页把 app.js / app.css 的引用改写成带文件时间戳的 URL**（2026-10-26）。
         #
         # 起因：给白名单加了「IP 地址」列之后，用户刷新页面仍然看不到——服务端是

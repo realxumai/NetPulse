@@ -1354,6 +1354,23 @@
                 <el-button :disabled="!topoData || !topoData.stats.nodes" :loading="topoExporting" @click="exportTopology">
                   导出 Visio
                 </el-button>
+                <!-- 版面校准回写（V7 §24.2 修订，2026-10-30）。选文件用原生 input：
+                     页面其余地方没有用过 el-upload，不为一个按钮引入新用法。 -->
+                <el-button :loading="topoImporting" @click="pickTopologyLayoutFile">
+                  导入校准版面
+                </el-button>
+                <input
+                  ref="topoLayoutFile"
+                  type="file"
+                  accept=".vsdx"
+                  style="display: none"
+                  @change="importTopologyFile"
+                />
+                <el-button
+                  v-if="topoData && topoData.layout"
+                  text
+                  @click="clearTopologyLayout"
+                >清除校准</el-button>
                 <el-button v-if="topoData" text @click="resetTopoRoot">回到本机</el-button>
               </div>
 
@@ -1389,6 +1406,8 @@
                 <span>冗余链路 <b>{{ topoData.stats.redundant_edges }}</b></span>
                 <span>未匹配邻居 <b>{{ topoData.stats.orphans }}</b></span>
                 <span v-if="topoData.stats.truncated">已按 {{ topoData.hops }} 跳截断</span>
+                <span v-if="topoData.layout && topoData.layout.source === 'calibrated'">版面：<b>人工校准</b></span>
+                <span v-else>版面：自动布局</span>
                 <span>推导于 {{ fmtCollect(topoData.generated_at) }}</span>
               </div>
             </el-card>
@@ -1461,10 +1480,10 @@
                   <template #default="scope">{{ scope.row.ports_up }} / {{ scope.row.ports_total }}</template>
                 </el-table-column>
                 <el-table-column label="CPU" width="80">
-                  <template #default="scope">{{ loadText(scope.row) }}</template>
+                  <template #default="scope"><span :title="loadTitle()">{{ loadText(scope.row) }}</span></template>
                 </el-table-column>
                 <el-table-column label="内存" width="80">
-                  <template #default="scope">{{ memText(scope.row) }}</template>
+                  <template #default="scope"><span :title="loadTitle()">{{ memText(scope.row) }}</span></template>
                 </el-table-column>
                 <!-- 三个窗口的可用性。悬停看样本数与覆盖率——**没有覆盖率的 100%
                      就是「这几个样本都成功」**（§26.7 文案纪律）。 -->
@@ -1552,16 +1571,22 @@
                 </div>
 
                 <div class="st-section">
-                  <h4>不可达时段分布（180 天，按一天的 24 小时）</h4>
-                  <p class="hint">区分「排班关机」与「随机掉线」的唯一判据：前者集中在固定钟点，后者摊平。高度是累计的不可达样本数，不是百分比。</p>
-                  <div v-if="statusDetail.unreachable_hours && statusDetail.unreachable_hours.some((value) => value > 0)" class="st-hist">
-                    <div v-for="(value, hour) in statusDetail.unreachable_hours" :key="'h-' + hour"
-                         class="st-hist-col" :title="hour + ' 点 · 不可达样本 ' + value">
-                      <div class="st-hist-bar" :style="histHeight(value, statusDetail.unreachable_hours)"></div>
-                      <span class="st-hist-label">{{ hour % 3 === 0 ? hour : '' }}</span>
+                  <h4>不可达时段分布（{{ histWindowText(statusDetail) }}）</h4>
+                  <p class="hint">区分「排班关机」与「随机掉线」的唯一判据：前者集中在固定钟点，后者摊平。高度是累计的不可达样本数，不是百分比；钟点按本机时区归格。</p>
+                  <template v-if="statusDetail.unreachable_hours">
+                    <div v-if="histCounts(statusDetail) && histCounts(statusDetail).some((value) => value > 0)" class="st-hist">
+                      <div v-for="(value, hour) in histCounts(statusDetail)" :key="'h-' + hour"
+                           class="st-hist-col" :title="hour + ' 点 · 不可达样本 ' + value">
+                        <div class="st-hist-bar" :style="histHeight(value, histCounts(statusDetail))"></div>
+                        <span class="st-hist-label">{{ hour % 3 === 0 ? hour : '' }}</span>
+                      </div>
                     </div>
-                  </div>
-                  <p v-else class="hint">180 天里没有不可达样本。</p>
+                    <p v-else-if="histCounts(statusDetail)" class="hint">这个窗口里没有不可达样本（窗口见标题，或这台还没采过小时桶）。看不到窗口之外的事——1 小时的桶只留 30 天。</p>
+                    <!-- 旧后端的 `unreachable_hours` 是一个裸数组，格子里的钟点是 UTC，
+                         与本机差 8 小时。这张图唯一的用途就是看钟点规律，轴错了整张图就是
+                         错的结论，所以不兼容它、显式说清楚（D17 的同一条纪律）。 -->
+                    <p v-else class="hint">不可达时段分布没有渲染：详情接口还是旧版形态。重启服务（scripts/netpulse_manager.sh）后刷新本页。</p>
+                  </template>
                 </div>
 
                 <div class="st-section">

@@ -10,11 +10,15 @@
 //   5. 模板里引用了 setup 没返回的名字 → 整块 section 渲染失败，只有一片空白。
 //
 // 跑法：node check_topology_page.js
+//
+// 2026-10-30：`ROOT` 原先写死 `D:/test/NetPulse`（Windows 时代），仓库迁到 Linux
+// 之后这个脚本一跑就 ENOENT——**校验脚本自己坏了，而它报的错与页面无关**。
+// 改成从脚本位置回溯两级取仓库根，两个平台都成立。
 
 const fs = require("fs");
 const path = require("path");
 
-const ROOT = "D:/test/NetPulse";
+const ROOT = path.resolve(__dirname, "..", "..");
 const HTML = path.join(ROOT, "frontend/static/index.html");
 const JS = path.join(ROOT, "frontend/static/app.js");
 const CSS = path.join(ROOT, "frontend/static/app.css");
@@ -131,6 +135,8 @@ const LITERALS = new Set([
   "switch_id", "name", "ip_address", "stats", "nodes", "edges", "hops", "root", "type", "info",
   "warning", "label", "value", "id", "length", "startsWith", "String", "row", "scope", "index",
   "tree_edges", "redundant_edges", "orphans", "max_hops_reached", "truncated", "generated_at",
+  // 契约字段名（`topoData.layout.source` 这类插值里的属性名也会被朴素扫描器当成标识符）
+  "layout", "source", "calibrated", "positions",
 ]);
 
 const RETURN_BLOCK = js.slice(js.lastIndexOf("return {"), js.lastIndexOf("},"));
@@ -203,7 +209,44 @@ check("提示挂在画布上方，不是下方", () => {
   assert(adviceIdx > 0 && canvasIdx > adviceIdx, "提示在画布之后：先看到图再看到解释，第一反应已经是「坏了」");
 });
 
-console.log("\n[8] 换根与孤儿");
+console.log("\n[8] 版面校准（V7 §24.2 修订，2026-10-30）");
+check("校准坐标走独立换算（英寸 → 像素），不与格点系数混用", () => {
+  const topo = js.slice(js.indexOf("function renderTopology"), js.indexOf("async function loadTopology"));
+  assert(/PX_PER_INCH/.test(topo), "没有英寸 → 像素系数");
+  assert(/data\.layout\.source === "calibrated"/.test(topo), "没有按 layout.source 分支");
+  assert(/topoPoint\(node\)/.test(topo), "节点坐标没有统一走 topoPoint()");
+  // Visio 的 y 朝上、页面的 y 朝下：漏掉取负会把整张图上下翻过来。
+  assert(/-\s*spot\[1\]\s*\*\s*PX_PER_INCH/.test(topo), "校准坐标没对 y 取负（图会上下颠倒）");
+});
+check("上传走 fetch + Bearer + 原始字节（不能走 api()，它会强设 JSON Content-Type）", () => {
+  const fn = js.slice(js.indexOf("async function importTopologyFile"), js.indexOf("async function clearTopologyLayout"));
+  // 先剥注释再断言：函数头那段注释里就写着「不能走 api()」，
+  // 直接在原文上匹配 `api(` 会命中注释本身（2026-10-30 实测踩过）。
+  const code = fn.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/[^\n]*$/gm, "");
+  assert(/method:\s*"POST"/.test(code), "上传不是 POST");
+  assert(/api\/v1\/topology\/layout/.test(code), "找不到上传地址");
+  assert(/Authorization:\s*"Bearer "\s*\+\s*token\.value/.test(code), "上传没带 Bearer");
+  assert(/body:\s*file/.test(code), "上传体不是文件字节");
+  assert(!/\bapi\(/.test(code), "上传走了 api()：它会设 Content-Type: application/json");
+});
+check("工具条有「导入校准版面」按钮与隐藏 file input，且 ref 已登记", () => {
+  assert(/导入校准版面/.test(section), "工具条没有导入按钮");
+  assert(/type="file"/.test(section) && /accept="\.vsdx"/.test(section), "没有 .vsdx 的 file input");
+  assert(/ref="topoLayoutFile"/.test(section), "file input 没有 ref");
+  assert(/pickTopologyLayoutFile/.test(section), "按钮没绑定 pickTopologyLayoutFile");
+  const RET = js.slice(js.lastIndexOf("return {"));
+  assert(/topoLayoutFile/.test(RET), "topoLayoutFile 没在 setup 的 return 里（ref 绑不上）");
+  assert(/pickTopologyLayoutFile/.test(RET), "pickTopologyLayoutFile 没返回，按钮点了不响应");
+  assert(/importTopologyFile/.test(RET), "importTopologyFile 没返回，change 事件不响应");
+});
+check("清除校准只在有基线时出现（空按钮会让人以为「本来就没校准」是个动作）", () => {
+  assert(/v-if="topoData && topoData\.layout"/.test(section), "清除按钮没按 layout 存在与否控制");
+});
+check("图例显示当前版面来源（校准 / 自动）", () => {
+  assert(/人工校准/.test(section) && /自动布局/.test(section), "图例没区分版面来源");
+});
+
+console.log("\n[9] 换根与孤儿");
 check("点节点换根 = 重新请求（不做前端图算法）", () => {
   const topo = js.slice(js.indexOf("function renderTopology"), js.indexOf("async function loadTopology"));
   assert(/topoNetwork\.on\("click"/.test(topo), "没绑 click");

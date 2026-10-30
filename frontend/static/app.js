@@ -320,7 +320,11 @@ createApp({
     const topoData = ref(null)
     const topoLoading = ref(false)
     const topoExporting = ref(false)
+    const topoImporting = ref(false)
     const topoCanvas = ref(null)
+    // 隐藏的 `<input type="file">`。`setup()` 写法下模板 ref 必须声明并随 return 暴露，
+    // 否则 `$refs.topoLayoutFile` 是 undefined，点「导入校准版面」什么都不发生。
+    const topoLayoutFile = ref(null)
     // vis 的 Network 实例。**故意不用 ref**：它自带几百个内部字段与事件，
     // 套成响应式只会让 Vue 递归代理整个对象，图一多就卡。
     let topoNetwork = null
@@ -404,6 +408,19 @@ createApp({
       return row.cpu_percent === null || row.cpu_percent === undefined ? "未采到" : row.cpu_percent + "%"
     }
 
+    function loadTitle() {
+      // 负载不是每轮读的（§26.6 / P4）。不说清间隔，这一列就会被读成「此刻的 CPU」。
+      const sum = (statusData.value && statusData.value.summary) || {}
+      if (!sum.load_enabled) {
+        return "负载采集没有启用（LOAD_POLL_ENABLED=0）：不发 SNMP 读、不写这两列。"
+      }
+      const every = Number(sum.load_every_rounds) || 1
+      const period = Number(sum.period_sec) || 90
+      return "负载每 " + every + " 轮读一次（周期 " + period + " 秒 ≈ "
+        + Math.round(every * period / 60) + " 分钟），所以这一列可能是更早那轮的读数。"
+        + "读到了就写数，没读到写「未采到」，不写 0%。"
+    }
+
     function memText(row) {
       if (!row.load_enabled) return "未启用"
       return row.mem_percent === null || row.mem_percent === undefined ? "未采到" : row.mem_percent + "%"
@@ -435,7 +452,11 @@ createApp({
       statusDetailOpen.value = true
       statusSeries.value = []
       try {
-        const detail = (await api("/api/v1/status/switches/" + row.id)).data
+        // 钟点轴按浏览器本地时区聚合（§26.7）。`getTimezoneOffset()` 是 UTC-本地，
+        // 东八区给 -480，所以要取负数才是「本地比 UTC 快多少分钟」。
+        const offsetMin = -new Date().getTimezoneOffset()
+        const detail = (await api("/api/v1/status/switches/" + row.id
+          + "?offset_min=" + offsetMin)).data
         // 详情接口不算 24h/7d/180d 三个窗口（那是列表读侧的活，§26.7），
         // 把点开的这一行已算好的搬过来。**前端不做可用性算术**（D15）。
         detail.availability = row.availability
@@ -584,6 +605,20 @@ createApp({
         : (win && win.availability)
       if (value === null || value === undefined) return { width: "0%" }
       return { width: (Math.max(0, Math.min(1, value)) * 100).toFixed(1) + "%" }
+    }
+
+    function histCounts(detail) {
+      // 后端给的是 `{counts:[24], days, from_at, to_at, offset_min}`。
+      // 裸数组（旧版）在这里返回 `null`——那一格的钟点是 UTC，与本机差 8 小时，
+      // 画出来是一张轴错了的图，比不画更糟。
+      const hist = detail && detail.unreachable_hours
+      return hist && Array.isArray(hist.counts) ? hist.counts : null
+    }
+
+    function histWindowText(detail) {
+      const hist = detail && detail.unreachable_hours
+      if (!hist || !hist.days) return "按本机钟点"
+      return `近 ${hist.days} 天 · 按本机钟点`
     }
 
     function histHeight(value, counts) {
@@ -2775,16 +2810,28 @@ createApp({
       const nodeById = {}
       data.nodes.forEach((node) => { nodeById[node.switch_id] = node })
 
-      // 格点 → 像素。**只乘，不加**：任何「顺手调一下间距」的偏移都只在页面这侧，
+      // 坐标换算。**只乘，不加**：任何「顺手调一下间距」的偏移都只在页面这侧，
       // 导出的 vsdx 不会跟着变。
+      // 有校准基线时（`layout.source === "calibrated"`，V7 §24.2 修订）坐标是
+      // **Visio 英寸**，乘 PX_PER_INCH 直接落像素；没有基线时是格点坐标。
+      // 分母不同、含义不同，**不许套用同一个系数**——混用会让页面与导出各画一张图。
       const STEP_X = 190
       const STEP_Y = 140
+      const PX_PER_INCH = 96
+      const calibrated = !!(data.layout && data.layout.source === "calibrated"
+        && data.layout.positions)
+      function topoPoint(node) {
+        if (calibrated) {
+          const spot = data.layout.positions[String(node.switch_id)]
+          if (spot) return { x: spot[0] * PX_PER_INCH, y: -spot[1] * PX_PER_INCH }  // Visio 的 y 朝上
+        }
+        return { x: node.x * STEP_X, y: node.y * STEP_Y }
+      }
 
       const nodes = new vis.DataSet(data.nodes.map((node) => ({
         id: node.switch_id,
         label: node.label,
-        x: node.x * STEP_X,
-        y: node.y * STEP_Y,
+        ...topoPoint(node),
         shape: "box",
         margin: 10,
         widthConstraint: { maximum: 190 },
@@ -2919,6 +2966,71 @@ createApp({
         error.value = exc.message
       } finally {
         topoExporting.value = false
+      }
+    }
+
+    // 打开文件选择框。**不走模板里的 `$refs`**：`setup()` 返回式写法下 `$refs`
+    // 依赖模板 ref 与 return 的对应关系，一个名字写错就是「点了没反应」；
+    // 直接持有 ref 对象调用 click() 更直白。
+    function pickTopologyLayoutFile() {
+      const input = topoLayoutFile.value
+      if (input) input.click()
+    }
+
+    // 上传人工整理过的 vsdx → 回写版面基线（V7 §24.2 修订）。
+    // **整份替换**语义：这份文件就是新版面，没在文件里的台回到算法位置；
+    // 想彻底回到自动布局用 DELETE（`clearTopologyLayout`），不是传一个空文件。
+    async function importTopologyFile(event) {
+      const file = event.target.files && event.target.files[0]
+      if (!file) return
+      error.value = ""
+      topoImporting.value = true
+      try {
+        // 同 `exportTopology`：不能走 `api()`，它见到 options.body 就强设
+        // `Content-Type: application/json`；这里发的是 zip 字节。
+        const response = await fetch("/api/v1/topology/layout", {
+          method: "POST",
+          headers: {
+            Authorization: "Bearer " + token.value,
+            "Content-Type": "application/octet-stream",
+          },
+          body: file,
+        })
+        let body = null
+        try {
+          body = await response.json()
+        } catch (ignored) {
+          // 非 JSON（例如中间层 502 页面），下面按状态码报。
+        }
+        if (!response.ok) {
+          if (body && body.message) throw new Error(explain(body.message, body.data))
+          throw new Error("上传失败（" + response.status + "）")
+        }
+        const data = (body && body.data) || {}
+        const saved = (data.saved || []).length
+        const unmatched = data.unmatched || []
+        const ignored = data.ignored || []
+        let message = "已回写 " + saved + " 台的版面坐标"
+        if (unmatched.length) message += "；" + unmatched.length + " 个节点没对上台账：" + unmatched.slice(0, 3).join("、")
+        if (ignored.length) message += "；" + ignored.length + " 个形状没有可用坐标"
+        notice.value = message
+        await loadTopology()  // 立刻重画，让页面位置与校验结果一致
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        topoImporting.value = false
+        event.target.value = ""  // 允许重复选同一个文件
+      }
+    }
+
+    async function clearTopologyLayout() {
+      error.value = ""
+      try {
+        const data = (await api("/api/v1/topology/layout", { method: "DELETE" })).data
+        notice.value = "已清除版面校准（" + data.cleared + " 台），回到自动布局"
+        await loadTopology()
+      } catch (exc) {
+        error.value = exc.message
       }
     }
 
@@ -3206,6 +3318,8 @@ createApp({
       scopeText, switchNameOf,
       // 拓扑（V7 §二十四）：root/hops 选择、契约数据、画布、导出
       topoRoot, topoHops, topoData, topoLoading, topoExporting, topoCanvas,
+      topoImporting, topoLayoutFile, pickTopologyLayoutFile, importTopologyFile,
+      clearTopologyLayout,
       topoHopChoices, topoRootName, topoRootDegree, topoAdvice, topoAdviceTone,
       loadTopology, exportTopology, resetTopoRoot,
       // 设备状态（V7 §二十六）
@@ -3213,9 +3327,9 @@ createApp({
       statusSeries, statusGranularity, statusContract, statusPauseBusy,
       statusDetailOpen, closeStatusDetail,
       loadStatus, openStatusDetail, loadStatusSeries, probeStatus, togglePause,
-      stateClass, durationText, uptimeText, availText, loadText, memText,
+      stateClass, durationText, uptimeText, availText, loadText, memText, loadTitle,
       heartbeatText, bucketClass, statusSummaryRows, timelineCells, bucketTitle,
-      availTitle, collectRateText, barStyle, histHeight, eventText, refreshAllStatus,
+      availTitle, collectRateText, barStyle, histCounts, histWindowText, histHeight, eventText, refreshAllStatus,
       // 探测时效与采集时间
       probeAge, fmtCollect, collectStale, eventLabel, savePolicy, disablePolicy, changePolicyAction,
       addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addPort, addWhite, toggleWhite, preview,
