@@ -7,7 +7,7 @@
    而不是 `False`（「没试」与「试了不通」混起来，界面就会把两类设备画成一样的）；
 2. 自检第 3 项（回环）过不代表第 4 项（真实交换机）过；
 3. 负载的行选择**不猜**：多行时不随便挑一行当作「整机负载」；
-4. `LOAD_POLL_ENABLED` 默认关，关着时一个包都不发。
+4. `LOAD_POLL_ENABLED` 默认**开**（2026-10-29 拍板，§26.8），显式设 0 时一个包都不发。
 """
 
 import os
@@ -215,13 +215,20 @@ class LoadTests(unittest.TestCase):
     def tearDown(self):
         self.env.stop()
 
-    def test_disabled_by_default_and_sends_no_packet(self):
+    def test_off_wins_and_sends_no_packet(self):
+        """显式设 0 时**一个包都不发**——离线夹具与批量写库靠的就是这一条。"""
+        os.environ["LOAD_POLL_ENABLED"] = "0"
         walker = mock.Mock()
         result = sp.read_load({"ip_address": "10.0.0.1"}, walk_fn=walker)
         self.assertFalse(result["enabled"])
         self.assertIsNone(result["cpu"])
         self.assertIsNone(result["mem"])
+        self.assertEqual(result["reason"], "load_poll_disabled")
         walker.assert_not_called()
+
+    def test_enabled_by_default(self):
+        """默认值本身就是拍板结果（§15.11.1 三关已过 → §26.8 默认 1），钉住防回退。"""
+        self.assertTrue(sp.load_poll_enabled())
 
     def test_pct_rejects_out_of_range_and_text(self):
         self.assertEqual(sp._pct("37"), 37)
@@ -298,6 +305,68 @@ class LoadTests(unittest.TestCase):
         self.assertIsNone(result["cpu"])
         self.assertIsNone(result["mem"])
         self.assertEqual(result["reason"], "no_rows")
+
+
+class LoadCadenceTests(unittest.TestCase):
+    """§26.6 的负载读节奏（阶段 P4）。两条都没法靠真机看出来：
+
+    - 「每轮全读」与「每 N 轮读」的差别只表现为整轮慢了一点，而 `T_round`
+      本来就在抖。W2-1 刚把旁路列按档位降频、整轮从 176.7 秒压到 60.7~69.7 秒，
+      把两列每轮的读加回 77 台就是往回走，而日志里没有任何一行会说这件事。
+    - 「取不到轮次号时读不读」要等 Redis 抖那天才发现，而且界面上一切正常。
+    """
+
+    def setUp(self):
+        self.env = mock.patch.dict(os.environ, {}, clear=False)
+        self.env.start()
+        os.environ.pop("LOAD_POLL_EVERY", None)
+
+    def tearDown(self):
+        self.env.stop()
+
+    def test_default_is_ten_rounds(self):
+        self.assertEqual(sp.load_every_rounds(), sp.LOAD_EVERY_ROUNDS_DEFAULT)
+        self.assertEqual(sp.LOAD_EVERY_ROUNDS_DEFAULT, 10)
+
+    def test_env_override_and_garbage_falls_back_to_default(self):
+        """环境变量写错**不许把采集轮打崩**，也不许静默变成「每轮都读」。"""
+        os.environ["LOAD_POLL_EVERY"] = "3"
+        self.assertEqual(sp.load_every_rounds(), 3)
+        for bad in ("", "abc", "0.5", "1e3"):
+            os.environ["LOAD_POLL_EVERY"] = bad
+            self.assertEqual(sp.load_every_rounds(), 10, f"{bad!r} 应回落默认")
+        # 0 与负数不是「永远不读」：按 max(1, ·) 当成每轮读，行为可由开关关掉。
+        for low in ("0", "-2"):
+            os.environ["LOAD_POLL_EVERY"] = low
+            self.assertEqual(sp.load_every_rounds(), 1, f"{low!r} 应夹到 1")
+
+    def test_stagger_uses_the_side_column_pattern(self):
+        """`round_no % N == switch_id % N`，与 §4.3.9 的档位**同一个式子**。"""
+        os.environ["LOAD_POLL_EVERY"] = "5"
+        for round_no in (5, 6, 13):
+            due = [sid for sid in range(1, 11) if sp.load_rounds_due(round_no, sid)]
+            self.assertEqual(due, [sid for sid in range(1, 11)
+                                   if sid % 5 == round_no % 5])
+
+    def test_each_switch_is_due_exactly_once_per_interval(self):
+        """77 台 × 连续 10 轮，到点次数总和必须恰好 77——不多读也不漏读。"""
+        os.environ["LOAD_POLL_EVERY"] = "10"
+        ids = list(range(1, 78))
+        total = sum(sum(1 for sid in ids if sp.load_rounds_due(round_no, sid))
+                    for round_no in range(1, 11))
+        self.assertEqual(total, len(ids))
+        # 每一轮都有台到点（不会出现「这一轮谁都不读」的空档）
+        for round_no in range(1, 11):
+            self.assertGreater(sum(1 for sid in ids if sp.load_rounds_due(round_no, sid)), 0)
+
+    def test_a_missing_round_number_reads_nothing(self):
+        """取不到号宁可不读：退化成「每轮全读」是把降频反着做。"""
+        os.environ["LOAD_POLL_EVERY"] = "1"       # 最激进的档位也不能绕过这个判据
+        self.assertFalse(sp.load_rounds_due(None, 3))
+
+    def test_every_one_reads_every_switch(self):
+        os.environ["LOAD_POLL_EVERY"] = "1"
+        self.assertTrue(all(sp.load_rounds_due(4, sid) for sid in (1, 2, 77)))
 
 
 if __name__ == "__main__":

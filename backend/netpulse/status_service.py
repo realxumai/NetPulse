@@ -22,7 +22,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from netpulse.collect_health import freshness
-from netpulse.status_probe import load_poll_enabled
+from netpulse.status_probe import load_every_rounds, load_poll_enabled
 from netpulse.models import (
     DetectionEvent,
     Switch,
@@ -209,6 +209,11 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
         "stall_threshold_sec": stall.get("threshold_sec"),
         "last_collect_at": stall.get("last_collect_at"),
         "icmp_enabled": None,       # 由调用方（有通道实例的一方）补
+        # 负载两列的**新鲜度口径**（§26.6 / P4）：它不是每轮读的，页面上那两列
+        # 代表多长时间由这两个数决定。不给「最后读数时间」——库里没有那一列，
+        # 编一个出来比空着更糟（§26.8「不知道的写未采到」）。
+        "load_enabled": load_poll_enabled(),
+        "load_every_rounds": load_every_rounds(),
         "counts": {},
     }
     for row in rows:
@@ -361,11 +366,21 @@ def series(session: Session, switch_id: int, *, granularity: str,
     return out
 
 
-def unreachable_hour_histogram(session: Session, switch_id: int) -> list[int]:
-    """180 天不可达时段按一天 24 小时聚合（§26.7 详情抽屉第 3 项）。
+def unreachable_hour_histogram(session: Session, switch_id: int, *,
+                               offset_min: int = 0) -> dict:
+    """不可达时段按「一天的 24 个小时」聚合（§26.7 详情抽屉第 3 项）。
 
     区分「排班关机」与「随机掉线」的唯一判据。`unreachable_samples` 是
     桶内的计数，不除以桶数——看的是分布形状，不是百分比。
+
+    **窗口不是 180 天，而是 1h 桶实际留着多久（30 天，§26.6）**：钟点只能从小时
+    粒度的桶里读，1d 桶聚不出「几点」。起止一并回给界面，标签跟着数据走——
+    写死「180 天」等于把 30 天的样本说成半年的规律。
+
+    **`offset_min` 是浏览器与 UTC 的分钟差（东八区 +480），桶必须按运维自己的钟点
+    聚合**：`bucket_at` 存的是 UTC，直接取 `.hour` 会把「晚 8 点关机」画进「中午
+    12 点」那一格——而这张图唯一的用途就是看钟点规律，轴一错整张图就是错的结论。
+    缺省 0（按 UTC）只服务于不看时区的调用方，界面必须显式传。
     """
     counts = [0] * 24
     rows = session.execute(
@@ -376,6 +391,15 @@ def unreachable_hour_histogram(session: Session, switch_id: int) -> list[int]:
             SwitchStatusHistoryModel.granularity == "1h",
             SwitchStatusHistoryModel.unreachable_samples > 0,
         )).all()
+    moments = [_aware(row[0]) for row in rows]
     for bucket_at, unreachable in rows:
-        counts[_aware(bucket_at).hour] += int(unreachable or 0)
-    return counts
+        local = _aware(bucket_at) + timedelta(minutes=int(offset_min))
+        counts[local.hour % 24] += int(unreachable or 0)
+    if not moments:
+        return {"counts": counts, "from_at": None, "to_at": None,
+                "days": 0, "buckets": 0, "offset_min": int(offset_min)}
+    first, last = min(moments), max(moments)
+    span_days = (last - first).days + 1
+    return {"counts": counts, "from_at": _iso(first), "to_at": _iso(last),
+            "days": span_days, "buckets": len(rows),
+            "offset_min": int(offset_min)}

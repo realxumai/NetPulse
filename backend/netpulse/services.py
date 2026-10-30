@@ -2038,6 +2038,12 @@ def probe_switch_status(session: Session, *, operator: str, switch_id: int, keys
 
             try:
                 redis = redis_client()
+                # **`redis_client()` 是惰性的**（它自己的 docstring：连不上不抛），
+                # 所以「Redis 不可用就降级」这条判据必须靠一次 ping 才成立。
+                # 不 ping 时 `redis` 永远非 None，单副本开发机（没起 Redis）上
+                # 每一次「刷新这台」都是 `StoreDown` → 503，而界面只说「nonce store」。
+                if redis is not None:
+                    redis.ping()
             except Exception:                      # noqa: BLE001
                 redis = None
             lock = MemoryHostLock() if redis is None else RedisHostLock(
@@ -2057,11 +2063,26 @@ def probe_switch_status(session: Session, *, operator: str, switch_id: int, keys
                 ).order_by(Switch.last_collect_time.desc()).limit(3))]
             icmp = icmp_probe.channel(sample_ips)
         gate_result = (gate_fn or status_probe.gate)(credentials, icmp=icmp)
+        # 负载两列（V7 §26.6，P4）：**开关关着时一个包都不发**，`load=None` 表示
+        # 「这次没读负载」，`record_sample` 就不动库里已有的那两列。
+        # 读了但整趟抛错要如实写成「未采到」——门控结果已经拿到了，
+        # 不能因为负载读失败把这次手动刷新整个报成失败。
+        load = None
+        if status_probe.load_poll_enabled() and gate_result.passed:
+            try:
+                load = status_probe.read_load(credentials)
+            except Exception as exc:                # noqa: BLE001
+                load = {"enabled": True, "cpu": None, "mem": None, "entity": None,
+                        "reason": f"load_error:{type(exc).__name__}"}
         result = status_store.record_sample(
-            session, switch_id, gate_result, now=now, period_sec=1, probe=True)
+            session, switch_id, gate_result, now=now, period_sec=1,
+            probe=True, load=load)
         _audit(session, operator, "switch.status_probe", "switch", switch.id,
                {"state": gate_result.state, "snmp_ok": gate_result.snmp_ok,
-                "icmp_ok": gate_result.icmp_ok, "sends": False}, now, ip_source)
+                "icmp_ok": gate_result.icmp_ok, "sends": False,
+                "load": None if load is None else
+                {"cpu": load.get("cpu"), "mem": load.get("mem"),
+                 "reason": load.get("reason")}}, now, ip_source)
         return result
     finally:
         lock.release(switch.id)

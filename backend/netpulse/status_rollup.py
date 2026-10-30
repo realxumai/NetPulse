@@ -21,7 +21,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -50,6 +50,21 @@ CLEAN_BATCH = 5000
 TASK_ROLLUP_1H = "status_rollup_1h"
 TASK_ROLLUP_1D = "status_rollup_1d"
 TASK_CLEANUP = "status_cleanup"
+
+
+def _naive(moment: datetime) -> datetime:
+    """归一到 **naive UTC** 再参与比较。与 `status_service._naive` 同一口径。
+
+    **读侧那条实测结论在这里同样成立**（§26.5）：DM8 的 TIMESTAMP 没有时区，
+    绑定 aware 参数做范围比较会被静默比丢。滚动的入口是 celery beat，
+    它传的是 `datetime.now(timezone.utc)`（aware），而库里 `bucket_at` 读出来
+    是 naive——不做这一步，`max(first, hour_start(origin))` 直接抛
+    `TypeError: can't compare offset-naive and offset-aware datetimes`，
+    整条 1h 滚动每天 144 次全失败，而单测传的是 naive 常量，看不出来。
+    """
+    if moment.tzinfo is None:
+        return moment
+    return moment.astimezone(timezone.utc).replace(tzinfo=None)
 
 
 def hour_start(moment: datetime) -> datetime:
@@ -133,16 +148,11 @@ def rollup_hours(session: Session, *, now: datetime, period_sec: int,
     switch_ids = _eligible_switch_ids(session)
     if not switch_ids:
         return {"task": TASK_ROLLUP_1H, "written": 0, "hours": 0, "switches": 0}
+    now = _naive(now)
     current = hour_start(now)
     first = current - horizon
     hours = [first + timedelta(hours=k)
              for k in range(int(horizon.total_seconds() // 3600) + 1)]
-    data_rows = session.execute(
-        select(SwitchStatusHistoryModel).where(
-            SwitchStatusHistoryModel.granularity == GRAN_5M,
-            SwitchStatusHistoryModel.switch_id.in_(switch_ids),
-            SwitchStatusHistoryModel.bucket_at >= first,
-        )).scalars().all()
     grouped: dict[tuple[int, datetime], list] = {}
     # 每台有样本的最早小时（决定零桶从哪里开始补；见模块头第 2 条）
     earliest = {}
@@ -184,6 +194,7 @@ def rollup_days(session: Session, *, now: datetime, period_sec: int,
     switch_ids = _eligible_switch_ids(session)
     if not switch_ids:
         return {"task": TASK_ROLLUP_1D, "written": 0, "days": 0, "switches": 0}
+    now = _naive(now)
     today = day_start(now)
     first = today - horizon
     days = [first + timedelta(days=k)
@@ -224,6 +235,7 @@ def cleanup(session: Session, *, now: datetime, batch: int = CLEAN_BATCH) -> dic
     **不用 `DROP PARTITION`**：同一张表里三种粒度混放，整月 DROP 会把还没到
     180 天的 `1d` 行一起带走（§26.6）。
     """
+    now = _naive(now)
     deleted: dict[str, int] = {}
     for granularity, keep in RETENTION.items():
         cut = now - keep

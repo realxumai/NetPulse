@@ -96,7 +96,8 @@ def _next_fail_count(fail_count: int, kind: str) -> int:
 
 
 def _write_status(session, *, samples, terminals, skipped, unconfigured, now,
-                  period_sec: int, round_no: int, enabled: bool = True) -> dict:
+                  period_sec: int, round_no: int, enabled: bool = True,
+                  load_by_switch: dict | None = None) -> dict:
     """写状态看板的两张表（V7 §26.2）。**用独立会话**，失败不影响本轮结算。
 
     为什么要另开一个：`record_round` 出错时会 `rollback()`，而采集轮那个会话里
@@ -120,7 +121,7 @@ def _write_status(session, *, samples, terminals, skipped, unconfigured, now,
                     status_session, switch.id, why, now=now, round_no=round_no)
             part = status_store.record_round(
                 status_session, samples, terminals, now=now, period_sec=period_sec,
-                round_no=round_no, skipped=skipped)
+                round_no=round_no, skipped=skipped, load_by_switch=load_by_switch)
             status_session.commit()
         report.update(part)
     except SQLAlchemyError as exc:
@@ -593,6 +594,77 @@ def collect_side_blobs(switches, *, walker, credentials_for, timeout_sec: float,
     with ThreadPoolExecutor(max_workers=min(size, len(switches)),
                             thread_name_prefix="collect-side") as pool:
         return sorted(pool.map(one, switches), key=lambda item: item[0])
+
+
+def load_read_targets(targets, outcome) -> list:
+    """本轮要读负载的台：**只取门控通过且 MAC 采成功**的（V7 §26.6）。
+
+    连基础列都答不上的台，再补两列只会把单包超时加进整轮，读回来的还是 0 行。
+    抽成函数是因为这条过滤**只在 `LOAD_POLL_ENABLED=1` 的那条分支里跑到**，
+    留在 `run_collect_round` 内部就永远没有测试会走到它。
+    """
+    if outcome is None:
+        return []
+    return [switch for switch in targets
+            if outcome.terminals.get(switch.id) == "success"]
+
+
+def collect_loads(switches, *, credentials_for, runtime, workers: int,
+                  round_no: int | None, on_progress=None,
+                  read_fn=None) -> tuple[dict, dict]:
+    """读 CPU / 内存两列（V7 §26.6，阶段 P4）。
+
+    **开关关着时调用方就不会走到这里**（`status_probe.load_poll_enabled()`），
+    所以这个函数本身不再判开关——判两次会有「一处改了另一处没改」的漂移。
+
+    取数复用旁路列那一段的**同一套调度**（`collect_side_blobs`）：工人池、
+    per-host 锁、续租检查、单台超时全都在那里，而这三样正是负载读需要的全部护栏
+    （D18：读列的取数段必须在锁里）。**只把入池的台换成「本轮该读负载的那几台」**，
+    判据是 `round_no % N == switch_id % N`（与 §4.3.9 的档位同一个错开式）。
+
+    返回 `(loads, report)`。`loads[switch_id]` 是 `read_load()` 的原样返回；
+    **读失败也要有一条**（`{"enabled": True, "cpu": None, "mem": None, "reason": ...}`），
+    因为「试过而没读到」在页面上是「未采到」，与「这轮没试」（保留旧值）是两件事。
+    """
+    from netpulse.status_probe import load_rounds_due
+
+    read_load = read_fn or status_probe.read_load
+    due = [switch for switch in switches
+           if load_rounds_due(round_no, switch.id)]
+    report = {"attempted": len(due), "every": status_probe.load_every_rounds(),
+              "round_no": round_no, "failed": 0, "error": None}
+    if not due:
+        return {}, report
+
+    def _walker(switch, credentials):
+        if credentials is None:
+            raise FetchNotReady("load_no_credentials")
+        return read_load(credentials)
+
+    walked = collect_side_blobs(
+        due, walker=_walker, credentials_for=credentials_for,
+        timeout_sec=runtime.timeout_sec, workers=workers, on_progress=on_progress,
+        lock=runtime.lock, renewer=runtime.renewer,
+    )
+    loads: dict[int, dict] = {}
+    seconds_by_switch: dict[str, float] = {}
+    errors_by_switch: dict[str, str] = {}
+    for switch_id, blob, error, seconds in walked:
+        seconds_by_switch[str(switch_id)] = round(seconds, 3)
+        if error is not None:
+            report["failed"] += 1
+            errors_by_switch[str(switch_id)] = error
+            # 试过但整个失败了（锁忙 / 超时 / 抛错）：写成「未采到」，
+            # 不把上一轮的数字留在一个「刚刚读失败」的台面上。
+            loads[switch_id] = {"enabled": True, "cpu": None, "mem": None,
+                                "entity": None, "reason": "load_walk_failed"}
+        else:
+            loads[switch_id] = blob or {"enabled": True, "cpu": None, "mem": None,
+                                        "entity": None, "reason": "empty_load"}
+    report["seconds"] = seconds_by_switch
+    if errors_by_switch:
+        report["errors"] = errors_by_switch
+    return loads, report
 
 
 def apply_side_columns(session, switch_id: int, blob: dict | None, *, now: datetime) -> dict:
@@ -1322,6 +1394,23 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
     if result.get("dispatched"):
         round_no = next_round_no_shared(session, runtime.redis)
         result["round_no"] = round_no
+        # **负载两列（V7 §26.6，阶段 P4）**。`LOAD_POLL_ENABLED` 关着时这一段
+        # 一行都不执行——不发 GET、不写列（§15.11.1 三关未过之前默认就是关）。
+        # 只读**本轮门控通过且 MAC 采成功**的台：连基础列都答不上的台，再补两列
+        # 只会把单包超时加进整轮，读回来的还是 0 行。
+        load_by_switch: dict[int, dict] = {}
+        result["load"] = {"enabled": False, "attempted": 0, "failed": 0,
+                          "every": status_probe.load_every_rounds(),
+                          "round_no": round_no, "error": None}
+        if status_probe.load_poll_enabled() and not fixture_mode:
+            load_by_switch, load_report = collect_loads(
+                load_read_targets(targets, outcome),
+                credentials_for=lambda switch: _probe_credentials(keys, switch),
+                runtime=runtime, workers=workers, round_no=round_no,
+                on_progress=on_progress,
+            )
+            load_report["enabled"] = True
+            result["load"] = load_report
         result["status"] = _write_status(
             session,
             samples=gate_reports,
@@ -1332,6 +1421,7 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
             period_sec=period_sec,
             round_no=round_no,
             enabled=not fixture_mode,
+            load_by_switch=load_by_switch,
         )
     if outcome is not None and outcome.settled is not None:
         from netpulse.binding_rules import binding_violation_events

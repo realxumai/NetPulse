@@ -176,8 +176,51 @@ def snmp_credential_gap(switch) -> str | None:
 
 
 def load_poll_enabled() -> bool:
-    """CPU / 内存采集开关，**默认关**。§15.11.1 真机通三关之前不许开。"""
-    return os.environ.get("LOAD_POLL_ENABLED", "0") == "1"
+    """CPU / 内存采集开关，**默认开**（2026-10-29 人工拍板，V7 §26.8）。
+
+    默认值从 0 改成 1 的前提是 §15.11.1 的三关都过了：补 `HUAWEI-ENTITY-EXTENT-MIB`
+    原文 → `resolve_oids.py` 核两个叶 → 三台两种固件与 `display cpu-usage` 对拍。
+    **要关就显式设 `LOAD_POLL_ENABLED=0`**（离线单测与批量写库的夹具必须关，
+    见 `tests/test_dm.py::DmFixture.setUp` 的理由）。
+
+    开着不等于每轮读：节奏由 `LOAD_POLL_EVERY` 决定（默认 10 轮，§26.6）。
+    """
+    return os.environ.get("LOAD_POLL_ENABLED", "1") == "1"
+
+
+#: 负载读一次的间隔（单位：**轮**）。默认 10 轮 = `P=90` 时约 15 分钟。
+#:
+#: 为什么不是每轮：`read_load()` 要对**两列各做一次 bulk walk**，而实体表的行数
+#: 按端口规模走（2026-10-29 实测 S5735S 83 行、S12700E 132 行）。W2-1 刚把旁路列
+#: 按档位降频、整轮从 176.7 秒压到 60.7~69.7 秒（§4.3.9），再把两列每轮的读加回
+#: 77 台就是往回去走。CPU / 内存是慢变量，15 分钟一次足够画出日趋势。
+#:
+#: **这个数字是待拍板项**（V7 §26.6）：改成 1 就是「每轮都读、5 分钟曲线连续」，
+#: 代价要重测一次 `T_round`；用 `LOAD_POLL_EVERY` 覆盖，不必改代码。
+LOAD_EVERY_ROUNDS_DEFAULT = 10
+
+
+def load_every_rounds() -> int:
+    """负载读间隔（轮）。非法值回落到默认，**不抛**——采集轮不能因为一个环境变量写错就崩。"""
+    raw = os.environ.get("LOAD_POLL_EVERY", "")
+    try:
+        every = int(raw) if raw else LOAD_EVERY_ROUNDS_DEFAULT
+    except ValueError:
+        every = LOAD_EVERY_ROUNDS_DEFAULT
+    return max(1, every)
+
+
+def load_rounds_due(round_no: int | None, switch_id: int) -> bool:
+    """这一轮这台要不要读负载。
+
+    判据与旁路列档位**同一个式子**（`round_no % N == switch_id % N`，§4.3.9）：
+    每轮只有约 `总台数 / N` 台要读，逐台错开，不会出现「所有设备同时到点」那一轮。
+    `round_no` 拿不到（None）时**不读**——宁可不采，也不要因为取号失败就每轮都读。
+    """
+    every = load_every_rounds()
+    if round_no is None:
+        return False
+    return every <= 1 or int(round_no) % every == int(switch_id) % every
 
 
 def _pct(text: str | None) -> int | None:

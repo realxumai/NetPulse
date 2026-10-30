@@ -191,6 +191,12 @@ class DmFixture:
         # 需要跑真实探测的用例自己用 _probe_enabled 上下文临时打开。
         self._probe_was = os.environ.get("SNMP_PROBE_ENABLED")
         os.environ["SNMP_PROBE_ENABLED"] = "0"
+        # 同一类危险的第二条：`LOAD_POLL_ENABLED` 自 2026-10-29 拍板后**默认开**，
+        # 而本夹具的交换机 IP 是 10.255.8.x（不可路由）。让它开着，
+        # `probe_switch_status` / 采集轮就会对测试设备发两次 bulk walk，
+        # 耗时取决于本机到那个网段有没有路由——所以在这里一起压成 0。
+        self._load_was = os.environ.get("LOAD_POLL_ENABLED")
+        os.environ["LOAD_POLL_ENABLED"] = "0"
         self._wipe()
         # 共享开发库里的 task_runs 可能是真机轮次留下的。**只清本用例之后新增的行**，
         # 否则一次 discover 会连真历史一起删掉。见 2026-10-20 的 161 端口事故。
@@ -206,6 +212,10 @@ class DmFixture:
             os.environ.pop("SNMP_PROBE_ENABLED", None)
         else:
             os.environ["SNMP_PROBE_ENABLED"] = self._probe_was
+        if self._load_was is None:
+            os.environ.pop("LOAD_POLL_ENABLED", None)
+        else:
+            os.environ["LOAD_POLL_ENABLED"] = self._load_was
 
     @contextmanager
     def _probe_enabled(self):
@@ -3747,6 +3757,181 @@ class StatusStoreTests(DmFixture, unittest.TestCase):
             self.assertEqual(rows[paused["id"]]["paused_info"]["note"], "换设备")
             self.assertIn("online", data["summary"]["counts"])
 
+    def _write_buckets(self, session, switch_id, rows):
+        """直接写历史桶。读侧算术测试要的是「给定桶序列，百分比是多少」，
+        不是「写路径能不能写出这个桶」（后者由 `test_bucket_counts_are_disjoint…` 守）。"""
+        for granularity, moment, values in rows:
+            session.add(SwitchStatusHistoryModel(
+                switch_id=switch_id, granularity=granularity, bucket_at=moment,
+                period_sec=3600, samples=values[0], up_samples=values[1],
+                snmp_down_samples=values[2], unreachable_samples=values[3],
+                state_changes=0))
+
+    def test_shift_pattern_reads_33_percent_in_all_three_windows(self):
+        """§26.9 判据 2：倒班设备（每天只开 8 小时）三个窗口都要是 **33.3% ± 0.5**、覆盖率 100%。
+
+        这条是「撤销自动熔断」的算术验收：熔断时代被跳过的轮次不进分母，
+        同一台设备会显示成 90% 以上甚至接近 100%——**一个看起来完全合理的错误结论**。
+        """
+        from netpulse.status_service import list_status
+
+        with Session(self.engine) as session:
+            switch = self._switch(session, name="倒班机", ip="10.255.8.13")
+            session.commit()
+            sid = switch["id"]
+            rows = []
+            # 24h 读 1h 桶：最近 24 小时里 8 个在线样本 + 16 个网络不可达样本
+            for hour in range(24):
+                at = NOW - timedelta(hours=hour)
+                online = hour % 3 == 0 and hour < 24   # 8 个整点（0,3,…,21）
+                rows.append(("1h", at, (1, 1 if online else 0, 0, 0 if online else 1)))
+            # 7d / 180d 读 1d 桶：180 天里每天同样的 8/24 形状。
+            # **桶必须落在日界上**——`>= since` 是闭区间，挂在 08:00 会让 7d
+            # 窗口多算一天（168 → 192），判据就变成在测边界写法而不是测算术。
+            today = NOW.replace(hour=0, minute=0, second=0, microsecond=0)
+            for day in range(180):
+                rows.append(("1d", today - timedelta(days=day), (24, 8, 0, 16)))
+            self._write_buckets(session, sid, rows)
+            session.commit()
+
+            data = list_status(session, now=NOW, period_sec=3600)
+            win = {row["id"]: row for row in data["switches"]}[sid]["availability"]
+            for label, expected_samples in (("24h", 24), ("7d", 168), ("180d", 4320)):
+                item = win[label]
+                self.assertEqual(item["samples"], expected_samples, label)
+                self.assertAlmostEqual(item["coverage"], 1.0, places=3, msg=label)
+                self.assertTrue(item["displayable"], label)
+                self.assertAlmostEqual(item["availability"] * 100, 33.3, delta=0.5,
+                                       msg=f"{label} 窗口不是 33.3%")
+                # 不可达样本一个都不算在线，所以采集成功率与可用性在这里相等
+                self.assertAlmostEqual(item["collect_rate"] * 100, 33.3, delta=0.5,
+                                       msg=label)
+
+    def test_icmp_reachable_switch_has_low_collect_rate(self):
+        """§26.5 口径：**设备可用性 100% 而采集成功率 50%** 是可能同时成立的。
+
+        `up_samples` 只计 `state='online'`，「可达」= `up + snmp_down` 在读时相加。
+        按列名字面把它当可用性分子，就会把「community 被改、ACL 挡了 SNMP」
+        这类**监控侧**故障报成设备故障。
+        """
+        from netpulse.status_service import list_status
+
+        with Session(self.engine) as session:
+            switch = self._switch(session, name="SNMP不通机", ip="10.255.8.14")
+            session.commit()
+            sid = switch["id"]
+            rows = []
+            for hour in range(24):
+                at = NOW - timedelta(hours=hour)
+                snmp_down = hour % 2 == 0
+                rows.append(("1h", at, (1, 0 if snmp_down else 1,
+                                        1 if snmp_down else 0, 0)))
+            self._write_buckets(session, sid, rows)
+            session.commit()
+
+            data = list_status(session, now=NOW, period_sec=3600)
+            item = {row["id"]: row for row in data["switches"]}[sid]["availability"]["24h"]
+            self.assertEqual(item["samples"], 24)
+            self.assertAlmostEqual(item["availability"], 1.0, places=3)
+            self.assertAlmostEqual(item["collect_rate"], 0.5, places=3)
+
+    def test_unreachable_hour_histogram_uses_the_callers_clock(self):
+        """§26.7 时段分布：**钟点轴按传入的 `offset_min` 归格**，窗口跟着数据写。
+
+        桶存的是 UTC。东八区的「夜里 12 点关机」落在 UTC 16:00 那一格，
+        不传偏移就画在「下午 4 点」上——这张图唯一的用途是区分排班关机与随机掉线，
+        轴错了整张图就是一个看起来合理的错结论。窗口也不能写死「180 天」：
+        小时桶只留 30 天（§26.6），标题必须报实际跨度。
+        """
+        from netpulse.status_service import unreachable_hour_histogram
+
+        with Session(self.engine) as session:
+            switch = self._switch(session, name="夜关白天开", ip="10.255.8.15")
+            session.commit()
+            sid = switch["id"]
+            # UTC 16:00 与 17:00 各一个不可达样本 = 东八区 00:00 与 01:00
+            rows = [("1h", NOW - timedelta(hours=16), (1, 0, 0, 1)),
+                    ("1h", NOW - timedelta(hours=15), (1, 0, 0, 1))]
+            self._write_buckets(session, sid, rows)
+            session.commit()
+
+            east = unreachable_hour_histogram(session, sid, offset_min=480)
+            self.assertEqual(east["counts"][0], 1, "UTC 16:00 应归到本机 0 点")
+            self.assertEqual(east["counts"][1], 1, "UTC 17:00 应归到本机 1 点")
+            self.assertEqual(sum(east["counts"]), 2)
+            self.assertEqual(east["offset_min"], 480)
+
+            utc = unreachable_hour_histogram(session, sid)
+            self.assertEqual(utc["counts"][16], 1, "缺省按 UTC 归格")
+            self.assertEqual(sum(utc["counts"]), 2)
+
+            # 跨度由数据算出来：两个相邻小时桶 = 1 天
+            self.assertEqual(east["days"], 1)
+            self.assertEqual(east["buckets"], 2)
+            self.assertTrue(east["from_at"].endswith("Z"))
+
+            # 从来没有不可达样本的台：空图 + days=0，界面据此显示「这个窗口里没有」
+            other = self._switch(session, name="一直在线", ip="10.255.8.16")
+            session.commit()
+            self._write_buckets(session, other["id"],
+                                [("1h", NOW, (1, 1, 0, 0))])
+            session.commit()
+            empty = unreachable_hour_histogram(session, other["id"], offset_min=480)
+            self.assertEqual(sum(empty["counts"]), 0)
+            self.assertEqual(empty["days"], 0)
+            self.assertIsNone(empty["from_at"])
+
+    def test_load_absent_keeps_value_and_failed_read_writes_null(self):
+        """§4.3.9 的「这轮没采的列，旧值保留」同样管着负载两列（P4，§26.6）。
+
+        降频成 10 轮一次之后，一台的 `switch_status` 里有 9 轮是「没试过」，
+        只有 1 轮真的读。若这 9 轮把列写成 NULL，页面上「CPU 32%」就会每十分钟
+        闪一次空白——而 `switch_status` 是界面唯一的当前值来源。
+
+        两种 NULL 必须分开：**没试** = `load_by_switch` 里没有这台（保留旧值）；
+        **试过没读到** = 一条 `{"cpu": None}`（如实写 NULL，界面写「未采到」）。
+        桶只累计非 NULL 的读数，所以失败的轮次也不会把 `cpu_samples` 灌水。
+        """
+        moment = NOW
+        with Session(self.engine) as session:
+            switch = self._switch(session, name="带负载机", ip="10.255.8.17")
+            session.commit()
+            sid = switch["id"]
+            status_record_round(
+                session, {sid: self._gate()}, {sid: "success"}, now=moment,
+                period_sec=90, round_no=41,
+                load_by_switch={sid: {"enabled": True, "cpu": 32, "mem": 61,
+                                      "entity": 9}})
+            # 第二轮：这台没到点，`load_by_switch` 里根本没有它
+            status_record_round(session, {sid: self._gate()}, {sid: "success"},
+                                now=moment + timedelta(seconds=90), period_sec=90,
+                                round_no=42)
+            session.commit()
+            row = session.scalars(select(SwitchStatusModel).where(
+                SwitchStatusModel.switch_id == sid)).one()
+            self.assertEqual((row.cpu_percent, row.mem_percent), (32, 61),
+                             "没试的这一轮把上一次的真读数抹掉了")
+            bucket = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == sid,
+                SwitchStatusHistoryModel.granularity == "5m")).one()
+            self.assertEqual(bucket.samples, 2, "两轮都该进可用性分母")
+            self.assertEqual((bucket.cpu_sum, bucket.cpu_samples), (32, 1),
+                             "降频轮次不该给负载样本数加一")
+
+            # 第三轮：到点了，但整台读失败 → 如实写 NULL
+            status_record_round(
+                session, {sid: self._gate()}, {sid: "success"},
+                now=moment + timedelta(seconds=180), period_sec=90, round_no=43,
+                load_by_switch={sid: {"enabled": True, "cpu": None, "mem": None,
+                                      "entity": None, "reason": "load_walk_failed"}})
+            session.commit()
+            session.refresh(row)
+            self.assertIsNone(row.cpu_percent)
+            self.assertIsNone(row.mem_percent)
+            session.refresh(bucket)
+            self.assertEqual((bucket.cpu_sum, bucket.cpu_samples), (32, 1))
+            self.assertEqual(bucket.samples, 3)
+
     def test_stall_overrides_every_row(self):
         """D16：采集停摆时全部行降为「采样过期」，不许出现「全网离线」。"""
         from netpulse.status_service import list_status
@@ -3797,6 +3982,40 @@ class StatusStoreTests(DmFixture, unittest.TestCase):
             self.assertEqual(points[0]["samples"], 1)
             audits = self._audits(session, "switch.status_probe")
             self.assertTrue(any(a.target_id == str(switch["id"]) for a in audits))
+
+    def test_probe_falls_back_to_memory_lock_when_redis_is_down(self):
+        """§2.4「读可降级」在单台手动刷新这条路上的判据（2026-10-29 实点抓到）。
+
+        这台开发机没起 Redis，而 `redis_client()` **是惰性的**（它自己的 docstring：
+        连不上不抛）——只造客户端就永远拿不到 `None`，于是「Redis 不可用就回落进程内锁」
+        那条注释里的判据从不成立，点一次「刷新这台」就是一个 503（界面还只说
+        「nonce store」）。所以这里喂一个 **ping 会抛的客户端**：
+        降级发生 → 拿到门控结果；不降级 → `RedisHostLock.try_acquire` 抛 `StoreDown`。
+        """
+        from unittest.mock import patch as _patch
+
+        from netpulse.host_lock import MemoryHostLock
+
+        class _Dead:
+            def ping(self):
+                raise ConnectionError("Connection refused")
+
+        with Session(self.engine) as session:
+            switch = self._switch(session, name="无Redis探测机", ip="10.255.8.18")
+            session.commit()
+            with _patch("netpulse.host_lock.redis_client", return_value=_Dead()), \
+                    _patch("netpulse.host_lock.MemoryHostLock",
+                           type("_Made", (MemoryHostLock,), {})), \
+                    _patch.dict(os.environ, {"NETPULSE_HOST_LOCK": "redis"}):
+                probed = probe_switch_status(
+                    session, operator=USER, switch_id=switch["id"], keys=self.keys,
+                    now=NOW, icmp=object(),
+                    gate_fn=lambda cred, icmp=None: self._gate())
+                session.commit()
+            self.assertEqual(probed["state"], "online")
+            row = session.scalars(select(SwitchStatusModel).where(
+                SwitchStatusModel.switch_id == switch["id"])).one()
+            self.assertEqual(row.state, "online", "降级的那一路也要把采样落库")
 
     def test_switch_public_no_longer_exposes_status(self):
         """D12 / §26.3：`switches.status` 恒真，不再回给前端。"""
@@ -3849,6 +4068,38 @@ class StatusStoreTests(DmFixture, unittest.TestCase):
                 SwitchStatusHistoryModel.switch_id == switch["id"],
                 SwitchStatusHistoryModel.granularity == "1d")).one()
             self.assertEqual(daily.samples, 3)
+
+    def test_rollup_accepts_aware_now_from_beat(self):
+        """生产入口传 aware UTC，桶列读出来是 naive——**滚动必须自己归一**。
+
+        2026-10-30 beat 第一次真跑时，`max(first, hour_start(origin))` 当场抛
+        `TypeError: can't compare offset-naive and offset-aware datetimes`，
+        1h 滚动每天 144 次全失败。**本类其余用例全传 naive 常量，所以没抓到**；
+        这条用例专门喂 aware `now`（反向用例）。
+        """
+        from netpulse.status_rollup import GRAN_1D, GRAN_1H, rollup_days, rollup_hours
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            base = datetime(2026, 10, 11, 8, 0, 0)
+            record_sample(session, switch["id"], self._gate(), now=base, period_sec=90)
+            session.commit()
+            aware = (base + timedelta(minutes=3)).replace(tzinfo=timezone.utc)
+            first = rollup_hours(session, now=aware, period_sec=90,
+                                 horizon=timedelta(hours=2))
+            self.assertNotIn("error", first)
+            hourly = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == switch["id"],
+                SwitchStatusHistoryModel.granularity == GRAN_1H)).one()
+            self.assertEqual(hourly.samples, 1)
+            day = rollup_days(session, now=aware, period_sec=90,
+                              horizon=timedelta(days=2))
+            self.assertNotIn("error", day)
+            daily = session.scalars(select(SwitchStatusHistoryModel).where(
+                SwitchStatusHistoryModel.switch_id == switch["id"],
+                SwitchStatusHistoryModel.granularity == GRAN_1D)).one()
+            self.assertEqual(daily.samples, 1)
 
     def test_rollup_does_not_zero_fill_devices_that_never_sampled(self):
         """§26.6 模块头第 2 条：从未采样的设备不补零桶——那会把「从未启用」

@@ -109,8 +109,11 @@ def record_sample(session, switch_id: int, gate: GateResult, *, now: datetime,
                   load: dict | None = None, probe: bool = False) -> dict:
     """写一台的 `switch_status` 与 5m 桶。**门控失败也要写**（§26.2）。
 
-    `load` 是 `status_probe.read_load()` 的返回值；未启用时 `cpu` / `mem` 都是
-    `None`，这里原样留空。
+    `load` 是 `status_probe.read_load()` 的返回值。**没试这一轮就不要传**（`None`）：
+    负载按 `LOAD_POLL_EVERY` 轮读一次，其余轮次沿用上一次的真读数（§4.3.9「这轮没采的
+    列，旧值保留」那条承诺在这里同样成立）。
+    **试过而没读到**要传一个 `{"cpu": None, ...}` 的字典——那是要如实写成 NULL 的
+    「未采到」，不是「这轮没采」。两者在返回值上的区别就是这两个形状的区别。
 
     `probe=True` 是**单台手动刷新**（§26.2 表格第二行）：只更新最新态，
     **不写历史桶、不清 `collect_ok`**——手动探测不是一轮采集，不能把它算进
@@ -119,8 +122,9 @@ def record_sample(session, switch_id: int, gate: GateResult, *, now: datetime,
     row = _status_row(session, switch_id)
     changed = row is not None and row.state != gate.state
 
-    cpu = load.get("cpu") if load else None
-    mem = load.get("mem") if load else None
+    attempted = load is not None
+    cpu = load.get("cpu") if attempted else None
+    mem = load.get("mem") if attempted else None
 
     if row is None:
         row = SwitchStatusModel(
@@ -137,8 +141,11 @@ def record_sample(session, switch_id: int, gate: GateResult, *, now: datetime,
     row.icmp_rtt_ms = gate.icmp_rtt_ms
     row.snmp_ok = gate.snmp_ok
     row.uptime_seconds = gate.uptime_seconds
-    row.cpu_percent = cpu
-    row.mem_percent = mem
+    if attempted:
+        # **没试的轮次不动这两列**。写 NULL 会把上一轮的真读数抹掉，
+        # 而「这轮没读负载」与「读了没读到」在页面上是两件事（后者才该显示「未采到」）。
+        row.cpu_percent = cpu
+        row.mem_percent = mem
     if not probe:
         # 本轮还没结算采集成败；`finish_collect` 会补。先清成「不知道」，
         # 免得上一轮的 True 被当成本轮的结果。手动探测不动它。

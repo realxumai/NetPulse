@@ -19,6 +19,7 @@
 「最大同时在飞数」与「总墙钟上界」，后者留了 5 倍余量。
 """
 
+import os
 import threading
 import time
 import unittest
@@ -27,7 +28,7 @@ from unittest.mock import patch
 
 from netpulse.barrier import RoundGate
 from netpulse.collect_round import FetchNotReady, run_round, start_round
-from netpulse.collect_worker import collect_side_blobs
+from netpulse.collect_worker import collect_loads, collect_side_blobs, load_read_targets
 from netpulse.errors import StoreDown
 from netpulse.settlement import SettleOutcome, Sighting
 from netpulse.snmp_source import CollectionFailed
@@ -277,6 +278,141 @@ class SideBlobTests(unittest.TestCase):
                                   timeout_sec=5, workers=2, lock=_Lost(),
                                   renewer=_Track())
         self.assertTrue(all("renew failed" in row[2] for row in rows))
+
+
+class LoadPollTests(unittest.TestCase):
+    """P4：CPU / 内存两列接进采集轮（V7 §26.6）。
+
+    这一段**在真机上跑之前只能离线钉**（`LOAD_POLL_ENABLED` 于 2026-10-29 拍板默认开，
+    但整条链路还没有过一次真机轮次），而它最容易出的三类错都不报错：
+
+    | # | 判据 | 违反后果 |
+    |---|---|---|
+    | 1 | 只把**到点的台**放进取数段 | 77 台 × 2 次 bulk walk 加回每轮，W2-1 的降频白做 |
+    | 2 | 没到点的台**不在返回值里**（而不是值为 `None`） | `record_sample` 收到 `None` 才保留旧值；收到一条 `{}` 就把真读数抹成 NULL |
+    | 3 | 读失败写成 `cpu=None` + `reason`，**不写成 0** | 界面把「没读到」画成「这台很闲」 |
+    | 4 | 取数段在同一把 per-host 锁里（D18） | 与 mac / 旁路列段同时连同一台，agent 被打满 |
+    | 5 | 凭证解析不出来也要有一条失败记录，不抛 | 一个档案没配好的台把整轮的负载段打掉 |
+    | 6 | 只有**门控通过且 MAC 采成功**的台才进候选（`load_read_targets`） | 给一台 SNMP 都答不上的台再补两列 walk，整轮只多不少 |
+    """
+
+    def _switches(self, ids):
+        return [SimpleNamespace(id=index, ip_address="198.51.100.7",
+                                snmp_version="v2c") for index in ids]
+
+    def _runtime(self, lock=None, renewer=None, timeout_sec=5.0):
+        # 离线夹具：`lock` 显式传 None 才允许（`collect_side_blobs` 的必填关键字）。
+        return SimpleNamespace(timeout_sec=timeout_sec, lock=lock, renewer=renewer,
+                               redis=None)
+
+    @staticmethod
+    def _credentials(switch):
+        return {"id": switch.id, "ip_address": switch.ip_address}
+
+    def test_only_the_due_switches_enter_the_pool(self):
+        seen = []
+
+        def read_fn(credentials):
+            seen.append(credentials["id"])
+            return {"enabled": True, "cpu": 10, "mem": 20, "entity": 9}
+
+        with patch.dict(os.environ, {"LOAD_POLL_EVERY": "5"}):
+            loads, report = collect_loads(
+                self._switches(range(1, 11)), credentials_for=self._credentials,
+                runtime=self._runtime(), workers=4, round_no=10, read_fn=read_fn)
+
+        self.assertEqual(sorted(seen), [5, 10], "到点判据不是 round % N == id % N")
+        self.assertEqual(sorted(loads), [5, 10], "没到点的台也写出了负载条目")
+        self.assertEqual(report["attempted"], 2)
+        self.assertEqual(report["every"], 5)
+        self.assertEqual(report["failed"], 0)
+
+    def test_a_round_without_a_number_reads_nothing(self):
+        """`LOAD_POLL_EVERY=1` 是最激进的档位，也不能绕过「没有轮次号就不读」。"""
+        seen = []
+        with patch.dict(os.environ, {"LOAD_POLL_EVERY": "1"}):
+            loads, report = collect_loads(
+                self._switches(range(1, 6)), credentials_for=self._credentials,
+                runtime=self._runtime(), workers=2, round_no=None,
+                read_fn=lambda creds: seen.append(creds["id"]) or {})
+        self.assertEqual(seen, [], "取号失败退化成每轮全读")
+        self.assertEqual(loads, {})
+        self.assertEqual(report["attempted"], 0)
+
+    def test_a_failed_read_is_none_with_a_reason_not_zero(self):
+        def read_fn(credentials):
+            if credentials["id"] == 5:
+                raise RuntimeError("No Such Instance")
+            return {"enabled": True, "cpu": 0, "mem": 30, "entity": 9}
+
+        with patch.dict(os.environ, {"LOAD_POLL_EVERY": "5"}):
+            loads, report = collect_loads(
+                self._switches(range(1, 11)), credentials_for=self._credentials,
+                runtime=self._runtime(), workers=2, round_no=10, read_fn=read_fn)
+
+        self.assertIsNone(loads[5]["cpu"], "读失败被写成了数字")
+        self.assertEqual(loads[5]["reason"], "load_walk_failed")
+        self.assertTrue(loads[5]["enabled"], "「开关开着但这台没读到」不能写成「未启用」")
+        self.assertEqual(loads[10]["cpu"], 0, "0 是「闲着」，不许与「没读到」混成一个值")
+        self.assertEqual(report["failed"], 1)
+        self.assertIn("RuntimeError", report["errors"]["5"])
+
+    def test_a_switch_without_credentials_is_recorded_not_fatal(self):
+        """档案解析不出来（配置错）不能让整轮的负载段崩掉，也不能静默少一台。"""
+        def credentials_for(switch):
+            return None if switch.id == 5 else self._credentials(switch)
+
+        with patch.dict(os.environ, {"LOAD_POLL_EVERY": "5"}):
+            loads, report = collect_loads(
+                self._switches(range(1, 11)), credentials_for=credentials_for,
+                runtime=self._runtime(), workers=2, round_no=10,
+                read_fn=lambda creds: {"enabled": True, "cpu": 7, "mem": 8,
+                                       "entity": 9})
+        self.assertEqual(loads[5]["cpu"], None)
+        self.assertEqual(loads[5]["reason"], "load_walk_failed")
+        self.assertIn("load_no_credentials", report["errors"]["5"])
+        self.assertEqual(loads[10]["cpu"], 7)
+        self.assertEqual(report["failed"], 1)
+
+    def test_load_read_runs_inside_the_host_lock(self):
+        """D18：这一段和 mac / 旁路列段共用同一把 per-host 锁。"""
+        from netpulse.host_lock import MemoryHostLock
+
+        lock = MemoryHostLock()
+        lock.try_acquire(5)                   # 另一条路径正占着这台
+        seen = []
+
+        def read_fn(credentials):
+            seen.append(credentials["id"])
+            return {"enabled": True, "cpu": 1, "mem": 2, "entity": 9}
+
+        with patch.dict(os.environ, {"LOAD_POLL_EVERY": "5"}):
+            loads, report = collect_loads(
+                self._switches(range(1, 11)), credentials_for=self._credentials,
+                runtime=self._runtime(lock=lock), workers=2, round_no=10,
+                read_fn=read_fn)
+
+        self.assertEqual(seen, [10], "锁被占用时仍然去读了设备")
+        self.assertEqual(loads[5]["reason"], "load_walk_failed")
+        self.assertIn("lock busy", report["errors"]["5"])
+        # 没拿到锁的那一台**不许把别人的锁释放掉**，拿到的那一台必须归还。
+        self.assertFalse(lock.try_acquire(5), "抢锁失败的一台释放了持有者的锁")
+        self.assertTrue(lock.try_acquire(10), "到点的台跑完没有释放锁")
+
+    def test_only_gated_and_collected_switches_are_candidates(self):
+        """这层过滤原先住在 `run_collect_round` 的 `if load_poll_enabled()` 分支里，
+        不开开关就没有任何测试能跑到它（抽成函数才有地方钉）。
+
+        不可达 / walk 失败的台不进候选：基础列都答不上，再走两次 bulk walk
+        只会把单包超时加进整轮，读回来还是 0 行。
+        """
+        switches = self._switches([1, 2, 3, 4])
+        outcome = SimpleNamespace(terminals={1: "success", 2: "failure",
+                                             3: "unreachable", 4: "timeout"})
+        self.assertEqual([s.id for s in load_read_targets(switches, outcome)], [1])
+        self.assertEqual(load_read_targets(switches, None), [])
+        # 台不在终态表里（派发前就被挡掉）也不进候选
+        self.assertEqual(load_read_targets(self._switches([9]), outcome), [])
 
 
 class ThreadSafeBarrierTests(unittest.TestCase):
