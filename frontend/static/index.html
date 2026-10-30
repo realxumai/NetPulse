@@ -1437,7 +1437,9 @@
             <el-card v-else shadow="never">
               <template #header>
                 设备状态
-                <span v-if="statusData" class="count">{{ statusData.switches.length }} 台</span>
+                <!-- 过滤中显示「命中 / 总数」：分页条那个「共 N 条」在卡片底部，
+                     标题里不写清楚，一进来看见 77 台、表里只有 24 行会对不上。 -->
+                <span v-if="statusData" class="count">{{ statusFiltered.length === statusData.switches.length ? statusData.switches.length + ' 台' : statusFiltered.length + ' / ' + statusData.switches.length + ' 台' }}</span>
                 <span class="st-actions">
                   <el-button size="small" :loading="statusLoading" @click="loadStatus">刷新列表</el-button>
                   <el-button size="small" @click="refreshAllStatus">整网跑一轮</el-button>
@@ -1456,16 +1458,46 @@
                 <span class="hint">周期 {{ statusData.summary.period_sec }} 秒 · 超过 2 个周期没有采样即「采样过期」</span>
               </div>
 
-              <el-table :data="(statusData && statusData.switches) || []" size="small"
-                        v-loading="statusLoading" empty-text="没有在册交换机"
+              <!-- 筛选（2026-10-30）。搜设备名 / 管理 IP——「这台在哪一行」是
+                   运维翻这张表的第一句话。状态项从数据里取（只列出现过的态）。 -->
+              <div v-if="statusData" class="table-tools">
+                <el-input v-model="statusQuery" placeholder="搜设备名 / 管理 IP" clearable
+                          style="width: 240px">
+                  <template #prefix><span class="tool-icon">⌕</span></template>
+                </el-input>
+                <el-select v-model="statusStateFilter" placeholder="状态" clearable style="width: 180px">
+                  <el-option v-for="opt in statusStateOptions" :key="opt.value"
+                             :label="opt.label" :value="opt.value"></el-option>
+                </el-select>
+                <el-checkbox v-model="statusAbnormalOnly" border size="small">只看异常</el-checkbox>
+                <span class="hint">「只看异常」= 排除在线与人工停采；未采样 / 采样过期也算异常（那是「不知道」）</span>
+              </div>
+
+              <!-- 表头排序（2026-10-30）。与台账同一套约定：`sortable="custom"` 只画箭头，
+                   真正对**过滤后的全集**排序在 app.js（`statusRowsSorted`），排完再切页。
+                   `default-sort` / `sort-orders` 绑的是 app.js 里的常量，不能内联写字面量。
+                   例外是「最后心跳」：未采样给 0，正序聚在最前——它本来就是「最久没消息」；
+                   其余数值列（运行时长 / CPU / 内存 / 可用性）的「未采到」两个方向都沉底，
+                   折成 0 会被读成「这台真的是 0%」。 -->
+              <el-table :data="statusRows" row-key="id" size="small"
+                        v-loading="statusLoading"
+                        :default-sort="statusDefaultSort"
+                        :empty-text="statusData && statusData.switches.length ? '没有匹配的交换机' : '没有在册交换机'"
+                        @sort-change="onStatusSortChange"
                         @row-click="openStatusDetail">
-                <el-table-column label="交换机" min-width="180">
+                <!-- 设备名与 IP 拆成两列（2026-10-30）。原来两行挤在一格里，
+                     按 IP 找人时看不出哪一列可排。两列都用 `min-width`、不给固定
+                     宽度，让剩下的水平空间按比例分给它们——窄屏各自可读，宽屏不浪费。 -->
+                <el-table-column label="设备名" min-width="180" show-overflow-tooltip
+                                 prop="name" sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope">
-                    <el-button link @click.stop="openStatusDetail(scope.row)">{{ scope.row.name || scope.row.ip_address }}</el-button>
-                    <div class="hint">{{ scope.row.ip_address }}</div>
+                    <el-button link @click.stop="openStatusDetail(scope.row)">{{ scope.row.name || '（无名）' }}</el-button>
                   </template>
                 </el-table-column>
-                <el-table-column label="状态" min-width="240">
+                <el-table-column label="管理 IP" min-width="150" prop="ip_address"
+                                 sortable="custom" :sort-orders="statusSortOrders"></el-table-column>
+                <el-table-column label="状态" min-width="230" prop="display_state"
+                                 sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope">
                     <span class="st-state" :class="stateClass(scope.row.display_state)">
                       <i class="st-dot"></i>{{ scope.row.state_label }}
@@ -1480,26 +1512,42 @@
                     <div v-if="scope.row.last_error" class="hint">最近错误：{{ scope.row.last_error }}</div>
                   </template>
                 </el-table-column>
-                <el-table-column label="最后心跳" width="110">
+                <el-table-column label="最后心跳" width="110" prop="observed_at"
+                                 sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope">
                     <span :title="scope.row.observed_at || ''">{{ heartbeatText(scope.row) }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="运行时长" width="110">
+                <el-table-column label="运行时长" width="110" prop="uptime_seconds"
+                                 sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope">{{ uptimeText(scope.row.uptime_seconds) }}</template>
                 </el-table-column>
-                <el-table-column label="端口 up" width="90">
-                  <template #default="scope">{{ scope.row.ports_up }} / {{ scope.row.ports_total }}</template>
+                <!-- 「端口」列（2026-10-30）：数字本身就是入口，点开的是**台账那一份**
+                     端口可视化弹层（`openPortPanel` + `port-panel-body`，V7 §二十五），
+                     不另写一套。这个接口只给 `ports_up` / `ports_total`，没有台账的
+                     `port_count`——两边数的都是 `switch_ports` 行数，判据等价，所以
+                     照旧按 0 口置灰。`@click.stop` 不能省：整行点击是开详情抽屉。 -->
+                <el-table-column label="端口" width="90" prop="ports_up"
+                                 sortable="custom" :sort-orders="statusSortOrders">
+                  <template #default="scope">
+                    <el-button link size="small" :disabled="!scope.row.ports_total"
+                               :title="scope.row.ports_total ? '查看端口面板' : '这台还没采到端口'"
+                               @click.stop="openPortPanel(scope.row)">{{ scope.row.ports_up }} / {{ scope.row.ports_total }}</el-button>
+                  </template>
                 </el-table-column>
-                <el-table-column label="CPU" width="80">
+                <el-table-column label="CPU" width="80" prop="cpu_percent"
+                                 sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope"><span :title="loadTitle()">{{ loadText(scope.row) }}</span></template>
                 </el-table-column>
-                <el-table-column label="内存" width="80">
+                <el-table-column label="内存" width="80" prop="mem_percent"
+                                 sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope"><span :title="loadTitle()">{{ memText(scope.row) }}</span></template>
                 </el-table-column>
                 <!-- 三个窗口的可用性。悬停看样本数与覆盖率——**没有覆盖率的 100%
                      就是「这几个样本都成功」**（§26.7 文案纪律）。 -->
-                <el-table-column v-for="win in ['24h', '7d', '180d']" :key="win" :label="win" width="108">
+                <el-table-column v-for="win in ['24h', '7d', '180d']" :key="win" :label="win" width="108"
+                                 :prop="'availability_' + win"
+                                 sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope">
                     <span :title="availTitle(scope.row.availability[win])">{{ availText(scope.row.availability[win]) }}</span>
                   </template>
@@ -1511,6 +1559,17 @@
                   </template>
                 </el-table-column>
               </el-table>
+
+              <!-- 分页（2026-10-30）。**默认 15 行**（用户指定）；数字一栏（total）
+                   显示的是**过滤后**的行数，与表里看到的一致。 -->
+              <div class="table-pager">
+                <el-pagination background
+                               layout="total, sizes, prev, pager, next, jumper"
+                               :total="statusTotal"
+                               :page-sizes="statusPageSizes"
+                               v-model:current-page="statusCurrentPage"
+                               v-model:page-size="statusPageSize"></el-pagination>
+              </div>
 
               <p class="hint">
                 「在线」= 这台答了 SNMP，不代表表读全了；「SNMP 不可达」= 管理面读不到（可能要查 community / ACL / VTY）；「网络不可达」= ICMP 与 SNMP 都不通，倒班环境里多数是下班关机。

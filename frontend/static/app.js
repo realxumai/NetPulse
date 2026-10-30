@@ -556,6 +556,137 @@ createApp({
       return order.filter((key) => seen.has(key)).map((key) => seen.get(key))
     }
 
+    // ---- 设备状态：筛选 → 排序 → 分页（2026-10-30）----
+    // 这里复用了下方台账段定义的 `compareIpText` / `timeRank`（`const` 在文件
+    // 更靠后的位置，但这两个名字只在 computed 被求值时才会读，而 computed 是
+    // 惰性的、首次求值发生在 setup 返回之后）——**不要在 setup 体内直接调用
+    // 本段任何 computed**，那会撞上暂时性死区。
+    // 三步顺序与台账页**完全一致**（见下方台账段 2026-10-27 的记录）：先筛，
+    // 再对**过滤后的全集**排序，最后切出当前页。若先切页再排序，排的只是
+    // 「这一页内部」的顺序，翻页又重排一次——看上去就是「点表头没反应」。
+    const statusQuery = ref("")
+    const statusStateFilter = ref("")
+    const statusAbnormalOnly = ref(false)
+    // 「异常」= 不是在线、也不是人工停采。**「未采样 / 采样过期」算异常**：
+    // 它们代表「不知道」，而这张页的用途就是找「哪台该看一眼」（§26.7）。
+    const STATUS_ABNORMAL_STATES = ["snmp_down", "unreachable", "unconfigured", "stale", "never"]
+    // 状态列排序：正序 = 越该看一眼的越靠前，`online` 永远在最后。
+    // 这张页不是资产清单，把 77 台在线排第一屏对「要处理什么」没有帮助。
+    const STATUS_STATE_RANK = {
+      snmp_down: 0, unreachable: 1, unconfigured: 2, stale: 3, never: 4, paused: 5, online: 6,
+    }
+    // 与台账同一组约定：默认 IP 正序、两态（不提供「第三次点击取消排序」）、
+    // 常量而非内联字面量（内联每次重渲染都是新引用，Element Plus 会 watch
+    // `defaultSort` 把排序弹回去）。
+    const statusDefaultSort = { prop: "ip_address", order: "ascending" }
+    const statusSortOrders = ["ascending", "descending"]
+    const statusSort = ref({ prop: "ip_address", order: "ascending" })
+    const statusPage = ref(1)
+    // 默认页长 15（用户 2026-10-30 指定）。备选只到 50：这张表每行带状态、
+    // 心跳、三个窗口的可用性，行高比台账高，一页滚过头就失去分页的意义。
+    const statusPageSize = ref(15)
+    const statusPageSizes = [15, 30, 50]
+
+    const statusFiltered = computed(() => {
+      const data = statusData.value
+      const rows = data && Array.isArray(data.switches) ? data.switches : []
+      const q = statusQuery.value.trim().toLowerCase()
+      return rows.filter((row) => {
+        if (statusStateFilter.value && row.display_state !== statusStateFilter.value) return false
+        if (statusAbnormalOnly.value && !STATUS_ABNORMAL_STATES.includes(row.display_state)) return false
+        if (!q) return true
+        return [row.name, row.ip_address].some((v) => String(v || "").toLowerCase().includes(q))
+      })
+    })
+
+    // 状态筛选项**从数据里取**（`display_state` + 服务端下发的 `state_label`），
+    // 不在前端另抄一份文案：与汇总条同一口径——只列真正出现过的态，多列一个
+    // 0 台的态会被读成「有这一栏要关注」（§26.7 文案纪律）。
+    const statusStateOptions = computed(() => {
+      const data = statusData.value
+      if (!data || !Array.isArray(data.switches)) return []
+      const labels = new Map()
+      for (const row of data.switches) labels.set(row.display_state, row.state_label || row.display_state)
+      const order = ["online", "snmp_down", "unreachable", "unconfigured", "stale", "paused", "never"]
+      return order.filter((key) => labels.has(key)).map((key) => ({ value: key, label: labels.get(key) }))
+    })
+
+    const statusNumber = (value) => {
+      if (value === null || value === undefined || value === "") return null
+      const parsed = Number(value)
+      return Number.isNaN(parsed) ? null : parsed
+    }
+    // 逐列排序键。**`null` 表示「不知道」**（未采到 / 样本不足 / 未启用），由
+    // 排序器统一沉底。折成 0 会让「没读到」与「读到了 0%」同序，而那正是
+    // §26.7 反复钉住的假结论（这一列是负载两列与可用性三列的共同坑）。
+    // 时间列沿用台账的 `timeRank`：解析不了给 0，「从未采样」正序时聚在最前
+    // ——它本来就是「最久没消息」的极端，而不是一个需要沉底的未知值。
+    const statusSortValue = (row, prop) => {
+      if (prop === "name") return String(row.name || "")
+      if (prop === "observed_at") return timeRank(row.observed_at)
+      if (prop === "uptime_seconds") return statusNumber(row.uptime_seconds)
+      if (prop === "ports_up") return statusNumber(row.ports_up)
+      // 「未启用」与「未采到」都不是数值（§26.8），两者一起沉底。
+      if (prop === "cpu_percent") return row.load_enabled ? statusNumber(row.cpu_percent) : null
+      if (prop === "mem_percent") return row.load_enabled ? statusNumber(row.mem_percent) : null
+      if (prop === "display_state") {
+        const rank = STATUS_STATE_RANK[row.display_state]
+        // 不认识的态（新后端 + 旧前端）排在已有的态之后，但不沉底到最后：
+        // 它是一条真实的行，不是「没有数据」。
+        return rank === undefined ? 99 : rank
+      }
+      if (prop.indexOf("availability_") === 0) {
+        const win = row.availability && row.availability[prop.slice("availability_".length)]
+        // `displayable` 由服务端判（样本 ≥5 且覆盖率 ≥50%，§26.7 判据②），
+        // 前端不重算门槛——3 个样本画出来的 100% 是假结论。
+        return win && win.displayable ? statusNumber(win.availability) : null
+      }
+      return null
+    }
+    const statusRowsSorted = computed(() => {
+      const { prop, order } = statusSort.value
+      const rows = statusFiltered.value.slice()
+      if (!prop || !order) return rows
+      const dir = order === "descending" ? -1 : 1
+      return rows.sort((a, b) => {
+        // 同值按 IP 兜底（与台账按 id 兜底同理）：并列项每次重算的先后若会变，
+        // 翻页时看着像行在跳。
+        const ipTie = compareIpText(a.ip_address, b.ip_address)
+        if (prop === "ip_address") return (dir * ipTie) || (a.id - b.id)
+        const va = statusSortValue(a, prop)
+        const vb = statusSortValue(b, prop)
+        if (va === null || vb === null) {
+          if (va === null && vb === null) return ipTie || (a.id - b.id)
+          // **不乘 `dir`**：乘了之后倒序会把「没读到」翻到第一屏，等于按
+          // 「最差」展示那几台，而它们其实只是没有数据。
+          return va === null ? 1 : -1
+        }
+        if (va === vb) return ipTie || (a.id - b.id)
+        return dir * (va < vb ? -1 : 1)
+      })
+    })
+    const statusTotal = computed(() => statusRowsSorted.value.length)
+    const statusMaxPage = computed(() => Math.max(1, Math.ceil(statusTotal.value / statusPageSize.value)))
+    // 越界页码用夹子拉回最后一页：停采一台或改小页长之后 page 可能超过总页数，
+    // 越界那页渲染成空表——看上去像「数据没了」。
+    const statusCurrentPage = computed({
+      get: () => Math.min(statusPage.value, statusMaxPage.value),
+      set: (value) => { statusPage.value = value },
+    })
+    const statusRows = computed(() => {
+      const start = (statusCurrentPage.value - 1) * statusPageSize.value
+      return statusRowsSorted.value.slice(start, start + statusPageSize.value)
+    })
+    function onStatusSortChange(info) {
+      statusSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      // 换了排序就回第一页：停在第 7 页看新序的第一批，看不到「最前的那几台」。
+      statusPage.value = 1
+    }
+    // 条件一变就回第一页，理由同台账页：停在第 5 页看新的筛选结果，多半是一片空白。
+    watch([statusQuery, statusStateFilter, statusAbnormalOnly, statusPageSize], () => {
+      statusPage.value = 1
+    })
+
     // 时间线补灰格。**只补「窗口内」的空桶**：服务端只返回有行的桶，
     // 直接画出来会让「应用整段没跑」看起来像「这段一直在线」——灰色的含义
     // 就是「不知道」，不能省略（D16 同一课）。
@@ -3334,6 +3465,10 @@ createApp({
       stateClass, durationText, uptimeText, availText, loadText, memText, loadTitle,
       heartbeatText, bucketClass, statusSummaryRows, timelineCells, bucketTitle,
       availTitle, collectRateText, barStyle, histCounts, histWindowText, histHeight, eventText, refreshAllStatus,
+      // 设备状态的筛 / 排 / 页（2026-10-30）
+      statusQuery, statusStateFilter, statusAbnormalOnly, statusStateOptions, statusFiltered,
+      statusDefaultSort, statusSortOrders, statusRows, statusTotal, statusPageSizes,
+      statusPageSize, statusCurrentPage, onStatusSortChange,
       // 探测时效与采集时间
       probeAge, fmtCollect, collectStale, eventLabel, savePolicy, disablePolicy, changePolicyAction,
       addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addPort, addWhite, toggleWhite, preview,
