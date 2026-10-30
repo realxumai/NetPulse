@@ -45,6 +45,37 @@
 
 ## 未做 / 门禁
 
-- **G2 人工门禁未做**：需要 Visio 2016 实际打开 PoC 产物（`/tmp/poc_mold_export.vsdx`）与
-  参考文件并排比对：节点模具观感、连线直角路由、拖动节点连线跟随、变体 A/B 初显。
-- 坐标回写闭环（T3–T6）见计划；实施完成后在本文件补执行记录。
+- **G2 人工门禁未做**：需要 Visio 2016 实际打开导出件与参考文件并排比对：节点模具观感、
+  连线直角路由、拖动节点连线跟随、变体 A/B 初显。**这是本功能唯一的验收阻塞项。**
+
+## 执行记录（2026-10-30 10:55–11:05）
+
+| 步骤 | 结果 |
+|---|---|
+| `sql/dm8/017_topology_node_layout.sql` 建表 | 通过，`user_tab_columns` 6 列与模型一致（ID/SWITCH_ID/X_IN/Y_IN/UPDATED_AT/UPDATED_BY） |
+| 重启服务 | **首次按老脚本 restart 失败但报成成功**（详见下条），修脚本后用 `sudo kill` + `start` 完成：PID 448198、10:57:12、属主 xumai；`Started server process` 计数 19 → 20；端口属主一致 |
+| 真服务 E2E（`smoke_layout_http.py`） | **14/14 通过**：登录 → 取图（root=111，22 节点/21 边）→ 导出 89,134 B → 解析 22 台 → 改三台坐标为一行间距 6 英寸 → 上传 `saved=20`（2 个孤儿显式进 `unmatched`，**没被静默丢**）→ 契约带 `layout` 且坐标等于上传值 → 再导出间距 6.0/6.0、同一水平线、孤儿仍在图上 → DELETE 清 20 行 → 契约不再带 `layout` 块 |
+
+### ★ 重启时抓到 `scripts/netpulse.sh` 的三处静默失败（已修）
+
+1. `restart) stop_svc >/dev/null; start_svc ;;` —— **停失败的输出被丢弃、返回值被忽略**，
+   `start` 接着打印「已经在跑了」并返回 0。表现是「以为重启了、跑的还是旧代码」。
+   改成 `if ! stop_svc; then … exit 1; fi`。
+2. **非 root 看不到 root 进程的 pid**（`ss -lptn` 不给别人进程的 pid），于是
+   `stop_svc` 认为「没有可停的进程」返回 0 → 直接 start → 新进程 `Errno 98` 绑定失败。
+   新增 `port_listening()`：**端口有监听但看不到 pid 时明确报错并给出属主/提权提示**，
+   `stop` 与 `start` 都拒绝继续。
+3. `stop` 的失败分支只说「端口没有在预期时间内释放」，不说**谁**占着。现在打印
+   `PID + 属主`，属主是 root 且当前非 root 时直接给出 `sudo kill <PID>`。
+
+三个反向用例都在本机实跑过：非 root `restart` / `start` 均以退出码 1 明确拒绝，
+不再出现「新进程绑定失败、旧进程继续跑」的假成功。
+
+### E2E 脚本自己踩的两个坑（留档，别重复）
+
+- **形状 ID ≠ `switch_id`**：第一版按 `Shape ID='<switch_id>'` 找形状，一个都命中不了
+  （形状 ID 由库复制时重映射），于是「没改动」看起来像「改过了」。改按 `User.switchId` 定位。
+- **导出件带 `ns0:` 前缀**：字符串匹配 `<Shape ID=` 全落空；改用 ElementTree。
+  另注意 `ET.register_namespace("ns0", …)` 会抛 `ValueError`（保留前缀），不注册即默认输出 `ns0:`。
+- **选目标必须排除孤儿**：孤儿是负数合成 id、坐标不入基线，拿它做间距断言必然失败，
+  而失败指向的像是产品缺陷。E2E 现在取 `confidence != "orphan"` 的真实交换机。

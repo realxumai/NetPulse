@@ -36,7 +36,7 @@ def main() -> int:
         path = (ROOT / path).resolve() if not path.exists() else path.resolve()
     script = path.read_text(encoding="utf-8")
 
-    pw = Path("D:/test/NetPulse/dm8/netpulse.pwd").read_text(encoding="utf-8").strip()
+    pw = (ROOT / "dm8" / "netpulse.pwd").read_text(encoding="utf-8").strip()
     engine = make_engine(pw)
 
     statements = split_statements(script)

@@ -69,6 +69,18 @@ listener_pid() {
     fi
 }
 
+# 端口上有没有监听者（不管能否看到 pid）。非 root 用户看不到别人进程的 pid，
+# `listener_pid` 会给空，但端口确实被占着——这两种情况必须分开。
+port_listening() {
+    ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$PORT$"
+}
+
+foreign_listener_hint() {
+    echo "端口 $PORT 已经有监听，但看不到它所属的进程（多半由其他用户启动）。"
+    echo "  当前用户：$(id -un)。提权确认：sudo ss -lptn 'sport = :$PORT'"
+    echo "  停止：sudo kill <PID>；或用 --port 换一个端口。"
+}
+
 show_status() {
     local pid; pid=$(listener_pid)
     if [ -n "$pid" ]; then
@@ -82,7 +94,14 @@ show_status() {
 
 stop_svc() {
     local pid; pid=$(listener_pid)
-    if [ -z "$pid" ]; then show_status > /dev/null; echo "没有可停的 NetPulse 进程。"; return 0; fi
+    if [ -z "$pid" ]; then
+        if port_listening; then
+            # **不能当「没有可停的进程」返回成功**：调用方（restart）会接着 start，
+            # 新进程绑定失败退出，而旧进程继续跑旧代码——2026-10-30 实测踩到。
+            foreign_listener_hint; return 1
+        fi
+        echo "没有可停的 NetPulse 进程。"; return 0
+    fi
     echo "停止 PID $pid…"
     kill "$pid" 2>/dev/null || true
     local i=0
@@ -92,7 +111,15 @@ stop_svc() {
         i=$((i+1))
     done
     if [ -n "$(ss -ltn 2>/dev/null | awk '{print $4}' | grep -E "[:.]$PORT$")" ]; then
-        echo "端口没有在预期时间内释放，请手工确认占用进程。"; return 1
+        # 最常见成因：进程属于别的用户（例如 root 起的），`kill` 无权限但不报错。
+        # 必须把「谁还占着」说出来——否则调用方只能看到一句「已启动/已在跑」。
+        local owner
+        owner=$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')
+        echo "端口没有在预期时间内释放，请手工确认占用进程。"
+        echo "  仍占用：PID $pid，属主 ${owner:-未知}（当前用户：$(id -un)）"
+        [ "$owner" = "root" ] && [ "$(id -un)" != "root" ] \
+            && echo "  需要提权：sudo kill $pid（或用 --port 换端口）"
+        return 1
     fi
     echo "已停。"; return 0
 }
@@ -131,6 +158,11 @@ start_svc() {
     if [ -n "$(listener_pid)" ]; then
         echo "已经在跑了。要重启请用 restart。"; return 0
     fi
+    if port_listening; then
+        # 端口被看不到 pid 的进程占着（别人启的）。直接往下走会让新进程绑定失败、
+        # 10 秒后才在错误日志里看到 Errno 98，提示方向完全指错。
+        foreign_listener_hint; return 1
+    fi
     mkdir -p "$RUNTIME"
     echo "启动 NetPulse：端口 $PORT，日志 $LOG_OUT"
     (cd "$BACKEND" && NETPULSE_PORT="$PORT" nohup "$PYTHON" -m netpulse.main \
@@ -156,7 +188,16 @@ case "$ACT" in
     status) show_status ;;
     start) start_svc ;;
     stop) stop_svc ;;
-    restart) stop_svc >/dev/null; start_svc ;;
+    restart)
+        # **停不下去就不能开新的**。旧写法是 `stop_svc >/dev/null; start_svc`：
+        # 停失败的提示被丢掉、返回值被忽略，start 接着打印「已经在跑了」并返回 0，
+        # 结果是「以为重启了、跑的还是旧代码」（2026-10-30 实测踩到，见 CHANGELOG）。
+        if ! stop_svc; then
+            echo "重启中止：旧进程没有停下，新进程未启动（当前跑的仍是旧代码）。" >&2
+            exit 1
+        fi
+        start_svc
+        ;;
     foreground)
         echo "前台启动（端口 $PORT），Ctrl+C 停止。"
         (cd "$BACKEND" && NETPULSE_PORT="$PORT" exec "$PYTHON" -m netpulse.main)
