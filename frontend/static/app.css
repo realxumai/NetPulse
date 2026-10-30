@@ -205,6 +205,11 @@ button, input, textarea { font-family: inherit; }
 }
 .stale-banner strong { font-weight: 600; }
 .stale-banner .spacer { flex: 1; }
+/* 运行参数回落到默认值。**不是故障，是「没人确认过」**，
+   所以用信息色而不是警示色——把它画成黄的会和采集停摆抢注意力。 */
+.stale-banner.info {
+  border-color: #b3d8ff; background: #f4f9ff; color: #1b5f9e;
+}
 
 .quick-nav { display: none; }
 .el-select, .el-input-number { width: 100%; }

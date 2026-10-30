@@ -22,7 +22,8 @@ def is_collect_stale(last_collect_time, now: datetime, period_sec: int = DEFAULT
     return moment - last_collect_time > timedelta(seconds=2 * period_sec)
 
 
-def freshness(session, now: datetime, period_sec: int = DEFAULT_PERIOD_SEC) -> dict:
+def freshness(session, now: datetime, period_sec: int = DEFAULT_PERIOD_SEC,
+              params_source: str | None = None) -> dict:
     """页面横幅用的采集新鲜度。**只读**：不连设备、不改库。
 
     为什么会有一条「静默失效」缺口：`stale_collect_events` 只在**跑采集的时候**
@@ -32,6 +33,10 @@ def freshness(session, now: datetime, period_sec: int = DEFAULT_PERIOD_SEC) -> d
 
     `last_collect_at` 取所有在册设备的 `max(last_collect_time)`：那是设备真的被
     采到的标记。全部为空时 `never_collected=True`，此时不算过期（首次部署不该报警）。
+
+    `params_source` 透传 `P` 的来源（`stored` / `default_fallback`）。**阈值是
+    `2 × P` 算出来的**，`P` 若是回落值，横幅上的「阈值 180 秒」就是一个没人确认过的
+    数——不标出来，运维没法判断该改 `P` 还是该查采集。
 
     `is_active` 用 `== True` 而不是 `is_(True)`：达梦的 `DMBoolean` 只重写了
     `bind_processor`，`is_(True)` 会生成 `= true` 而报 `[CODE:-2007]`（AGENTS.md）。
@@ -58,6 +63,7 @@ def freshness(session, now: datetime, period_sec: int = DEFAULT_PERIOD_SEC) -> d
     stale = bool(age_sec is not None and age_sec > 2 * max(1, period_sec))
     return {
         "period_sec": period_sec,
+        "params_source": params_source,
         "threshold_sec": 2 * max(1, period_sec),
         "last_collect_at": last.strftime("%Y-%m-%dT%H:%M:%SZ") if last else None,
         "age_sec": age_sec,

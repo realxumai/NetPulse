@@ -184,6 +184,18 @@ class GateTests(unittest.TestCase):
         self.assertEqual(result.state, sp.STATE_UNREACHABLE)
         self.assertEqual(result.reason, "unreachable")
 
+    def test_both_down_records_both_channel_errors(self):
+        """`last_error` 只写 `icmp_failed` 会把 SNMP 那半边丢掉（2026-10-30，A6）。
+
+        事后归因时这两种情形长得一样，而处置完全不同：只有 ICMP 不通
+        → 可能只是禁 ping；两个都不通 → 设备真的不在。少了后半句，
+        2026-10-30 分诊 13 台时只能靠事后补查 uptime 才分辨得出。
+        """
+        result = sp.gate({"ip_address": "10.0.0.1"}, icmp=self._channel(False),
+                         get_fn=self._get({}))
+        self.assertIn("icmp_failed", result.last_error)
+        self.assertIn("snmp_get_failed", result.last_error)
+
     def test_icmp_disabled_leaves_icmp_ok_none(self):
         """「没试」与「试了不通」必须能分开——否则文案分不清关机与 ICMP 被禁。"""
         result = sp.gate({"ip_address": "10.0.0.1"},

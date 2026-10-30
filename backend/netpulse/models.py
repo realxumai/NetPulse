@@ -550,6 +550,22 @@ class SwitchStatusHistoryModel(Base):
     mem_samples = Column(Integer, nullable=True)
 
 
+class AlertChannel(Base):
+    """告警外发通道。见 V7 §7.4 第 24 张表、§二十七。
+
+    `config_json` 存的是**整块 Fernet 密文**，不是明文 JSON：载荷里有 URL
+    （可能带 token）、Basic 口令与 HMAC 密钥三处敏感项。列表接口永不回它。
+    """
+
+    __tablename__ = "alert_channels"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    name = Column(String(192), nullable=False)
+    channel_type = Column(String(20), nullable=False, default="webhook")
+    config_json = Column(Text)
+    enabled = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=_now())
+
+
 class TopologyNodeLayout(Base):
     """拓扑版面校准基线：一行一台交换机的英寸坐标（V7 §7.4 第 29 张、§24.2 修订）。
 

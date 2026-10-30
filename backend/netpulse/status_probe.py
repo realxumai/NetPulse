@@ -135,8 +135,14 @@ def gate(credentials: dict, *, icmp: icmp_probe.Channel | None = None,
         return GateResult(STATE_UNREACHABLE, None, None, False, None,
                           "snmp_get_failed: sysUpTime.0 无响应（ICMP 未启用）",
                           TERMINAL_UNREACHABLE)
+    # 两个通道都失败时**两条原因都要写**：只留 `icmp_failed: exit=N`，
+    # 事后归因会以为「只是 ICMP 被禁/丢包」，而「SNMP 侧同样无响应」这个事实
+    # 被丢掉了——2026-10-30 分诊 13 台 `unreachable` 时只能靠事后补查 uptime
+    # 才分辨出「设备真关机」，就是少了这半句。
     return GateResult(STATE_UNREACHABLE, False, None, False, None,
-                      f"icmp_failed: {icmp_result.error}", TERMINAL_UNREACHABLE)
+                      f"icmp_failed: {icmp_result.error}; "
+                      "snmp_get_failed: sysUpTime.0 无响应",
+                      TERMINAL_UNREACHABLE)
 
 
 def unconfigured(why: str) -> GateResult:

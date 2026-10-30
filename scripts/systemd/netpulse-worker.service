@@ -1,0 +1,25 @@
+[Unit]
+Description=NetPulse Celery worker（collect + enforce 两个队列）
+After=network-online.target netpulse-api.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xumai
+Group=xumai
+WorkingDirectory=/opt/test/NetPulse/backend
+EnvironmentFile=/etc/netpulse.env
+# `--concurrency=2`：一轮之内的并发是**工人池**（`COLLECT_REPLICAS=19`，V7 §2.5），
+# 不是 Celery 进程数。这里一个进程跑 collect、一个跑 enforce 就够——
+# 把 concurrency 调大只会让两轮采集叠着进同一个库，不会让单轮更快。
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q collect,enforce --concurrency=2 --hostname netpulse@localhost --loglevel=INFO
+Restart=always
+RestartSec=5
+# Celery 收到 SIGTERM 是**温关机**：跑完手上的任务再退。一轮约 110 秒，
+# 给 180 秒；超时会被 SIGKILL，而那可能正好落在写库中途。
+TimeoutStopSec=180
+KillSignal=SIGTERM
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target

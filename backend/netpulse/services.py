@@ -2351,18 +2351,32 @@ def confirm_replicas(session: Session, store, *, operator: str, value: int, conf
 
 
 def replica_state(store) -> dict:
-    return {"value": store.get()}
+    """当前 `W` + **它是不是回落值**。
+
+    以前这里直接 `store.get()`，没配时回 `null`，而采集侧实际用 8——
+    页面上「null」和「8」都看不出「没人确认过」，与「确认过 8」无法区分。
+    现在透出 `source` 与 `default`，让回落这件事在接口上可见。
+    """
+    from netpulse.stores import workers_state
+
+    return workers_state(store)
 
 
 def period_state(store) -> dict:
-    """当前的采集周期 `P`。**只读**，不写。"""
-    from netpulse.stores import configured_period
+    """当前的采集周期 `P` + 来源。**只读**，不写。"""
+    from netpulse.stores import period_state as read_period_state
 
+    state = read_period_state(store)
     try:
         stored = store.get_period()
     except Exception:  # noqa: BLE001 —— 读不到就是没配
         stored = None
-    return {"period_sec": configured_period(store), "stored": stored}
+    return {
+        "period_sec": state["period_sec"],
+        "stored": stored,
+        "source": state["source"],
+        "default": state["default"],
+    }
 
 
 def confirm_period(session: Session, store, *, operator: str, period_sec: int,

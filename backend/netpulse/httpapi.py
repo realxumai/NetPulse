@@ -17,6 +17,12 @@ from netpulse.auth import (
     user_from_session,
     verify_hmac,
 )
+from netpulse.alert_channels import (
+    create_channel,
+    list_channels,
+    test_channel,
+    update_channel,
+)
 from netpulse.block_records import list_block_records
 from netpulse.collect_health import freshness
 from netpulse.db import utcnow
@@ -566,6 +572,80 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         return {"code": 0, "message": "ok", "data": data}
 
 
+    # ---- 告警外发通道（V7 §二十七）。本阶段 API-only，没有界面。----
+    #
+    # 四个端点都要求会话登录；写操作写审计。**列表永不返回明文或密文**，
+    # `url_host` 也只到 `scheme://host:port`——path 与查询串常带 token。
+
+    @app.get("/api/v1/alert-channels")
+    async def alert_channel_list(request: Request):
+        with Session(engine) as session:
+            _session_user(session, request)
+            return {"code": 0, "message": "ok",
+                    "data": list_channels(session, master_keys)}
+
+    @app.post("/api/v1/alert-channels")
+    async def alert_channel_create(request: Request):
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = create_channel(
+                    session, operator=user.username, body=body, keys=master_keys,
+                    now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.put("/api/v1/alert-channels/{channel_id}")
+    async def alert_channel_update(channel_id: int, request: Request):
+        """只改 `name` / `enabled`。**不允许改 config**（§27.7）：
+        换 URL 或换口令等于重新建一条，要重新走一次审计留痕。
+        """
+        body = parse_json(await request.body())
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = update_channel(
+                    session, operator=user.username, channel_id=channel_id,
+                    body=body, keys=master_keys, now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/alert-channels/{channel_id}/test")
+    async def alert_channel_test(channel_id: int, request: Request):
+        """用**库里那份配置**试发一条（§27.6，SolarWinds Simulate 的语义）。
+
+        整段放线程池：最坏 3 次 × 3 秒超时 + 两次 5 秒间隔 ≈ 19 秒，
+        跑在事件循环上会把整个服务卡住（同 probe-mac-source 的理由）。
+        请求体只收一个 `note`，**没有任何配置字段**——试的是已保存的那一份。
+        """
+        body = parse_optional_json(await request.body())
+        with Session(engine) as session:
+            user = _session_user(session, request)
+            try:
+                data = await run_in_threadpool(
+                    test_channel,
+                    session, operator=user.username, channel_id=channel_id,
+                    keys=master_keys, now=clock(),
+                    ip_source=request.client.host if request.client else None,
+                    note=body.get("note") if isinstance(body, dict) else None,
+                )
+                session.commit()
+            except Exception:
+                session.rollback()
+                raise
+        return {"code": 0, "message": "ok", "data": data}
+
     # ---- 设备状态看板（V7 §二十六）。总开关关掉一律 404，**不是空数组**——
     # 空数组会被前端读成「全网没有交换机」，那是比 404 更糟的假结论（§26.8）。----
 
@@ -1039,7 +1119,9 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         """
         with Session(engine) as session:
             _session_user(session, request)
-            data = freshness(session, clock(), period_sec=configured_period(replicas))
+            params = period_state(replicas)
+            data = freshness(session, clock(), period_sec=params["period_sec"],
+                             params_source=params["source"])
         return {"code": 0, "message": "ok", "data": data}
 
     @app.post("/api/v1/collect/round")

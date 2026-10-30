@@ -307,6 +307,10 @@ createApp({
     // 阻断记录全都是上一轮的快照，每个页面的可信度都受影响，所以它挂页头而不是页内。
     // 后端算 `age_sec` 而不是返回时间让前端去减：浏览器时钟和服务器时钟不是同一个。
     const freshness = ref({})
+    // 采集周期 `P` 是「人工确认过的运行值」还是「没人配过、回落默认值」。
+    // 横幅上的阈值 = 2 × P，P 若是回落值，那个阈值就是没人确认过的数——
+    // 不标出来，运维分不清该改 P 还是该查采集。
+    const paramsFallback = computed(() => freshness.value.params_source === "default_fallback")
     // 阻断记录（W1-1）。**只读列表 + 两个动作**（解除、标误判）。
     // 三个筛选值都直接送后端：`released` 是**库里的释放标记**，不是「端口还关着」。
     const blockRecords = ref([])
@@ -3312,7 +3316,7 @@ createApp({
       // 阻断记录（W1-1）
       blockRecords, blockFilter, loadBlockRecords, releaseBlock, flagFalsePositive,
       // 离线恢复卡（N1-4）与采集新鲜度横幅（N1-5）
-      freshness, ageText, copyRecovery,
+      freshness, ageText, copyRecovery, paramsFallback,
       releaseVisible, releaseResult, releaseSummary, releaseStepsText,
       releaseReasonText, releaseUntestedText,
       scopeText, switchNameOf,

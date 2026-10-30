@@ -37,7 +37,7 @@ def beat_schedule() -> dict:
     from netpulse.collect_shell import snmp_enabled
 
     schedules = {
-        # 1h 滚动每 10 分钟（§26.6）；1d 滚动与清理搭同一班车，不单列。
+        # 1h 滚动每 10 分钟（§26.6）；1d 滚动、清理与告警摘要（§27.2）搭同一班车。
         "status-maintenance": {
             "task": "netpulse.status_maintenance",
             "schedule": 600.0,
@@ -91,6 +91,15 @@ def collect_tick():
     `load_master()` 读的是**按 `__file__` 算出来的绝对路径**
     （`backend/.runtime/master.key`），**不依赖进程的工作目录**——
     所以 worker 从哪儿起都能读到同一把钥匙。
+
+    **★ 也必须自己传跨进程的轮次锁（2026-10-30 修掉）**：原来这里没传 `round_lock`，
+    `tick()` 就落到 `process_round_lock()`——那把锁的 `client` 是 `None`，**只在同一个
+    进程里互斥**。而 worker 是 `concurrency=2`，两个 tick 落在两个子进程里，
+    各自拿到自己的进程内锁 → **两轮真的重叠**。停摆演练补跑时实测到一次：
+    06:22:41 与 06:23:48 两轮并行，后一轮 37 台、前一轮 15 台记
+    `drop: not_ready / per-host lock busy`。**这不是「多采一遍」**：`miss_rounds`
+    会推进两次 → 在线终端被误判离线（§4.5）。手工轮一直是这么传的（`httpapi.py`
+    建 `ManualCollector` 时给 `RoundLock(_redis)`），漏的是 beat 轮这一侧。
     """
     from netpulse.collect_shell import snmp_enabled
 
@@ -100,13 +109,15 @@ def collect_tick():
 
     from netpulse.crypto import load_keys
     from netpulse.db import make_engine
+    from netpulse.host_lock import RoundLock, redis_client
     from netpulse.main import load_master, load_password
 
     engine = make_engine(load_password())
     try:
         with Session(engine) as session:
             result = tick(session=session, enabled=True,
-                          keys=load_keys(load_master().decode("ascii")))
+                          keys=load_keys(load_master().decode("ascii")),
+                          round_lock=RoundLock(redis_client()))
             session.commit()
     finally:
         engine.dispose()
@@ -115,10 +126,13 @@ def collect_tick():
 
 @app.task(name="netpulse.status_maintenance")
 def status_maintenance():
-    """状态看板的滚动与清理（V7 §26.6）。**纯 SQL，不联网，不依赖采集开关。**
+    """状态看板的滚动与清理（V7 §26.6）+ 10 分钟告警摘要（V7 §二十七）。
 
-    三个任务一次跑完：1h 滚动（每 10 分钟一班）、1d 滚动（搭同一班）与
+    三个滚动任务一次跑完：1h 滚动（每 10 分钟一班）、1d 滚动（搭同一班）与
     清理（每天一班的工作量在这里只按天自然发生，5m/1h/1d 各自到点才删）。
+    **告警摘要搭同一班车**（§27.2）：窗口恒 600 秒、不新增 beat 条目——
+    多一条 beat 就多一处「改了没重启 beat」的失效点（§11.1）。摘要会连网络
+    （Webhook 外发），但它的失败被关在自己的 `try` 里，不影响上面三个任务。
     **采集停摆时它照样跑**：停摆期间的缺口要被显式补成 `samples=0`，
     覆盖率才能诚实地降下去——这正是 §26.6 要的行为。
 
@@ -128,25 +142,42 @@ def status_maintenance():
 
     from sqlalchemy.orm import Session
 
-    from netpulse import status_rollup
+    from netpulse import alert_digest, status_rollup
+    from netpulse.crypto import load_keys
     from netpulse.db import make_engine
-    from netpulse.main import load_password
+    from netpulse.host_lock import redis_client
+    from netpulse.main import load_master, load_password
     from netpulse.stores import configured_period
 
     engine = make_engine(load_password())
+    period = configured_period()
+    now = datetime.now(timezone.utc)
     try:
         with Session(engine) as session:
-            result = status_rollup.run_maintenance(
-                session, now=datetime.now(timezone.utc),
-                period_sec=configured_period())
+            result = status_rollup.run_maintenance(session, now=now, period_sec=period)
+            # **先提交滚动，摘要另起一个事务**（V7 §27.2）：两者互相隔离，
+            # 滚动全红时摘要照发（那时「采集停摆」往往正该发）；摘要写库失败
+            # 也不会把已经滚好的桶一起回滚。
             session.commit()
+            try:
+                digest = alert_digest.run(
+                    session, now=now, period_sec=period,
+                    keys=load_keys(load_master().decode("ascii")),
+                    params_source=None,
+                    redis=redis_client(),
+                )
+                session.commit()
+            except Exception as exc:              # noqa: BLE001
+                session.rollback()
+                digest = {"error": f"{type(exc).__name__}: {exc}"[:300]}
     finally:
         engine.dispose()
     errors = [name for name, item in result.items() if item.get("error")]
     return {"ok": not errors, "errors": errors,
             "rollup_1h": result.get("status_rollup_1h"),
             "rollup_1d": result.get("status_rollup_1d"),
-            "cleanup": result.get("status_cleanup")}
+            "cleanup": result.get("status_cleanup"),
+            "digest": digest}
 
 
 @app.task(name="netpulse.enforce_round")

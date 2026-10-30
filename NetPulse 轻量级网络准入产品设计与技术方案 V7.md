@@ -121,9 +121,9 @@ and Devices Pending is 0, the poller is well tuned."** ——
 `lnms config:set service_poller_workers 24`），官方文档明说
 "This value is not always optimal … Increase and decrease the number until you find the
 optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**——
-业界同类的容量判据也不靠分位数，而靠工时比值与积压。**⑥ 设备列表的「状态 + 持续时长」两列（2026-10-29 补，供 §二十六）**：`/devices` 页有 **Status**（三态 Up / Down / Disabled）与 **Up/Down Time**——后者是**本段状态已经持续多久**，不是可用性百分比；判活由轮询结果给，ping（fping）与 SNMP 任一恢复即回 Up，SNMP 单独失败只进 polling 告警而不改 Status。**本方案取「状态 + 持续时长」这对列形（§26.7），但判活主信号与它相反**（SNMP 为主、ICMP 为辅）——理由同 SolarWinds 行：准入产品的采集失败必须可见，不能被 ping 通掩盖。**Disabled 这一态的形态可取**：停用的设备留在列表里但灰掉、不参与统计，本方案的「人工停采」（§26.4）照此做，而不是把它从列表里删掉（删掉等于「这台设备不存在」这个假结论） |
-| SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借七条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。**⑥ 节点状态的主信号是 ICMP，不是 SNMP**（2026-10-29 按同一批文档口径复核，用于设备状态看板 §二十六）：NPM 判节点 Down 的入口是 ping 失败 → **fast-poll 120 秒**；接口/卷等子对象才是 *"polled via SNMP"*；SNMP 持续轮询错误 10 分钟才转 Critical。**本方案与它方向相反**：主判据是 SNMP（准入产品的每一轮本来就必须拿到表，SNMP 通不通直接决定这一轮有没有数据），ICMP 只作**第二通道**，用途是区分「设备关机/断网」与「SNMP 不可达/凭证错」——**ICMP 只允许把状态往「更保守」的方向修，不许单独判离线**（§26.3）。不采用它的「ping 失败即 Down」：现场有交换机禁 ICMP 但 SNMP 正常，照抄会把一整类健康设备画成红的。**⑦ 节点详情（Node Details）的四件套**：状态方块 + **可用性百分比** + Response Time / Packet Loss 曲线 + 最近事件。设备状态看板的列与曲线照这个形态裁剪（§26.7），**不搬它的 8 个状态枚举**——那是 NPM 自己的对象模型，搬过来只会多出没人能解释的状态名 |
-| **Zabbix**（server + 官方 HUAWEI VRP 模板） | **AGPL-3.0**。**2026-10-29 未逐字核 LICENSE 文件，按 AGPL 更严口径处理**：不作依赖、不拷源码、不读取其模板原文进仓库，与 PacketFence / LibreNMS / ntopng 同样按 GPL 边界执行 | — | **只借语义三条**：① 主机接口的**三态可用性** `Available` / `Not available` / `Unknown`——`Unknown` 是「**还没采过**」，与「采过但失败」严格分开；本方案的空值口径照此（§26.3 的「未采样」是独立状态，不是 0%）。② `nodata()` 触发器：**「这条数据多久没来了」独立于「值是多少」**，与 §23.4「最危险的失效是陈旧」同向；本方案把它落成**读时派生**的「采样过期」覆盖层，不写库（§26.3）。③ 官方华为 VRP 模板用 `hwEntityCpuUsage` / `hwEntityMemUsage` 两个**叶名**取负载——本方案**只取叶名作检索线索，数字 OID 一律按 `vendor/mibs` 原文核**（§15.11；仓库当前缺 `HUAWEI-ENTITY-EXTENT-MIB` 原文，核之前开关默认关）。**不取**它的轮询体系、触发器语言与数据库结构。**本行 2026-10-29 补入**——「设备状态看板」这一需求下 §1.6 原本的缺口（表内此前没有任何「主机可用性 + 无数据判定」的参照） |
+业界同类的容量判据也不靠分位数，而靠工时比值与积压。**⑥ 设备列表的「状态 + 持续时长」两列（2026-10-29 补，供 §二十六）**：`/devices` 页有 **Status**（三态 Up / Down / Disabled）与 **Up/Down Time**——后者是**本段状态已经持续多久**，不是可用性百分比；判活由轮询结果给，ping（fping）与 SNMP 任一恢复即回 Up，SNMP 单独失败只进 polling 告警而不改 Status。**本方案取「状态 + 持续时长」这对列形（§26.7），但判活主信号与它相反**（SNMP 为主、ICMP 为辅）——理由同 SolarWinds 行：准入产品的采集失败必须可见，不能被 ping 通掩盖。**Disabled 这一态的形态可取**：停用的设备留在列表里但灰掉、不参与统计，本方案的「人工停采」（§26.4）照此做，而不是把它从列表里删掉（删掉等于「这台设备不存在」这个假结论）。**⑦ 告警外发传输的配置面（2026-10-30 核 `LibreNMS/Alert/Transport/Api.php` 源码，供 §二十七）**：通用 HTTP 传输的配置键是 `api-method`（`GET` / `POST` / `PUT`，另有 `api-as-form` 把载荷改成表单）、`api-url`、`api-body`（走它自己的 `SimpleTemplate::parse`，可插告警数据变量）、`api-headers` / `api-options`（逐行 `key=value`，同样支持变量）、`api-auth-username` / `api-auth-password`（落到 HTTP **Basic auth**）。传输层**不做重试**——非 2xx 直接抛 `AlertTransportDeliveryException`，重试与抑制在传输类之外。本方案**只取「method + url + headers + basic auth」这四个配置面**，不取 `api-body` 的模板变量（那是它自己的模板 DSL，见 §27.1）** |
+| SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借七条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。**⑥ 节点状态的主信号是 ICMP，不是 SNMP**（2026-10-29 按同一批文档口径复核，用于设备状态看板 §二十六）：NPM 判节点 Down 的入口是 ping 失败 → **fast-poll 120 秒**；接口/卷等子对象才是 *"polled via SNMP"*；SNMP 持续轮询错误 10 分钟才转 Critical。**本方案与它方向相反**：主判据是 SNMP（准入产品的每一轮本来就必须拿到表，SNMP 通不通直接决定这一轮有没有数据），ICMP 只作**第二通道**，用途是区分「设备关机/断网」与「SNMP 不可达/凭证错」——**ICMP 只允许把状态往「更保守」的方向修，不许单独判离线**（§26.3）。不采用它的「ping 失败即 Down」：现场有交换机禁 ICMP 但 SNMP 正常，照抄会把一整类健康设备画成红的。**⑦ 节点详情（Node Details）的四件套**：状态方块 + **可用性百分比** + Response Time / Packet Loss 曲线 + 最近事件。设备状态看板的列与曲线照这个形态裁剪（§26.7），**不搬它的 8 个状态枚举**——那是 NPM 自己的对象模型，搬过来只会多出没人能解释的状态名。**⑧ 告警动作的形态（2026-10-30 核官方 `core-using-get-or-post-url-functions-sw1058.htm`，供 §二十七）**：HTTP 动作是**挂在告警动作上的一种 Action**，分 **Trigger Actions**（告警触发时）与 **Reset Actions**（告警恢复时）两处分别配置，不是「一个通知模板配一次」；字段是 URL、`GET`/`POST`、Body、**ContentType**、**Authentication（None / Basic / NTLM，2020.2 起）**，配置页上有 **Simulate（测试）按钮**——**试发一次不改变已保存的动作配置**。本方案取两条：① 「进入异常」与「回到正常」是**两类事件、分别成条**（§27.3），不做成一条「当前状态」的推送，否则接收方还得自己算差分；② **测试端点不落库**（`POST /api/v1/alert-channels/{id}/test`，§27.6），测的是库里那一份配置，请求体只允许覆盖收件地址之外的展示字段。**不取** NTLM（现场 Webhook 接收端是内网自制服务，Basic + HMAC 足够，NTLM 只会多一条要维护的握手路径）** |
+| **Zabbix**（server + 官方 HUAWEI VRP 模板） | **AGPL-3.0**。**2026-10-29 未逐字核 LICENSE 文件，按 AGPL 更严口径处理**：不作依赖、不拷源码、不读取其模板原文进仓库，与 PacketFence / LibreNMS / ntopng 同样按 GPL 边界执行 | — | **只借语义三条**：① 主机接口的**三态可用性** `Available` / `Not available` / `Unknown`——`Unknown` 是「**还没采过**」，与「采过但失败」严格分开；本方案的空值口径照此（§26.3 的「未采样」是独立状态，不是 0%）。② `nodata()` 触发器：**「这条数据多久没来了」独立于「值是多少」**，与 §23.4「最危险的失效是陈旧」同向；本方案把它落成**读时派生**的「采样过期」覆盖层，不写库（§26.3）。③ 官方华为 VRP 模板用 `hwEntityCpuUsage` / `hwEntityMemUsage` 两个**叶名**取负载——本方案**只取叶名作检索线索，数字 OID 一律按 `vendor/mibs` 原文核**（§15.11；仓库当前缺 `HUAWEI-ENTITY-EXTENT-MIB` 原文，核之前开关默认关）。**不取**它的轮询体系、触发器语言与数据库结构。**本行 2026-10-29 补入**——「设备状态看板」这一需求下 §1.6 原本的缺口（表内此前没有任何「主机可用性 + 无数据判定」的参照）。**④ 媒介类型（media type）的投递语义（2026-10-30 核官方媒介类型文档，供 §二十七）**：webhook 媒介 = 一段接收端脚本 + 一张参数键值表；**Attempts 默认 3、上限 100**，**Attempt interval 0–3600 秒**；并发会话 One / Unlimited / Custom，超出排队**不丢弃**；**测试对话框里改的参数不落库**。本方案取三条：① **次数有限、间隔固定**（本方案尝试 3 次、间隔 5 秒，见 §27.5），不做指数退避——接收端多半是内网自制服务，退避只会把「它挂了」的信号拖到下一个 10 分钟窗口；② **并发只做 1**（通道串行、通道之间也串行），10 分钟窗口的摘要事件量天然很小，排队不丢由「窗口内重算」保证；③ **测试不改已保存配置**。**不取**它的 JS 脚本媒介（本方案没有在库里执行用户脚本的沙箱，也不会为告警外发引入一个）** |
 | **vis-network**（vis.js） | **Apache-2.0 OR MIT 双许可**（2026-10-28 核 `package.json` 表达式 `(Apache-2.0 OR MIT)` 与仓库双 LICENSE 文件；**二次复核 10.1.4 为 dist-tags.latest**，tgz 头注 `@version 10.1.4` `@date 2026-10-27`），锁定版本后依赖 | **前端拓扑渲染**（§二十四）。UMD standalone `standalone/umd/vis-network.min.js`（**653,617 B，二次复核实测存在，`.js` 直接可用，无需改名**）进 `frontend/static/vendor/`，免构建，与无构建前端（`index.html`+`app.js`）同构 | 坐标来自后端（§24.2 共用坐标，`nodes[].x/y` 格点）、`edges.label` 边文本（上下联接口）、`nodes.label` 多行（名称 + IP）、`DataSet` 增量更新。**落地时订正**：不用 `layout.hierarchical.sortMethod='directed'`——它会在初始化时按自己的算法重排 y 与层内 x，把后端下发的坐标覆盖掉，「页面与 Visio 共用坐标」就只剩字面意义（2026-10-28 实现，`check_topology_page.js` [5] 钉成回归项）。层深由 BFS 的 `hops_from_root` 给。**落地硬约束**：① 必须取 `exports["./standalone"]`，主入口 `./peer/umd/…` 有 **6 个 peerDependencies**（`@egjs/hammerjs`/`component-emitter`/`keycharm`/`uuid`/`vis-data`/`vis-util`），无构建前端引主入口会报 `hammerjs is not defined`；② 包内 `exports` 把 `.js` 名映射到 `.cjs` 文件，但 `.js` 实体一并提供，直接引 `.js`。**本行 2026-10-28 补入、同日二次复核订正**——§三 原本只在技术栈行点名、§1.6 没有它，按「表内没有但功能相关的成熟项目补进本表」的规矩归位。大规模（>200 节点）外接 dagre/elkjs 的既有口径不变 |
 | **vsdx**（Python） | **BSD**（PyPI 0.6.1，2026-01-04，纯 Python；**2026-10-28 二次复核实装**：`requires_dist` 原文 `["Jinja2","deprecation"]`，加上传递依赖 `deprecation→packaging`、`Jinja2→MarkupSafe`，**离线需 5 个轮子**；Python 3.14.5 实装成功），锁定版本后依赖 | **Visio `.vsdx` 生成**（§二十四）：`Media().rectangle` / `Media().straight_connector` 自带形状（**不必自备模板**）、`Shape.copy()`、设 `text`/`x`/`y`、`Connect.create(page, from_shape, to_shape)` 连线、`save_vsdx()`。轮子进 `vendor/wheels`，`vsdx==0.6.1` 进 `requirements.txt`（只锁直接依赖）。**这 5 个轮子在 Linux 那份 `vendor/wheels-linux` 里要各有一份**——`MarkupSafe` 是平台轮子（Windows `cp314-win_amd64` / Linux `cp311-manylinux`），不能互相顶替；2026-10-28 15:02 补齐，补齐前 Linux 离线装会断在 `vsdx` | **连接线 API 官方 changelog 自述 *better (but still incomplete)***（0.5.4/0.5.17）——**2026-10-28 PoC 实测通过**（10 节点 9 边，9/9 Connect 胶点，见 §24.5 与 `test/2026-10-28-topology-eval/poc_topology_10n9e.vsdx`）；仍需人工 Visio 打开确认（门禁）。**已知库内问题**：活跃路径约 20 处裸 `print()` 需压制；`Media()` 在「包与 cwd 不同盘」时抛 `relpath` 异常。**本行 2026-10-28 补入、同日二次复核订正**：「网络拓扑 → 直接生成 .vsdx」在 §1.6 全表与开源生态里**没有现成实现可整段搬**（Netdisco 出图不出 vsdx、netbox-topology-views 止步 drawio XML/PNG），生成管线为自写、库只做形状与连线操作。**2026-10-28 实现完成**：`backend/netpulse/topology_export.py`，真机数据（`root=2894`，31 条边）导出 230,466 字节、回读 31/31 连接胶点。**2026-10-30 修订（§24.7）**：不再用 `Media()` 自带形状——模具取自**客户提供的 `工控网拓扑.vsdx`**（Visio 内置「基本网络图」模板，微软模具），一次生成自备模板 `backend/netpulse/templates/topology-template.vsdx` 后随仓库分发；`Media().rectangle` 那条路（矩形 + 直线）已废弃，`Connect.create()` 也不再使用（它写死自带模板的直线连接线，对已有模具的文件会走进带 `todo` 的坏分支，改为手工胶接）。**生成管线仍为自写**，库只做包读写与形状复制；模具的版权归属是 Visio 内置模板，**内部部署使用，对外分发前需另行评估** |
 | netbox-topology-views（NetBox 插件） | 随 NetBox 生态（Apache-2.0 系，LICENSE 随仓库；2026-10-28 核 README），不拷源码 | 不依赖（它绑定 NetBox ORM 与 cable 数据） | **只借语义**：① 导出给**可编辑图格式**（它出 drawio XML + PNG，本方案目标格式换成 Visio，drawio XML 留兜底）；② **坐标可保存复用**（Coordinate Groups，重进不重排）——留二期；③ 设备图标按角色区分。**不取**：它的 cable 数据源（本方案用 LLDP 自动发现，见 §十二）。**本行 2026-10-28 补入** |
@@ -455,11 +455,23 @@ T_snmp   = 这一轮所有列 walk 的墙钟秒数之和
    修法：`collect_tick` 自己 `load_master()` + `load_keys()`
    （**按 `__file__` 算绝对路径，不依赖进程工作目录**）。
 
-**`P` 的存储**：与 `COLLECT_REPLICAS` **同一个文件 / 同一族 Redis 键**
-（`{"value": 19, "period_sec": 90}` / `netpulse:COLLECT_PERIOD_SEC`）——
+**`P` 的存储**：与 `COLLECT_REPLICAS` **同一个文件**
+（`backend/.runtime/collect_replicas.json`，形如 `{"value": 19, "period_sec": 150}`）——
 两者都是运行参数，**都不进表**（§7.2 的表清单不因它们增加）。
-**默认 `P=90`**（本节实测口径），范围 `[30, 3600]` 秒，**与副本数同一条纪律**：
+**单机部署的真相来源就是这个文件（2026-10-30 拍板，P3）**；Redis 键
+`netpulse:COLLECT_REPLICAS` / `netpulse:COLLECT_PERIOD_SEC` 只在多实例部署时才是真相，
+**两种存储不要同时改**——`FileReplicaStore` 与 `RedisReplicaStore` 是同一接口的两个实现，
+`configured_workers()` / `configured_period()` 只读调用方传进来的那个。
+**默认 `W=8`、`P=90`**（本节实测口径），`P` 范围 `[30, 3600]` 秒，**与副本数同一条纪律**：
 不确认不写、写前写审计（`collect_period.confirm`）。
+
+**回落必须可见（2026-10-30，A6）**：`stores.workers_state()` / `period_state()` 除了值
+还返回 `source`（`stored` / `default_fallback`）与 `default`，由
+`GET /api/v1/wizard/replicas/current`、`GET /api/v1/wizard/period` 原样下发；
+`GET /api/v1/collect/freshness` 带 `params_source`，页面在回落时显式提示
+「采集周期 P 用的是默认值」。**为什么值得单列一条**：回落到 8 / 90 时，页面上
+「没人配过」与「人工确认过 8」长得一模一样，而横幅上的「阈值 = 2 × P」会
+被读成实测结论——2026-10-30 定 `P=150` 之前，界面上根本看不出 `P` 是 90 还是没人配。
 
 **跨进程的一轮互斥（新增，W2-4）**：beat 轮跑在 Celery worker 进程、手工轮跑在 Web 进程，
 **两者之间不共享任何进程内状态**（`runtime.gate` 每次 `run_collect_round` 都是新建的），
@@ -468,6 +480,20 @@ T_snmp   = 这一轮所有列 walk 的墙钟秒数之和
 **所以手工轮与 beat 轮共用一把跨进程的全局轮次锁**（Redis 键 `netpulse:collect:round`，
 释放仍用 Lua 比对持有者）；拿不到就是 `round_busy`，**不排队、不叠加**。
 Redis 不可用时回落进程内锁（**只在单副本部署下安全**）。
+
+**★ 这把锁必须由两个入口各自显式传进去（2026-10-30 修掉 beat 侧漏传）**：
+手工轮在 `httpapi.py` 建 `ManualCollector` 时给 `RoundLock(_redis)`；
+beat 轮要在 `celery_app.collect_tick()` 里把 `RoundLock(redis_client())` 传给 `tick()`。
+`tick()` 的 `round_lock` 缺省值是 `process_round_lock()`，**它的 `client` 是 `None`，
+只在同一个进程里互斥**；而 worker 是 `concurrency=2`，两个 tick 落在两个子进程里就
+**各自拿到自己的进程内锁 → 两轮真的重叠**。
+**2026-10-30 停摆演练补跑时实测到一次**：06:22:41 与 06:23:48 两轮并行，
+前一轮 15 台、后一轮 37 台记 `drop: not_ready / per-host lock busy`
+（per-host 锁挡住了数据串写，所以没有真的把 `miss_rounds` 推两次，但那一轮是残轮）。
+**这条缺陷的单测曾经全绿**——`TickMutexTests` 都自己构 `RoundLock(fake_redis)` 传进去，
+测的是「锁给对了会挡住」，**测不到「`collect_tick` 到底传没传」**（与 §4.3「`load_inputs`
+漏搬 trunk 列」同一类静默失效）。现在由 `tests/test_collect_beat.py::CollectTickWiringTests`
+钉住，**撤掉那行传参即红**。
 
 **真机验证（2026-10-22 17:46）**：Celery worker + beat 实跑，
 `P=90` 准时触发（`Scheduler: Sending due task collect-huawei`），
@@ -4400,6 +4426,11 @@ POST /api/v1/external/ports/unblock
   - 两者都通过：继续本轮完整采集，按原样结算。
   - ICMP 通、SNMP 不通：终态 `unreachable_snmp`，**不 walk**。
   - 两者都不通：终态 `unreachable`，**不 walk**。
+  **`last_error` 必须同时写两条通道的结论**（2026-10-30，A6）：形如
+  `icmp_failed: exit=1; snmp_get_failed: sysUpTime.0 无响应`。只留 `icmp_failed`
+  会让事后归因以为「只是 ICMP 被禁/丢包」，把「设备真的关机」读成误报——
+  2026-10-30 分诊 13 台 `unreachable` 时只能靠事后补查 `sysUpTime` 才分辨出来。
+  **状态本身仍按 SNMP 为准**：这条只影响错误文案，不影响 `state` / `reason`。
   门控最坏约 9 秒，取代了「一台关机设备每轮吃掉最长 60 秒超时」——**这才是这项机制的全部收益：不是少采，是别把工人位花在注定读不回来的设备上**。
   **不许做成跨轮状态**：没有闩锁、没有退避、没有「熔断后不再试探」。两条硬理由：① 现场有一批交换机按班次每天只开 8 小时，跨轮闩锁会让它在关机 16 小时后仍被跳过，**恢复后第一轮采不到**（2026-10-29 用户拍板：采集只能因设备更替而人工停采，不许自动停）；② 被跳过的轮次不进可用性分母，8 小时在线的设备会显示成 90% 以上甚至接近 100%，而事实是 33.3%（§26.3 的算例）。门控只在**这一轮**内生效，下一轮从零开始，所以**恢复上界是一轮 `P`（默认 90 秒），不是 `min(P × 2^k, 15 分钟)`**。
   `CollectRuntime.fail_counts` 保留为**只读指标**（连续失败次数，只用于日志与看板排序），不参与任何调度决策。
@@ -4442,6 +4473,23 @@ LLDP（30 分钟）与配置备份（1 小时）已经在 `P/1800` 与 `P/3600` 
 | trap-listener | UDP 162 | 需 `NET_BIND_SERVICE` 或 host network |
 
 **主密钥管理**：`APP_MASTER_KEY` 经环境变量/Docker Secret 注入，用于 Fernet 加密 SNMP community、SSH 口令与 HMAC 签名密钥；支持双密钥并存轮换。
+
+### 11.1 单机部署（systemd，开发/验收形态，2026-10-30）
+
+上表是**目标生产形态**（容器、api 多副本、worker-collect 按 `COLLECT_REPLICAS` 分份）。**开发机与验收环境是单机 systemd**，三个 unit 落在 `scripts/systemd/`，装到 `/etc/systemd/system/`：
+
+| unit | 命令 | 关键参数 |
+|---|---|---|
+| `netpulse-api` | `.venv/bin/python -m netpulse.main` | `NETPULSE_PORT=8080`；`TimeoutStopSec=180`（手工轮在工作线程里，约 110 秒） |
+| `netpulse-worker` | `celery -A netpulse.celery_app worker -Q collect,enforce --concurrency=2` | **`--concurrency` 不是 `W`**：一轮之内的并发是工人池（`W=19`，§2.5），进程数只决定「同时能有几个任务」 |
+| `netpulse-beat` | `celery -A netpulse.celery_app beat` | 单实例；`--schedule` / `--pidfile` 落 `backend/.runtime/` |
+
+三条纪律：
+
+- **环境变量只在 `/etc/netpulse.env` 一份**（三个 unit 共用 `EnvironmentFile`），**不散在 unit 文件里**：改运行参数不该需要改 unit、也不该被 `git checkout` 覆盖。`ENFORCE_MODE=off` 与 `SNMP_COLLECT_ENABLED` 都写在那里面。
+- **日志走 journald，不再写 `.runtime/server.*.log`**：那份文件没有轮转，一个 24h 观察窗口能到几百 MB；journald 自带轮转与限容（本机 `Storage=persistent`）。查日志用 `journalctl -u netpulse-api -f`。
+- **★ 改 `P` 之后必须 `systemctl restart netpulse-beat`**：`celery_app.beat_schedule()` 在**模块导入时**求值一次，beat 只在启动那刻读 `P`。只改 `backend/.runtime/collect_replicas.json` 会出现「页面上 P 变了、实际节奏没变」——这是最容易漏的一种「配置生效了一半」。
+- `Restart=always` + `RestartSec=3~5`：`kill -9` 之后 8 秒内自恢复（2026-10-30 实测，`NRestarts=1`）。
 
 ---
 
@@ -7415,6 +7463,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 | 失效 | 页面表现 | 不允许的表现 |
 |---|---|---|
 | 采集轮停摆 | 全部行「采样过期」，横幅「采集已停摆 <时长>」 | 77 台全部红色 |
+| 运行参数回落（`W` / `P` 没配过） | 横幅「采集周期 P 用的是默认值」+ 阈值旁标「默认值未确认」 | 把 `2 × 90` 的阈值当成实测结论 |
 | ICMP 自检失败 | 状态只有 SNMP 一路，文案注明 | 全部设备「网络不可达」 |
 | 5m 桶写入失败 | 最新态仍更新，可用性不动 | 用最新态倒推一个假的样本 |
 | 历史被清空 / 新库 | 「样本不足」，曲线空白 | 显示 0% 或 100% |
@@ -7511,3 +7560,154 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 - **§15.11**：负载 OID 与 ICMP 通道的实测项与禁止事项。
 - **§23.5 第 2 条**：本节的停摆横幅是它「静默失效要有主动出口」的第一处落地；**仍然不发通知**（webhook 另议）。
 - **§25.10 / D11**：D17 是同一条「空白没有代价」纪律在新页面上的复用。
+
+## 二十七、 告警外发：10 分钟摘要 + 通用 Webhook（2026-10-30 定案，C 阶段 API-only）
+
+> 本节服务的缺口只有一个：**设备状态看板能把问题画出来，但没人盯着屏幕时它不会主动说话**。§23.5 要求「静默失效必须有主动出口」，§26.8 的横幅是给人看的那一半，本节是给系统看的那一半。
+>
+> **C 阶段只做接口与投递，不做界面**：通道的增删改查走 API，前端留到下一阶段。理由是通道配置里含口令与签名密钥，先让接口与审计钉死，再谈谁在页面上点。
+
+### 27.0 决策表
+
+| 决策 | 结论 | 一句话理由 |
+|---|---|---|
+| 推送什么 | **状态事件摘要**（进入异常 / 恢复 / 采集停摆），不是「当前状态快照」 | 快照要接收方自己算差分，而差分恰恰是我们这边最清楚的（§27.3） |
+| 多久一次 | **600 秒**，搭 `status_maintenance` 的班车，不新增调度器 | 与那三个滚动任务同一个量级、同一台 worker，多开一个 beat 条目只多一处能配错的地方（§27.2） |
+| 没有事件时 | **不发**。没有心跳包 | 「一切正常」每 10 分钟一条会把真告警淹掉；「什么都没收到」本来就分不清是好是坏（§27.3） |
+| 通道形态 | **通用 Webhook**（POST/PUT + JSON 信封 + 自定义头 + Basic + HMAC-SHA256） | §1.6 三家参照的公共子集，见 §27.1 |
+| 载荷模板 | **不提供**。固定信封，接收方自己映射 | 模板变量＝自造一个模板 DSL，与「先查开源参照」的纪律冲突（§27.1） |
+| 存储 | 复用第 24 张 `alert_channels`，`config_json` **整块 Fernet 加密** | 表早就在 §7.4 里，不需要迁移脚本；整块加密对「将来多一个敏感键」免疫（§27.5） |
+| 失败处理 | 3 次尝试、间隔 5 秒、单次 3 秒；失败**不影响**采集与滚动 | 告警通道是旁路，它挂了不许把结论也带下水（§27.6） |
+| 去重 | Redis 键带事件指纹与 3600 秒 TTL；Redis 不可用时**照发** | 宁可重复不可丢；去重只是降噪（§27.4） |
+| 总开关 | **没有总开关**，通道为空 / 全部停用即不发 | 「总闸开着但忘了建通道」与「总闸关着但以为建了通道」是两种分不清的状态（§27.8） |
+
+### 27.1 与 §1.6 的关系：借了哪几条，不借哪几条
+
+三家的**传输配置面**高度收敛（method / url / body / headers / auth），差异在**自动化程度**：SolarWinds 把它挂在告警动作上并给一个 Simulate 按钮，LibreNMS 把通用 HTTP 做成约 50 个传输类里的一个，Zabbix 做成「脚本 + 参数表 + 重试参数」的媒介类型。
+
+- **取自 SolarWinds**：① Trigger / Reset **两类事件分别成条**（§27.3 的 `entered_bad` / `recovered`）；② **测试按钮试发不落库**（§27.6 的 `POST /{id}/test`）。
+- **取自 Zabbix**：① **尝试次数有限、间隔固定**（3 次 × 5 秒，不做指数退避）；② **并发 1**（通道串行，通道之间也串行）；③ **测试不修改已保存配置**。
+- **取自 LibreNMS**：配置面取 **method + url + headers + basic auth** 四项，与它的 `api-method` / `api-url` / `api-headers` / `api-auth-*` 是同一组。
+- **不取 LibreNMS 的 `api-body` 模板变量**：那是它自己的 `SimpleTemplate` DSL，取进来等于本仓库自造一个模板语言——模板要能访问告警数据就等于暴露一层可执行语义，还要为它写校验、转义与文档。**本方案发固定信封**（§27.5），接收方在自己的代码里映射字段。
+- **不取 Zabbix 的 JS 脚本媒介**：本方案没有在库里执行用户脚本的沙箱，也不会为告警外发引入一个。
+- **不取 SolarWinds 的 NTLM**：现场接收端是内网自制服务，Basic + HMAC 够用。
+- **HMAC 签名是自写**（三家都没有）：LibreNMS 只到 Basic、SolarWinds 只到 Basic/NTLM。理由见 §27.5 第 3 条。
+- **「只发事件、不发心跳」也是自写**：三家的告警都是「条件成立就发」，但它们都另有独立的「轮询器/代理存活」监控体系；本方案没有那套东西，只能把「采集停摆」本身当成一条事件（§27.3 第 3 条）。
+
+### 27.2 数据从哪来：搭 `status_maintenance` 的班车
+
+`celery_app.beat_schedule()` 里 `status-maintenance` 已经是 **600 秒**；本节在 `status_rollup.run_maintenance()` 之外**由 `celery_app.status_maintenance` 任务再调一次** `alert_digest.run()`，**不新增 beat 条目、不新增队列、不新增 worker**。
+
+- **为什么不是新条目**：多一条 beat 就多一处「改了没重启 beat」的失效点（§11.1 已经有一条：改 `P` 必须重启 beat，因为 `beat_schedule()` 在导入时求值一次）。
+- **窗口不跟着 beat 周期走**：窗口恒为 `DIGEST_WINDOW_SEC = 600`。若有人把 beat 改快，相邻两次窗口会重叠，重叠部分靠 §27.4 的事件指纹去重；改慢则窗口之间出现缺口，**缺口不会被摘要补上**——这一点写在这里，不假装它不存在。
+- **失败隔离**：滚动的三个任务在 `run_maintenance` 的各自 `try` 里；摘要在它外面再包一层。滚动全红时摘要照发（那时「采集停摆」这条事件往往正该发），摘要全红时滚动不受影响。
+
+### 27.3 摘要口径：三类事件，不发「正常」
+
+一次摘要包含 `summary` 与 `events` 两块。**`events` 为空就不投递**，连 `task_runs` 也只记一条「无事件」。
+
+1. **`entered_bad`**：`switch_status.state ∈ {snmp_down, unreachable, unconfigured}` **且 `state_since ∈ [window_start, window_end]`**。`state_since` 只在状态**变化**时更新，所以它就是「这台什么时候进的这个状态」，不需要翻历史表。带 `last_error`（门控两通道都失败时它同时含 `icmp_failed` 与 `snmp_get_failed`，§10.1）。
+2. **`recovered`**：`state = online` 且 `state_since` 落在窗口内。它表示「本窗口内进入了 online」，**不等于「以前是坏的」**：新入册的设备也会命中这一条。载荷里因此不写「恢复」两个字以外的因果断言，接收方要因果请用 `switch_id` 去查事件。
+3. **`collect_stalled`**：直接复用 `collect_health.freshness()` 的 `stale` 判据（`age_sec > 2 × P`），**不另写一套阈值**。这一条是 §23.5 的落地：**采集停摆时上面的 1、2 两类事件会一起消失**（没有轮次就没有新状态），只靠它们会得到「今天什么都没发生」这个假结论。
+   **但要加一道门：`SNMP_COLLECT_ENABLED=0` 时不发这一条。** 周期采集关着是**关掉**，不是**坏了**——一期默认就关，不加这道门，试运行形态会每小时收到一条假故障。与「人工停采（`collect_paused`）不进异常事件」是同一条口径：**决定 ≠ 故障**。载荷里 `summary.collect_enabled` 如实带出这个开关，接收方因此分得清「没开」与「停了」。
+
+**文案纪律沿用 §26 那一套**：`unreachable` 不写「离线」，写「网络不可达」；`snmp_down` 写「SNMP 不可达」；`unconfigured` 写「未配置凭证」。**不知道的写「未采样」，不写 0、不写正常**。
+
+### 27.4 去重：事件指纹 + TTL
+
+- 指纹 = `switch_id` + `state` + `state_since` 的 ISO 串（`collect_stalled` 用窗口起点），键 `netpulse:alert:<channel_id>:<blake2b_16>`。
+- 写 Redis 用 `SET key 1 NX EX 3600`。**TTL 3600 大于窗口 600**，覆盖「beat 进程重启后同一窗口被再算一遍」。
+- **Redis 不可用时照发**，`task_runs` 的 `message` 里记 `dedupe=degraded`。**重复推送的代价小于漏推**：漏推时接收端以为一切正常，重复时接收端只是多看一条。
+- 指纹里带 `state_since` 而不是只带 `switch_id`：同一台在一天里进进出出多次 `unreachable`，每次都该发；只带 `switch_id` 会把第二、三次吞掉。
+
+### 27.5 表、加密与载荷
+
+**表**：复用 §7.4 第 24 张 `alert_channels`（`id / name / channel_type / config_json CLOB / enabled TINYINT / created_at`）。**不新建表、不写迁移脚本**。`channel_type` 本阶段只接受 `webhook`。
+
+**加密**：`config_json` 存 **Fernet 密文**（`crypto.encrypt(keys, json.dumps(payload))`，密钥同凭证那份 `master.key`）。理由：载荷里有三处敏感项——URL（可能带查询串 token）、Basic 口令、HMAC 密钥；逐字段加密的代价是「将来多一个敏感键就要改表」，整块加密的代价只是**列表接口不可能给出 config**（本来也不该给）。
+
+- 解密失败（换了 `master.key`、密文被手工改过）→ **这条通道记失败并跳过**，不抛、不中断其他通道。**必须与「没有配置通道」在返回值上分开**：一个是配置坏了，一个是没配。
+- `config_json` 的字段：`url`、`method`（`POST`/`PUT`）、`headers`（对象，逐项字符串）、`auth`（`{username, password}` 或空）、`secret`（HMAC 密钥，可空）。
+
+**载荷（固定信封，`version` 必带）**：
+
+```json
+{
+  "kind": "netpulse.digest",
+  "version": 1,
+  "generated_at": "2026-10-30T06:00:00Z",
+  "window_sec": 600,
+  "summary": {"total": 77, "online": 70, "snmp_down": 2, "unreachable": 5,
+              "unconfigured": 0, "unobserved": 0, "paused": 0,
+              "collect_enabled": true, "collect_stalled": false,
+              "last_collect_at": "2026-10-30T05:58:12Z", "period_sec": 150},
+  "events": [
+    {"type": "entered_bad", "switch_id": 1234, "switch_name": "SW-1F-01", "ip": "10.0.0.1",
+     "state": "unreachable", "since": "2026-10-30T05:55:03Z",
+     "last_error": "icmp_failed: exit=1; snmp_get_failed: sysUpTime.0 无响应"}
+  ]
+}
+```
+
+- `version` 的作用是让接收方**能拒绝不认识的结构**，而不是把 v2 的字段缺失当成「今天没事件」。这是自写的一条，三家参照都没有版本字段。
+- 请求头固定三项：`Content-Type: application/json`、`User-Agent: NetPulse/1`、`X-NetPulse-Signature: sha256=<hex>`（配置了 `secret` 才有）。
+- **签名算法**：HMAC-SHA256 over **原始 body 字节**（不做 JSON 重序列化），hex 小写。为什么自写：Basic 只能证明「你拿着口令」，证明不了「这条 body 是 NetPulse 发的、中途没被改」；内网明文 HTTP 上这条是有意义的。**接收方必须按收到的字节验签**，不要先解析再序列化——重序列化会改空白与键序，签名必然对不上（这一条也写进接口文档）。
+- **头名按大小写不敏感取**：`urllib` 会把 `X-NetPulse-Signature` 实际发成 `X-netpulse-signature`（`Request.add_header` 内部 `capitalize()`）。HTTP 头本来就大小写无关，接收方用任何标准头容器都没问题；**但硬比字符串的裸实现会读成 None**——2026-10-30 冒烟里正是这么踩到的（发送侧对、接收侧取错）。
+
+### 27.6 投递语义
+
+- **实现用标准库 `urllib.request`**，不引入 HTTP 客户端依赖（`requirements.txt` 已锁，加一个库要为两份 wheel 目录各补一份）。
+- 单次 `timeout=3` 秒，**最多 3 次尝试、间隔 5 秒**（取自 Zabbix 的 Attempts 语义，数值按本场景收小）。2xx 为成功；**3xx 不跟随**，按失败记 `status`——跟随重定向会把带签名的 body 发到没配置过的主机。
+- **通道串行，通道之间也串行**（并发 1）。10 分钟窗口的事件量天然很小，并发只会让「接收端挂了」表现为多个超时叠加。
+- **每次摘要给每个通道写一条 `task_runs`**（`task_name = 'alert_digest'`，`status = ok / failed / skipped`，`message` 含 `events`、`attempts`、`status`、`dedupe`、`error`）。为什么不是只写日志：journald 会被轮转，而「这个通道上次成功是什么时候」是要查的事实。
+- **不影响采集**：整段跑在 `status_maintenance` 里，单通道 `try` 包住；即使全通道超时（3 通道 × 3 次 × 3 秒 ≈ 27 秒）也只拖慢这一班维护任务——它不属于 `P` 的工时（§2.5 的 `ΣT` 里没有它）。
+
+**真机验证（2026-10-30，本机 `ThreadingHTTPServer` 接收端，演练通道指向 `127.0.0.1:18080`）**：
+
+| 时刻（UTC） | 事件 | 结果 |
+|---|---|---|
+| 06:24:14 | worker 停了 8.5 分钟后的补跑摘要 | `ok`，`http_status=200`、`attempts=1`、`dedupe=redis`，两条 `recovered`（2802 / 2809）；**`collect_stalled=false`** |
+| 06:31:26 | 停 beat + 停 worker 后触发维护（`age_sec=383`） | `ok`，**`collect_stalled=true`**，`summary.online=77` 与停摆**同时**成立（没有出现「77 台同时离线」） |
+| 06:32:05 | 恢复 beat 后那一班 | `skipped`，`reason=duplicate`——同一 `stalled:<last_collect_at>` 指纹在 TTL 内不重发 |
+| 06:32:05 → 06:33:59 | 恢复后的第一轮 | 77/77 成功、114.5 秒、零丢弃，`freshness.stale` 回 `false` |
+
+- **两条载荷的签名都对原始 body 字节验过**（`hmac.compare_digest` 全过），且头名在接收端是 `X-netpulse-signature`（§27.5 的 `capitalize()` 坑）。
+- **★ 第一次演练没打到停摆**，原因值得记：worker 停 8.5 分钟期间 beat 把 4 个 `collect_tick` 排进了 `collect` 队列，
+  重启后 worker 先跑轮次、维护任务在 `concurrency=2` 的另一个槽里读到的是**已被刷新的 `observed_at`** → `stale=false`。
+  **要验停摆，必须先停 beat 再停 worker**（不投新轮次），或直接向 `collect` 队列投一次 `status_maintenance`。
+  这也顺带证明了「摘要读的是**当前**新鲜度，不是窗口内的历史」——它不会把已经恢复的停摆再报一遍。
+- 演练收尾：通道行与接收端进程都删掉/停掉，**不留在共享开发库里**（`alert_channels` 没有 DELETE 端点，是按 `name` 直删的；审计行保留，它记的是「有人建过一条指向本机的通道」）。
+
+### 27.7 接口（本阶段 API-only，无界面）
+
+三个端点都要求**会话登录**（`user_from_session`），与其余管理接口同一套鉴权；写操作写 `audit_logs`（`action` = `alert_channel.create` / `alert_channel.update` / `alert_channel.test`，`target_type = 'alert_channel'`）。
+
+| 方法与路径 | 作用 | 关键约束 |
+|---|---|---|
+| `GET /api/v1/alert-channels` | 列表 | **永不返回明文或密文**。键集合固定为 `id / name / channel_type / enabled / created_at / url_host / has_auth / has_secret / config_error`（`config_error` 只在这条通道解不开时非空，**坏一条不炸整个列表**）。`url_host` 只到 `scheme://host:port`，**path 与查询串不回显**（可能带 token）。**列表不回 `last_delivery`**：「上次投递成没成」是 `task_runs` 的事实，不在这里复制一份会过期的副本 |
+| `POST /api/v1/alert-channels` | 新建 | `channel_type` 只接受 `webhook`；`url` 只接受 `http` / `https`；`method` 只接受 `POST` / `PUT`；`headers` 逐项必须字符串；名称必填 |
+| `PUT /api/v1/alert-channels/{id}` | 改 `name` / `enabled` | **不允许改 config**：换 URL 或换口令等于重新建一条，要重新走一次审计留痕（二期若要做，必须带 revision 语义，照 §7.6 的档案口径） |
+| `POST /api/v1/alert-channels/{id}/test` | 用**库里的配置**试发一条 | 载荷 `kind = netpulse.test`、`sample = true`、`events` 里**不含任何真实设备名**；返回 `{ok, status, elapsed_ms, error}`；**不改任何配置、不写 `task_runs`**，只写审计 |
+
+- **测试为什么用库里那份配置**（SolarWinds Simulate 的语义）：要验的是「这条通道现在能不能通」，不是「我刚敲的这份能不能通」。请求体只允许覆盖 `note` 一类的展示字段。
+- **样例事件不带真实设备**：接收端拿到 `sample=true` 就应当只做连通性校验并丢弃，不能把它当真实告警（否则一次联调会在对方的工单系统里留下一条假故障）。
+
+### 27.8 开关与失效模式
+
+| 条件 | 表现 | 不许表现成 |
+|---|---|---|
+| 没有任何通道 / 全部 `enabled = 0` | 摘要照算、不投递，`task_runs` 记 `skipped` | 「今天没事件」——两者在返回值上必须分开 |
+| 通道解密失败 | 该通道 `failed`，其余通道照发 | 整个任务失败（一个坏通道拖垮好通道） |
+| Redis 不可用 | 照发，`dedupe=degraded` | 不发（那是拿降噪机制换来漏报） |
+| 接收端 4xx/5xx | 3 次后 `failed`，`last_delivery` 不变 | 重试到下一个窗口（会把「它挂了」的信号推迟） |
+| 采集停摆 | `collect_stalled` 事件**照发**（它不依赖轮次） | 什么都没有——这正是本节要堵的洞 |
+| beat 没跑 | 摘要也不会跑；`task_runs` 里没有新的 `alert_digest` 行 | 把「没有新行」读成「没事件」 |
+
+### 27.9 与其他章节的接口
+
+- **§23.5**：「静默失效要有主动出口」——§26.8 的横幅给人，本节给系统；本节不替代横幅。
+- **§26.3 / §26.4**：事件口径直接读 `switch_status.state` / `state_since`，**不重新派生状态**；停采设备（`collect_paused`）不进摘要的异常事件，但**会进 `collect_stalled`**（停采是人工决定，停摆是故障）。
+- **§10.1**：`last_error` 的双通道文案原样进 `entered_bad` 的载荷。
+- **§7.4 第 24 张**：`alert_channels`，无新增表；`config_json` 的语义由「明文配置」收紧为「Fernet 密文」，见 §27.5。
+- **§11.1**：摘要跑在 `netpulse-worker`（`collect` 队列）与 `netpulse-beat`（投递周期）上，不需要新 unit。
+- ~~仍然不发通知（webhook 另议）~~ → 本节就是那个「另议」的结论；§26.10 的那条留作历史记录。

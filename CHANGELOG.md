@@ -10,6 +10,63 @@
 
 ## [未发布]
 
+- **2026-10-30 14:35:43** **D 阶段：beat 轮漏传跨进程轮次锁已修；停摆演练真收到 `collect_stalled` 摘要**
+  - **★ 缺陷**：`celery_app.collect_tick()` 调 `tick()` 时**没传 `round_lock`**，于是落到 `process_round_lock()`——那把锁的 `client` 是 `None`，**只在同一个进程里互斥**。而 worker 是 `concurrency=2`，两个 tick 落在两个子进程里各拿一把，**两轮真重叠**。手工轮一直是显式传 `RoundLock(_redis)` 的（`httpapi.py`），漏的是 beat 这一侧。
+  - **怎么发现的**：停 worker 8.5 分钟后重启，beat 排队的 4 个 `collect_tick` 一起补跑；`task_runs` 里出现 06:22:41–06:24:14 与 06:23:48–06:25:03 两轮**时间区间相交**，前一轮 15 台、后一轮 37 台记 `drop: not_ready / per-host lock busy`。per-host 锁挡住了数据串写（没有把 `miss_rounds` 推两次），但那一轮是残轮。**只看「有没有失败」看不出这条**——两轮的 `status` 都是 `partial`，与平时那 2 台真不可达的表现一样。
+  - **修法**：`collect_tick()` 里加 `round_lock=RoundLock(redis_client())`。新增 `tests/test_collect_beat.py::CollectTickWiringTests` 钉住接线，**并做了反向验证**（撤掉那行传参 → 用例红，`'round_lock' not found in {...}`）。**为什么以前没测出来**：`TickMutexTests` 全都自己构 `RoundLock(fake_redis)` 传进去，测的是「锁给对了会挡住」，测不到「`collect_tick` 到底传没传」——与 §4.3「`load_inputs` 漏搬 trunk 列」是同一类静默失效。
+  - **停摆演练（本机 `ThreadingHTTPServer` 接收端，见 `test/2026-10-30-soak/sink.py`）**：第一次只停 worker（06:14:00–06:22:40）**没打到停摆**——补跑的轮次先刷新了 `observed_at`，维护任务读到 `stale=false`，摘要照发但那两条是 `recovered`（2802 / 2809）。第二次**先停 beat 再停 worker**（06:26:07–06:31:07，`age_sec=383`），06:31:26 那班维护任务发出 **`collect_stalled`**（`threshold_sec=300`），且 `summary.online=77` 与停摆**同时成立**（没有出现「77 台同时离线」）。两条载荷的签名都对**原始 body 字节**验过；恢复后 06:32:05 那班摘要记 `skipped/duplicate`（同一 `stalled:<last_collect_at>` 指纹在 TTL 内不重发），06:32:05 那一轮 **77/77 成功、114.5 秒、零丢弃**，`freshness.stale` 回 `false`。
+  - **演练收尾**：通道行按 `name` 直删（`alert_channels` 没有 DELETE 端点，§27.7 只给了建/改/试发），接收端进程停掉，`/tmp/sink.jsonl` 作为证据留档。
+  - **★ 补跑窗口的 `offline` 事件不可当基线**：06:15–06:35 共 42 条，其中 06:20–06:29 占 36 条（今天其余时段 0 条）。成因是重叠轮次在 3 分钟内结算了 5 轮，`miss_rounds` 按轮次推进、阈值 `ceil(300/150)+1=3` 两三轮就跨过 → 在线终端被判离线（**AGENTS.md 那条「推进两次」警告的实证**）。`ENFORCE_MODE=off`，只出事件、没有下发。**24h 基线从 06:32 之后的轮次起算**；被误判的台账行在随后两轮 77/77 成功里自然回 0。
+  - **回写**：V7 §2.5.2 增「这把锁必须由两个入口各自显式传进去」+ 实测重叠记录；§27.6 增真机验证表与「第一次为什么没打到停摆」的复现要点；§27.7 更正列表键集合（**不回 `last_delivery`**，原文写成会返它是错的——上次投递成败是 `task_runs` 的事实，复制一份只会过期）。`AGENTS.md` 的周期采集条补同一句 must。
+
+- **2026-10-30 14:05:40** **C 阶段：告警外发（10 分钟摘要 + 通用 Webhook，API-only）；V7 新增 §二十七**
+  - **先查 §1.6 再动笔**（`AGENTS.md` 的硬要求）：LibreNMS `LibreNMS/Alert/Transport/Api.php`（GPL-3.0，只读源码）、SolarWinds `core-using-get-or-post-url-functions-sw1058.htm`、Zabbix 媒介类型文档各核一遍，事实与「取哪一部分 / 不取哪一部分」写进 §1.6 三行（LibreNMS ⑦ / SolarWinds ⑧ / Zabbix ④）与 §27.1。**不取自写的地方也留了痕**：HMAC 签名与「只发事件、不发心跳」三家都没有，理由在 §27.1 末两条。
+  - **表不用新建**：第 24 张 `alert_channels` 早在 §7.4 / `001_schema.sql` 里（`id / name / channel_type / config_json CLOB / enabled / created_at`），此前**没有模型、没有服务、没有端点**。本次补 `models.AlertChannel` + `netpulse/alert_channels.py` + `netpulse/alert_digest.py`，**不写迁移脚本**。
+  - **`config_json` 整块 Fernet 加密**（主密钥同凭证那份 `master.key`）：载荷里有 URL（可能带 token）、Basic 口令、HMAC 密钥三处敏感项。逐字段加密的代价是「将来多一个敏感键就要改表」，整块加密的代价只是列表接口不可能给出 config。**列表/建通道的响应永不回显** url、path、口令、密钥，`url_host` 只到 `scheme://host:port`——path 与查询串常带 token。
+  - **端点四个**（会话登录 + 审计）：`GET /api/v1/alert-channels`、`POST`（建）、`PUT /{id}`（**只改 `name`/`enabled`**，改 url 一律 `400 immutable_field`）、`POST /{id}/test`（**用库里那份配置**试发，`sample=true` 且不含真实设备名，不写 `task_runs`）。校验拒三样：`ftp/file` 方案与带 userinfo 的 URL（`url_userinfo`——`u:p@host` 会被 urlopen 当 Basic 发出去）、保留头（`header_reserved`，盖掉 `X-NetPulse-Signature` 等于签名静默失效）、未知字段（静默忽略等于让调用方以为改成功了）。
+  - **摘要挂在 `status_maintenance` 的 10 分钟班车上**，不新增 beat 条目 / 队列 / worker（§27.2）。窗口恒 600 秒；**没有事件就不发、没有心跳包**；三类事件：`entered_bad`（`state_since` 落在窗口内的 `snmp_down` / `unreachable` / `unconfigured`）、`recovered`（窗口内进入 `online`，**不写因果**）、`collect_stalled`。
+  - **★ `SNMP_COLLECT_ENABLED=0` 时不发「采集停摆」**：关掉不等于坏了，而一期默认就关——不加这道门，试运行形态会每小时收到一条假故障。载荷带 `summary.collect_enabled` 让接收方分得清「没开」与「停了」。与「人工停采不进异常事件」同一条口径：**决定 ≠ 故障**。
+  - **投递**：标准库 `urllib`（不进依赖树），单次 3 秒、最多 3 次、间隔 5 秒（取自 Zabbix 的 Attempts 语义，数值收小）；**3xx 不跟随**（跟随会把带签名的 body 发到没配置过的主机）；通道串行；每通道一条 `task_runs`（`alert_digest`）；**失败不影响采集与滚动**（滚动先提交，摘要另起一个事务）。去重键 `netpulse:alert:<channel_id>:<blake2b16>` 带 3600 秒 TTL，**Redis 不可用时照发**并记 `dedupe=degraded`（重复推送的代价小于漏推）。
+  - **签名 `X-NetPulse-Signature: sha256=<hex>`，对原始 body 字节**。★ 冒烟时踩到：`urllib.Request` 把该头发成 `X-netpulse-signature`（`add_header` 内部 `capitalize()`），发送侧是对的、**接收端硬比字符串会读成 None**——V7 §27.5 已写明「头名按大小写不敏感取」。
+  - **单测 822 条 OK**（788 → 822）：`tests/test_alert_digest.py` 29 条纯函数/替身（校验、密文不回显、坏密钥不炸列表、签名、重试与 302、指纹、四种「没发」分得开），`tests/test_dm.py::AlertChannelDmTests` 6 条真库往返（CLOB 密文、错钥标 `config_error`、改 config 被拒、试发不改配置、真库摘要去重、停摆门控）。`scan_endpoint_names.py` 91 个全局名全部可解析。
+  - **真请求验收**：`test/2026-10-30-alert-digest/smoke_alert_channels.py` 打真服务 + 本机临时接收端，**21/21 通过**（含签名字节级验证、审计无明文、负例四连、收尾删行）。另 `celery call netpulse.status_maintenance` 真投一次，`task_runs` 出现 `alert_digest skipped {"reason":"no_channel","events":1}`——摘要确实跑在滚动之后。NOTES 记了本次踩到的两个假失败（拿通道名当敏感项、头名大小写）。
+  - **回写**：V7 新增 **§二十七**（决策表、§1.6 取舍、窗口口径、去重、表与载荷、投递语义、接口、失效矩阵、接口清单），§1.6 三行补告警外发事实；`AGENTS.md` 新增一条不可回退约束。
+
+- **2026-10-30 11:45:22** **B 阶段：服务常驻改 systemd 系统级三 unit（api / worker / beat），kill -9 与整组重启都验过**
+  - **落点**：`scripts/systemd/netpulse-{api,worker,beat}.service` + `scripts/systemd/netpulse.env`；装到 `/etc/systemd/system/` 与 `/etc/netpulse.env`，`enable` 已开（`multi-user.target.wants` 三个符号链接）。
+  - **为什么单元文件入库**：`scripts/netpulse.sh` 只管「前台拉一个进程」，**没有 supervision**——进程崩了就是崩了，20 小时的观察窗口里没人盯着终端。unit 进仓库是为了让「怎么起的」可审计、可复现，而不是记在某个人的 shell 历史里。
+  - **环境变量只有一份 `/etc/netpulse.env`，三个 unit 共用**：**不散在 unit 文件里**。理由有两层——改运行参数（`P`、开关）不该需要改 unit；`/etc` 里那份也不会被 `git checkout` 覆盖掉现场配置。仓库里那份是**模板**，安装时 `cp` 过去。
+  - **日志改走 journald**（本机 `Storage=persistent`，已有 `/var/log/journal`）：`.runtime/server.*.log` 是 `nohup` 重定向，**没有轮转**，一个 24h 观察窗口能到几百 MB；journald 自带轮转与限容。
+  - **`--concurrency=2` 不是 `W`**：一轮之内的并发是工人池（`W=19`，V7 §2.5），Celery 进程数只决定「同时能跑几个任务」。把 concurrency 调大只会让两轮采集叠着进同一个库。
+  - **`TimeoutStopSec=180`**（api / worker）：Celery 收到 SIGTERM 是**温关机**（跑完手上任务再退），而一轮约 110 秒；默认 90 秒会在写库中途 SIGKILL。手工轮跑在 API 进程的工作线程里，同理。
+  - **★ `SNMP_COLLECT_ENABLED` 在 env 文件里先写 0，阶段 D 再改 1**：原计划是 B 就置 1，实际按「C 还在改告警代码」调整——**开着周期采集改代码，会把半成品跑进 24 小时观察窗口**，那个窗口的数据就不能当基线了。B 的验收目标是「异常能自愈」，与采集开不开无关。
+  - **★ 改 `P` 必须重启 beat**：`celery_app.beat_schedule()` 在**模块导入时**求值一次。已实测：`SNMP_COLLECT_ENABLED=1` 时导入得到 `collect-huawei → 150.0`（即文件里的 150），而**正在跑的 beat 只在启动那刻读一次**。只改 JSON 会得到「页面上 P 变了、实际节奏没变」。
+  - **验收（四项都实跑）**：① 三个 unit `active (running)`，API `curl` **200**；② `kill -9` API 主进程 → **8 秒内新 PID 起来、`NRestarts=1`、API 200**；③ `systemctl restart` 整组 → 三个都在 8 秒内起来、API 200；④ worker 日志 `netpulse@localhost ready.`、beat `beat: Starting...`、broker 指向 `redis://127.0.0.1:6379/0`。
+  - **接管前先停了手工进程**：原 API（`scripts/netpulse.sh` 起的）+ 一个 beat + 一组 Celery worker 都是 `nohup`/后台形态，不先停会与 unit 抢 8080 与队列。
+  - **回写**：V7 §十一 新增 §11.1（单机 systemd 形态、三条纪律）；`AGENTS.md` 不可回退约束新增一条（unit 落点、`/etc/netpulse.env` 单一来源、journald、concurrency 不是 `W`、改 P 要重启 beat）。
+
+- **2026-10-30 11:41:37** **A6 观测性补丁：运行参数回落可见（`W` / `P` 的 `source`）+ 门控两通道错误都落 `last_error`**
+  - **起因**：11:33 定完 `P=150` 才发现界面上根本看不出 `P` 是「人工确认过的 150」还是「没人配过、回落 90」——回落到 8 / 90 时，页面上「没人配过」与「人工确认过 8」长得一模一样，而横幅上的「阈值 = 2 × P」会被读成实测结论。
+  - **`stores.py`**：新增 `workers_state()` / `period_state()`，返回 `{"value"|"period_sec", "source", "default"}`，`source ∈ {stored, default_fallback}`；`configured_workers()` / `configured_period()` 改成它们的薄包装（采集调度仍只要 int，不为了一个数去解字典）。越界 `P` 按脏值处理、同样落 `default_fallback`——**不能因为 `configured_period()` 吐出 90 就把它标成 stored**。
+  - **接口**：`GET /api/v1/wizard/replicas/current`、`GET /api/v1/wizard/period` 原样透出 `source` / `default`；`GET /api/v1/collect/freshness` 增 `params_source`（`collect_health.freshness()` 加同名关键字参数）。
+  - **前端**：`paramsFallback` 计算属性 + 一条独立信息横幅「采集周期 P 用的是默认值」（`.stale-banner.info` 用信息色，**不用警示色**——把它画黄会和采集停摆抢注意力）；停摆横幅的阈值后面也在回落时补「，默认值未确认」。两条横幅**分开的理由**：停摆是「采集没在跑」，回落是「周期没人确认」，处理办法完全不同（查 worker/beat vs 去向导确认）。
+  - **门控文案**：`status_probe.gate()` 两通道都失败时 `last_error` 改成 `icmp_failed: …; snmp_get_failed: sysUpTime.0 无响应`。**只影响文案，`state` / `reason` 不变**（SNMP 仍是主判据）。起因是 11:33 分诊 13 台时，错误串只有 `icmp_failed: exit=1`，只能靠事后补查 `sysUpTime` 才分辨出「设备真关机」。
+  - **单测**：**788 条 OK**（785 → 788，新增 3 条：`test_source_distinguishes_confirmed_from_fallback`、`test_dirty_period_reports_fallback_not_stored`、`test_both_down_records_both_channel_errors`；另修掉一条**环境依赖断言**，见下）。
+  - **★ 修掉一条会随现场配置变红的断言**：`test_collect_beat` 原本 `assertEqual(entry["schedule"], float(DEFAULT_COLLECT_PERIOD_SEC))`，`P` 一旦被确认成 150 这条就红——它测的其实是「beat 用 `configured_period()`」，改成比后者；常量本身另有 `test_default_period_is_ninety` 钉住。**这类断言在「默认值=运行值」期间全绿，正是它一直没被发现的原因。**
+  - **浏览器实测两条分支**（`:8080`，一次性账号）：`P=150` stored → 只出停摆横幅；临时把 `.runtime/collect_replicas.json` 的 `period_sec` 抽掉 → 停摆横幅补「，默认值未确认」+ 信息横幅「当前 90 秒、阈值 180 秒」，随后**原样复原**（`{"value": 19, "period_sec": 150}`）。页面无 console 报错。
+  - **回写**：V7 §2.5.2（`P` 的存储改为「文件是单机真相、Redis 只在多实例时才是真相」+ 新增「回落必须可见」一段）、§10.1（门控 `last_error` 两通道）、§26.8 失效矩阵（新增「运行参数回落」一行）；`AGENTS.md` 更正「`COLLECT_REPLICAS` 写在 Redis 键」这句与门控条。
+
+- **2026-10-30 11:33:14** **分诊 13 台 `unreachable`（结论：设备真关机，不是假阴性）；恢复 `W=19`、按实测定 `P=150`**
+  - **起因**：人工整网轮 `success 64 / unreachable 13`，13 台的 `last_error` 统一是 `icmp_failed: exit=1`。**「探针报的数字在归因到设备之前先查探针」**——所以先做只读复测再下结论。
+  - **A1 只读复测**（`test/2026-10-30-soak/diagnose_unreachable.py`）：13 台 + 控制组（3172 `test` 机、111）各 3 个 `/usr/bin/ping` + SNMP GET `sysUpTime.0`（4 秒 × 重试 1 次）+ `sysDescr.0`，8 并发；用本地 `_get_with_error()` 带错误回传（生产 `_get_scalars` 吞异常，这正是「看不到 SNMP 侧为什么失败」的根源）。
+  - **A2 / A3 结论：真不可达，成因在 NetPulse 之外。** 10-30 07:43–09:30 之间现场有 **19 台成对滚动重启**：成对两台的 `uptime` 精确到秒相同、LLDP 互为邻居（2815↔2816、2817↔2818、2803↔2804、2800↔2801），是同一批作业在配对设备上先后执行。13 台在 08:24:25 那一轮正处于关机/开机窗口（2803/2804 刚起 70 秒、2815/2816 刚起 2 分钟，**VRP 的 SNMP agent 在启动早期不应答**）；2805/2813 提前约 5 分钟起好所以那轮成功；控制组 3172（10-27 开机）、111（10-17 开机）未重启，全绿。**没有设备日志可证，成因不自造**。
+  - **★ 本次自己踩的坑（记在这里防复发）**：初版把 `sysUpTime` 的 **TimeTicks 原始值当成秒**，得出「13 台 8–12.8 天没重启、所以是假阴性」——**方向完全反了**。`sysUpTime` 是百分之一秒（`status_probe._ticks_to_seconds()` 除以 100），÷100 后开机时刻落在 **10-30 08:22:25–09:30:52**，与「刚重启」的结论一致。**「先查探针」这一条本身就是防止这种事的，而这次错的正是探针口径（单位）**。`NOTES.md` 已按修正后的口径重写并留下这条教训。
+  - **A4 恢复 `W=19`**：审计 `replica.confirm`（记录号 83760）落库，值写回 `backend/.runtime/collect_replicas.json`（单机真相来源，P3 拍板）。**19 不是「已达成 SLA」的标志**，理由同 §2.5 原口径。
+  - **A5 实测定 `P`**（`run_round_and_time.py`，手工轮）：**77/77 成功、墙钟 111.578 秒**；逐台 `mac+side` 中位 **20.42s** / p95 **34.72s** / max **58.92s**。按 §2.5.2 的公式 `ceil(p95 × 1.2 / 30) × 30` 得 **`P=150`**，审计 `collect_period.confirm`（记录号 83762），写入同一文件。**`P=60` 与 `P=90` 都不成立**：本轮墙钟 111.6 秒已超 90。
+  - **★ `W` 在这台机器上已经到顶**：`W` 8→19 只把整轮墙钟从 **114.0 压到 111.6 秒**，而逐台耗时涨约 3 倍（`Σ` 上涨）——开发机 `nproc=8`、load 2.7–2.9，**CPU 已饱和**。所以 **150 是「本机口径」**：换生产机（更多核 / 更空闲）必须**重新测一轮再定 `P`**，不能把 150 当通用值。
+  - **旁证一条**：这轮 `P` 的定法用的是 p95 而不是中位，因为 p95 才代表「慢的那几台会不会把整轮拖爆」；用中位会得到 `ceil(20.42×1.2/30)×30 = 90`，而 90 秒在实测墙钟 111.6 秒面前直接不成立。
+  - **观测性缺口（已由 A6 补）**：`gate()` 在 ICMP 失败时 `last_error` 只写 `icmp_failed: exit=N`，**SNMP 侧的错误被丢掉**，所以本次归因只能靠事后查 `uptime`。
+
 - **2026-10-30 10:58:54** **★ 重启时抓到 `scripts/netpulse.sh` 的三处静默失败（restart 假成功 / 非 root 看不到 pid / 不说谁占着端口）；017 建表 + 真服务 E2E 14/14 通过**
   - **起因**：拓扑改动要重启服务才生效，按老脚本 `restart` 之后**进程还是 08:16 那个旧进程**，而脚本退出码是 0。
   - **三处缺陷（逐条修）**：

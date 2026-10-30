@@ -1,0 +1,23 @@
+[Unit]
+Description=NetPulse Celery beat（只注册周期任务，不取数）
+After=network-online.target netpulse-api.service netpulse-worker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xumai
+Group=xumai
+WorkingDirectory=/opt/test/NetPulse/backend
+EnvironmentFile=/etc/netpulse.env
+# **★ 改 `P` 之后必须 `systemctl restart netpulse-beat`。**
+# `celery_app.beat_schedule()` 在**模块导入时**求值一次，beat 进程只在启动那刻读 P：
+# 只改 `backend/.runtime/collect_replicas.json` 不会让已在跑的 beat 换周期，
+# 页面上 P 变了、实际节奏没变——这种「配置生效了一半」最难查。
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app beat --loglevel=INFO --schedule /opt/test/NetPulse/backend/.runtime/celerybeat-schedule --pidfile /opt/test/NetPulse/backend/.runtime/celerybeat.pid
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

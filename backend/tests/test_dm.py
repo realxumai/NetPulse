@@ -52,6 +52,7 @@ from netpulse.enforce_service import (
 from netpulse.errors import ApiError
 from netpulse.fingerprint import request_fingerprint
 from netpulse.models import (
+    AlertChannel,
     ApiClient,
     ApiIdempotency,
     ApiToken,
@@ -150,8 +151,13 @@ API_PREFIX = "test-api-"
 USER = "test-phase1-user"
 # 本文件建的策略名一律带这个前缀，_wipe 按前缀清理（共享开发库）。
 POLICY_PREFIX = "测试策略-"
+# 告警通道同理：这张表没有归属交换机的外键，只能按名字前缀清。
+CHANNEL_PREFIX = "测试通道-"
 SNMP_PROFILE = "SNMP-默认"
 SSH_PROFILE = "SSH-设备账号"
+# 一把**与夹具不同**的密钥：告警通道的「密文解不开」用例要它——
+# 换了 `master.key` 之后那条通道必须标 `config_error`，而不是让整张列表 500。
+OTHER_KEYS = load_keys(Fernet.generate_key().decode("ascii"))
 COMMUNITY = "public-secret"
 SSH_SECRET = "ssh-secret-1"
 
@@ -292,6 +298,9 @@ class DmFixture:
             session.query(AuditLog).filter(AuditLog.username.in_([USER, CLIENT])).delete(synchronize_session=False)
             # 本文件建过的策略都带这个前缀。共享开发库里的策略不会被误删。
             session.query(BlockPolicy).filter(BlockPolicy.name.like(f"{POLICY_PREFIX}%")).delete(synchronize_session=False)
+            # 告警通道没有交换机外键，只能按名字前缀清（V7 §二十七）。
+            session.query(AlertChannel).filter(
+                AlertChannel.name.like(f"{CHANNEL_PREFIX}%")).delete(synchronize_session=False)
             # task_runs 只删本用例新增的行（水位线在 setUp 里取），真机历史不动。
             watermark = getattr(self, "_task_run_watermark", None)
             if watermark is not None:
@@ -4167,3 +4176,214 @@ class StatusStoreTests(DmFixture, unittest.TestCase):
             self.assertEqual({row.task_name for row in rows},
                              {TASK_ROLLUP_1H, TASK_ROLLUP_1D, TASK_CLEANUP})
             self.assertTrue(all(row.status == "ok" for row in rows))
+
+
+class AlertChannelDmTests(DmFixture, unittest.TestCase):
+    """告警通道的达梦往返（V7 §二十七）。表是 §7.4 第 24 张，早就有，008 之前没人写过。
+
+    这里只守**只有真库才能证伪**的几件：CLOB 能存下密文、`enabled` 的布尔往返、
+    列表不带明文、改 config 被拒、试发用库里那份配置且不改它。
+    纯函数判据在 `tests/test_alert_digest.py`，两边不重复。
+    """
+
+    def _body(self, name="测试通道-运维群"):
+        return {"name": name, "channel_type": "webhook",
+                "url": "https://hooks.example.com/netpulse?token=s3cret",
+                "method": "POST", "headers": {"X-Tenant": "ops"},
+                "auth": {"username": "np", "password": "pw-1"},
+                "secret": "shared-secret"}
+
+    def test_create_persists_ciphertext_and_list_never_leaks(self):
+        from netpulse.alert_channels import create_channel, list_channels
+
+        with Session(self.engine) as session:
+            created = create_channel(session, operator=USER, body=self._body(),
+                                     keys=self.keys, now=NOW, ip_source="127.0.0.1")
+            session.commit()
+            row = session.get(AlertChannel, created["id"])
+            # 落库的是密文，不是明文 JSON
+            self.assertNotIn("hooks.example.com", row.config_json)
+            self.assertNotIn("shared-secret", row.config_json)
+            self.assertTrue(row.enabled)
+
+            views = [view for view in list_channels(session, self.keys)
+                     if view["id"] == created["id"]]
+            self.assertEqual(len(views), 1)
+            text = json.dumps(views[0], ensure_ascii=False)
+            self.assertNotIn("s3cret", text)
+            self.assertNotIn("/netpulse", text)
+            self.assertEqual(views[0]["url_host"], "https://hooks.example.com")
+            self.assertTrue(views[0]["has_auth"])
+            self.assertTrue(views[0]["has_secret"])
+
+    def test_wrong_key_marks_config_error_instead_of_failing_the_list(self):
+        """换了 master.key 之后列表仍要打得开——否则连「哪些通道是好的」都看不到。"""
+        from netpulse.alert_channels import create_channel, list_channels
+
+        with Session(self.engine) as session:
+            created = create_channel(session, operator=USER, body=self._body(),
+                                     keys=self.keys, now=NOW, ip_source=None)
+            session.commit()
+            view = [item for item in list_channels(session, OTHER_KEYS)
+                    if item["id"] == created["id"]][0]
+            self.assertIsNotNone(view["config_error"])
+            self.assertIsNone(view["url_host"])
+
+    def test_update_rejects_config_changes(self):
+        """改 URL 或换口令等于重建一条：静默忽略会让调用方以为改成功了。"""
+        from netpulse.alert_channels import create_channel, update_channel
+        from netpulse.errors import ApiError
+
+        with Session(self.engine) as session:
+            created = create_channel(session, operator=USER, body=self._body(),
+                                     keys=self.keys, now=NOW, ip_source=None)
+            session.commit()
+            with self.assertRaises(ApiError) as ctx:
+                update_channel(session, operator=USER, channel_id=created["id"],
+                               body={"url": "https://other.example.com/x"},
+                               keys=self.keys, now=NOW, ip_source=None)
+            self.assertEqual(ctx.exception.message, "immutable_field")
+
+            updated = update_channel(session, operator=USER, channel_id=created["id"],
+                                     body={"enabled": False}, keys=self.keys,
+                                     now=NOW, ip_source=None)
+            session.commit()
+            self.assertFalse(updated["enabled"])
+            from netpulse.alert_channels import enabled_channels
+
+            self.assertNotIn(created["id"],
+                             [row.id for row in enabled_channels(session)])
+
+    def test_test_endpoint_uses_the_saved_config_and_keeps_it(self):
+        from netpulse.alert_channels import create_channel, test_channel
+
+        seen = {}
+
+        def sender(config, headers, body):
+            seen["url"] = config["url"]
+            seen["body"] = json.loads(body.decode("utf-8"))
+            seen["signature"] = headers.get("X-NetPulse-Signature")
+            return 200, None
+
+        with Session(self.engine) as session:
+            created = create_channel(session, operator=USER, body=self._body(),
+                                     keys=self.keys, now=NOW, ip_source=None)
+            session.commit()
+            before = session.get(AlertChannel, created["id"]).config_json
+            result = test_channel(session, operator=USER, channel_id=created["id"],
+                                  keys=self.keys, now=NOW, ip_source=None,
+                                  sender=sender)
+            session.commit()
+            self.assertTrue(result["ok"])
+            self.assertEqual(seen["url"], "https://hooks.example.com/netpulse?token=s3cret")
+            self.assertTrue(seen["body"]["sample"])
+            self.assertEqual(seen["body"]["kind"], "netpulse.test")
+            self.assertTrue(seen["signature"].startswith("sha256="))
+            # 试发不改已保存配置
+            self.assertEqual(session.get(AlertChannel, created["id"]).config_json, before)
+            audits = self._audits(session, "alert_channel.test")
+            self.assertEqual(len(audits), 1)
+            self.assertNotIn("s3cret", audits[0].detail or "")
+
+    def test_digest_run_writes_one_task_run_per_channel_and_dedupes(self):
+        """真库上跑一次摘要：只发一次、第二次被去重、每个通道一条 `task_runs`。
+
+        **门控结果直接构造**（同 `StatusStoreTests._gate`）：本用例不连设备，
+        只验「库里那一行状态 → 载荷」和「第二遍被去重」。
+        """
+        from netpulse import alert_digest
+        from netpulse.alert_channels import create_channel
+        from netpulse.status_probe import (
+            STATE_UNREACHABLE,
+            TERMINAL_UNREACHABLE,
+        )
+
+        gate = GateResult(STATE_UNREACHABLE, False, None, False, None,
+                          "icmp_failed: exit=1; snmp_get_failed: sysUpTime.0 无响应",
+                          TERMINAL_UNREACHABLE)
+        sent = []
+
+        def sender(config, headers, body):
+            sent.append(json.loads(body.decode("utf-8")))
+            return 200, None
+
+        class Redis:
+            def __init__(self):
+                self.store = {}
+
+            def set(self, key, value, nx=False, ex=None):
+                if nx and key in self.store:
+                    return False
+                self.store[key] = value
+                return True
+
+        with Session(self.engine) as session:
+            switch = self._switch(session)
+            session.commit()
+            create_channel(session, operator=USER, body=self._body(),
+                           keys=self.keys, now=NOW, ip_source=None)
+            session.commit()
+            # 一台在窗口内进入不可达
+            record_sample(session, switch["id"], gate, now=NOW, period_sec=150)
+            session.commit()
+            watermark = int(session.scalar(select(func.max(TaskRun.id))) or 0)
+
+            redis = Redis()
+            first = alert_digest.run(session, now=NOW, period_sec=150,
+                                     keys=self.keys, redis=redis, sender=sender,
+                                     sleep=lambda _s: None)
+            session.commit()
+            self.assertEqual(first["channels"][0]["status"], "ok")
+            self.assertEqual([event["type"] for event in sent[0]["events"]],
+                             ["entered_bad"])
+
+            second = alert_digest.run(session, now=NOW, period_sec=150,
+                                      keys=self.keys, redis=redis, sender=sender,
+                                      sleep=lambda _s: None)
+            session.commit()
+            self.assertEqual(second["channels"][0]["reason"], "duplicate")
+            self.assertEqual(len(sent), 1)
+
+            rows = list(session.scalars(select(TaskRun).where(
+                TaskRun.id > watermark,
+                TaskRun.task_name == alert_digest.TASK_NAME)))
+            self.assertEqual([row.status for row in rows], ["ok", "skipped"])
+
+    def test_stalled_is_not_reported_when_collection_is_deliberately_off(self):
+        """**关掉不等于坏了**：`SNMP_COLLECT_ENABLED=0` 时「采集停摆」不该发。
+
+        一期默认就是关的；不加这道门，试运行形态会每小时收到一条假故障。
+        与 §27.9「人工停采不进异常事件」同一条口径：决定 ≠ 故障。
+
+        `freshness` 直接替身成 `stale=True`——依赖真库的「最后一次成功采集」
+        会让这条用例随现场状态变红，正是 A6 踩过的那个坑。
+        """
+        from unittest import mock
+
+        from netpulse import alert_digest
+
+        def events_with(flag: str):
+            was = os.environ.get("SNMP_COLLECT_ENABLED")
+            os.environ["SNMP_COLLECT_ENABLED"] = flag
+            try:
+                with Session(self.engine) as session:
+                    with mock.patch.object(alert_digest, "freshness", return_value={
+                            "stale": True, "last_collect_at": "2026-10-11T03:00:00Z",
+                            "age_sec": 99999, "threshold_sec": 300}):
+                        events, summary = alert_digest.collect_events(
+                            session, now=NOW, period_sec=150)
+                        return [event["type"] for event in events], summary
+            finally:
+                if was is None:
+                    os.environ.pop("SNMP_COLLECT_ENABLED", None)
+                else:
+                    os.environ["SNMP_COLLECT_ENABLED"] = was
+
+        types_off, summary_off = events_with("0")
+        self.assertNotIn("collect_stalled", types_off)
+        self.assertFalse(summary_off["collect_stalled"])
+        self.assertFalse(summary_off["collect_enabled"])
+
+        types_on, summary_on = events_with("1")
+        self.assertIn("collect_stalled", types_on)
+        self.assertTrue(summary_on["collect_stalled"])

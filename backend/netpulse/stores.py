@@ -1,9 +1,17 @@
-"""副本数与 nonce。副本数不进表，写在 Redis 键上。"""
+"""副本数、周期与 nonce。运行参数不进表：单机部署的真相来源是
+`backend/.runtime/collect_replicas.json`（2026-10-30 拍板，P3），Redis 键只在
+多实例部署时用得上。"""
 
 import json
 from pathlib import Path
 
 from netpulse.errors import StoreDown
+
+# 运行参数的两种来源。**页面上必须能分开**：`default_fallback` 是「没人确认过、
+# 用了死值」，`stored` 才是「人工确认过的运行值」。混成同一个数字，
+# 「W=8 是建议值还是运行值」就永远说不清。
+SOURCE_STORED = "stored"
+SOURCE_DEFAULT = "default_fallback"
 
 REPLICA_KEY = "netpulse:COLLECT_REPLICAS"
 # 采集周期 `P`。**与副本数同一个存储**（都是运行参数，不进表）。
@@ -34,21 +42,34 @@ def default_replica_store() -> "FileReplicaStore":
     return FileReplicaStore(ROOT / "backend" / ".runtime" / "collect_replicas.json")
 
 
-def configured_workers(store=None, *, default: int = DEFAULT_COLLECT_WORKERS) -> int:
-    """本轮同时取数的设备数 `W`。读 `COLLECT_REPLICAS`，读不到就用死值。
+def workers_state(store=None, *, default: int = DEFAULT_COLLECT_WORKERS) -> dict:
+    """本轮同时取数的设备数 `W`，**附带它是哪来的**。
 
-    **只读，不写**：建议值仍要人工确认才写键（§2.5.2 第 5 条）。
+    返回 `{"value": int, "source": SOURCE_*, "default": int}`。
     `StoreDown` 与脏值都回落，不把「副本数没配好」升级成「整轮采集失败」——
-    采集的正确性不依赖这个数，它只决定一轮跑多快。
+    采集的正确性不依赖这个数，它只决定一轮跑多快。**只读，不写**：
+    建议值仍要人工确认才写（§2.5.2 第 5 条）。
     """
     store = store or default_replica_store()
+    fallback = {"value": default, "source": SOURCE_DEFAULT, "default": default}
     try:
         value = store.get()
     except (StoreDown, OSError, ValueError):
-        return default
-    if value is None or int(value) < 1:
-        return default
-    return int(value)
+        return fallback
+    if value is None:
+        return fallback
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return fallback
+    if value < 1:
+        return fallback
+    return {"value": value, "source": SOURCE_STORED, "default": default}
+
+
+def configured_workers(store=None, *, default: int = DEFAULT_COLLECT_WORKERS) -> int:
+    """只要数字的调用方（采集调度）用这个，别为了一个 int 去解字典。"""
+    return workers_state(store, default=default)["value"]
 
 
 class MemoryNonce:
@@ -157,23 +178,30 @@ class RedisReplicaStore:
             raise StoreDown(str(exc.__class__.__name__)) from exc
 
 
-def configured_period(store=None, *, default: int = DEFAULT_COLLECT_PERIOD_SEC) -> int:
-    """本轮的采集周期 `P`（秒）。读不到或读坏了都回落默认值。
+def period_state(store=None, *, default: int = DEFAULT_COLLECT_PERIOD_SEC) -> dict:
+    """本轮的采集周期 `P`（秒），**附带它是哪来的**。
 
     **只读，不写**：`P` 同样要人工确认才写（§2.5 的同一条纪律）。
     回落值不是建议值——它是「跑得起来的默认周期」。
+    越界值（< 30 或 > 3600）按脏值处理，同样落 `default_fallback`。
     """
     store = store or default_replica_store()
+    fallback = {"period_sec": default, "source": SOURCE_DEFAULT, "default": default}
     try:
         value = store.get_period()
     except (StoreDown, OSError, ValueError, AttributeError):
-        return default
+        return fallback
     if value is None:
-        return default
+        return fallback
     try:
         value = int(value)
     except (TypeError, ValueError):
-        return default
+        return fallback
     if value < MIN_COLLECT_PERIOD_SEC or value > MAX_COLLECT_PERIOD_SEC:
-        return default
-    return value
+        return fallback
+    return {"period_sec": value, "source": SOURCE_STORED, "default": default}
+
+
+def configured_period(store=None, *, default: int = DEFAULT_COLLECT_PERIOD_SEC) -> int:
+    """只要数字的调用方（采集调度、新鲜度阈值）用这个。"""
+    return period_state(store, default=default)["period_sec"]

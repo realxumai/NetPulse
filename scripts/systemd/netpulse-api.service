@@ -1,0 +1,24 @@
+[Unit]
+Description=NetPulse API 与静态界面（FastAPI + uvicorn，单进程即前后台）
+# 达梦在 127.0.0.1:5236，Redis 在 6379；本 unit 不管它们，但启动顺序上先等网络。
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=xumai
+Group=xumai
+WorkingDirectory=/opt/test/NetPulse/backend
+EnvironmentFile=/etc/netpulse.env
+# 日志走 journald（`journalctl -u netpulse-api -f`）。**不再写 .runtime/server.*.log**：
+# 那份日志没有轮转，跑满一个 24h 观察窗口能到几百 MB，而 journald 自带轮转与限容。
+# 手工轮也在本进程的工作线程里跑（`POST /api/v1/collect/round`）。
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m netpulse.main
+Restart=always
+RestartSec=3
+# 手工轮可能正在跑（约 110 秒）；给它收尾时间，别在写库中途 SIGKILL。
+TimeoutStopSec=180
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

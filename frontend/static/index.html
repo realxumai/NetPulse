@@ -139,10 +139,22 @@
           <div v-if="freshness.stale" class="stale-banner">
             <strong>采集已停 {{ ageText(freshness.age_sec) }}</strong>
             <span>最后一次成功采集 {{ fmtCollect(freshness.last_collect_at) }}
-              · 阈值 {{ freshness.threshold_sec }} 秒（2 × {{ freshness.period_sec }} 秒）
+              · 阈值 {{ freshness.threshold_sec }} 秒（2 × {{ freshness.period_sec }} 秒<template
+                v-if="paramsFallback">，默认值未确认</template>）
               · {{ freshness.stale_count }}/{{ freshness.active_count }} 台过期</span>
             <span class="spacer"></span>
             <span>本页内容均为那一轮的结果</span>
+          </div>
+
+          <!-- 运行参数回落（2026-10-30，A6）。**必须与「采集停摆」分开**：
+               停摆是「采集没在跑」，这里是「周期 P 没人确认过、用的是默认值」，
+               两者都会让上面的阈值看起来可疑，但处理办法完全不同——
+               一个去查 worker/beat，一个去向导里确认 P。
+               平时不显示（P 已确认时不出现），避免变成常驻装饰被跳过。 -->
+          <div v-if="paramsFallback" class="stale-banner info">
+            <strong>采集周期 P 用的是默认值</strong>
+            <span>当前 {{ freshness.period_sec }} 秒、阈值 {{ freshness.threshold_sec }} 秒，
+              未经人工确认。上面「采集已停」的判定按这个数算，请到「采集副本」向导确认后写入。</span>
           </div>
 
           <section v-show="page === 'credentials'" class="stack">

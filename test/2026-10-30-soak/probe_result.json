@@ -1,0 +1,645 @@
+{
+  "generated_at": "2026-10-30T03:27:11+00:00",
+  "icmp_channel": {
+    "enabled": true,
+    "reason": null,
+    "checks": {
+      "binary": "ok",
+      "capability": "cap_net_raw",
+      "loopback": "ok",
+      "switch": "ok (192.127.241.27)"
+    }
+  },
+  "results": [
+    {
+      "switch_id": 2612,
+      "ip": "192.127.241.50",
+      "name": "241.50|17-2#BZJ2",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.954,
+      "uptime_raw": "1006109",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.835,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2797,
+      "ip": "192.127.241.51",
+      "name": "241.51|17-2#_BZJ3",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.972,
+      "uptime_raw": "697876",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.698,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2798,
+      "ip": "192.127.241.52",
+      "name": "241.52|17-2#_BZJ5",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.978,
+      "uptime_raw": "1037235",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.756,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2799,
+      "ip": "192.127.241.53",
+      "name": "241.53|17-2#_BZJ5",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.95,
+      "uptime_raw": "1010321",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.816,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2800,
+      "ip": "192.127.241.54",
+      "name": "241.54|17-2#_ZZJ",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.943,
+      "uptime_raw": "1050628",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.848,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2801,
+      "ip": "192.127.241.55",
+      "name": "241.55|17-2#_ZZJ",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.945,
+      "uptime_raw": "1050608",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.859,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2802,
+      "ip": "192.127.241.56",
+      "name": "241.56|17-2#_CSJ1",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.95,
+      "uptime_raw": "980383",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.863,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2803,
+      "ip": "192.127.241.58",
+      "name": "241.58|17-2#_BZJ1",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.939,
+      "uptime_raw": "1101843",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.88,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2804,
+      "ip": "192.127.241.59",
+      "name": "241.59|17-2#BZJ1",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.094,
+      "uptime_raw": "1102104",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.868,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2815,
+      "ip": "192.127.241.63",
+      "name": "241.63|15-3#_DZJ",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.592,
+      "uptime_raw": "1108234",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.694,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2816,
+      "ip": "192.127.241.64",
+      "name": "241.64|15-3#_DZJ",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.741,
+      "uptime_raw": "1108267",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.653,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2817,
+      "ip": "192.127.241.65",
+      "name": "241.65|15-3#_DZJ",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.783,
+      "uptime_raw": "1054384",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.615,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 2818,
+      "ip": "192.127.241.66",
+      "name": "241.66|15-3#_DZJ",
+      "model": "S5735S-L24P4S-A2",
+      "firmware": "V200R021C10SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "unreachable",
+      "db_error": "icmp_failed: exit=1",
+      "db_observed_at": "2026-10-30 00:24:25.046612",
+      "last_collect_time": "2026-10-28 01:35:45.305001",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 2,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.913,
+      "uptime_raw": "1054424",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.54,
+      "descr": "S5735S-L24P4S-A2\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-L24P4S-A2 V",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 3172,
+      "ip": "192.127.241.27",
+      "name": "test",
+      "model": "S5735S-S48T4X-A",
+      "firmware": "V200R024C00SPC500",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "control",
+      "db_error": null,
+      "db_observed_at": "None",
+      "last_collect_time": "2026-10-30 00:24:25.046612",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.869,
+      "uptime_raw": "24797843",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.576,
+      "descr": "S5735S-S48T4X-A\r\nFutureMatrix Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5735S-S48T4X-A V20",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    },
+    {
+      "switch_id": 111,
+      "ip": "192.127.241.26",
+      "name": "241.26|4#3F_ICN",
+      "model": "S5720-52P-LI-AC",
+      "firmware": "V200R010C00SPC600",
+      "snmp_profile_id": 152,
+      "snmp_version": "v3",
+      "has_community": false,
+      "v3_user": "u1",
+      "db_state": "control",
+      "db_error": null,
+      "db_observed_at": "None",
+      "last_collect_time": "2026-10-30 00:24:25.046612",
+      "pings": [
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        },
+        {
+          "ok": true,
+          "rtt_ms": 1,
+          "error": null
+        }
+      ],
+      "icmp_any_ok": true,
+      "icmp_all_ok": true,
+      "uptime_sec_elapsed": 0.86,
+      "uptime_raw": "113312301",
+      "uptime_error": null,
+      "snmp_ok": true,
+      "descr_sec_elapsed": 0.608,
+      "descr": "S5720-52P-LI-AC \r\nHuawei Versatile Routing Platform Software \r\n VRP (R) software,Version 5.170 (S5720 V200R010C00SPC600)",
+      "descr_error": null,
+      "quadrant": "SNMP+ICMP"
+    }
+  ]
+}
