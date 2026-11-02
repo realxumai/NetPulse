@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -24,11 +25,13 @@ from sqlalchemy.orm import Session
 from netpulse.collect_health import freshness
 from netpulse.status_probe import load_every_rounds, load_poll_enabled
 from netpulse.models import (
+    BlockRecord,
     DetectionEvent,
     Switch,
     SwitchPort,
     SwitchStatusHistoryModel,
     SwitchStatusModel,
+    TaskRun,
 )
 
 #: 页面与接口的总开关（§26.8）。**关掉返回 404，不是空数组**——
@@ -89,6 +92,57 @@ def _iso(moment: datetime | None) -> str | None:
     if not moment:
         return None
     return _aware(moment).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+#: 周期采集的 `task_runs.task_name`（与 `collect_worker` 写入的一致）。
+ROUND_TASK_NAME = "collect_snmp"
+
+
+def _last_round(session: Session) -> dict | None:
+    """最近一轮采集的**结果形状**（§26.8 告警提示框用）。
+
+    为什么单独算：`freshness()` 只看「距上次**成功**采集多久」，它分不清三件事——
+    「beat 没投轮」「投了但一台都没采到」「采到了但凭证没配」。2026-10-30 那次
+    fd 泄漏就是第三类和第二类的区别被抹平了：**轮子在跑、每轮 0.3 秒退出、77 台全失败**，
+    `task_runs.status` 记的还是 `partial`。所以这里直接把最近一轮的 `counts` 与
+    **第一条失败原因**取出来——那次要是有这一行，界面会直接写出 `[Errno 24] Too many open files`。
+
+    **没有 `counts` 就返回 None**（`round_busy` / 开关关闭 这些形态不是「0 台成功」，
+    把它们当 0 会报一次假故障）。
+    """
+    row = session.scalars(
+        select(TaskRun).where(TaskRun.task_name == ROUND_TASK_NAME)
+        .order_by(TaskRun.id.desc()).limit(1)).one_or_none()
+    if row is None or not row.message:
+        return None
+    try:
+        payload = json.loads(row.message)
+    except (TypeError, ValueError):
+        return None
+    counts = payload.get("counts") or {}
+    if not isinstance(counts, dict) or not counts:
+        return None
+    failed = payload.get("failed") or []
+    first_error = None
+    if isinstance(failed, list) and failed and isinstance(failed[0], dict):
+        first_error = str(failed[0].get("detail") or failed[0].get("reason") or "")[:200]
+    return {
+        "started_at": _iso(row.started_at),
+        "settled": bool(payload.get("settled")),
+        "success": int(counts.get("success") or 0),
+        "counts": {str(key): int(value or 0) for key, value in counts.items()},
+        "attempted": sum(int(value or 0) for value in counts.values()),
+        "first_error": first_error or None,
+    }
+
+
+def _open_block_records(session: Session) -> int:
+    """未释放的阻断记录数（§5.6.2）。**这是「要人动一下」那一类**，
+    与「采样过期」不同源：端口在设备上还关着，库里标着未释放。
+    达梦布尔列必须写 `== False`，不能写 `.is_(False)`。"""
+    return int(session.scalar(
+        select(func.count()).select_from(BlockRecord).where(
+            BlockRecord.released == False)) or 0)  # noqa: E712
 
 
 def _availability_bucket(session: Session, switch_ids: list[int], *,
@@ -208,6 +262,11 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
         "stall_age_sec": stall.get("age_sec"),
         "stall_threshold_sec": stall.get("threshold_sec"),
         "last_collect_at": stall.get("last_collect_at"),
+        # ★ 告警提示框的两条硬事实（§26.8）。`last_round` 回答「这一轮到底采到没有」，
+        #   `open_block_records` 回答「有没有端口还关着等人处理」——两者都不是派生态，
+        #   库里就有，所以算好下发，**前端不做计数**。
+        "last_round": _last_round(session),
+        "open_block_records": _open_block_records(session),
         "icmp_enabled": None,       # 由调用方（有通道实例的一方）补
         # 负载两列的**新鲜度口径**（§26.6 / P4）：它不是每轮读的，页面上那两列
         # 代表多长时间由这两个数决定。不给「最后读数时间」——库里没有那一列，

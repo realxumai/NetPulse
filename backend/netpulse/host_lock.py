@@ -277,22 +277,39 @@ class Renewer:
                         self._held.discard(switch_id)
 
 
+#: 按 URL 复用的客户端。**不要每次调用新建**（2026-11-02 实测的 fd 泄漏）。
+_CLIENTS: dict[str, object] = {}
+_CLIENTS_GUARD = threading.Lock()
+
+
 def redis_client(url: str | None = None):
-    """建一个 Redis 客户端。**连不上不抛**，返回 None 让调用方决定怎么办。
+    """取一个 Redis 客户端（**按 URL 复用**）。**连不上不抛**，返回 None 让调用方决定怎么办。
 
     造客户端与 ping 是两件事：这里只造，**不连**——真正用的时候才暴露连接问题，
     免得应用启动就被 Redis 拖住。
+
+    **必须复用**：原先每次调用都 `redis.Redis.from_url()` 新建一个客户端，而没有任何
+    调用方关闭它。redis-py 的连接池与连接互相引用成环，只能靠循环 GC 回收；进程越闲
+    回收越稀，于是连接持续累积——2026-11-02 在 worker 上实测到 1616 轮攒下 **1022 个
+    ESTAB → 127.0.0.1:6379** 的 socket，撞上 systemd 缺省 `LimitNOFILE=1024` 后每一轮
+    77 台全记 `[Errno 24] Too many open files`（`task_runs` 4379/4380/4381）。
+    抬高 fd 上限只是止血，**这条复用才是修复**。
     """
     target = url or os.environ.get("NETPULSE_REDIS_URL") or "redis://127.0.0.1:6379/0"
+    cached = _CLIENTS.get(target)
+    if cached is not None:
+        return cached
     try:
         import redis
     except ImportError:  # pragma: no cover —— 锁版本依赖里有 redis
         return None
     try:
-        return redis.Redis.from_url(target, socket_connect_timeout=2,
-                                    socket_timeout=5)
+        client = redis.Redis.from_url(target, socket_connect_timeout=2,
+                                      socket_timeout=5)
     except Exception:  # noqa: BLE001
         return None
+    with _CLIENTS_GUARD:
+        return _CLIENTS.setdefault(target, client)
 
 
 # 锁模式的开关。

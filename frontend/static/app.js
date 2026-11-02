@@ -556,6 +556,64 @@ createApp({
       return order.filter((key) => seen.has(key)).map((key) => seen.get(key))
     }
 
+    // 告警提示框（§26.8，2026-11-02）。**只列「要人看一眼或动一下」的事实**，
+    // 每条都带出处，且都来自服务端算好的字段——前端不做计数、不做可用性算术（D15）。
+    //
+    // 为什么要有这个框：2026-10-30 那次 fd 泄漏让 **1405 轮 77 台全部采集失败、
+    // 静默约 58.8 小时**。原来的停摆横幅只会说「距上次成功采集 X」，它分不清
+    // 「beat 没投轮」与「轮子在跑但一台都没采到」，而后者才是有救的那条——
+    // 库里 `task_runs.message.counts` 有答案，界面没把它端上来。
+    function statusAlerts(data) {
+      if (!data || !data.summary) return []
+      const summary = data.summary
+      const round = summary.last_round
+      const out = []
+      if (round === undefined) {
+        // 新前端 + 旧后端会真实出现（静态文件立刻生效，后端要重启）。
+        // **缺就明说**，不要让它静默变成「一切正常」。
+        out.push({ level: "warning", title: "最近一轮的采集结果没有返回（后端版本过旧）",
+                   detail: "本框无法判断「轮子在跑但一台都没采到」这一类故障。请重启后端服务。" })
+      } else if (round && round.attempted > 0 && round.success === 0) {
+        let detail = round.first_error ? "第一条失败原因：" + round.first_error : ""
+        if (summary.stalled) {
+          detail += (detail ? " ｜ " : "") + (summary.last_collect_at
+            ? "距上次成功采集 " + durationText(summary.last_collect_at)
+            : "还从未成功采集过") + "，阈值 " + summary.stall_threshold_sec + " 秒"
+        }
+        // 时间解析不了就整段不写，不要留一个「（前）」——`durationText` 空串是合法返回。
+        const when = durationText(round.started_at)
+        out.push({ level: "error",
+                   title: "最近一轮" + (when ? "（" + when + "前）" : "") + round.attempted
+                     + " 台全部采集失败，一台都没采到",
+                   detail: detail })
+      } else if (summary.stalled) {
+        // 原文案原样保留（§26 D16：停摆单独报一行，不许画成「77 台同时离线」）。
+        out.push({ level: "error",
+                   title: "采集已停摆：" + (summary.last_collect_at
+                     ? "距上次成功采集 " + durationText(summary.last_collect_at)
+                     : "还从未成功采集过") + "，阈值 " + summary.stall_threshold_sec + " 秒",
+                   detail: "下面所有行都是「采样过期」——这是采集停了，不是这批设备同时掉线。" })
+      }
+      if (summary.open_block_records > 0) {
+        out.push({ level: "warning",
+                   title: summary.open_block_records + " 条阻断记录尚未释放",
+                   detail: "端口可能还在设备上关着。请到「准入 → 阻断记录」核对后解除（点一次不等于复原，见 §5.6.2）。" })
+      }
+      // 异常台数只在**没有停摆**时列：停摆时表里每一行都被降成「采样过期」，
+      // 那时逐台计数没有信息量（§26 判据 ③）。
+      if (!summary.stalled) {
+        const bad = (statusSummaryRows(data) || []).filter((item) =>
+          ["snmp_down", "unreachable", "unconfigured", "never"].includes(item.state))
+        if (bad.length) {
+          out.push({ level: "warning",
+                     title: bad.reduce((sum, item) => sum + item.count, 0) + " 台不在线",
+                     detail: bad.map((item) => item.label + " " + item.count + " 台").join(" · ")
+                       + "。用「只看异常」把它们排到前面；倒班关机属正常，先看「最后心跳」。" })
+        }
+      }
+      return out
+    }
+
     // ---- 设备状态：筛选 → 排序 → 分页（2026-10-30）----
     // 这里复用了下方台账段定义的 `compareIpText` / `timeRank`（`const` 在文件
     // 更靠后的位置，但这两个名字只在 computed 被求值时才会读，而 computed 是
@@ -3463,7 +3521,7 @@ createApp({
       statusDetailOpen, closeStatusDetail,
       loadStatus, openStatusDetail, loadStatusSeries, probeStatus, togglePause,
       stateClass, durationText, uptimeText, availText, loadText, memText, loadTitle,
-      heartbeatText, bucketClass, statusSummaryRows, timelineCells, bucketTitle,
+      heartbeatText, bucketClass, statusSummaryRows, statusAlerts, timelineCells, bucketTitle,
       availTitle, collectRateText, barStyle, histCounts, histWindowText, histHeight, eventText, refreshAllStatus,
       // 设备状态的筛 / 排 / 页（2026-10-30）
       statusQuery, statusStateFilter, statusAbnormalOnly, statusStateOptions, statusFiltered,

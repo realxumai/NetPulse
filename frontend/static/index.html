@@ -1446,11 +1446,17 @@
                 </span>
               </template>
 
-              <!-- D16：停摆单独报一行，**不许画成「77 台同时离线」**——逐台判据
-                   分不开「轮子停了」与「设备真关机」，所以横幅说停摆，下面统一降级。 -->
-              <el-alert v-if="statusData && statusData.summary.stalled" class="page-hint"
-                        type="error" :closable="false" show-icon
-                        :title="'采集已停摆：' + (statusData.summary.last_collect_at ? '距上次成功采集 ' + durationText(statusData.summary.last_collect_at) + '，阈值 ' + statusData.summary.stall_threshold_sec + ' 秒' : '还从未成功采集过') + '。下面所有行都是「采样过期」——这是采集停了，不是这批设备同时掉线。'"></el-alert>
+              <!-- ★ 告警提示框（2026-11-02，§26.8）。原本这里只有一条停摆横幅，
+                   而 2026-10-30 那次 fd 泄漏（1405 轮 77 台全失败、静默约 58.8 小时）
+                   暴露的问题是：轮子在跑、每轮 0.3 秒全失败时，单看停摆分不清
+                   「beat 没投轮」与「投了但一台都没采到」，而后者库里有原因可读。
+                   这里就是那条原因。**停摆那一条的文案原样保留**（D16：不许画成
+                   「77 台同时离线」），只是被并进这个框里。 -->
+              <div v-if="statusAlerts(statusData).length" class="st-alerts">
+                <el-alert v-for="(item, idx) in statusAlerts(statusData)" :key="idx" class="page-hint"
+                          :type="item.level" :closable="false" show-icon
+                          :title="item.title" :description="item.detail"></el-alert>
+              </div>
 
               <div v-if="statusData" class="st-summary">
                 <span v-for="item in statusSummaryRows(statusData)" :key="item.state"

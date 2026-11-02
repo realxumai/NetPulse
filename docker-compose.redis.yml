@@ -5,5 +5,13 @@
 services:
   redis:
     image: redis:7-alpine
+    # **★ 重启策略必须写在这里（V7 §11.1 第 1 条纪律，2026-11-02）。**
+    # 缺省是 `no`：宿主机重启后 broker 不会自己回来，而 beat 与 worker 是 systemd `enabled` 的，
+    # 于是出现最难查的那种形态——**三个服务全 `active`、界面能打开、采集零轮次**
+    # （2026-11-02 实测空档 09:44 → 11:21）。
+    # 只在容器上 `docker update --restart=unless-stopped` **不够**：重建容器会把它丢掉，
+    # 运行参数要留在文件里才能复现。选 `unless-stopped` 而不是 `always`：人工 `docker stop`
+    # 之后不要在下次开机又把它拉回来（停采是决定，不该被自愈推翻）。
+    restart: unless-stopped
     ports:
       - "6379:6379"
