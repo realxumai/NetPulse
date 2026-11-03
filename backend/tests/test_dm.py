@@ -9,6 +9,7 @@ import unittest
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from cryptography.fernet import Fernet
 from sqlalchemy import func, select, text
@@ -74,7 +75,7 @@ from netpulse.models import (
     Whitelist,
 )
 from netpulse.policies import create_policy, enabled_policies, update_policy
-from netpulse.manual_collect import ManualCollector
+from netpulse.collect_urge import urge
 from netpulse.release_service import run_release
 from netpulse.task_runs import _duration, recent_runs, record_round
 from netpulse.services import (
@@ -3123,60 +3124,95 @@ class TaskRunAndManualDmTests(DmFixture, unittest.TestCase):
             self.assertEqual(ours, ["r-2", "r-1", "r-0"])
             self.assertEqual(len(recent_runs(session, 10_000)), len(recent_runs(session, 200)))
 
-    def test_manual_round_only_one_at_a_time(self):
-        started = threading.Event()
-        release = threading.Event()
-        seen: list[str] = []
+    def test_urge_sets_the_flag_and_writes_an_audit(self):
+        """**催采只置标志**（2026-11-03，单入口）：不跑轮、不写 task_runs。
 
-        def runner(session, **kwargs):
-            seen.append(kwargs["round_id"])
-            started.set()
-            release.wait(5)
-            return {"dispatched": True, "reason": "dispatched", "outcome": None}
+        旧的两个用例测的是 `ManualCollector` 的并行轮（已删除）。现在这条
+        盯的是「按钮点下去之后到底发生了什么」：一个 Redis 键 + 一条审计。
+        """
+        import netpulse.collect_schedule as schedule
 
-        collector = ManualCollector(self.engine, keys=None, runner=runner)
-        data = collector.start(operator=USER, now=datetime.now(timezone.utc))
-        try:
-            self.assertTrue(started.wait(5))
-            self.assertTrue(collector.status()["running"])
-            with self.assertRaises(ApiError) as caught:
-                collector.start(operator=USER, now=datetime.now(timezone.utc))
-            # **不排队、不叠加**：排队会让操作者以为点两下跑两轮。
-            self.assertEqual(caught.exception.status, 409)
-            self.assertEqual(caught.exception.message, "round_busy")
-        finally:
-            release.set()
-        for _ in range(100):
-            if not collector.status()["running"]:
-                break
-            time.sleep(0.05)
-        status = collector.status()
-        self.assertFalse(status["running"])
-        self.assertEqual(status["round_id"], data["round_id"])
-        self.assertEqual(seen, [data["round_id"]])
-        self.assertEqual(status["result"]["reason"], "dispatched")
-        self.assertIsNone(status["error"])
-        with Session(self.engine) as session:
-            audits = self._audits(session, "collect.manual")
-            self.assertEqual(len(audits), 1)
-            self.assertEqual(audits[0].target_id, data["round_id"])
-            self.assertFalse(json.loads(audits[0].detail)["sends"])
+        redis = _UrgeRedis()
+        with mock.patch.dict(os.environ, {"SNMP_COLLECT_ENABLED": "1"}):
+            with Session(self.engine) as session:
+                data = urge(
+                    session, redis=redis, period_sec=150, engine=self.engine,
+                    user=_User(), now=NOW, ip_source="10.0.0.9",
+                )
+                session.commit()
+                audits = self._audits(session, "collect.urge")
+                self.assertEqual(len(audits), 1)
+                detail = json.loads(audits[0].detail)
+                self.assertTrue(detail["requested"])
+                self.assertFalse(detail["coalesced"])
+                self.assertFalse(detail["sends"])
+                self.assertEqual(audits[0].ip_source, "10.0.0.9")
+        self.assertTrue(data["requested"])
+        self.assertFalse(data["coalesced"])
+        self.assertIn(schedule.URGE_KEY, redis.store)
+        self.assertGreaterEqual(redis.expiry[schedule.URGE_KEY], 180)
 
-    def test_manual_round_records_runner_failure(self):
-        def runner(session, **kwargs):
-            raise RuntimeError("boom")
+    def test_urge_is_coalesced_not_stacked(self):
+        """连点两下 = 一次请求。**不延长 TTL、不叠加轮次**——排队会让操作者
+        以为点两下跑两轮（旧 `ManualCollector` 的 409 就是防这个）。"""
+        redis = _UrgeRedis()
+        with mock.patch.dict(os.environ, {"SNMP_COLLECT_ENABLED": "1"}):
+            with Session(self.engine) as session:
+                first = urge(session, redis=redis, period_sec=150, engine=self.engine,
+                             user=_User(), now=NOW, ip_source=None)
+                ttl_after_first = redis.expiry[_urge_key()]
+                second = urge(session, redis=redis, period_sec=150, engine=self.engine,
+                              user=_User(), now=NOW, ip_source=None)
+                session.commit()
+        self.assertFalse(first["coalesced"])
+        self.assertTrue(second["coalesced"])
+        self.assertEqual(redis.expiry[_urge_key()], ttl_after_first)
 
-        collector = ManualCollector(self.engine, keys=None, runner=runner)
-        collector.start(operator=USER, now=datetime.now(timezone.utc))
-        for _ in range(100):
-            if not collector.status()["running"]:
-                break
-            time.sleep(0.05)
-        status = collector.status()
-        self.assertFalse(status["running"])
-        self.assertIn("RuntimeError: boom", status["error"])
-        # 失败也不能卡在 running，否则后续手工轮永远 409。
-        self.assertFalse(status["running"])
+    def test_urge_rejects_when_collect_is_disabled(self):
+        """开关关着 → 409。**没有循环消费标志**，不能说「已请求」。"""
+        redis = _UrgeRedis()
+        with mock.patch.dict(os.environ, {"SNMP_COLLECT_ENABLED": "0"}):
+            with Session(self.engine) as session:
+                with self.assertRaises(ApiError) as caught:
+                    urge(session, redis=redis, period_sec=150, engine=self.engine,
+                         user=_User(), now=NOW, ip_source=None)
+        self.assertEqual((caught.exception.status, caught.exception.message),
+                         (409, "collect_disabled"))
+        self.assertEqual(redis.store, {})
+
+    def test_urge_rejects_without_redis(self):
+        """Redis 不可用 → 503：标志写了也没人看，别假装成功。"""
+        with mock.patch.dict(os.environ, {"SNMP_COLLECT_ENABLED": "1"}):
+            with Session(self.engine) as session:
+                with self.assertRaises(ApiError) as caught:
+                    urge(session, redis=None, period_sec=150, engine=self.engine,
+                         user=_User(), now=NOW, ip_source=None)
+        self.assertEqual(caught.exception.status, 503)
+
+class _UrgeRedis:
+    """只实现催采用的 `set(NX, EX)`——不跑 Lua，那是 `test_collect_schedule.py` 的事。"""
+
+    def __init__(self):
+        self.store: dict = {}
+        self.expiry: dict = {}
+
+    def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.store:
+            return False
+        self.store[key] = value
+        if ex:
+            self.expiry[key] = int(ex)
+        return True
+
+
+class _User:
+    username = USER
+
+
+def _urge_key() -> str:
+    from netpulse.collect_schedule import URGE_KEY
+
+    return URGE_KEY
 
 
 class ApiTokenDmTests(DmFixture, unittest.TestCase):

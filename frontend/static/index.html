@@ -1442,7 +1442,7 @@
                 <span v-if="statusData" class="count">{{ statusFiltered.length === statusData.switches.length ? statusData.switches.length + ' 台' : statusFiltered.length + ' / ' + statusData.switches.length + ' 台' }}</span>
                 <span class="st-actions">
                   <el-button size="small" :loading="statusLoading" @click="loadStatus">刷新列表</el-button>
-                  <el-button size="small" @click="refreshAllStatus">整网跑一轮</el-button>
+                  <el-button size="small" @click="refreshAllStatus">请求立即采集</el-button>
                 </span>
               </template>
 
@@ -1686,10 +1686,11 @@
 
           <section v-show="page === 'wizard'" class="stack wizard-grid">
             <el-card shadow="never" class="wide-card">
-              <template #header>手动跑一轮采集</template>
-              <p class="hint">按当前在册交换机跑一轮并照常结算。不改副本数、不写 <code>COLLECT_REPLICAS</code>、不注册定时任务；整轮可能要几分钟，页面上会显示进度。</p>
+              <template #header>请求立即采集（催一轮）</template>
+              <p class="hint">采集是**单入口**：这一轮只能由自动排程发起。点这里只置一个「催采」标志——
+                当前轮结算后立即开下一轮（不并行、不叠加）；已有待跑的请求时只算一次。不改副本数、不写 <code>COLLECT_REPLICAS</code>、不注册定时任务。</p>
               <p class="metric-label">{{ manualProgressText() }}</p>
-              <el-button type="primary" :loading="manualRound && manualRound.running" @click="startManualRound">开始一轮</el-button>
+              <el-button type="primary" :loading="manualRound && manualRound.inflight" @click="startManualRound">请求立即采集</el-button>
             </el-card>
             <el-card shadow="never" class="wide-card">
               <template #header>最近轮次 <span class="count">{{ taskRuns.length }}</span></template>

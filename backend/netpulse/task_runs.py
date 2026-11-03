@@ -146,6 +146,27 @@ def record_round(session: Session, *, round_id: str, started_at: datetime,
     }
 
 
+def annotate_round(session: Session, run_id: int | None, extra: dict) -> bool:
+    """给**已写入**的轮次记录补字段（2026-11-03，锚定排程）。
+
+    `scheduling`（轮长 / P / 间隔 / 是否催采）要等轮子跑完、`finish` 算完
+    才知道，而 `record_round` 在轮内就已经写盘了——所以只能事后合并。
+    **只增不改**：`message` 里已有键原样保留；行不存在返回 False，不抛。
+    """
+    if not run_id or not extra:
+        return False
+    row = session.get(TaskRun, int(run_id))
+    if row is None:
+        return False
+    try:
+        message = json.loads(row.message or "{}")
+    except ValueError:
+        message = {"raw": row.message}
+    message.update(extra)
+    row.message = json.dumps(message, ensure_ascii=False)
+    return True
+
+
 def recent_runs(session: Session, limit: int = 20) -> list[dict]:
     """最近 N 轮，新的在前。`limit` 有上下界，避免一次把整表拉出来。"""
     try:

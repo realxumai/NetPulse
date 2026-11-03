@@ -24,7 +24,11 @@ ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.
 # `--concurrency=2`：一轮之内的并发是**工人池**（`COLLECT_REPLICAS=19`，V7 §2.5），
 # 不是 Celery 进程数。这里一个进程跑 collect、一个跑 enforce 就够——
 # 把 concurrency 调大只会让两轮采集叠着进同一个库，不会让单轮更快。
-ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q collect,enforce --concurrency=2 --hostname netpulse@localhost --loglevel=INFO
+# **`--prefetch-multiplier=1`（2026-11-03，锚定排程）**：beat 现在每 10 秒投一次
+# 看门狗。默认预取（concurrency×4）会让正在跑长轮的进程把后续看门狗消息囤在
+# 自己的保留缓冲里，另一个并发进程闲着——投递延迟被拉到轮长，锚定排程就退化成
+# 「一轮 + 一段随机延迟」。1 = 每人手里最多一条，空跑的控制消息不占位。
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q collect,enforce --concurrency=2 --prefetch-multiplier=1 --hostname netpulse@localhost --loglevel=INFO
 Restart=always
 RestartSec=5
 # 就绪门自己最多等 90 秒，别被 systemd 缺省的 90 秒启动超时正好卡住。

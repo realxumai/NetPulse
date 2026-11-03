@@ -27,6 +27,9 @@ const messages = {
   new_password: "新口令无效，或与当前口令相同",
   confirm_password: "两次输入的新口令不一致",
   device_unreachable: "SNMP 与 SSH 都进不去这台设备",
+  // 催采（2026-11-03）：这两条**都不是设备问题**，别让人去查交换机。
+  collect_disabled: "采集开关没开（SNMP_COLLECT_ENABLED=0），现在没有采集循环，催采不会生效。",
+  redis_unavailable: "Redis 不可用，催采标志写不进去，等 Redis 恢复后再试。",
   ip_range: "IP 范围写法有问题",
   // 解除阻断的拒绝：都**不是**网络故障，别让人去查交换机。
   // 这七条是 `release_service` 全部会抛的码，一条不补齐就会在界面上露出一句英文。
@@ -828,10 +831,13 @@ createApp({
       error.value = ""
       try {
         const result = await api("/api/v1/status/refresh", { method: "POST" })
-        notice.value = result.data && result.data.round_busy
-          ? "本轮采集中，等它跑完再刷"
-          : "已投递一轮采集（进度在「采集副本」页看）"
-        if (!(result.data && result.data.round_busy)) await loadStatus()
+        const data = (result && result.data) || {}
+        // 202 = 已请求，不是已开始：采集是单入口（beat 看门狗 + 锚定排程），
+        // 这个按钮只置催采标志，当前轮结算后才开下一轮。
+        notice.value = data.coalesced
+          ? "已有一个待跑的采集请求，当前轮结束后立即开始"
+          : "已请求立即采集：当前轮结束后开始（进度看「最近轮次」）"
+        await refreshManual()
       } catch (exc) {
         error.value = exc.message
       }
@@ -962,7 +968,6 @@ createApp({
     // 手工触发的一轮（计划 2-2）与最近轮次（2-3）。
     const manualRound = ref(null)
     const taskRuns = ref([])
-    let manualTimer = null
     const retire = ref({ open: false, id: null, reason: "" })
     // 改档案对话框。密钥一律用空串起步 —— 后端只按 body 里真实存在的键更新，
     // 留空不送这个键就是「保持原值」；送空串会被读成「把这个字段清空」。
@@ -1682,9 +1687,7 @@ createApp({
           currentReplicas.value = (await api("/api/v1/wizard/replicas/current")).data.value
           await preview()
           await loadTaskRuns()
-          const state = await refreshManual()
-          // 刷新页面时如果上一轮还在跑，接着轮询，不要假装它是 idle。
-          if (state && state.running) pollManual()
+          await refreshManual()
         }
       } catch (exc) {
         error.value = exc.message
@@ -3382,6 +3385,7 @@ createApp({
     }
 
     async function refreshManual() {
+      // 现在返回的是**排程快照**（due/inflight/urge/heartbeat），不是某一轮的手工进度。
       try {
         manualRound.value = (await api("/api/v1/collect/round")).data || null
       } catch (exc) {
@@ -3390,23 +3394,17 @@ createApp({
       return manualRound.value
     }
 
-    function pollManual() {
-      if (manualTimer) clearTimeout(manualTimer)
-      manualTimer = setTimeout(async () => {
-        const state = await refreshManual()
-        if (state && state.running) pollManual()
-        else await loadTaskRuns()
-      }, 2000)
-    }
-
     async function startManualRound() {
       error.value = ""
       notice.value = ""
       try {
         const body = await api("/api/v1/collect/round", { method: "POST", body: "{}" })
-        notice.value = "已开始一轮采集：" + body.data.round_id
+        const data = (body && body.data) || {}
+        notice.value = data.coalesced
+          ? "已有一个待跑的采集请求，当前轮结束后立即开始"
+          : "已请求立即采集：当前轮结束后开始"
         await refreshManual()
-        pollManual()
+        await loadTaskRuns()
       } catch (exc) {
         error.value = exc.message
       }
@@ -3414,16 +3412,13 @@ createApp({
 
     function manualProgressText() {
       const state = manualRound.value
-      if (!state || !state.round_id) return "还没有跑过手工轮。"
-      if (state.running) {
-        const phase = state.phase === "side" ? "补侧列" : "读 MAC"
-        return "第 " + state.round_id + " 轮进行中：" + state.done + "/" + state.total + "（" + phase + "）"
-      }
-      if (state.error) return "第 " + state.round_id + " 轮失败：" + state.error
-      const result = state.result || {}
-      const counts = result.counts || {}
-      return "第 " + state.round_id + " 轮已结束：" + (result.reason || "-")
-        + "，成功 " + (counts.success || 0) + " 台"
+      if (!state) return "排程状态不可用（Redis 未连接），是否在采请看「最近轮次」。"
+      if (state.inflight) return "本轮采集中，下一轮在结算后自动排定。"
+      if (state.urge) return "已请求立即采集，等当前轮结束/下一跳就开始。"
+      const due = state.due_in_sec
+      if (due === null || due === undefined) return "下一轮时间未排定（服务刚启动时 10 秒内会开始）。"
+      if (due <= 0) return "下一轮随时开始（已到点）。"
+      return "下一轮约 " + Math.ceil(due) + " 秒后开始。"
     }
 
     function runCountsText(row) {

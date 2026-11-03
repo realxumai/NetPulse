@@ -148,8 +148,9 @@ def round_lease_sec(period_sec: int, *, session=None, engine=None,
     `max(180, 2×P)`，**绝不因为「算不出上界」把整轮挡住**——那等于新增一个故障面。
     `cap_sec` 只夹历史那一段，不夹 `2×P`：租约下界由配置决定，是运维拍的数。
 
-    `session` / `engine` 二者给其一即可：**手工轮的入口是先拿锁再开 Session**
-    （`manual_collect._run`），所以它只有 `engine`。
+    `session` / `engine` 二者给其一即可：**采集入口是先拿锁再开 Session**
+    （`collect_shell.tick()`），需要先估租约的地方只有 `engine`（HTTP 侧催采与
+    向导）。
     """
     base = max(LEASE_MIN_SEC, 2 * max(1, int(period_sec or 0)))
     try:

@@ -26,3 +26,9 @@ docker-images/
 # test/ 下临时工作区的产物（vsdx 导出检查件、原始抓包、临时 CSV 等）不进库；
 # 判定与结论以 V7 与 CHANGELOG 为准，test/ 随时可清理。
 test/**/*.vsdx
+
+# SolarWinds NPM 的现场逆向留档（用户提供的六份分析文档，对象 NPM v2020.2.6）。
+# **不入库**，两条理由：① 含客户网络真实 IP / 主机名 / Windows 绝对路径，与 AGENTS
+# 「敏感信息一律用占位符」冲突；② 它是外部产品的反编译材料，本项目只引用其结论。
+# 结论与判据已抄进 V7 §1.6 与 test/2026-11-03-solarwinds-npm-polling/NOTES.md（§三B、B10~B16）。
+/solarwinds-npm-doc/

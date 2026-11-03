@@ -14,6 +14,7 @@
 import os
 import time
 import unittest
+from unittest import mock
 
 from netpulse.collect_shell import tick
 from netpulse.host_lock import RoundLock
@@ -192,8 +193,15 @@ class BeatScheduleTests(unittest.TestCase):
             self.assertEqual(schedule["status-maintenance"]["task"],
                              "netpulse.status_maintenance")
 
-    def test_beat_registers_the_task_with_the_configured_period(self):
-        """**`app.conf.beat_schedule` 必须真的被赋值**——原来的缺陷就在这。"""
+    def test_beat_registers_the_task_with_a_fixed_watchdog_interval(self):
+        """**`app.conf.beat_schedule` 必须真的被赋值**——原来的缺陷就在这。
+
+        2026-11-03 起 beat 只当**看门狗**：间隔是常量 `COLLECT_WATCHDOG_SEC`，
+        **不是 `P`**。真实节奏由 `due` 键决定（`collect_schedule.py`），
+        所以改 `P` 不再需要重启 beat——这条同时钉住「P 变了 schedule 也不变」。
+        """
+        from netpulse.collect_schedule import COLLECT_WATCHDOG_SEC
+
         with self._with_env(SNMP_COLLECT_ENABLED="1"):
             import importlib
 
@@ -205,11 +213,16 @@ class BeatScheduleTests(unittest.TestCase):
             entry = schedule["collect-huawei"]
             self.assertEqual(entry["task"], "netpulse.collect_tick")
             self.assertEqual(entry["options"]["queue"], "collect")
-            # 周期取配置的 `P`（默认 90），**不写死 60**。
-            # **比的是 `configured_period()` 而不是常量**：现场会把 `P` 确认成别的值
-            # （2026-10-30 定为 150），写死默认值等于「一旦运维确认了 P，这条单测就红」。
-            # 常量本身由 `PeriodTests` 单独钉住。
-            self.assertEqual(entry["schedule"], float(configured_period()))
+            self.assertEqual(entry["schedule"], float(COLLECT_WATCHDOG_SEC))
+            self.assertGreater(COLLECT_WATCHDOG_SEC, 0)
+            self.assertLess(COLLECT_WATCHDOG_SEC, MIN_COLLECT_PERIOD_SEC,
+                            "看门狗必须比 P 的下限还密，否则投递抖动吃掉整个间隔")
+            # **改 `P` 不影响 beat**（`configured_period` 在结算时现读）。
+            from netpulse import stores
+
+            with mock.patch.object(stores, "configured_period", lambda *a, **k: 777):
+                self.assertEqual(celery_app.beat_schedule()["collect-huawei"]["schedule"],
+                                 float(COLLECT_WATCHDOG_SEC))
             # **★ 函数存在不等于被用上**——这一条盯的就是原来那个缺陷。
             self.assertEqual(celery_app.app.conf.beat_schedule, schedule)
 
@@ -437,49 +450,35 @@ class RoundLockWiringTests(unittest.TestCase):
                       "beat 轮没把锁交给本轮，续租失败就挡不住 enforce")
         self.assertTrue(spy.released, "拿到锁就必须释放")
 
-    def test_manual_entry_uses_the_measured_lease_and_passes_the_lock(self):
-        """手工入口的顺序是**先拿锁、再开 Session**，所以它只能走 `engine=` 分支；
-        这里把会话、`collect_targets`、审计都换成假的，测的就是一条接线。"""
-        from unittest import mock
+    def test_urge_path_does_not_take_the_round_lock_here(self):
+        """**催采不再并行跑轮**（2026-11-03，单入口）：API 侧只置标志，
+        轮次锁只由 worker 的 `tick()` 拿。这条替换原来的「手工入口接线」用例——
+        手工入口已删除，**测不到的东西不要留着假装还守着**。
 
-        from netpulse.manual_collect import ManualCollector
+        真正的 202/409/审计 判据在 `test_dm.py::TaskRunAndManualDmTests`。
+        """
+        from netpulse.collect_urge import urge
+        from netpulse.errors import ApiError
 
-        captured = {}
+        class Redis:
+            def __init__(self):
+                self.store = {}
 
-        def runner(session, **kwargs):
-            captured.update(kwargs)
-            return {"dispatched": True, "reason": "dispatched", "outcome": None}
+            def set(self, key, value, nx=False, ex=None):
+                if nx and key in self.store:
+                    return False
+                self.store[key] = value
+                return True
 
-        class FakeSession:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
-
-            def commit(self):
-                pass
-
-        redis = FakeRedis()
-        spy = self.SpyLock(redis)
-        collector = ManualCollector(object(), keys=None, runner=runner, round_lock=spy)
-        with mock.patch("netpulse.manual_collect.round_lease_sec",
-                        lambda period, **kw: 777), \
-                mock.patch("netpulse.manual_collect.Session",
-                           lambda engine: FakeSession()), \
-                mock.patch("netpulse.manual_collect.collect_targets", lambda s: []), \
-                mock.patch("netpulse.services._audit", lambda *a, **k: None):
-            collector.start(operator="tester")
-            for _ in range(200):
-                if not collector.status()["running"]:
-                    break
-                time.sleep(0.02)
-
-        self.assertEqual(spy.ttl, 777, "手工入口没走 round_lease_sec")
-        self.assertIs(captured.get("round_lock"), spy,
-                      "手工轮没把锁交给本轮")
-        self.assertTrue(spy.released)
-        self.assertIsNone(collector.status()["error"])
+        redis = Redis()
+        user = type("U", (), {"username": "tester"})()
+        with mock.patch.dict(os.environ, {"SNMP_COLLECT_ENABLED": "0"}):
+            with self.assertRaises(ApiError) as caught:
+                urge(object(), redis=redis, period_sec=150, engine=None,
+                     user=user, now=None, ip_source=None)
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(caught.exception.message, "collect_disabled")
+        self.assertEqual(redis.store, {}, "开关关着时不该留下没人消费的标志")
 
 
 class CollectTickWiringTests(unittest.TestCase):
@@ -532,6 +531,8 @@ class CollectTickWiringTests(unittest.TestCase):
             celery_app.collect_tick()
 
         self.assertIn("round_lock", captured, "beat 轮没传轮次锁会静默退回进程内锁")
+        self.assertIn("schedule", captured,
+                      "beat 轮没传排程器会绕开 due 闸门，看门狗每 10 秒开一轮")
         lock = captured["round_lock"]
         self.assertIsNotNone(lock.client, "轮次锁必须是 Redis 支撑的跨进程锁")
         self.assertTrue(lock.try_acquire())

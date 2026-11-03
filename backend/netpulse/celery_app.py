@@ -26,14 +26,21 @@ def beat_schedule() -> dict:
     采集停摆时照样要跑——停摆期间的缺口正要靠它显式补成 `samples=0`，
     覆盖率才能诚实地降下去。**周期采集只在 `SNMP_COLLECT_ENABLED=1` 时登记**。
 
-    **周期用配置里的 `P`**（`COLLECT_PERIOD_SEC`，默认 90 秒），**不写死 60**：
-    2026-10-22 的 W5-2 实测（20 轮真机、77/77 零失败）给出整轮墙钟中位 **62.4 秒**，
-    而每轮有 **14.6~18.8 秒的固定开销**（结算 + 落库 + 事务 + barrier，不随副本数变），
-    所以 `P=60` 在现架构下达不到（墙钟下限约 65~67 秒）。`P=90` 有 21~28 秒余量。
-    见 V7 §2.5.2「降频后的重算结果」。
+    **★ 采集的节拍不再是 `P`（2026-11-03，锚定排程）**：beat 每
+    `COLLECT_WATCHDOG_SEC`（10 秒）投一次 `collect_tick` 当**看门狗**，
+    真正的「下一轮什么时候跑」由 Redis 的 `due` 键决定（`collect_schedule.py`），
+    结算后按 `起始 + max(P, 轮长)` 排下一轮。
+
+    这样换来三件事：① 轮长 > `P` 时不再被钉在 `2×P`（11-03 实测 300 秒、
+    利用率 75%）；② worker 崩了看门狗下一跳自动重启循环，**不用自链式
+    `apply_async`**（链会在「结算完成、还没入队」之间断掉、永久停摆）；
+    ③ **改 `P` 不用重启 beat**——每轮结算时重读 `configured_period()`。
+    `SNMP_COLLECT_ENABLED` 仍是 import 时读，**开关切换仍要重启 beat**，
+    `P` 不需要，别把两件事混成一句。
 
     导入本模块不连库。任务真正执行时才在开关打开的情况下建会话。
     """
+    from netpulse.collect_schedule import COLLECT_WATCHDOG_SEC
     from netpulse.collect_shell import snmp_enabled
 
     schedules = {
@@ -46,14 +53,12 @@ def beat_schedule() -> dict:
     }
     if not snmp_enabled():
         return schedules
-    from netpulse.stores import configured_period
 
-    period = configured_period()
     schedules["collect-huawei"] = {
         "task": "netpulse.collect_tick",
-        # **beat 的间隔就是 `P`**。上一轮还没跑完时，下一次任务会拿到
-        # 全局轮次锁失败 → 记 `round_busy` 并跳过（**不排队、不叠加**）。
-        "schedule": float(period),
+        # **常量，不是 `P`**：这一跳只问「到点了吗」。空跑的代价是一次
+        # `MGET`，不开库；`P` 在结算时现读，所以改配置不需要重启 beat。
+        "schedule": float(COLLECT_WATCHDOG_SEC),
         "options": {"queue": "collect"},
     }
     return schedules
@@ -78,7 +83,7 @@ def _public(result: dict) -> dict:
 
 @app.task(name="netpulse.collect_tick")
 def collect_tick():
-    """周期采集的一轮（beat 投的）。
+    """采集看门狗的一跳（beat 每 `COLLECT_WATCHDOG_SEC` 投一次）。
 
     **★ 必须自己加载主密钥（2026-10-22，W2-4 修掉）**：原来这里调
     `tick(session=session, enabled=True)` **没有传 `keys`**，
@@ -98,8 +103,13 @@ def collect_tick():
     各自拿到自己的进程内锁 → **两轮真的重叠**。停摆演练补跑时实测到一次：
     06:22:41 与 06:23:48 两轮并行，后一轮 37 台、前一轮 15 台记
     `drop: not_ready / per-host lock busy`。**这不是「多采一遍」**：`miss_rounds`
-    会推进两次 → 在线终端被误判离线（§4.5）。手工轮一直是这么传的（`httpapi.py`
-    建 `ManualCollector` 时给 `RoundLock(_redis)`），漏的是 beat 轮这一侧。
+    会推进两次 → 在线终端被误判离线（§4.5）。
+
+    **★ 锚定排程（2026-11-03）**：这一跳先做**无数据库的 `precheck`**——
+    没到点、或有轮在跑时直接返回，**连 engine 都不建**（原来每 10 秒开一次
+    连接只为说一句「还没到点」）。到点后由 `tick()` 里的 `claim` 做权威判定，
+    结算时 `finish` 排下一轮；`scheduling`（轮长/间隔/是否催采）在轮次记录写盘
+    之后才出来，所以用 `annotate_round` 事后合并进 `task_runs.message`。
     """
     from netpulse.collect_shell import snmp_enabled
 
@@ -107,17 +117,36 @@ def collect_tick():
         return _public(tick(enabled=False))
     from sqlalchemy.orm import Session
 
+    from netpulse.collect_schedule import CollectScheduler
     from netpulse.crypto import load_keys
     from netpulse.db import make_engine
     from netpulse.host_lock import RoundLock, redis_client
     from netpulse.main import load_master, load_password
+    from netpulse.task_runs import annotate_round
+
+    client = redis_client()
+    if client is None:
+        # 没有 Redis 就没有排程（也没有 broker，这一跳本来就投不出来）。
+        # **不用 `schedule=None` 兜底**：那会让看门狗每 10 秒开一轮，
+        # 把 `P` 下限直接击穿——宁可停采并让原因可见。
+        return {"dispatched": False, "reason": "scheduler_unavailable"}
+    schedule = CollectScheduler(client)
+    pre = schedule.precheck()
+    if pre is not None and not pre["inflight"] and not pre["urge"]:
+        due = pre["due"]
+        if due is not None and due > pre["now"]:
+            return {"dispatched": False, "reason": "not_due"}
 
     engine = make_engine(load_password())
     try:
         with Session(engine) as session:
             result = tick(session=session, enabled=True,
                           keys=load_keys(load_master().decode("ascii")),
-                          round_lock=RoundLock(redis_client()))
+                          round_lock=RoundLock(client), schedule=schedule)
+            scheduling = (result or {}).get("scheduling")
+            task_run = (result or {}).get("task_run") or {}
+            if scheduling and task_run.get("id"):
+                annotate_round(session, task_run["id"], {"scheduling": scheduling})
             session.commit()
     finally:
         engine.dispose()

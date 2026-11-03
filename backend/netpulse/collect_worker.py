@@ -1267,11 +1267,12 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
     """从库里取出目标，跑完一轮，成功的才落库。
 
     `round_lock` 是**这一轮拿着的那把全局轮次锁**（`host_lock.RoundLock`）。
-    两个入口都必须显式传进来（`collect_shell.tick()` / `manual_collect._run()`）：
+    采集是**单入口**（2026-11-03 起）：只有 `collect_shell.tick()` 会传进来
+    （beat 看门狗 → 锚定排程；前端按钮已降级为催采标志，不再并行跑轮）。
     本轮结束前要查它的 `renew_failed()`——**续租失败就不投递 `enforce`**
     （§2.4 第 4 条在轮次层面的落点）。缺省 `None` 时这道闸不生效，
     与 2026-10-30「beat 侧漏传锁」是同一类静默失效，所以由
-    `RoundLockWiringTests` 分别钉住两个入口。
+    `RoundLockWiringTests` 钉住。
 
     **并发的边界**：只有 `fetch`（取数）进工人池；`load_inputs` 与 `persist_round`
     都在主线程、用同一个 `Session`。所以池子里的闭包**一个查询都不发**——
