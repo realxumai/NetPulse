@@ -157,6 +157,9 @@ class Scheduler:
     def inflight_count(self) -> int:
         return int(self.client.hlen(INFLIGHT_KEY))
 
+    def inflight_ids(self) -> set[int]:
+        return {int(item) for item in self.client.hkeys(INFLIGHT_KEY)}
+
     def due_total(self) -> int:
         return int(self.client.zcard(DUE_KEY))
 

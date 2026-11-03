@@ -75,8 +75,16 @@ def dispatch_due(*, session: Session, schedule, limit: int, period_sec: int,
     reaped = schedule.reap()
     # **在途任务先占额度**：否则每 10 秒都会按 W 再抢一批，队列里堆出 2~3 倍
     # 的待跑任务，`inflight` 也不再等于"实际在跑几台"。
-    room = max(0, int(limit) - schedule.inflight_count())
-    ids = schedule.due_ids(limit=room)
+    #
+    # **但只在 due 上截断是不够的**（2026-11-03 上线实测）：`claim` 刻意不改
+    # due（崩溃后"下一次该什么时候跑"的真值要留着），所以在跑的那几台**仍然
+    # 排在最前面**。只取 `room` 条的话，每次取到的都是同一批在跑的台，其余
+    # 到期设备永远轮不到——实测 19 并发只跑出 11~12 台、中位间隔从 150 秒
+    # 掉到 271 秒。所以：**多取"在途台数"条，过滤掉在途的，再取 room**。
+    inflight = schedule.inflight_ids()
+    room = max(0, int(limit) - len(inflight))
+    candidates = schedule.due_ids(limit=room + len(inflight))
+    ids = [switch_id for switch_id in candidates if switch_id not in inflight][:room]
     claimed: list[int] = []
     removed: list[int] = []
     for switch_id in ids:

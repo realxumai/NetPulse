@@ -214,7 +214,7 @@ def record_poll(session: Session, *, switch_id: int, started_at: datetime,
         "switch_id": switch_id,
         "poll_seq": result.get("poll_seq"),
         "terminal": terminal,
-        "poll_length_sec": result.get("mac_seconds"),
+        "poll_length_sec": result.get("task_seconds", result.get("mac_seconds")),
         "side_seconds": result.get("side_seconds"),
         "side_tiers": list(result.get("side_tiers") or []),
         "side_skipped": [k for k, v in (result.get("side") or {}).items()

@@ -1353,6 +1353,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     from netpulse.stores import configured_period
 
     moment = now or datetime.now(timezone.utc)
+    poll_started = time.monotonic()
     runtime, lock_kind = _poll_runtime(runtime)
     source = source or MacSource()
     switch = session.get(Switch, job.switch_id)
@@ -1377,7 +1378,8 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
             return {"dispatched": True, "reason": "unconfigured",
                     "switch_id": switch.id, "terminal": "unconfigured",
                     "poll_seq": int(switch.poll_seq or 0), "status": status_report,
-                    "events": 0, "settle": None}
+                    "events": 0, "settle": None,
+                    "task_seconds": round(time.monotonic() - poll_started, 3)}
     views = load_ports(session, [switch.id])
     port_states = [PortState(
         switch_id=view.switch_id, port_ifindex=view.port_ifindex, role=view.role,
@@ -1581,6 +1583,9 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         "dispatched": True,
         "reason": "dispatched",
         "switch_id": switch.id,
+        # **整次任务的墙钟**（MAC + 旁路列 + 结算 + 落库）。`mac_seconds` 只是
+        # MAC 段，2026-11-03 上线后发现它被当成"单台耗时"读，低估了 5~10 倍。
+        "task_seconds": round(time.monotonic() - poll_started, 3),
         "terminal": terminal,
         "poll_seq": int(switch.poll_seq or 0),
         "mac_seconds": mac_seconds,

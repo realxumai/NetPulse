@@ -91,6 +91,9 @@ class FakeRedis:
     def hlen(self, key):
         return len(self.hashes.get(key, {}))
 
+    def hkeys(self, key):
+        return list(self.hashes.get(key, {}).keys())
+
     # string
     def set(self, key, value, nx=False, ex=None):
         if nx and key in self.strings:
