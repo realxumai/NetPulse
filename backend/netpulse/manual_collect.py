@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy.orm import Session
 
+from netpulse.collect_health import round_lease_sec
 from netpulse.collect_store import collect_targets
 from netpulse.errors import ApiError
 
@@ -112,7 +113,12 @@ class ManualCollector:
             lock = process_round_lock()
         from netpulse.stores import configured_period
 
-        if not lock.try_acquire(max(180, 2 * configured_period())):
+        # **与 beat 轮同一个租约口径**（2026-11-02，V7 §5.6 ①）。
+        # 这里**只有 `engine` 没有 `session`**：本函数的顺序是先拿锁、再开 Session，
+        # 所以走 `engine=` 分支临时开一个只读会话；读不到上界时函数自己退回
+        # `max(180, 2×P)`，**不会让手工轮因为库抖一下就跑不起来**。
+        ttl = round_lease_sec(configured_period(), engine=self._engine)
+        if not lock.try_acquire(ttl):
             with self._lock:
                 self._state["running"] = False
                 self._state["phase"] = "done"
@@ -132,6 +138,10 @@ class ManualCollector:
                 result = runner(
                     session, now=moment, keys=self._keys,
                     round_id=round_id, on_progress=self._progress,
+                    # **把锁交给这一轮**（与 beat 入口同一条接线，2026-11-02）：
+                    # 轮里续租失败要能挡住 `enforce` 投递。缺省 `None` 时
+                    # `run_collect_round` 不做这道闸，离线夹具不受影响。
+                    round_lock=lock,
                 )
                 outcome = result.get("outcome")
                 summary = {

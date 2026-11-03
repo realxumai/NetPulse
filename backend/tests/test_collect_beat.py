@@ -12,6 +12,7 @@
 """
 
 import os
+import time
 import unittest
 
 from netpulse.collect_shell import tick
@@ -26,13 +27,17 @@ from netpulse.stores import (
 
 
 class FakeRedis:
-    def __init__(self, broken=False):
+    def __init__(self, broken=False, set_broken=False):
         self.broken = broken
+        # **只让 `set` 坏**：这就是 2026-11-02 复核查出的那半个降级口——
+        # `RoundLock.try_acquire` 在 `set()` 抛异常时照样返回 True，而 `client` 非空。
+        # 那时如果照常起续租线程，比对 owner 必然失败，`renew_failed()` 会恒真。
+        self.set_broken = set_broken
         self.store = {}
         self.expiry = {}
 
     def set(self, key, value, nx=False, ex=None):
-        if self.broken:
+        if self.broken or self.set_broken:
             raise ConnectionError("down")
         if nx and key in self.store:
             return False
@@ -53,6 +58,11 @@ class FakeRedis:
             return 0
         if "del" in script:
             self.store.pop(key, None)
+            self.expiry.pop(key, None)
+            return 1
+        if "expire" in script:
+            # `_RENEW_LUA` 的真实语义：比对上 owner 才把 TTL 重置回租约。
+            self.expiry[key] = int(args[1])
             return 1
         return 0
 
@@ -232,6 +242,244 @@ class RoundLockTests(unittest.TestCase):
         lock = RoundLock(FakeRedis(broken=True))
         self.assertTrue(lock.try_acquire())
         self.assertFalse(lock.try_acquire())
+
+
+class RoundLeaseTests(unittest.TestCase):
+    """轮次锁的**租约与续租**（2026-11-02，V7 §5.6 ① 与 §2.4 第 3·4 条）。
+
+    旧形状是 `max(180, 2×P)` 一把定死、**且没有任何续租**：`P=150` 给 300 秒，
+    而实测轮长上界 517.9 秒。租约一到 key 自己消失，正在跑的那一轮毫不知情，
+    下一轮 `try_acquire` 照样成功 → 两轮真并行（同一批 40 个有效轮实测 **19 次重叠、
+    最大 190.6 秒**，并行轮当场丢 39 台）。
+    """
+
+    KEY = "netpulse:collect:round"
+
+    def test_renew_resets_the_lease_back_to_the_ttl_we_acquired(self):
+        redis = FakeRedis()
+        lock = RoundLock(redis)
+        self.assertTrue(lock.try_acquire(300))
+        self.assertEqual(redis.expiry[self.KEY], 300)
+        redis.expiry[self.KEY] = 21          # 模拟 TTL 正在往下掉
+        self.assertTrue(lock.renew())
+        self.assertEqual(redis.expiry[self.KEY], 300,
+                         "续租要把租约重置回拿锁时那一个，不是加一点")
+
+    def test_renew_after_the_lock_changed_hands_reports_failure(self):
+        redis = FakeRedis()
+        lock = RoundLock(redis)
+        lock.try_acquire(300)
+        redis.store[self.KEY] = "another-round"   # 租约到期后被别人拿走
+        self.assertFalse(lock.renew(), "比对不上就不许给别人续命")
+        self.assertTrue(lock.renew_failed())
+        lock.release()
+        redis.store.pop(self.KEY, None)     # 占着 key 的那一轮结束了
+        self.assertTrue(lock.try_acquire(300))
+        self.assertFalse(lock.renew_failed(), "新的一轮从零开始，不背上一轮的失败")
+
+    def test_a_transient_renew_failure_stays_sticky_for_the_round(self):
+        """**粘性**：Redis 抖一下会让这一跳失败，即使下一跳又续上了，
+        本轮也当「失败过」处理。§2.4 第 4 条要的是「失败过就要停」，
+        不是「最后那一刻还拿着锁就没事」——中间那一跳里锁可能已经被别人拿走过。"""
+        redis = FakeRedis()
+        lock = RoundLock(redis)
+        self.assertTrue(lock.try_acquire(300))
+        redis.broken = True
+        self.assertFalse(lock.renew(), "Redis 断了不抛异常，只记失败")
+        self.assertTrue(lock.renew_failed())
+        redis.broken = False
+        self.assertTrue(lock.renew(), "锁其实还在手上，这一跳续得上")
+        self.assertTrue(lock.renew_failed(), "但本轮的粘性位不许因为这一跳成功就清零")
+
+    def test_error_and_lost_are_two_different_answers(self):
+        """续租必须**分得清**「锁没了」与「Redis 断了」：
+        前者停手，后者继续试——一次抖动就把续租线程停掉，等于亲手把 512 秒的租约
+        变成「本轮剩下的时间没有互斥」，那正是这次要修的重叠本身。"""
+        redis = FakeRedis()
+        lock = RoundLock(redis)
+        lock.try_acquire(300)
+        redis.broken = True
+        self.assertEqual(lock.renew_ex(), "error")
+        redis.broken = False
+        redis.store[self.KEY] = "another-round"
+        self.assertEqual(lock.renew_ex(), "lost")
+        self.assertEqual(lock.renew_ex(), "lost")
+
+    def test_the_renewer_keeps_trying_after_a_transient_error(self):
+        from unittest import mock
+
+        redis = FakeRedis()
+        lock = RoundLock(redis)
+        with mock.patch("netpulse.host_lock.RENEW_INTERVAL_SEC", 0.02):
+            self.assertTrue(lock.try_acquire(300))
+            redis.broken = True                 # 抖一段
+            time.sleep(0.12)
+            redis.broken = False
+            redis.expiry[self.KEY] = 7          # 让 TTL 掉下去
+            deadline = 0.0
+            while redis.expiry[self.KEY] == 7 and deadline < 1.0:
+                time.sleep(0.02)
+                deadline += 0.02
+            self.assertEqual(redis.expiry[self.KEY], 300,
+                             "抖动之后续租线程还得活着把租约拉回来")
+            self.assertTrue(lock.renew_failed(), "但本轮仍然按「失败过」记账")
+
+    def test_renew_never_reads_the_current_owner_from_redis(self):
+        """**§2.4 第 3 条**：owner 必须是「自己拿到锁时那一个」。
+        现读的话，锁易手之后会拿**别人的 owner** 去续，比对必然通过——
+        于是给别人的轮次续命，自己那轮该停却不停。"""
+        import inspect
+
+        from netpulse.host_lock import RoundLock as _RoundLock
+
+        body = inspect.getsource(_RoundLock.renew) + inspect.getsource(_RoundLock.renew_ex)
+        self.assertIn("self._owner", body)
+        self.assertNotIn("client.get(", body,
+                         "现读 Redis 拿 owner 就是「拿别人的标识续自己的命」")
+
+    def test_the_set_call_failing_does_not_start_a_renewer(self):
+        """**★ 反向用例（复核查出的第二半个降级口）**：`set()` 抛异常时
+        `try_acquire` 仍返回 True，但**那把 key 不是我们的**，且 `client` 非空。
+        照原设计起续租线程 → 比对失败 → `renew_failed()` 恒真 →
+        本轮 `enforce` 被静默取消；另一侧还可能给**别人正在跑的轮次**续期。"""
+        redis = FakeRedis(set_broken=True)
+        lock = RoundLock(redis)
+        self.assertTrue(lock.try_acquire(300), "读可降级，这一轮还是要能跑")
+        self.assertTrue(lock.degraded, "但跨进程互斥此刻不成立，必须说真话")
+        self.assertFalse(lock.renewal_running(), "降级的那一把不是真锁，不该起续租线程")
+        self.assertFalse(lock.renew_failed())
+
+    def test_the_process_lock_is_degraded_and_never_renews(self):
+        lock = RoundLock()                      # `process_round_lock()` 的形状
+        self.assertTrue(lock.try_acquire(300))
+        self.assertTrue(lock.degraded)
+        self.assertFalse(lock.renewal_running())
+        self.assertFalse(lock.renew_failed())
+
+    def test_release_stops_the_renewer_and_does_not_delete_another_holders_key(self):
+        from unittest import mock
+
+        redis = FakeRedis()
+        lock = RoundLock(redis)
+        with mock.patch("netpulse.host_lock.RENEW_INTERVAL_SEC", 0.02):
+            self.assertTrue(lock.try_acquire(300))
+            self.assertTrue(lock.renewal_running())
+            redis.expiry[self.KEY] = 5          # 让它掉下去
+            deadline = 1.0
+            stepped = 0.0
+            while redis.expiry[self.KEY] == 5 and stepped < deadline:
+                time.sleep(0.02)
+                stepped += 0.02
+            self.assertEqual(redis.expiry[self.KEY], 300, "续租线程要把租约拉回来")
+            # 锁已经易手：释放走的是 owner 比对，删不掉别人的 key
+            redis.store[self.KEY] = "another-round"
+            lock.release()
+            self.assertEqual(redis.store[self.KEY], "another-round")
+            self.assertFalse(lock.renewal_running())
+
+
+class RoundLockWiringTests(unittest.TestCase):
+    """**两个入口的接线**——这条只能测接线。
+
+    2026-10-30 修的正是「beat 侧漏传 `round_lock`」，而所有锁语义的单测都自己构锁传进去，
+    测不到「到底传没传」；`load_inputs` 漏搬 trunk 列也是同一类**静默失效 + 单测全绿**。
+    所以 C2（租约现算）与 C3（把锁交给本轮）**各自**在两个入口上钉一遍，
+    一条只测单边的用例挡不住「漏一处」。
+    """
+
+    KEY = "netpulse:collect:round"
+
+    class SpyLock:
+        """记录 `try_acquire` 收到的租约值，并交出 owner 供断言。"""
+
+        def __init__(self, redis):
+            self.redis = redis
+            self.ttl = None
+            self.released = False
+
+        def try_acquire(self, ttl_sec):
+            self.ttl = ttl_sec
+            return self.redis.set(RoundLockWiringTests.KEY, "spy-owner",
+                                  nx=True, ex=ttl_sec)
+
+        def renew_failed(self):
+            return False
+
+        @property
+        def degraded(self):
+            return False
+
+        def release(self):
+            self.released = True
+
+    def test_beat_entry_uses_the_measured_lease_and_passes_the_lock(self):
+        from unittest import mock
+
+        from netpulse import collect_shell
+
+        captured = {}
+
+        def fake_run(session, **kwargs):
+            captured.update(kwargs)
+            return {"dispatched": True, "reason": "dispatched"}
+
+        redis = FakeRedis()
+        spy = self.SpyLock(redis)
+        session = object()
+        with mock.patch.object(collect_shell, "round_lease_sec",
+                               lambda period, **kw: 777), \
+                mock.patch("netpulse.collect_worker.run_collect_round", fake_run):
+            collect_shell.tick(enabled=True, session=session, round_lock=spy)
+
+        self.assertEqual(spy.ttl, 777,
+                         "beat 入口没走 round_lease_sec 会退回写死的 2×P")
+        self.assertIs(captured.get("round_lock"), spy,
+                      "beat 轮没把锁交给本轮，续租失败就挡不住 enforce")
+        self.assertTrue(spy.released, "拿到锁就必须释放")
+
+    def test_manual_entry_uses_the_measured_lease_and_passes_the_lock(self):
+        """手工入口的顺序是**先拿锁、再开 Session**，所以它只能走 `engine=` 分支；
+        这里把会话、`collect_targets`、审计都换成假的，测的就是一条接线。"""
+        from unittest import mock
+
+        from netpulse.manual_collect import ManualCollector
+
+        captured = {}
+
+        def runner(session, **kwargs):
+            captured.update(kwargs)
+            return {"dispatched": True, "reason": "dispatched", "outcome": None}
+
+        class FakeSession:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def commit(self):
+                pass
+
+        redis = FakeRedis()
+        spy = self.SpyLock(redis)
+        collector = ManualCollector(object(), keys=None, runner=runner, round_lock=spy)
+        with mock.patch("netpulse.manual_collect.round_lease_sec",
+                        lambda period, **kw: 777), \
+                mock.patch("netpulse.manual_collect.Session",
+                           lambda engine: FakeSession()), \
+                mock.patch("netpulse.manual_collect.collect_targets", lambda s: []), \
+                mock.patch("netpulse.services._audit", lambda *a, **k: None):
+            collector.start(operator="tester")
+            for _ in range(200):
+                if not collector.status()["running"]:
+                    break
+                time.sleep(0.02)
+
+        self.assertEqual(spy.ttl, 777, "手工入口没走 round_lease_sec")
+        self.assertIs(captured.get("round_lock"), spy,
+                      "手工轮没把锁交给本轮")
+        self.assertTrue(spy.released)
+        self.assertIsNone(collector.status()["error"])
 
 
 class CollectTickWiringTests(unittest.TestCase):

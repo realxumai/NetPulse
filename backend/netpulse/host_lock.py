@@ -361,12 +361,30 @@ class RoundLock:
 
     **降级**：Redis 不可用时回落进程内锁——**只在单副本部署下安全**，
     这与 per-host 锁的降级是同一条纪律。
+
+    **★ 续租（2026-11-02，V7 §2.4 第 3/4 条补到轮次这一半）**：
+    原先只有 `try_acquire`/`release`，租约一到 key 自己消失，正在跑的那一轮
+    **手里已经没有锁了却毫不知情**——下一轮照样 `try_acquire` 成功，两轮真并行
+    （实测 40 轮 19 次重叠、最大 190.6 秒；17:02:33 那次 TTL 只剩 23 秒、
+    17:03:04 变 293 秒且 owner 已换，就是这条）。现在：
+    ① `try_acquire` 记住**自己拿到的那个 owner 与租约**；
+    ② 拿到锁后由本类启动 `RoundRenewer`（独立线程，每 10 秒一次），
+       **只有拿到锁的那一方续租**——所以续租器不能在调用方各建一份；
+    ③ 续租走 `_RENEW_LUA`，**比对的是 `self._owner`（拿锁时那一个），绝不现读 Redis**；
+    ④ 失败置 `renew_failed()`（粘性，到下一次拿锁才清），由 `run_collect_round`
+       查它并**停止本轮投递 `enforce`**——「续租失败就停止写设备」在轮次层面的落点。
     """
 
     def __init__(self, client=None):
         self.client = client
         self._owner = ""
         self._held = False
+        self._ttl_sec = 0
+        # **降级为真 = 这把"锁"只在同一个进程里成立**（Redis 没拿到 / Redis 断了）。
+        # per-host 那半边早有 `DegradableHostLock.degraded`，轮次这半边一直没有对应物。
+        self.degraded = False
+        self._renew_failed = False
+        self._renewer: "RoundRenewer | None" = None
         self._guard = threading.Lock()
 
     def try_acquire(self, ttl_sec: int = 180) -> bool:
@@ -377,39 +395,181 @@ class RoundLock:
                     return False
                 self._held = True
                 self._owner = _new_owner()
+                # 进程内锁没有"过期"这件事，所以不续租、也不算降级以外的状态。
+                self.degraded = True
+                self._ttl_sec = int(ttl_sec)
+                self._renew_failed = False
             return True
         owner = _new_owner()
         try:
             ok = bool(self.client.set(ROUND_LOCK_KEY, owner, nx=True, ex=int(ttl_sec)))
         except Exception:  # noqa: BLE001 —— Redis 不可用：回落进程内锁
-            return self._fallback_acquire()
+            return self._fallback_acquire(ttl_sec)
         if ok:
             with self._guard:
                 self._owner = owner
                 self._held = True
+                self._ttl_sec = int(ttl_sec)
+                self.degraded = False
+                self._renew_failed = False
+            self._start_renewer()
             return True
         return False
 
-    def _fallback_acquire(self) -> bool:
+    def _fallback_acquire(self, ttl_sec: int = 180) -> bool:
+        """**Redis 断了也要能跑这一轮**（读可降级），但必须让人看见「跨进程互斥
+        此刻不成立」。**`self.client` 非空不等于拿到了 Redis 的 key**——
+        这条就是原来漏掉的那半个降级口：那时若照常启动续租器，比对 owner 必然失败，
+        `renew_failed()` 会恒真，于是本轮的 `enforce` 被静默取消（另一侧还可能
+        给**别人正在跑的轮次**续命）。"""
         with self._guard:
             if self._held:
                 return False
             self._held = True
             self._owner = _new_owner()
+            self._ttl_sec = int(ttl_sec)
+            self.degraded = True
+            self._renew_failed = False
         return True
+
+    def _start_renewer(self) -> None:
+        """**只有真的拿到 Redis 那把 key 才续租**（`degraded` 为假）。"""
+        with self._guard:
+            if self.client is None or self.degraded or self._renewer is not None:
+                return
+            renewer = RoundRenewer(self, interval_sec=RENEW_INTERVAL_SEC)
+            self._renewer = renewer
+        renewer.start()
+
+    def renew(self) -> bool:
+        """把租约延长一个 `ttl`。**返回 False 表示这一跳没续上**（锁丢了或 Redis 断了）。"""
+        return self.renew_ex() == "ok"
+
+    def renew_ex(self) -> str:
+        """续租，并**区分两种失败**（调用方对两者的处理不一样，混在一起会做出错的决定）：
+
+        | 返回 | 含义 | 续租线程怎么做 | 本轮 `enforce` |
+        |---|---|---|---|
+        | `ok` | 续上了 | 继续 | 照发 |
+        | `lost` | key 里的 owner 不是自己 | **停**（再试也没有意义） | 停 |
+        | `error` | Redis 断了 / 超时 | **继续试**（key 大概率还在自己手上） | 停（保守，见下） |
+
+        `error` 时仍把 `renew_failed()` 置真是有意的：此刻**无法证明租约还在**，
+        而 §2.4 第 4 条是「续租失败就停止写设备」，宁可少发一条命令。
+        但续租线程不能因为一次抖动就永久停手——那会把一个 512 秒的租约
+        变成「本轮剩下的时间没有互斥」，反而造出重叠。
+
+        复用 `_RENEW_LUA`（与 per-host 同一条脚本、同一套语义：`get` 比对 owner
+        后才 `expire`）。**不新写一条 PEXPIRE 脚本**——两条脚本意味着两个真相。
+        """
+        with self._guard:
+            owner = self._owner
+            ttl = self._ttl_sec
+            client = self.client
+            held = self._held
+        if client is None:
+            # 进程内锁：没有过期概念，"续租"就是"我还持着"。
+            return "ok" if held else "lost"
+        if not owner or ttl <= 0:
+            with self._guard:
+                self._renew_failed = True
+            return "lost"
+        try:
+            ok = bool(client.eval(_RENEW_LUA, 1, ROUND_LOCK_KEY, owner, ttl))
+        except Exception:  # noqa: BLE001 —— Redis 抖一下：不抛给取数线程，记状态
+            with self._guard:
+                self._renew_failed = True
+            return "error"
+        if not ok:
+            with self._guard:
+                self._renew_failed = True
+            return "lost"
+        return "ok"
+
+    def renew_failed(self) -> bool:
+        """本轮的续租是否**已经**失败过（粘性，与 per-host 的 `renew_failed` 同语义）。
+        「只看当前这一次」会漏掉中间失败那一跳，锁已经易手却照发命令。"""
+        with self._guard:
+            return bool(self._renew_failed)
+
+    def renewal_running(self) -> bool:
+        """续租线程在不在跑。**降级的那一把不是真锁，所以也不该有续租线程**——
+        这个判据既要给排查用（「锁看着活着、TTL 却在跌」），
+        也要能被单测打到（`RoundLockWiringTests` 的反向用例）。"""
+        with self._guard:
+            return self._renewer is not None
 
     def release(self) -> None:
         with self._guard:
             owner = self._owner
             self._owner = ""
             self._held = False
+            self._ttl_sec = 0
+            renewer = self._renewer
+            self._renewer = None
+        # **先停续租再清状态**：反过来会出现「已经 release 了、续租线程又续一次」，
+        # 而在途那一跳拿到的 `owner` 是空串 → 记一次"续租失败"，
+        # 把这个假信号留给**下一个**用同一个对象的轮次。
+        if renewer is not None:
+            renewer.stop()
+        with self._guard:
+            self._renew_failed = False
         if self.client is None or not owner:
             return
         try:
+            # 降级路径也会走到这里，但 owner 不是 key 里那个值，Lua 比对不上返回 0
+            # ——**删不掉别人的锁**，这正是 §2.4 第 1 条要的性质。
             self.client.eval(_RELEASE_LUA, 1, ROUND_LOCK_KEY, owner)
         except Exception:  # noqa: BLE001
             # 释放失败（Redis 断了）不影响本进程：锁会自己过期。
             pass
+
+
+class RoundRenewer:
+    """轮次锁的**独立**续租任务（§2.4 第 3 条搬到轮次层面）。
+
+    为什么不复用 `Renewer`：那个类是 `switch_id` 集合的多把锁语义（`track`/`untrack`），
+    轮次锁只有一把；硬套要给它传一个假 `switch_id`，读代码的人会误会「轮次锁也按台」。
+    形状（独立线程、失败只记不抛、间隔 10 秒）与 `Renewer` 保持一致，
+    **不跟 redis-py 的 `extend()`（丢锁就抛 `LockNotOwnedError`）走**——同一进程里
+    两套锁对「续租失败」的反应必须一样，否则出问题无法对齐（§1.6 只借用语义）。
+    """
+
+    def __init__(self, lock: RoundLock, *, interval_sec: float = RENEW_INTERVAL_SEC):
+        self.lock = lock
+        self.interval_sec = float(interval_sec)
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self.renew_failures: int = 0
+
+    def start(self) -> None:
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(target=self._loop, name="round-lock-renew",
+                                        daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        thread = self._thread
+        if thread is not None:
+            thread.join(timeout=2.0)
+        self._thread = None
+
+    def _loop(self) -> None:
+        while not self._stop.wait(self.interval_sec):
+            outcome = self.lock.renew_ex()
+            if outcome == "ok":
+                continue
+            self.renew_failures += 1
+            if outcome == "lost":
+                # key 里的 owner 已经不是自己了——再试没有意义，停手。
+                # 粘性失败位由 `RoundLock.renew_failed()` 挡住本轮的 `enforce`。
+                return
+            # `error`：Redis 断了或超时。**继续试**——
+            # 一次抖动就把续租线程停掉，等于亲手把 512 秒的租约变成
+            # 「本轮剩下的时间没有互斥」，那正是这次要修的重叠本身。
+
 
 
 # 进程内的一轮互斥单例。**手工轮与 beat 轮共用它**（同一个进程内）。

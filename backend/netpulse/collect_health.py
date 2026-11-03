@@ -1,7 +1,13 @@
-"""采集健康度。只看上次成功时间是否超过 2 × P。从未采集过的不算过期。"""
+"""采集健康度。只看上次成功时间是否超过 2 × P。从未采集过的不算过期。
+
+本模块是「周期 `P` 与新鲜度」的家，所以**轮次锁的租约口径也放这里**（`round_lease_sec`）：
+它读的是 `task_runs` 的实测轮长，而 `host_lock.py` 不该知道 `task_runs` 的存在。
+"""
 
 from __future__ import annotations
 
+import json
+import math
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
@@ -9,6 +15,11 @@ from sqlalchemy import select
 from netpulse.models import DetectionEvent, Switch
 
 DEFAULT_PERIOD_SEC = 60
+
+# 轮次锁租约的下界与上界（2026-11-02，V7 §5.6 ①）。
+LEASE_MIN_SEC = 180          # 与旧写法 `max(180, 2×P)` 的常数一致
+LEASE_CAP_SEC = 1800         # 30 分钟硬上限：残锁的代价由它封顶（见 §11.1）
+LEASE_WINDOW_ROUNDS = 40     # 与诊断窗口一致
 
 
 def is_collect_stale(last_collect_time, now: datetime, period_sec: int = DEFAULT_PERIOD_SEC) -> bool:
@@ -109,3 +120,94 @@ def stale_collect_events(session, switch_ids: list[int], now: datetime,
             "detail": f"last_collect_time 超过 2×P（P={period_sec}s）",
         })
     return events
+
+
+def round_lease_sec(period_sec: int, *, session=None, engine=None,
+                    window: int = LEASE_WINDOW_ROUNDS,
+                    cap_sec: int = LEASE_CAP_SEC) -> int:
+    """轮次锁的租约 = `max(180, 2×P, 近 window 个有效轮的最长轮长)`，夹在 `cap_sec` 以下。
+
+    **为什么要改**（2026-11-02，V7 §5.6 ①）：原来两个入口各写一份
+    `max(180, 2 * configured_period())`，`P=150` 时租约 300 秒，而实测轮长上界
+    **517.9 秒**——轮次锁**没有续租**（per-host 锁有），租约一到 key 就消失，
+    下一轮照样拿到锁，于是两轮真并行。同一批 40 个有效轮实测 **19 次重叠、
+    最大 190.6 秒**，并行轮当场丢 39 台（`reason=not_ready`）。
+
+    **上界现算、不写死 518**：那个数是这台开发机那批轮的观测值，换设备数、
+    换旁路列档位、换墙钟口径都会变；写死等于把一次实测当永久结论。
+
+    **有效轮的判据**（三条都必要）：
+    ① `settled=true` 且 `duration_sec > 0`——没收齐的轮不算一轮；
+    ② **覆盖在册目标的一半以上**（口径与 `collect_worker.dispatch_order` 逐字一致，
+       两处不许分叉）——`task_runs` 里混着**单台探针轮**（P0-3 对账、手工复核某一台），
+       而这里取的是 `max` 不是中位，**被污染的方向是「租约被顶到上限」**，
+       一台慢探针轮就能把整条互斥拖成半小时；
+    ③ `counts.failure` 不等于在册目标——全失败的轮（设备都在关机）耗时没有代表性。
+
+    **兜底是硬要求**：读不到（首轮、库里没有、DB 出错）一律退回
+    `max(180, 2×P)`，**绝不因为「算不出上界」把整轮挡住**——那等于新增一个故障面。
+    `cap_sec` 只夹历史那一段，不夹 `2×P`：租约下界由配置决定，是运维拍的数。
+
+    `session` / `engine` 二者给其一即可：**手工轮的入口是先拿锁再开 Session**
+    （`manual_collect._run`），所以它只有 `engine`。
+    """
+    base = max(LEASE_MIN_SEC, 2 * max(1, int(period_sec or 0)))
+    try:
+        size = max(1, min(int(window) * 4, 200))
+    except (TypeError, ValueError):
+        size = 200
+    if session is None and engine is None:
+        return base
+    from netpulse.models import TaskRun
+    from netpulse.task_runs import ROUND_TASK
+
+    own_session = None
+    try:
+        if session is None:
+            from sqlalchemy.orm import Session
+
+            own_session = Session(engine)
+            session = own_session
+        from netpulse.collect_store import collect_targets
+
+        targets = len(collect_targets(session))
+        minimum = max(1, targets // 2)
+        rows = session.scalars(
+            select(TaskRun)
+            .where(TaskRun.task_name == ROUND_TASK)
+            .order_by(TaskRun.id.desc())
+            .limit(size)
+        ).all()
+        observed = 0.0
+        considered = 0
+        for row in rows:
+            try:
+                message = json.loads(row.message or "{}")
+            except ValueError:
+                continue
+            if not message.get("settled"):
+                continue
+            duration = message.get("duration_sec")
+            if not isinstance(duration, (int, float)) or duration <= 0:
+                continue
+            if len(message.get("per_switch_sec") or {}) < minimum:
+                continue
+            counts = message.get("counts") or {}
+            if targets and int(counts.get("failure") or 0) >= targets:
+                continue
+            observed = max(observed, float(duration))
+            considered += 1
+            if considered >= max(1, int(window)):
+                break
+    except Exception:  # noqa: BLE001 —— 读不出上界就用下界，**不阻塞这一轮**
+        return base
+    finally:
+        if own_session is not None:
+            own_session.close()
+    if observed <= 0:
+        return base
+    # `ceil` 就够，**不额外加安全余量**：「未来的轮比历史最长轮还长」这件事由 C3 的
+    # 续租兜（租约每 10 秒被延长一次），不需要租约自己猜得偏大。
+    # 反过来，多留余量会把残锁时间线性拉长——那是这条改动唯一的代价。
+    return max(base, min(math.ceil(observed), int(cap_sec)))
+

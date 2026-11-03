@@ -1232,13 +1232,46 @@ def dispatch_order(session, switch_ids, *, rounds: int = 5) -> list[int]:
                                                  switch_id))
 
 
+DISPATCH_ENFORCE = "dispatch"
+HELD_BY_ROUND_LOCK = "held_by_round_lock"
+SKIP_ENFORCE = "skip"
+
+
+def enforce_dispatch_decision(*, execute_mode: str, has_enqueue: bool,
+                              round_lock=None) -> str:
+    """这一轮到底要不要把 `enqueue` 交给执行器。抽成函数是为了**能被单测打到**：
+    它原来只是 `run_collect_round` 里的一个 `if`，而那段只有连着达梦跑一整轮才走到，
+    与 2026-10-29「`load_inputs` 漏搬 trunk 列、护栏静默失效而单测还全绿」是同一类形状。
+
+    | 返回 | 含义 |
+    |---|---|
+    | `dispatch` | 执行模式开着、本轮有 `enqueue`、轮次锁仍然在手 → 交给执行器 |
+    | `held_by_round_lock` | **本轮该下发但轮次锁续租失败** → 一条命令都不发（§2.4 第 4 条） |
+    | `skip` | 没有该下发的决策，或 `ENFORCE_MODE=off` 本来就只判定不下发 |
+
+    `round_lock=None` 时这道闸不生效（离线夹具与未传锁的旧调用）。
+    """
+    if execute_mode == "off" or not has_enqueue:
+        return SKIP_ENFORCE
+    if round_lock is not None and round_lock.renew_failed():
+        return HELD_BY_ROUND_LOCK
+    return DISPATCH_ENFORCE
+
+
 def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_fn=None,
                       column_fn=None, cli_text_fn=None, runtime: CollectRuntime | None = None,
                       source: MacSource | None = None, policies=None, side_walk=None,
                       on_progress=None, round_id: str | None = None,
                       workers: int | None = None, channel_for=None,
-                      gate_fn=None, icmp_channel=None) -> dict:
+                      gate_fn=None, icmp_channel=None, round_lock=None) -> dict:
     """从库里取出目标，跑完一轮，成功的才落库。
+
+    `round_lock` 是**这一轮拿着的那把全局轮次锁**（`host_lock.RoundLock`）。
+    两个入口都必须显式传进来（`collect_shell.tick()` / `manual_collect._run()`）：
+    本轮结束前要查它的 `renew_failed()`——**续租失败就不投递 `enforce`**
+    （§2.4 第 4 条在轮次层面的落点）。缺省 `None` 时这道闸不生效，
+    与 2026-10-30「beat 侧漏传锁」是同一类静默失效，所以由
+    `RoundLockWiringTests` 分别钉住两个入口。
 
     **并发的边界**：只有 `fetch`（取数）进工人池；`load_inputs` 与 `persist_round`
     都在主线程、用同一个 `Session`。所以池子里的闭包**一个查询都不发**——
@@ -1427,7 +1460,18 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
         from netpulse.binding_rules import binding_violation_events
         from netpulse.collect_health import stale_collect_events
 
-        extra = stale_collect_events(session, switch_ids, moment)
+        # **传本轮的 `period_sec`**（2026-11-02 修）：这里原先不传，事件侧一直吃
+        # `DEFAULT_PERIOD_SEC=60`（阈值 120 秒），而横幅与状态滚动吃的是配置的 `P`
+        # （现场 150 秒 → 阈值 300 秒）。**同一件事两把尺子**：一轮跑 400 秒时
+        # 几乎每台每小时记一条 `collect_stale`（实测 6 小时 385 条），把「轮本来就长」
+        # 报成「采集坏了」。
+        # **复用同函数 line 1297 的局部变量，不再调一次 `configured_period()`**：
+        # 一轮四百多秒，中途有人改 `P` 的话，本轮的滚动（line 1421 用的就是它）
+        # 与事件会各用一个数。别处消费 `2×P` 判据的地方（`status_service` /
+        # `alert_digest` / `httpapi` / `port_panel_service`）本来就都显式传了 `P`，
+        # `stale_collect_events` 全仓只有这一个调用点。
+        extra = stale_collect_events(session, switch_ids, moment,
+                                     period_sec=period_sec)
         extra.extend(binding_violation_events(
             outcome.sightings, loaded.bindings,
             success_ids={sid for sid, kind in outcome.terminals.items() if kind == "success"},
@@ -1527,12 +1571,35 @@ def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_f
         # 要能一眼看出是锁降级/Redis 抖了，还是设备真的有问题。
         result["lock_mode"] = lock_kind
         result["lock_degraded"] = bool(getattr(runtime.lock, "degraded", False))
+        # **轮次锁那一半的可见性**（2026-11-02，V7 §2.4）。上面那对字段是 per-host 锁的，
+        # 轮次锁此前没有任何对应物：它降级（回落成进程内锁）与续租失败都只发生在
+        # `RoundLock` 内部，日志与库里一个字都不留——「锁看着活着、其实早易手」
+        # 只能靠事后再去翻 TTL。
+        if round_lock is not None:
+            result["round_lock_degraded"] = bool(getattr(round_lock, "degraded", False))
+            result["round_lock_renew_failed"] = bool(round_lock.renew_failed())
         skipped_ids = sorted(switch_id for switch_id, item in side.items() if item.get("error"))
         result["side_skipped"] = len(skipped_ids)
         result["side_skipped_ids"] = skipped_ids
         # 自动阻断**晚于本轮 MAC 结算**，也晚于旁路列回写（阻断效果判定要用新回写的
         # `admin_status`/`access_vlan`）。三者都完成之后才谈下发。
-        if execute_mode != "off" and result["plan"].enqueue:
+        #
+        # **续租失败就不投递**（§2.4 第 4 条搬到轮次层面，2026-11-02）：
+        # 轮次锁续租失败意味着租约到期、别的进程可能已经拿到同一把全局锁，
+        # 也就是「两轮同时在跑」。这时下发等于**两台同时写一台设备**，
+        # 而 `shutdown` 写错的后果比多采一遍重得多。
+        # ⚠ **这里只挡下发，不挡结算**：`miss_rounds` 只在成功轮结算时更新是
+        # 一条独立硬判据，放弃结算会把采样缺口做大，那是另一个设计（V7 §4.5）。
+        #
+        # 判据先算好再分支：`ENFORCE_MODE=off` 时本来就不下发，这时**不许**报
+        # `enforce_held_round_lock`——把「开关关着」说成「锁挡的」是新增一类误诊
+        # （与「决定 ≠ 故障」「人工停采不进异常事件」同一条口径）。
+        decision = enforce_dispatch_decision(execute_mode=execute_mode,
+                                            has_enqueue=bool(result["plan"].enqueue),
+                                            round_lock=round_lock)
+        if decision == HELD_BY_ROUND_LOCK:
+            result["enforce_held_round_lock"] = True
+        elif decision == DISPATCH_ENFORCE:
             result["enforce"] = _dispatch_enforce(
                 session,
                 result["plan"],

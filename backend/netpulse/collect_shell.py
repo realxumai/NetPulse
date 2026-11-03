@@ -5,6 +5,7 @@ import os
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from netpulse.collect_health import round_lease_sec
 from netpulse.host_lock import process_round_lock
 from netpulse.models import Switch
 from netpulse.settlement import touch_last_collect
@@ -79,7 +80,12 @@ def tick(
     from netpulse.collect_worker import run_collect_round
 
     lock = round_lock if round_lock is not None else process_round_lock()
-    ttl = max(180, 2 * configured_period())
+    # **租约现算，不写死 `max(180, 2×P)`**（2026-11-02，V7 §5.6 ①）：
+    # `P=150` 时旧写法给 300 秒，而实测轮长上界 517.9 秒——租约短于一轮，
+    # 且轮次锁原先**没有续租**，key 一到就消失，下一轮照拿，于是两轮真并行
+    # （40 轮实测 19 次重叠、最大 190.6 秒）。`round_lease_sec` 读不到就退回
+    # `max(180, 2×P)`，**不会因为算不出上界而挡住这一轮**。
+    ttl = round_lease_sec(configured_period(), session=session)
     if not lock.try_acquire(ttl):
         # **上一轮还在跑**：不排队、不叠加，也不写轮次记录（那不是一轮）。
         return {"dispatched": False, "reason": "round_busy"}
@@ -95,6 +101,10 @@ def tick(
             source=source,
             on_progress=on_progress,
             workers=workers,
+            # **把锁本身交给这一轮**：轮里的续租失败要能挡住 `enforce` 投递
+            # （§2.4 第 4 条在轮次层面的落点）。2026-10-30 修过同款「漏传锁」，
+            # 所以这条接线由 `RoundLockWiringTests` 分别钉住 beat 与手工两个入口。
+            round_lock=lock,
         )
     finally:
         lock.release()

@@ -115,6 +115,16 @@ def record_round(session: Session, *, round_id: str, started_at: datetime,
         message["lock_mode"] = str(result["lock_mode"])
     if result.get("lock_degraded"):
         message["lock_degraded"] = True
+    # **轮次锁那两半**（2026-11-02，V7 §2.4）。与上面同一套写法：**只在为真时写入**，
+    # 缺省即假——`round_busy` 与降级都不该被读成「一切正常」。
+    # `round_lock_renew_failed` 为真时本轮**没有投递 enforce**，运维要能在轮次记录里
+    # 看到这个因果，否则「策略命中却没下发」又是一次逐台翻日志的排查。
+    if result.get("round_lock_degraded"):
+        message["round_lock_degraded"] = True
+    if result.get("round_lock_renew_failed"):
+        message["round_lock_renew_failed"] = True
+    if result.get("enforce_held_round_lock"):
+        message["enforce_held_round_lock"] = True
     if not settled:
         message["reason"] = "barrier_not_ready"
     row = TaskRun(
