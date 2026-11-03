@@ -139,8 +139,7 @@
           <div v-if="freshness.stale" class="stale-banner">
             <strong>采集已停 {{ ageText(freshness.age_sec) }}</strong>
             <span>最后一次成功采集 {{ fmtCollect(freshness.last_collect_at) }}
-              · 阈值 {{ freshness.threshold_sec }} 秒（2 × {{ freshness.period_sec }} 秒<template
-                v-if="paramsFallback">，默认值未确认</template>）
+              · 阈值 {{ freshness.threshold_sec }} 秒{{ stallBasisText(freshness) }}
               · {{ freshness.stale_count }}/{{ freshness.active_count }} 台过期</span>
             <span class="spacer"></span>
             <span>本页内容均为那一轮的结果</span>
@@ -154,7 +153,9 @@
           <div v-if="paramsFallback" class="stale-banner info">
             <strong>采集周期 P 用的是默认值</strong>
             <span>当前 {{ freshness.period_sec }} 秒、阈值 {{ freshness.threshold_sec }} 秒，
-              未经人工确认。上面「采集已停」的判定按这个数算，请到「采集副本」向导确认后写入。</span>
+              `P` 未经人工确认。上面「采集已停」的判定按 `2 × max(P, 实测间隔)` 算——
+              长轮机器上起作用的是实测间隔那半边，但 `P` 同时是离线阈值与覆盖率分母的根，
+              请到「采集副本」向导确认后写入。</span>
           </div>
 
           <section v-show="page === 'credentials'" class="stack">
@@ -1521,7 +1522,12 @@
                 <el-table-column label="最后心跳" width="110" prop="observed_at"
                                  sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope">
-                    <span :title="scope.row.observed_at || ''">{{ heartbeatText(scope.row) }}</span>
+                    <!-- 悬停里必须带上「本轮起始」这句：`observed_at` / `last_collect_time`
+                         都写的是轮次**起始**时刻（`persist_round(now=moment)`），一轮跑多久
+                         这个数就至少多大。不写，长轮机器上「8 分钟前」会被读成「这台设备
+                         8 分钟没数据」，而那 8 分钟里有 6 分钟本轮正在跑。 -->
+                    <span :title="(scope.row.observed_at || '从未采样')
+                                  + ' · 记的是本轮起始时刻，不是这台刚被读到的那一刻'">{{ heartbeatText(scope.row) }}</span>
                   </template>
                 </el-table-column>
                 <el-table-column label="运行时长" width="110" prop="uptime_seconds"

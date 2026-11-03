@@ -1,0 +1,36 @@
+=== 1) beat 已停（13:08:55），等在跑的那轮释放 ===
+13:08:55 inflight=1 round=1 round_pttl_ms=624692
+13:09:11 inflight=1 round=1 round_pttl_ms=629296
+13:09:26 inflight=0 round=0 round_pttl_ms=-2
+=== 2) 停 worker / api（13:09:26）===
+inactive
+inactive
+=== 3) 依次起 worker → beat → api（13:09:32）===
+active
+active
+active
+=== 4) 首跳是否当场抢到（due 已过 = 立即）===
+inflight=1 round=1 pttl=629802
+due=1793682558.2369  now=1793682606
+--- beat/worker 最近 20 行 ---
+11月 03 13:09:33 localhost.localdomain python[3009788]:     . scheduler -> celery.beat.PersistentScheduler
+11月 03 13:09:33 localhost.localdomain python[3009788]:     . db -> /opt/test/NetPulse/backend/.runtime/celerybeat-schedule
+11月 03 13:09:33 localhost.localdomain python[3009788]:     . logfile -> [stderr]@%INFO
+11月 03 13:09:33 localhost.localdomain python[3009788]:     . maxinterval -> 5.00 minutes (300s)
+11月 03 13:09:33 localhost.localdomain python[3009788]: [2026-11-03 13:09:33,741: INFO/MainProcess] beat: Starting...
+11月 03 13:09:33 localhost.localdomain python[3009788]: [2026-11-03 13:09:33,767: INFO/MainProcess] Scheduler: Sending due task collect-huawei (netpulse.collect_tick)
+11月 03 13:09:33 localhost.localdomain python[3009779]: [2026-11-03 13:09:33,876: INFO/MainProcess] Connected to redis://127.0.0.1:6379/0
+11月 03 13:09:33 localhost.localdomain python[3009779]: [2026-11-03 13:09:33,885: INFO/MainProcess] mingle: searching for neighbors
+11月 03 13:09:34 localhost.localdomain python[3009779]: [2026-11-03 13:09:34,910: INFO/MainProcess] mingle: all alone
+11月 03 13:09:34 localhost.localdomain python[3009779]: [2026-11-03 13:09:34,941: INFO/MainProcess] netpulse@localhost ready.
+11月 03 13:09:34 localhost.localdomain python[3009779]: [2026-11-03 13:09:34,946: INFO/MainProcess] Task netpulse.collect_tick[303d1aca-7323-4311-992f-5f5f27358a08] received
+11月 03 13:09:43 localhost.localdomain python[3009788]: [2026-11-03 13:09:43,756: INFO/MainProcess] Scheduler: Sending due task collect-huawei (netpulse.collect_tick)
+11月 03 13:09:43 localhost.localdomain python[3009779]: [2026-11-03 13:09:43,760: INFO/MainProcess] Task netpulse.collect_tick[77223a50-9bc3-4448-9ae3-8a9066cc4f50] received
+11月 03 13:09:44 localhost.localdomain python[3009853]: [2026-11-03 13:09:44,587: INFO/ForkPoolWorker-1] Task netpulse.collect_tick[77223a50-9bc3-4448-9ae3-8a9066cc4f50] succeeded in 0.8245228580053663s: {'dispatched': False, 'reason': 'in_flight', 'round_id': None}
+11月 03 13:09:53 localhost.localdomain python[3009788]: [2026-11-03 13:09:53,755: INFO/MainProcess] Scheduler: Sending due task collect-huawei (netpulse.collect_tick)
+11月 03 13:09:53 localhost.localdomain python[3009779]: [2026-11-03 13:09:53,760: INFO/MainProcess] Task netpulse.collect_tick[7d8f0d94-5093-4322-9d7a-f9f52969db58] received
+11月 03 13:09:54 localhost.localdomain python[3009853]: [2026-11-03 13:09:54,067: INFO/ForkPoolWorker-1] Task netpulse.collect_tick[7d8f0d94-5093-4322-9d7a-f9f52969db58] succeeded in 0.30581818299833685s: {'dispatched': False, 'reason': 'in_flight', 'round_id': None}
+11月 03 13:10:03 localhost.localdomain python[3009788]: [2026-11-03 13:10:03,756: INFO/MainProcess] Scheduler: Sending due task collect-huawei (netpulse.collect_tick)
+11月 03 13:10:03 localhost.localdomain python[3009779]: [2026-11-03 13:10:03,760: INFO/MainProcess] Task netpulse.collect_tick[2c2e35c1-ed3a-4d4d-aa69-c4a1f0d08393] received
+11月 03 13:10:04 localhost.localdomain python[3009853]: [2026-11-03 13:10:04,065: INFO/ForkPoolWorker-1] Task netpulse.collect_tick[2c2e35c1-ed3a-4d4d-aa69-c4a1f0d08393] succeeded in 0.303046169996378s: {'dispatched': False, 'reason': 'in_flight', 'round_id': None}
+=== 完成（13:10:06）===

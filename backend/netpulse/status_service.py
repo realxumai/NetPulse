@@ -63,6 +63,72 @@ MIN_SAMPLES = 5
 FLAP_WINDOW = timedelta(minutes=30)
 FLAP_THRESHOLD = 3
 
+#: 排程侧判「轮子没在转」的宽限期（§26.8 的 C）。
+#: **必须大于一次 `status_maintenance` 占住 worker 的时长**——本机实测那一班跑 103.8 秒，
+#: 而 `--concurrency=2` 时两个槽都忙就把看门狗那一跳堵在队列里，`due` 会短暂地过期；
+#: 180 秒既能盖住这个，又仍**远快于** `2 × 间隔`（本机 ~1260 秒）。
+SCHEDULE_STALL_GRACE_SEC = 180
+
+
+def schedule_stall_decision(due_in_sec, inflight, grace_sec: int):
+    """排程侧的停摆判定，**抽成纯函数才测得到**（同 `enforce_dispatch_decision()` 那次）。
+
+    | 返回 | 条件 |
+    |---|---|
+    | `None` | 读不到（`due_in_sec` 或 `inflight` 为 `None`）——**「不知道」不许画成「停摆」** |
+    | `True` | `due` 已过期超过 `grace_sec` 且**没有轮在跑**（`inflight` 不在） |
+    | `False` | 其余一切：还没到点、有轮在跑、过期但未超宽限 |
+
+    `inflight` 优先于过期：一轮正在跑时 `due` 必然在过去（它是「下一轮的起始时刻」），
+    这时说「停摆」等于把「正在跑一轮长轮」误报成「轮子停了」——那正是本次要修的形状。
+    """
+    if due_in_sec is None or inflight is None:
+        return None
+    return bool(due_in_sec < -max(1, int(grace_sec)) and not inflight)
+
+
+def _schedule_state() -> dict:
+    """排程自己的三条事实（`due` / `inflight` / `urge`），**不碰数据库**。
+
+    为什么要有这一条：时间判据（`age > 2×间隔`）与轮长纠缠在一起，长轮机器上
+    检出要等两个间隔；而「轮子停没停」这件事排程本身就知道——`due` 早就过了、
+    `inflight` 不在，就是**没有人在投轮**。两条是**互补不是替代**：
+    排程侧看不出「轮子在跑但一台都没采到」（2026-10-30 那次 fd 泄漏），
+    那一类由 `last_round`（`attempted>0 && success==0`）负责，界面上也**分两行**显示。
+
+    **Redis 读不到时 `available=False`、`stalled=None`**——与 §2.4「读可降级、写必须拒绝」
+    以及「人工停采不进异常事件」是同一条口径：不知道就写不知道。
+    """
+    from netpulse.collect_schedule import COLLECT_WATCHDOG_SEC, CollectScheduler
+    from netpulse.host_lock import redis_client
+
+    out = {"available": False, "due_in_sec": None, "inflight": None, "urge": None,
+           "heartbeat_age_sec": None, "watchdog_sec": COLLECT_WATCHDOG_SEC,
+           "grace_sec": SCHEDULE_STALL_GRACE_SEC, "stalled": None, "reason": None}
+    try:
+        client = redis_client()
+        if client is None:
+            out["reason"] = "redis_unavailable"
+            return out
+        state = CollectScheduler(client).state()
+    except Exception:  # noqa: BLE001 —— 排程状态是加分项，读不到就回「不知道」
+        out["reason"] = "schedule_read_failed"
+        return out
+    out.update({
+        "available": True,
+        "due_in_sec": state.get("due_in_sec"),
+        "inflight": state.get("inflight"),
+        "urge": state.get("urge"),
+        "heartbeat_age_sec": state.get("heartbeat_age_sec"),
+        "watchdog_sec": state.get("watchdog_sec") or COLLECT_WATCHDOG_SEC,
+    })
+    out["stalled"] = schedule_stall_decision(out["due_in_sec"], out["inflight"],
+                                             SCHEDULE_STALL_GRACE_SEC)
+    if out["stalled"] is None:
+        # 键从来没写过（首次部署 / Redis 被清）→ 不知道，不许判停摆。
+        out["reason"] = "no_schedule_keys"
+    return out
+
 
 def dashboard_enabled() -> bool:
     return os.environ.get(ENV_ENABLED, "1") != "0"
@@ -181,15 +247,24 @@ def _flap_counts(session: Session, switch_ids: list[int], *, since: datetime) ->
     return {row[0]: int(row[1] or 0) for row in rows}
 
 
-def _window_payload(count: dict | None, *, window: timedelta, period_sec: int) -> dict:
+def _window_payload(count: dict | None, *, window: timedelta,
+                    cadence_sec: int) -> dict:
     """一个窗口的可用性。**服务端算好**，前端不做算术（§26.7）。
 
     `availability` 在样本不足时是 `None`——不是 1.0，也不是 0.0。
+
+    **★ 分母是「实际节奏」不是配置的 `P`（2026-11-03）**：锚定排程之后一轮实际
+    `max(P, 轮长)`，本机 `P=150` 而实测 24 小时跑了 251 轮（平均 344 秒一轮）。
+    按 `window/P` 算应有轮次会得到 576，覆盖率 **43.6% < `MIN_COVERAGE=50%`**
+    → 三列百分比在**正常运行时**整块不显示（读数见 `test/2026-11-03-schedule-stale-copy/`）。
+    判据 ②「按请求窗口算、不按已有行算」**照旧成立**：分母仍然来自请求的窗口，
+    只是除以实测节奏。取**中位节奏**而不是最长轮——取上界会把应有轮次算少、
+    把覆盖率抬成恒 100%，而那正是判据 ② 要防的那一侧。
     """
     samples = int((count or {}).get("samples") or 0)
     up = int((count or {}).get("up") or 0)
     snmp_up = int((count or {}).get("snmp_up") or 0)
-    expected = max(1, round(window.total_seconds() / max(1, period_sec)))
+    expected = max(1, round(window.total_seconds() / max(1, cadence_sec)))
     coverage = min(1.0, samples / expected)
     displayable = samples >= MIN_SAMPLES and coverage >= MIN_COVERAGE
     return {
@@ -230,6 +305,10 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
             ports[row[0]] = (int(row[1] or 0), int(row[2] or 0))
     stall = freshness(session, moment, period_sec=period_sec)
     stalled = bool(stall.get("stale"))
+    schedule = _schedule_state()
+    threshold = int(stall.get("threshold_sec") or 2 * max(1, period_sec))
+    #: 覆盖率分母用的节奏：有实测就用中位节奏，读不到时退回 `P`（旧口径）。
+    cadence = int(stall.get("cadence_sec") or period_sec)
     avail = {}
     flap = {}
     if ids:
@@ -238,7 +317,7 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
                                           since=moment - window)
             avail[label] = {
                 sid: _window_payload(counts.get(sid), window=window,
-                                     period_sec=period_sec)
+                                     cadence_sec=cadence)
                 for sid in ids
             }
         flap = _flap_counts(session, ids, since=moment - FLAP_WINDOW)
@@ -246,7 +325,7 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
     rows = []
     for switch in switches:
         status = statuses.get(switch.id)
-        row = _row(switch, status, now=moment, period_sec=period_sec,
+        row = _row(switch, status, now=moment, threshold_sec=threshold,
                    stalled=stalled, availability={
                        label: avail[label].get(switch.id) for label, _, _ in WINDOWS
                    },
@@ -261,6 +340,18 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
         "stalled": stalled,
         "stall_age_sec": stall.get("age_sec"),
         "stall_threshold_sec": stall.get("threshold_sec"),
+        # ★ 阈值的**来源**（2026-11-03）。只给一个 300/1260 的数没用——运维要能看出
+        # 这个数是按 `P` 算的还是按实测轮长算的，读不到实测时更要显式标出来
+        # （「回落必须可见」，同 2026-10-30 A6 那条）。
+        "interval_sec": stall.get("interval_sec"),
+        "interval_source": stall.get("interval_source"),
+        "max_round_sec": stall.get("max_round_sec"),
+        "cadence_sec": stall.get("cadence_sec"),
+        "cadence_source": stall.get("cadence_source"),
+        "median_round_sec": stall.get("median_round_sec"),
+        "rounds_sampled": stall.get("rounds_sampled"),
+        # ★ 排程侧（§26.8 的 C）。`stalled=None` 是「不知道」，界面上不许当假也不要当停摆。
+        "schedule": schedule,
         "last_collect_at": stall.get("last_collect_at"),
         # ★ 告警提示框的两条硬事实（§26.8）。`last_round` 回答「这一轮到底采到没有」，
         #   `open_block_records` 回答「有没有端口还关着等人处理」——两者都不是派生态，
@@ -282,14 +373,20 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
 
 
 def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
-         period_sec: int, stalled: bool, availability: dict,
+         threshold_sec: int, stalled: bool, availability: dict,
          flapping: bool) -> dict:
-    """一行的派生链（§26.3）：停摆 > 停采 > 未配置 > 采样过期 > 状态本身。"""
+    """一行的派生链（§26.3）：停摆 > 停采 > 未配置 > 采样过期 > 状态本身。
+
+    **阈值由调用方传进来**（`freshness()` 算好的那一个），这里不再自己写 `2×P`：
+    逐行过期与横幅必须同一条尺子，否则会出现「横幅说没停摆、77 行全标采样过期」
+    这种界面自己跟自己吵架的形状（2026-11-03 实测就是这一形状，成因见
+    `test/2026-11-03-schedule-stale-copy/NOTES.md`）。
+    """
     paused = bool(switch.collect_paused)
     observed = _aware(status.observed_at) if status else None
     stale = bool(
         status is None or observed is None
-        or (_naive(now) - _naive(observed)).total_seconds() > 2 * max(1, period_sec)
+        or (_naive(now) - _naive(observed)).total_seconds() > max(1, int(threshold_sec))
     )
     if stalled:
         display = "stale"
@@ -357,8 +454,15 @@ def switch_detail(session: Session, switch_id: int, *, now: datetime,
     status = session.scalars(select(SwitchStatusModel).where(
         SwitchStatusModel.switch_id == switch_id)).one_or_none()
     stall = freshness(session, _naive(now), period_sec=period_sec)
-    row = _row(switch, status, now=_naive(now), period_sec=period_sec,
+    row = _row(switch, status, now=_naive(now),
+               threshold_sec=int(stall.get("threshold_sec") or 2 * max(1, period_sec)),
                stalled=bool(stall.get("stale")), availability={}, flapping=False)
+    # 抽屉里也要能看出「这一行是按哪把尺子判过期的」——列表与详情两处用同一个来源，
+    # 否则同一时刻两处对不上，就又变成「界面自己跟自己吵架」。
+    row["stall_threshold_sec"] = stall.get("threshold_sec")
+    row["interval_sec"] = stall.get("interval_sec")
+    row["interval_source"] = stall.get("interval_source")
+    row["cadence_sec"] = stall.get("cadence_sec")
     counts = session.execute(
         select(func.count(),
                func.sum(case((SwitchPort.admin_status == "up", 1), else_=0)))

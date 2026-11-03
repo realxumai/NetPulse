@@ -30,6 +30,7 @@ from netpulse.auth import (
 from netpulse.barrier import RoundGate
 from netpulse.block_records import list_block_records
 from netpulse.collect_round import run_round, start_round
+from netpulse.collect_health import reset_interval_cache as collect_reset_interval_cache
 from netpulse.collect_shell import apply_collect_clock, probe_enabled, snmp_enabled
 from netpulse.collect_store import (
     bind_sightings,
@@ -204,6 +205,16 @@ class DmFixture:
         # 耗时取决于本机到那个网段有没有路由——所以在这里一起压成 0。
         self._load_was = os.environ.get("LOAD_POLL_ENABLED")
         os.environ["LOAD_POLL_ENABLED"] = "0"
+        # ★ 停摆阈值现在读实测轮长（`2 × max(P, 间隔)`，2026-11-03）。共享开发库里
+        # `task_runs` 有真机轮次（一轮 400~630 秒），不钉住的话同一句断言在
+        # 「刚跑过一轮」与「刚重启过 worker」两种时刻会得到不同阈值——**用例的阈值
+        # 必须由用例自己决定**。这里统一钉成「读不到实测 → 退回 2×P」，
+        # 实测那一路由 `tests/test_stale_threshold.py`（内存 SQLite）负责。
+        patcher = mock.patch("netpulse.collect_health._valid_round_lengths",
+                             return_value=[])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        collect_reset_interval_cache()
         self._wipe()
         # 共享开发库里的 task_runs 可能是真机轮次留下的。**只清本用例之后新增的行**，
         # 否则一次 discover 会连真历史一起删掉。见 2026-10-20 的 161 端口事故。
@@ -215,6 +226,8 @@ class DmFixture:
 
     def tearDown(self):
         self._wipe()
+        # 用例期间写进缓存的那份（被钉成「读不到实测」）不许留给下一个用例。
+        collect_reset_interval_cache()
         if self._probe_was is None:
             os.environ.pop("SNMP_PROBE_ENABLED", None)
         else:

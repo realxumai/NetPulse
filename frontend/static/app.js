@@ -96,6 +96,30 @@ function ageText(sec) {
   return Math.floor(s / 86400) + " 天 " + Math.floor((s % 86400) / 3600) + " 小时";
 }
 
+// 停摆阈值的**来源**（2026-11-03）。只报一个阈值数不够：阈值现在 = `2 × max(P, 实测间隔)`，
+// 运维要能判断该改 `P`、该查采集、还是该查 `task_runs`（读不到实测轮长时界面按 `2×P` 判）。
+// 字段缺失 = 新前端 + 旧后端（静态文件立刻生效、后端要重启），按 D17 的写法**明说**，
+// 不许静默少一句让人以为「阈值就是 300 秒」。
+function stallBasisText(f) {
+  if (!f) return "";
+  if (f.interval_sec === undefined || f.interval_source === undefined) {
+    return "（阈值口径来自旧后端：按 2 × P，重启后端服务后改按实测间隔）";
+  }
+  if (f.interval_source === "fallback") {
+    return "（读不到实测轮长，按 2 × P = " + f.period_sec + " 秒判）";
+  }
+  let inner = f.interval_source === "measured"
+    ? "实测一轮最长 " + Math.round(f.max_round_sec) + " 秒"
+    : "近 " + (f.rounds_sampled || 0) + " 轮都比 P 短";
+  inner += "，P = " + f.period_sec + " 秒";
+  if (f.cap_sec && f.max_round_sec && f.max_round_sec > f.cap_sec) {
+    // 夹过上限必须说出来，否则「间隔 1800 秒」会被读成实测值，而它其实是上界。
+    inner = "最长轮 " + Math.round(f.max_round_sec) + " 秒已夹在上界 " + f.cap_sec
+      + " 秒，P = " + f.period_sec + " 秒";
+  }
+  return "（2 × 间隔 " + f.interval_sec + " 秒：" + inner + "）";
+}
+
 // 后端已把「没采过」压成 null。这里**不许**回落成默认值 up / down：
 // 那正是端口角色页 `portStatus` 已经踩过一遍的坑（没采过被画成 up）。
 function portPanelCellClass(item) {
@@ -570,7 +594,24 @@ createApp({
       if (!data || !data.summary) return []
       const summary = data.summary
       const round = summary.last_round
+      const sched = summary.schedule
       const out = []
+      // 停摆那一行共用的一句话：`age` 相对的是**本轮起始**时刻（库里 `last_collect_time`
+      // 就是这么写的，见 `persist_round(now=moment)`），所以一轮跑多久，这个数就至少涨到多久。
+      // 不写这句，长轮机器上「距上次成功采集 9 分钟」会被读成「这台 9 分钟没数据」，
+      // 而那 9 分钟里有 7 分钟本轮正在跑。
+      const stallAge = () => (summary.last_collect_at
+        ? "距上次成功采集 " + durationText(summary.last_collect_at)
+        : "还从未成功采集过")
+      const stallExtra = () => "，阈值 " + (summary.stall_threshold_sec === undefined
+        ? "未知" : summary.stall_threshold_sec + " 秒") + stallBasisText(summary)
+      // 排程侧（§26.8 的 C）：`due` 早就过了、也没有轮在跑 → **没有人在投轮**。
+      // 这一行比时间判据先知道（后者要等 `2 × 间隔`，本机 ~21 分钟），
+      // 但两者**不许合成一条**：排程侧看不出「轮子在跑但一台都没采到」（2026-10-30 那次 fd 泄漏）。
+      const schedStalled = !!(sched && sched.stalled === true)
+      const schedText = () => "排程侧：`due` 已过 "
+        + ageText(Math.max(0, Math.round(-(sched.due_in_sec || 0))))
+        + "、无轮在跑（看门狗 " + sched.watchdog_sec + " 秒一跳，宽限 " + sched.grace_sec + " 秒）"
       if (round === undefined) {
         // 新前端 + 旧后端会真实出现（静态文件立刻生效，后端要重启）。
         // **缺就明说**，不要让它静默变成「一切正常」。
@@ -579,9 +620,10 @@ createApp({
       } else if (round && round.attempted > 0 && round.success === 0) {
         let detail = round.first_error ? "第一条失败原因：" + round.first_error : ""
         if (summary.stalled) {
-          detail += (detail ? " ｜ " : "") + (summary.last_collect_at
-            ? "距上次成功采集 " + durationText(summary.last_collect_at)
-            : "还从未成功采集过") + "，阈值 " + summary.stall_threshold_sec + " 秒"
+          detail += (detail ? " ｜ " : "") + stallAge() + stallExtra()
+        }
+        if (schedStalled) {
+          detail += (detail ? " ｜ " : "") + schedText()
         }
         // 时间解析不了就整段不写，不要留一个「（前）」——`durationText` 空串是合法返回。
         const when = durationText(round.started_at)
@@ -592,10 +634,22 @@ createApp({
       } else if (summary.stalled) {
         // 原文案原样保留（§26 D16：停摆单独报一行，不许画成「77 台同时离线」）。
         out.push({ level: "error",
-                   title: "采集已停摆：" + (summary.last_collect_at
-                     ? "距上次成功采集 " + durationText(summary.last_collect_at)
-                     : "还从未成功采集过") + "，阈值 " + summary.stall_threshold_sec + " 秒",
-                   detail: "下面所有行都是「采样过期」——这是采集停了，不是这批设备同时掉线。" })
+                   title: "采集已停摆：" + stallAge() + stallExtra(),
+                   detail: "下面所有行都是「采样过期」——这是采集停了，不是这批设备同时掉线。"
+                     + (schedStalled ? " " + schedText() + "。"
+                       : "「距上次成功采集」是相对**本轮起始**算的，一轮多久它就至少涨到多久。") })
+      } else if (schedStalled) {
+        out.push({ level: "error",
+                   title: "排程未投轮：" + schedText(),
+                   detail: "轮子没在转，但数据还没旧到触发停摆阈值（"
+                     + summary.stall_threshold_sec + " 秒），所以下面各行暂时不是「采样过期」。"
+                     + "先看 netpulse-beat / netpulse-worker 服务与 Redis 的 `netpulse:collect:due`。" })
+      }
+      // Redis 读不到时排程侧那条判据是**降级**而不是「没事」，按 D17 明说（同端口面板的契约自检）。
+      if (sched && sched.available === false) {
+        out.push({ level: "warning", title: "排程状态读不到（" + (sched.reason || "未知原因") + "）",
+                   detail: "「有没有在投轮」这条判据暂时不可用，停摆只按时间阈值判。"
+                     + "这不是采集本身的故障，是这条判据降级了。" })
       }
       if (summary.open_block_records > 0) {
         out.push({ level: "warning",
@@ -3500,7 +3554,7 @@ createApp({
       // 阻断记录（W1-1）
       blockRecords, blockFilter, loadBlockRecords, releaseBlock, flagFalsePositive,
       // 离线恢复卡（N1-4）与采集新鲜度横幅（N1-5）
-      freshness, ageText, copyRecovery, paramsFallback,
+      freshness, ageText, stallBasisText, copyRecovery, paramsFallback,
       releaseVisible, releaseResult, releaseSummary, releaseStepsText,
       releaseReasonText, releaseUntestedText,
       scopeText, switchNameOf,
