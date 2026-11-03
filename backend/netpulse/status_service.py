@@ -99,34 +99,50 @@ def _schedule_state() -> dict:
     **Redis 读不到时 `available=False`、`stalled=None`**——与 §2.4「读可降级、写必须拒绝」
     以及「人工停采不进异常事件」是同一条口径：不知道就写不知道。
     """
-    from netpulse.collect_schedule import COLLECT_WATCHDOG_SEC, CollectScheduler
+    from netpulse.collect_schedule import COLLECT_WATCHDOG_SEC, Scheduler
     from netpulse.host_lock import redis_client
 
     out = {"available": False, "due_in_sec": None, "inflight": None, "urge": None,
            "heartbeat_age_sec": None, "watchdog_sec": COLLECT_WATCHDOG_SEC,
-           "grace_sec": SCHEDULE_STALL_GRACE_SEC, "stalled": None, "reason": None}
+           "grace_sec": SCHEDULE_STALL_GRACE_SEC, "stalled": None, "reason": None,
+           "due_total": None, "overdue": None, "oldest_overdue_sec": None,
+           "interval_sec": None, "cadence_sec": None, "interval_source": "unknown"}
     try:
         client = redis_client()
         if client is None:
             out["reason"] = "redis_unavailable"
             return out
-        state = CollectScheduler(client).state()
+        state = Scheduler(client).state()
     except Exception:  # noqa: BLE001 —— 排程状态是加分项，读不到就回「不知道」
         out["reason"] = "schedule_read_failed"
         return out
     out.update({
         "available": True,
-        "due_in_sec": state.get("due_in_sec"),
-        "inflight": state.get("inflight"),
+        "due_in_sec": state.get("next_due_in_sec"),
+        # 逐设备后 inflight 是一个数（在跑几台），界面按布尔用不破坏契约。
+        "inflight": bool(state.get("inflight")),
         "urge": state.get("urge"),
         "heartbeat_age_sec": state.get("heartbeat_age_sec"),
         "watchdog_sec": state.get("watchdog_sec") or COLLECT_WATCHDOG_SEC,
+        "due_total": state.get("due_total"),
+        "overdue": state.get("overdue"),
+        "oldest_overdue_sec": state.get("oldest_overdue_sec"),
     })
-    out["stalled"] = schedule_stall_decision(out["due_in_sec"], out["inflight"],
-                                             SCHEDULE_STALL_GRACE_SEC)
-    if out["stalled"] is None:
-        # 键从来没写过（首次部署 / Redis 被清）→ 不知道，不许判停摆。
+    # **派发器心跳是第一判据**（逐设备后没有"一轮"可以等）：心跳停 = 派发器死了；
+    # 心跳在、但到期台数一直不降，才是"没人投递"。
+    age = out["heartbeat_age_sec"]
+    if age is None:
+        out["stalled"] = None
         out["reason"] = "no_schedule_keys"
+    elif age > 3 * float(out["watchdog_sec"]):
+        out["stalled"] = True
+        out["reason"] = "dispatcher_heartbeat_stale"
+    elif (out["overdue"] or 0) > 0 and not out["inflight"] and (
+            (out["oldest_overdue_sec"] or 0) > SCHEDULE_STALL_GRACE_SEC):
+        out["stalled"] = True
+        out["reason"] = "overdue_not_dispatched"
+    else:
+        out["stalled"] = False
     return out
 
 

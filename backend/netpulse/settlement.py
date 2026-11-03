@@ -260,3 +260,118 @@ def settle(
 def touch_last_collect(outcomes: dict[int, str]) -> set[int]:
     """只有成功终态刷新 last_collect_time。"""
     return {switch_id for switch_id, kind in outcomes.items() if kind == "success"}
+
+
+def settle_switch(
+    rows: list[LedgerRow],
+    sightings: list[Sighting],
+    switch_id: int,
+    *,
+    period_sec: int,
+    whitelisted: set[str] | None = None,
+    ports: list[PortState] | None = None,
+    recent_switch_ids: dict[str, set[int]] | None = None,
+) -> SettleOutcome:
+    """单台结算（2026-11-03，逐设备轮询）。**只处理这一台的行与 sighting。**
+
+    与整轮 `settle()` 的差别只有跨设备部分：
+    - `recent_switch_ids` 是这台的 sighting 里，**每个 MAC 在 2×P 窗口内出现过的
+      其它交换机**（调用方从 Redis 窗口取）。非空 = 这次看到的不是"移动"，
+      而是**跨设备抖动/漂移**：写 `mac_flap`、不改位置、不产生 `unauthorized`。
+    - 缺席行只在**该行确实归属于这一台**时 +1；若这个 MAC 在窗口内出现在别的台，
+      说明它只是刚搬走、另一台的结算还没轮到这里，**不计数**（否则先结算的那台
+      会把在线终端打成离线——这是整轮取消后退化最隐蔽的一处）。
+    """
+    allowed = whitelisted or set()
+    recent = recent_switch_ids or {}
+    by_mac: dict[str, list[Sighting]] = {}
+    for item in sightings:
+        if item.switch_id != switch_id:
+            continue
+        by_mac.setdefault(item.mac, []).append(item)
+
+    outcome = SettleOutcome(rows={row.mac: LedgerRow(**row.__dict__) for row in rows})
+    limit = offline_miss_rounds(period_sec)
+
+    for mac, seen in by_mac.items():
+        row = outcome.rows.get(mac)
+        if row is None:
+            row = LedgerRow(mac=mac)
+            outcome.rows[mac] = row
+            outcome.history.append({"mac": mac, "change_type": "appear"})
+        places = terminal_places(seen)
+        others = recent.get(mac, set()) - {switch_id}
+        row.miss_rounds = 0
+        row.status = "online"
+        if others:
+            # 2P 窗口内出现在另一台：按跨设备漂移处理。**位置与阻断都不动**，
+            # 等窗口过去后下一次轮询再按真实位置落。
+            outcome.events.append({"event_type": "mac_flap", "mac": mac,
+                                   "enqueue_enforce": False})
+            continue
+        place = None
+        if len(places) == 1:
+            place = places[0]
+            moved = (
+                row.current_switch_id != place.switch_id
+                or row.current_port_ifindex != place.port_ifindex
+            )
+            if moved and row.current_switch_id is not None:
+                outcome.history.append({"mac": mac, "change_type": "move",
+                                        "switch_id": place.switch_id,
+                                        "port_ifindex": place.port_ifindex})
+            row.current_switch_id = place.switch_id
+            row.current_port_ifindex = place.port_ifindex
+            row.current_port_name = place.port_name
+        if mac not in allowed:
+            event = {"event_type": "unauthorized", "mac": mac, "enqueue_enforce": False}
+            if place is not None:
+                event.update({
+                    "switch_id": place.switch_id,
+                    "port_ifindex": place.port_ifindex,
+                    "port_name": place.port_name,
+                    "port_role": place.role,
+                })
+            else:
+                event["port_role"] = "unknown"
+                event["reason"] = (
+                    "uplink_only" if not places else "multi_port_same_switch")
+            outcome.events.append(event)
+
+    for mac, row in outcome.rows.items():
+        if mac in by_mac:
+            continue
+        if row.current_switch_id != switch_id:
+            continue
+        if recent.get(mac):
+            # 窗口内它在别的台上被看到过：这是一次"移动尚未落地"，不是缺席。
+            continue
+        row.miss_rounds += 1
+        if row.miss_rounds >= limit:
+            row.status = "offline"
+            if row.miss_rounds == limit:
+                outcome.history.append({"mac": mac, "change_type": "disappear"})
+
+    port_index = {(item.switch_id, item.port_ifindex): item for item in (ports or [])}
+    if port_index:
+        for row in outcome.rows.values():
+            if row.current_switch_id != switch_id:
+                continue
+            port = port_index.get((row.current_switch_id, row.current_port_ifindex))
+            if port is None:
+                continue
+            if is_terminal_place(role=port.role, port_name=port.port_name):
+                continue
+            outcome.history.append({
+                "mac": row.mac, "change_type": "unlocated",
+                "switch_id": row.current_switch_id,
+                "port_ifindex": row.current_port_ifindex,
+                "port_name": row.current_port_name,
+            })
+            row.current_switch_id = None
+            row.current_port_ifindex = None
+            row.current_port_name = None
+            row.location_cleared = True
+
+    outcome.cascade = recompute_cascade(ports or [], sightings, {switch_id})
+    return outcome

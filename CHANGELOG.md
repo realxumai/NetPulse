@@ -10,6 +10,19 @@
 
 ## [未发布]
 
+- **2026-11-03 15:07:29** **采集排程第二次大改：整轮取消，改为逐设备独立轮询（SolarWinds NPM 形态）；一台慢设备不再拖慢全网**
+  - **触发**：用户「将排程改成 SolarWinds NPM 那种每个设备独立跑，放弃轮次；一个设备延迟就拖累所有采集密度」。四项拍板：一次性替换（无开关）、每设备一行 `task_runs` 保留 **180 天**、跨设备移动/flap 用 **2×P 窗口**、v1 不做逐台周期（全局 `P` 为下限）。
+  - **调度**：`collect_schedule.py` 重写为 `due` **ZSET**（score=epoch，member=switch_id）+ `inflight` HASH + `inflight_exp`（回收）+ 全局 `urge` epoch（`min(due, urge)`，不重写各台锚点）；派发器 `collect_dispatch` 每 10 秒取到期设备、逐台 claim 后投 `poll_switch`。`--pool=threads --concurrency=19`（prefork 19 个解释器约 2GB），**enforce 拆成独立 unit**；`make_engine` 连接池按 W 放大（缺省 5+10 会让 19 并发排队）。
+  - **单设备轮询**：`collect_worker.poll_switch` 复用 `fetch_switch`/`collect_side_blobs`/`apply_side_columns`/`assemble_round`（barrier 只剩一个成员）/`_write_status`/`plan_round`/`_dispatch_enforce`，**不另造第二套判定**。`settle_switch` 新增：2P 窗口内另一台也看到 → `mac_flap`（不改位置、不下发阻断）；窗口内缺席**不推进 miss_rounds**（消除"先结算 A 后结算 B"的顺序依赖）。`switches.poll_seq` 驱动 T1~T4 与负载降频（不再用 `round_no`）。
+  - **落库**：`persist_switch` 单事务 + `switches.last_poll_token` 幂等栅栏（同 token 重试不重复推进 miss_rounds）；只锁"本台当前行 + 本次 sighting 的 MAC 行"（按 mac 排序防死锁），**不再重写全表台账**；并发插入同一 MAC 用 SAVEPOINT/重试。DDL `sql/dm8/018_per_device_polling.sql`（加两列 + `task_runs(switch_id, started_at)` 索引，**只增不改**，已在开发库执行）。
+  - **观测**：`task_runs` 一行/台/次（`collect_switch`，180 天），体量约 4.4 万行/天、800 万行/180 天；`record_poll` 带 `terminal/poll_length_sec/side_tiers/settle`。`interval_state` 学会了读 `collect_switch` 行（逐设备没有"覆盖一半台"判据），停摆阈值/覆盖率仍能按实测间隔走。`GET /collect/round` 改机群快照（due_total/overdue/inflight/heartbeat）；催采改全局 epoch。
+  - **删除**：`collect_shell.tick`、`collect_worker.run_collect_round` 已删；`barrier/collect_round` 仅保留给 `assemble_round` 的单设备收口。
+  - **测试**：新增 `test_settle_switch.py`（9 条窗口/flap/离线/多口/uplink）、重写 `test_collect_schedule.py`（14 条：ZSET 抢跑、独立 due、慢设备不拖累、urge、回收、状态）、`test_collect_beat` 改派发接线；**899 条全过**。
+  - **未完成（明确遗留）**：① 前端仍写「轮次」「最近轮次」，待改「设备轮询」；② `RoundLock`/`RoundRenewer`/`dispatch_order`/`round_lease_sec` 已退出运行期但类还在（下一步删）；③ 逐设备覆盖率分母（按台中位间隔）尚未落到 `status_service`，当前仍用全局期望值；④ 连达梦 161 条 / 停 beat 故障注入 / 上线观察未做。
+  - **上线实测（15:18–15:35，本机）**：首次启动遇到三条只有真机才暴露的问题并已修——① 旧版三个 STRING 排程键与本版 ZSET/HASH 同名不同型 → `WRONGTYPE`（现在派发器检测到类型不符会清掉三条排程键重建）；② `fixture_mode` 在被赋值前使用（`UnboundLocalError`）；③ `terminal_of` 未导入。修完后 77 台补种成功（due ZSET 77 条、抖动 0~P），逐台任务正常（`collect_switch` 行：6 台成功、单台 21~31 秒、`poll_seq=2`），派发器每 10 秒一跳、在途上限 = W。
+  - **容量观察**：W=19、单台约 30 秒时，一轮巡完全部约 77×30/19 ≈ 122 秒 < P=150，**间隔能回到 P**；若单台变慢到 100 秒，则巡检周期 ≈ 405 秒，`overdue` 会持续为正——这是 W 的物理上限，不是排程 bug（验收要看 `overdue`，不要把它读成停摆）。
+  - **改动未提交、未推送**。
+
 - **2026-11-03 13:54:42** **补登：上一条的「遗留 ①」已消除（13:09 按安全顺序重启三 unit）；8 轮上线实测读数；并记一条我反推出来的阈值边界（待拍板，未动代码）**
   - **为什么补**：上一条把「服务未重启、新后端未生效」记成遗留，而用户随后要求重启并让它跑一段时间。**遗留 ① 现在已不成立**，按「每条记录要能被后人照抄」的要求补这一条；重启留档在 `test/2026-11-03-schedule-stale-copy/restart_after_round.sh` 与 `restart.log`。
   - **重启序列（13:08:55–13:09:32）**：`stop beat` → 轮询 `netpulse:collect:inflight` 与 `netpulse:collect:round` 直到两个都为 0（**13:09:26 释放，等 15 秒**）→ `stop worker api` → 依次 `start worker beat api`。**不直接 `restart netpulse-worker`**：那会 SIGTERM 正在跑轮的进程，半轮回滚、残锁要等租约到期（最长 30 分钟）。三 unit `active`，`ExecMainStartTimestamp` 全为 13:09:32。

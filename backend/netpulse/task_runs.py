@@ -193,3 +193,48 @@ def recent_runs(session: Session, limit: int = 20) -> list[dict]:
             "message": message,
         })
     return out
+
+
+#: 逐设备轮询（2026-11-03）。与 `collect_snmp`（整轮）分开命名：
+#: 按 `task_name` 聚合的旧查询不会被 4.4 万行/天的设备行污染。
+POLL_TASK = "collect_switch"
+
+
+def record_poll(session: Session, *, switch_id: int, started_at: datetime,
+                finished_at: datetime, result: dict) -> dict | None:
+    """一次设备轮询一行。**成功也写**（180 天保留由 `status_maintenance` 清理）。
+
+    行数：77 台 × 576 次/天 ≈ 4.4 万行/天。索引 `(switch_id, started_at)`
+    见 `sql/dm8/018_per_device_polling.sql`；没有它，按台查历史会扫全表。
+    """
+    terminal = result.get("terminal") or "unknown"
+    failed = terminal != "success"
+    status = "ok" if not failed else str(terminal)[:20]
+    message = {
+        "switch_id": switch_id,
+        "poll_seq": result.get("poll_seq"),
+        "terminal": terminal,
+        "poll_length_sec": result.get("mac_seconds"),
+        "side_seconds": result.get("side_seconds"),
+        "side_tiers": list(result.get("side_tiers") or []),
+        "side_skipped": [k for k, v in (result.get("side") or {}).items()
+                         if v.get("error")],
+        "lock_mode": result.get("lock_mode"),
+        "lock_degraded": bool(result.get("lock_degraded")),
+        "settle": result.get("settle"),
+        "events": result.get("events"),
+        "sends": False,
+    }
+    if result.get("reason") and result.get("reason") != "dispatched":
+        message["reason"] = result["reason"]
+    row = TaskRun(
+        task_name=POLL_TASK,
+        switch_id=int(switch_id),
+        status=status,
+        message=json.dumps(message, ensure_ascii=False),
+        started_at=started_at,
+        finished_at=finished_at,
+    )
+    session.add(row)
+    session.flush()
+    return {"id": row.id, "status": status, "terminal": terminal}

@@ -1150,9 +1150,9 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             _session_user(session, request)
         if _redis is None:
             return {"code": 0, "message": "ok", "data": None}
-        from netpulse.collect_schedule import CollectScheduler
+        from netpulse.collect_schedule import Scheduler
 
-        return {"code": 0, "message": "ok", "data": CollectScheduler(_redis).state()}
+        return {"code": 0, "message": "ok", "data": Scheduler(_redis).state()}
 
     @app.get("/api/v1/task-runs")
     async def task_runs(request: Request, limit: int = 20):

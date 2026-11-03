@@ -302,6 +302,19 @@ T_snmp   = 这一轮所有列 walk 的墙钟秒数之和
 
 #### 2.5.2 定案的五条
 
+> **★ 2026-11-03 第二轮大改：整轮已取消，改为逐设备独立轮询。**
+> 每台交换机在 Redis ZSET `netpulse:collect:due` 里有自己的 `NextPoll`；
+> 派发器（beat 每 10 秒）把到期设备投成一个个 `poll_switch` 任务，
+> **一台慢设备只占一个 worker 槽，不再拖慢其他台**。每台下一轮 = 本台起始 +
+> `max(P, 本台耗时)`；`P` 仍是全局下限，v1 不做逐台周期。
+> 因此本节以下的「一轮」「轮次锁」「barrier」叙述**只作为历史与既有判据的来历**，
+> 运行期不再有整轮。逐设备后：`miss_rounds` 以"该台一次成功轮询"为单位；
+> 跨设备移动/flap 改为 **2×P 时间窗口**（Redis `netpulse:collect:flap:{mac}`）；
+> 可用性分母仍按窗口算，期望值改用该台自己的中位间隔；`task_runs` 一行/台/次
+> （`collect_switch`），保留 180 天；`switches.poll_seq` 取代 `round_no` 驱动
+> T1~T4 与负载降频。**没有全局快照了**：跨设备一致性只剩 2P 窗口。
+> 落库幂等靠 `switches.last_poll_token`（同一 token 重试不重复推进 miss_rounds）。
+
 1. **统计量保留 P95，不换**（理由见上）。`W_rec = max(1, ceil(Load / 0.7))` 与
    `/0.7` 占用率目标**一并保持不变**。
 2. **建议值取最近 `K = 3` 个独立测量批次的 `Load` 中位数**，单批次不再直接作为建议输入。
@@ -1028,7 +1041,7 @@ S = Load × P / W
 
 **并发度是架构参数**：目标副本数是 `COLLECT_REPLICAS`，算法在 §2.5。向导初值不是建议 `W`。建议值未经确认不得改目标。全网都退回 CLI 时，已经在用的副本数不得低于 §2.3 的包络。调度只拉取 `is_active = true` 且 `vendor = huawei` 的设备。其他品牌不入库为可调度交换机。
 
-一轮的收口在同一次调用里完成（2026-11-03 起由 beat **看门狗**每 10 秒投 `collect_tick`，锚定排程按 `max(P, 轮长)` 排下一轮，见 §2.5.2；barrier 仍是**调用内**的，不跨任务）。它不在时钟到达时把还在执行的交换机当成失败。分母是本轮 `is_active = true`、`vendor = huawei`、**`collect_paused = 0`**、**且有可用 SNMP 凭证**（档案存在、启用、版本字段齐全）的设备——**没有凭证不是设备故障，不进分母**，看板另按「未配置采集凭证」显示（§26.3）。终态有五种：成功、失败、丢弃、超时、**不可达**；「不可达」按门控结果细分为 `unreachable`（ICMP 与 SNMP 都不通）与 `unreachable_snmp`（ICMP 通、SNMP 不通）。超时就是 `COLLECT_TIMEOUT_SEC`。**不可达是这一轮的结果，不是设备身上的状态**——它不跨轮记忆，也不阻止下一轮重新试探（§10.1 已撤销跨轮熔断）。barrier 等到这些设备都进入终态，再读缓冲并做 §4.5。还在跑的不结算。超时、失败、丢弃、不可达一样：`miss_rounds` 不增不减，也不刷新 `last_collect_time`。上一轮 barrier 还没结束时，不投递下一轮采集，也不投递下一轮 barrier。不用 Celery `chord` 当结算器：默认 `chord` 在子任务失败时不调用回调，一台交换机失败会让整轮停在那里，缺席 MAC 无法结算。
+每台设备的收口在它自己的 `poll_switch` 调用里完成（2026-11-03 起；派发器每 10 秒投到期设备，见 §2.5.2）。**没有跨设备的 barrier 了**：一台失败不影响其他台的结算。分母是本轮 `is_active = true`、`vendor = huawei`、**`collect_paused = 0`**、**且有可用 SNMP 凭证**（档案存在、启用、版本字段齐全）的设备——**没有凭证不是设备故障，不进分母**，看板另按「未配置采集凭证」显示（§26.3）。终态有五种：成功、失败、丢弃、超时、**不可达**；「不可达」按门控结果细分为 `unreachable`（ICMP 与 SNMP 都不通）与 `unreachable_snmp`（ICMP 通、SNMP 不通）。超时就是 `COLLECT_TIMEOUT_SEC`。**不可达是这一轮的结果，不是设备身上的状态**——它不跨轮记忆，也不阻止下一轮重新试探（§10.1 已撤销跨轮熔断）。barrier 等到这些设备都进入终态，再读缓冲并做 §4.5。还在跑的不结算。超时、失败、丢弃、不可达一样：`miss_rounds` 不增不减，也不刷新 `last_collect_time`。上一轮 barrier 还没结束时，不投递下一轮采集，也不投递下一轮 barrier。不用 Celery `chord` 当结算器：默认 `chord` 在子任务失败时不调用回调，一台交换机失败会让整轮停在那里，缺席 MAC 无法结算。
 
 ### 3.2 Trap Listener
 UDP 162，由锁定版本的 PySNMP 接收并解码。不自写 BER 解析。容器需 `NET_BIND_SERVICE` 或 host network。部分交换机 Trap 目的端口不可改，需在设计期确认（已列入 §十五 PoC）。
@@ -2005,10 +2018,11 @@ ntopng 那边（§1.6）有 CSV/JSON 按固定列序导入，**本节的批量�
 
 #### 4.3.8 请求立即采集（原「手工跑一轮」，2026-10-20 新增；2026-11-03 改为催采）
 
-**2026-11-03 起没有「手工跑一轮」了**：采集是单入口（beat 看门狗 + 锚定排程，§2.5.2）。
+**2026-11-03 起没有「手工跑一轮」了**：采集是逐设备排程（§2.5.2）。
 `POST /api/v1/collect/round` 与 `POST /api/v1/status/refresh` 都只做**催采**——置
-`netpulse:collect:urge`（TTL = 轮次租约），当前轮结算后立即投下一轮（gap=0 一次），
-点几次只算一次（`coalesced`）。响应 **202**；采集开关关着 → **409 `collect_disabled`**
+`netpulse:collect:urge` 写成一个 epoch（TTL = max(300, 2P)），派发器用
+`min(该台 due, urge)` 让所有设备立即到期**一次**；**不重写每台的 due**（那会毁掉锚点
+并在 77 台上同时制造尖峰）。点几次只算一次（`coalesced`）。响应 **202**；采集开关关着 → **409 `collect_disabled`**
 （没有循环消费标志，不能说「已请求」）；Redis 不可用 → **503**。审计 `collect.urge`
 （旧的 `collect.manual` 行保留，是历史）。`GET /api/v1/collect/round` 改为**排程快照**
 （`due_at` / `due_in_sec` / `inflight` / `urge` / `heartbeat_age_sec`），不再是某一轮的进度。
@@ -4555,7 +4569,7 @@ LLDP（30 分钟）与配置备份（1 小时）已经在 `P/1800` 与 `P/3600` 
 | unit | 命令 | 关键参数 |
 |---|---|---|
 | `netpulse-api` | `.venv/bin/python -m netpulse.main` | `NETPULSE_PORT=8080`；`TimeoutStopSec=180`（请求处理余量；原「手工轮在工作线程里」的用法 2026-11-03 已删除） |
-| `netpulse-worker` | `celery -A netpulse.celery_app worker -Q collect,enforce --concurrency=2 --prefetch-multiplier=1` | **`--concurrency` 不是 `W`**：一轮之内的并发是工人池（`W=19`，§2.5），进程数只决定「同时能有几个任务」。**`--prefetch-multiplier=1`（2026-11-03）**：beat 每 10 秒投一次看门狗，默认预取会让跑长轮的进程囤住后续消息、另一个进程空转，投递延迟被拉到轮长 |
+| `netpulse-worker` | `celery -A netpulse.celery_app worker -Q collect --pool=threads --concurrency=19 --prefetch-multiplier=1` | **`--concurrency` 不是 `W`**：一轮之内的并发是工人池（`W=19`，§2.5），进程数只决定「同时能有几个任务」。**`--prefetch-multiplier=1`（2026-11-03）**：beat 每 10 秒投一次看门狗，默认预取会让跑长轮的进程囤住后续消息、另一个进程空转，投递延迟被拉到轮长 |
 | `netpulse-beat` | `celery -A netpulse.celery_app beat` | 单实例；`--schedule` / `--pidfile` 落 `backend/.runtime/`。**2026-11-03 起只当看门狗**（固定 10 秒投 `collect_tick`，节奏由 Redis `due` 键定） |
 
 三条纪律：
@@ -6817,7 +6831,8 @@ MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1
 | nginx / api | **0** | 界面与 API 不可用；**worker 独立，采集与阻断照常** | 否 |
 | worker-collect | **0** | 台账停止刷新、不再发现新终端；`miss_rounds` 不动 | **否**（不推进 = 不会把在线终端判成离线） |
 | worker-enforce | **0** | 不再新增阻断；**已下发的阻断保持不变** | 否 |
-| beat | **0** | **采集完全停止**：看门狗就是 beat，`due` 不再推进，催采标志也没有循环消费 | **否**（不推进 = 不会把在线终端判成离线） |
+| beat | **0** | **采集完全停止**：派发器由 beat 投递，`due` 不再被消费，催采也没人处理 | **否**（不推进 = 不会把在线终端判成离线） |
+| enforce worker | **0** | 不再新增阻断；已下发的不变 | 否 |
 | Redis | **0** | 采集降级为进程内锁仍可跑；**阻断下发被拒绝** | 否 |
 | 达梦 DM8 | **0** | 无法落库与结算，阻断计划无法生成 | 否 |
 | trap-listener | **0** | 丢掉"唤醒"这一路；判定本来就建立在轮询快照上（§4.1、§22.2） | 否 |

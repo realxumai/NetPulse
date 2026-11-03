@@ -299,7 +299,7 @@ def _valid_round_lengths(session, *, window: int = LEASE_WINDOW_ROUNDS) -> list[
     这里吞掉就分不清「库里没有轮」与「库读不出来」。
     """
     from netpulse.models import TaskRun
-    from netpulse.task_runs import ROUND_TASK
+    from netpulse.task_runs import POLL_TASK, ROUND_TASK
 
     try:
         size = max(1, min(int(window) * 4, 200))
@@ -311,7 +311,7 @@ def _valid_round_lengths(session, *, window: int = LEASE_WINDOW_ROUNDS) -> list[
     minimum = max(1, targets // 2)
     rows = session.scalars(
         select(TaskRun)
-        .where(TaskRun.task_name == ROUND_TASK)
+        .where(TaskRun.task_name.in_([ROUND_TASK, POLL_TASK]))
         .order_by(TaskRun.id.desc())
         .limit(size)
     ).all()
@@ -321,15 +321,22 @@ def _valid_round_lengths(session, *, window: int = LEASE_WINDOW_ROUNDS) -> list[
             message = json.loads(row.message or "{}")
         except ValueError:
             continue
-        if not message.get("settled"):
-            continue
-        duration = message.get("duration_sec")
+        if row.task_name == POLL_TASK:
+            # 逐设备轮询（2026-11-03）：一次一台，**没有"覆盖一半在册设备"这个判据**。
+            # 只取成功轮询的耗时；失败/丢弃不代表设备侧的常态。
+            if message.get("terminal") != "success":
+                continue
+            duration = message.get("poll_length_sec")
+        else:
+            if not message.get("settled"):
+                continue
+            duration = message.get("duration_sec")
+            if len(message.get("per_switch_sec") or {}) < minimum:
+                continue
+            counts = message.get("counts") or {}
+            if targets and int(counts.get("failure") or 0) >= targets:
+                continue
         if not isinstance(duration, (int, float)) or duration <= 0:
-            continue
-        if len(message.get("per_switch_sec") or {}) < minimum:
-            continue
-        counts = message.get("counts") or {}
-        if targets and int(counts.get("failure") or 0) >= targets:
             continue
         lengths.append(float(duration))
         if len(lengths) >= max(1, int(window)):
@@ -399,3 +406,64 @@ def round_lease_sec(period_sec: int, *, session=None, engine=None,
     # 反过来，多留余量会把残锁时间线性拉长——那是这条改动唯一的代价。
     return max(base, min(math.ceil(observed), int(cap_sec)))
 
+
+
+# ---- 逐设备轮询（2026-11-03）------------------------------------------------
+#
+# 每台一把 per-host 锁，租约必须覆盖"这一台最慢的一次轮询"。用该台自己的历史
+# （`task_runs` 的 `collect_switch` 行）现算，**不拿全机群的最长轮长**——
+# 一台慢台的历史不该把其他台的锁租约一起拉长。
+
+DEVICE_LEASE_FLOOR_SEC = 300
+DEVICE_LEASE_CAP_SEC = 1800
+DEVICE_LEASE_WINDOW = 20
+
+
+def device_poll_seconds(switch_id: int, *, session=None, engine=None,
+                        window: int = DEVICE_LEASE_WINDOW) -> list[float]:
+    """该台最近 `window` 次轮询的耗时（秒）。读不到返回 `[]`。"""
+    import json
+
+    from sqlalchemy import select
+
+    from netpulse.models import TaskRun
+
+    own = session is None
+    if own and engine is not None:
+        from sqlalchemy.orm import Session as OrmSession
+
+        session = OrmSession(bind=engine)
+    if session is None:
+        return []
+    try:
+        rows = session.scalars(
+            select(TaskRun)
+            .where(TaskRun.task_name == "collect_switch",
+                   TaskRun.switch_id == int(switch_id))
+            .order_by(TaskRun.id.desc()).limit(max(1, int(window)))).all()
+        out = []
+        for row in rows:
+            try:
+                seconds = (json.loads(row.message or "{}") or {}).get("poll_length_sec")
+            except ValueError:
+                continue
+            if isinstance(seconds, (int, float)) and seconds > 0:
+                out.append(float(seconds))
+        return out
+    except Exception:  # noqa: BLE001 —— 读不到就退回下界，绝不挡这一台
+        return []
+    finally:
+        if own and engine is not None:
+            session.close()
+
+
+def device_lease_sec(switch_id: int, *, session=None, engine=None,
+                     period_sec: int = 0,
+                     floor_sec: int = DEVICE_LEASE_FLOOR_SEC,
+                     cap_sec: int = DEVICE_LEASE_CAP_SEC) -> int:
+    """这一台 per-host 锁的租约 = `min(cap, max(300, 2×P, 2×该台最长轮询))`。"""
+    base = max(int(floor_sec), 2 * max(1, int(period_sec or 0)))
+    lengths = device_poll_seconds(switch_id, session=session, engine=engine)
+    if lengths:
+        base = max(base, int(2 * max(lengths)) + 1)
+    return int(min(cap_sec, base))

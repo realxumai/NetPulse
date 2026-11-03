@@ -1,49 +1,26 @@
-"""锚定排程：下一轮 = 上一轮**起始** + max(`P`, 轮长)（2026-11-03，V7 §2.5.2）。
+"""逐设备排程：每台交换机有自己的 NextPoll（2026-11-03 重构，V7 §2.5.2）。
 
-## 为什么要有这个模块
+## 为什么不再有"轮次"
 
-原来的节拍是 beat 每 `P` 秒投一次。轮长 > `P` 时，实际间隔被钉在
-`2×P`（11-03 验收实测 300 秒、本机利用率 75%）——轮跑完空等 60~86 秒
-才赶上下一个 tick。现在改成**锚定**：本轮结算后按 `max(P, 轮长)` 排下一轮，
-轮长 ≥ `P` 时跑完即投，轮长 < `P` 时保持 `P` 节奏。
+原来是整轮：一次调用把所有交换机取完、等最慢的一台收齐才结算。一台慢设备会把
+全网的采样间隔一起拖长（实测轮长 186~629 秒）。现在改成 SolarWinds NPM 的形态：
+**每台一个 due 时刻，锚在自己的开始时刻**，下一轮 = 本台起始 + max(`P`, 本台耗时)。
+一台慢设备只拖慢它自己。
 
-**为什么用"起始 + max(P, 轮长)"而不是"结束 + 间隔"**：间隔恒 ≥ `P`，所以
-`offline_miss_rounds`（`ceil(MAC_AGING_SEC/P)+1`，**按轮计**，与间隔无关）不需要重算。
+## 键
 
-**★ 但「其余判据都不用改」这句是错的，已在 2026-11-03 当天被线上读数推翻**：
-`age > 2×P` 与覆盖率 `expected = window/P` 建立在「每 `P` 一轮」这个**近似**上，
-而锚定之后实际间隔是 `max(P, 轮长)`。`P=150` 而一轮实测 435~630 秒时，
-阈值比一轮还短 → 横幅 100% 常亮、`collect_stale` 每小时 77 条、覆盖率恒 43% 低于
-显示门槛（读数见 `test/2026-11-03-schedule-stale-copy/`）。
-现在的口径是：`间隔 = max(P, 实测轮长)`，**停摆阈值取 `2 × max(最长轮)`，覆盖率分母取
-`window / max(中位轮)`**（同一个 `collect_health.interval_state()`，两种统计量）。
-
-## beat 只当看门狗
-
-真实节奏由 Redis 的三个键决定，beat 固定 10 秒投一次 `collect_tick`
-（`COLLECT_WATCHDOG_SEC`）。**不用自链式 `apply_async`**：链在
-「结算完成、还没入队」之间 worker 一崩就永久断了；看门狗下一跳自己会重启循环。
-副作用是好的：`P` 每轮重读，**改 `P` 不再需要重启 beat**。
-
-## 三个键
-
-| 键 | 含义 | TTL |
+| 键 | 类型 | 含义 |
 |---|---|---|
-| `netpulse:collect:due` | 下一轮的绝对时刻（epoch 秒）。**缺键 = 立即**（首次部署的 bootstrap） | 无 |
-| `netpulse:collect:urge` | 「催一轮」。本轮结算后立即投下一轮（gap=0 一次） | `round_lease_sec` |
-| `netpulse:collect:inflight` | 已抢到、正在跑的那一轮的 token | **必须 ≥ 轮长上界**，与轮次锁同租约 |
+| `netpulse:collect:due` | ZSET | score = 下一轮 epoch，member = `switch_id` |
+| `netpulse:collect:inflight` | HASH | sid -> `token|started|lease_until`（一次只允许一个轮询） |
+| `netpulse:collect:inflight_exp` | ZSET | sid -> lease_until，派发器用它在 O(log n) 里找到要回收的条目 |
+| `netpulse:collect:urge` | STRING | 全局催采 epoch：`effective_due = min(due, urge)` |
+| `netpulse:collect:dispatch:heartbeat` | STRING | 派发器心跳（TTL 60），"派发器还活着"的唯一证据 |
 
-`inflight` 的 TTL 是踩过的坑：实测轮长上界 517.9 秒，任何小于它的 TTL
-（比如 60 秒）都会让 `finish` 的 token 比对失效——due 不更新，锁一释放
-下一 tick 立刻重跑，`P` 下限被击穿。
+## 为什么用 **ZSET + 派发器** 而不是每台一个 beat 条目
 
-## 不变量
-
-- **轮进行中不动 `due`**：崩溃后「下一次该什么时候跑」的真值还在。
-- SIGKILL 后 inflight 与轮次锁一起等租约过期，看门狗自动恢复
-  （恢复上界 = 租约上界，与原来的残锁行为一致）。
-- `finish` 在 token 不匹配时**仍然写 `due`**：宁可重置，也不留一个过期值
-  让下一跳立刻开跑。
+beat 不适合几十个动态条目；派发器每 10 秒取一次"到期集合"，只做一次
+`ZRANGEBYSCORE`，**不开数据库**（是否可采由 `poll_switch` 自己校验）。
 """
 
 from __future__ import annotations
@@ -52,77 +29,79 @@ import time
 import uuid
 from dataclasses import dataclass
 
-from netpulse.host_lock import ROUND_LOCK_KEY
-
 DUE_KEY = "netpulse:collect:due"
-URGE_KEY = "netpulse:collect:urge"
 INFLIGHT_KEY = "netpulse:collect:inflight"
-HEARTBEAT_KEY = "netpulse:collect:tick:heartbeat"
+INFLIGHT_EXP_KEY = "netpulse:collect:inflight_exp"
+URGE_KEY = "netpulse:collect:urge"
+HEARTBEAT_KEY = "netpulse:collect:dispatch:heartbeat"
 
-#: beat 的固定看门狗间隔（秒）。`P` 的下限是 30，10 秒 = 最多晚 1/3 个 P 投出；
-#: 每次空跑的代价只有一次 `MGET`，不开数据库连接。
+#: beat 的固定看门狗间隔（秒）。`P` 的下限是 30，10 秒 = 最多晚 1/3 个 P 派发。
 COLLECT_WATCHDOG_SEC = 10.0
 
-#: 空跑计数器保留 1 小时，够算「最近一小时每 10 秒一跳都在干什么」。
+#: 心跳 TTL：3 个看门狗周期没心跳 = 派发器停了。
+HEARTBEAT_TTL_SEC = 30
+
+#: 空转计数器保留 1 小时。
 _COUNTER_TTL_SEC = 3600
 
+#: 抢跑返回码（**必须互不相同**，Python 侧要能区分）。
+CLAIM_INFLIGHT = 0        # 这一台已有轮询在跑
+CLAIM_NOT_DUE = -2        # 没到点
+CLAIM_UNSCHEDULED = -3    # 不在 due 集合里（新设备还没补种 / 已停采）
+CLAIM_GRANTED = 1
 
-def _counter_key(name: str) -> str:
-    return f"netpulse:collect:tick:{name}"
-
-
-#: 抢跑。返回码必须互不相同——Python 侧要能区分「在跑」「轮次锁被占」「没到点」：
-#: `0`=inflight 在跑；`-1`=轮次锁存在（**不消费 urge**）；`-2`=due 未到且无 urge；
-#: `1`=抢到；`2`=抢到且消费了 urge。
-#: 判定顺序：inflight → 轮次锁 → due/urge。**先看 inflight**：
-#: 同一个 tick 抢到之后还在建连接的那几秒，不能让第二个 tick 再抢一次。
 _CLAIM_LUA = """
-local due = redis.call('GET', KEYS[1])
-if redis.call('EXISTS', KEYS[3]) == 1 then
+local due = redis.call('ZSCORE', KEYS[1], ARGV[1])
+local urge = redis.call('GET', KEYS[2])
+if redis.call('HEXISTS', KEYS[3], ARGV[1]) == 1 then
   return 0
 end
-if redis.call('EXISTS', KEYS[4]) == 1 then
-  return -1
+local effective = nil
+if due then effective = tonumber(due) end
+if urge then
+  local u = tonumber(urge)
+  if effective == nil or u < effective then effective = u end
 end
-local urged = redis.call('EXISTS', KEYS[2])
-if due and tonumber(due) > tonumber(ARGV[1]) and urged == 0 then
+if effective == nil then
+  return -3
+end
+local now = tonumber(ARGV[2])
+if effective > now then
   return -2
 end
-if urged == 1 then
-  redis.call('DEL', KEYS[2])
-end
-redis.call('SET', KEYS[3], ARGV[2], 'EX', tonumber(ARGV[3]))
-if urged == 1 then
-  return 2
-end
+redis.call('HSET', KEYS[3], ARGV[1],
+           ARGV[3] .. '|' .. ARGV[2] .. '|' .. tostring(now + tonumber(ARGV[4])))
+redis.call('ZADD', KEYS[4], now + tonumber(ARGV[4]), ARGV[1])
 return 1
 """
 
-#: 结算。`next_at` 由 Python 算好传进来（好测），Lua 只做三件事：
-#: 比对 token、消费轮中途新来的 urge、写 due + 心跳。
+#: 结算：校验 token，写下一轮 due，消费本次轮询期间到来的催采，刷新心跳。
 _FINISH_LUA = """
-local matched = 0
-if redis.call('GET', KEYS[3]) == ARGV[1] then
-  redis.call('DEL', KEYS[3])
-  matched = 1
+local cur = redis.call('HGET', KEYS[3], ARGV[1])
+local prefix = ARGV[2] .. '|'
+if cur and string.sub(cur, 1, string.len(prefix)) == prefix then
+  redis.call('HDEL', KEYS[3], ARGV[1])
+  redis.call('ZREM', KEYS[4], ARGV[1])
+  local next_at = tonumber(ARGV[3])
+  local urged = 0
+  if redis.call('GET', KEYS[2]) then
+    urged = 1
+    next_at = tonumber(ARGV[4])
+  end
+  redis.call('ZADD', KEYS[1], next_at, ARGV[1])
+  redis.call('SET', KEYS[5], ARGV[4], 'EX', tonumber(ARGV[5]))
+  return {1, tostring(next_at), urged}
 end
-local next_at = tonumber(ARGV[2])
-local urged = 0
-if matched == 1 and redis.call('EXISTS', KEYS[2]) == 1 then
-  redis.call('DEL', KEYS[2])
-  next_at = tonumber(ARGV[3])
-  urged = 1
-end
-redis.call('SET', KEYS[1], tostring(next_at))
-redis.call('SET', KEYS[4], tostring(ARGV[3]), 'EX', tonumber(ARGV[4]))
-return {matched, tostring(next_at), urged}
+return {0, '', 0}
 """
 
-#: 抢到之后轮次锁没拿到（极端竞态 / 残锁）：还回 inflight 并恢复 urge。
+#: 抢到但任务没接住（进程退出 / 入队失败）：把 inflight 还回去，due 留在过去 → 下一跳重试。
 _ABORT_LUA = """
-if redis.call('GET', KEYS[2]) == ARGV[1] then
-  redis.call('DEL', KEYS[2])
-  redis.call('SET', KEYS[1], '1', 'NX', 'EX', tonumber(ARGV[2]))
+local cur = redis.call('HGET', KEYS[2], ARGV[1])
+local prefix = ARGV[2] .. '|'
+if cur and string.sub(cur, 1, string.len(prefix)) == prefix then
+  redis.call('HDEL', KEYS[2], ARGV[1])
+  redis.call('ZREM', KEYS[3], ARGV[1])
   return 1
 end
 return 0
@@ -131,123 +110,165 @@ return 0
 
 @dataclass
 class Claim:
-    """一次抢跑的结果。`started_wall` / `started_mono` 是后续算间隔的锚。"""
-
-    code: int
+    switch_id: int
     token: str
-    urged: bool
     started_wall: float
     started_mono: float
 
-    @property
-    def granted(self) -> bool:
-        return self.code in (1, 2)
 
-
-class CollectScheduler:
-    """锚定排程的读写口。**纯 Redis，不碰数据库**。"""
+class Scheduler:
+    """逐设备 due/inflight 的读写口。**纯 Redis，不碰数据库**。"""
 
     def __init__(self, client, *, clock=None, monotonic=None):
         if client is None:
-            raise ValueError("CollectScheduler 需要 Redis 客户端")
+            raise ValueError("Scheduler 需要 Redis 客户端")
         self.client = client
         self._clock = clock or time.time
         self._mono = monotonic or time.monotonic
 
-    # ---- 读 -------------------------------------------------------------
-    def precheck(self) -> dict | None:
-        """无锁快读，**只用于「明确未到点」时省掉一次数据库连接**。
+    # ---- 排程表 ---------------------------------------------------------
+    def seed(self, switch_ids, *, period_sec: int, jitter: bool = True) -> int:
+        """补种：只给**不在 due 集合里**的设备加一条（`ZADD NX`）。
 
-        不是权威判定：读到的 `due` 可能刚好被上一轮结算更新。竞态最多
-        让这一跳白跑一次，10 秒后看门狗再来。Redis 读不到返回 `None`
-        （含义是「不知道」，由调用方决定继续走权威的 `claim`）。
+        首次部署 / Redis 恢复 / 新登记设备都走这里。抖动 `rand(0, P)` 是
+        SolarWinds 的 InitialWait：77 台同一秒到期会把派发器淹没。
         """
-        try:
-            due, inflight, urge = self.client.mget(DUE_KEY, INFLIGHT_KEY, URGE_KEY)
-        except Exception:  # noqa: BLE001 —— 读降级：交给 claim 去报
-            return None
-        now = self._clock()
-        return {
-            "due": float(due) if due is not None else None,
-            "inflight": inflight is not None,
-            "urge": urge is not None,
-            "now": now,
-        }
+        import random
 
-    def state(self) -> dict:
-        """给 `GET /api/v1/collect/round` 的只读快照。Redis 读不到时字段为 null。"""
         now = self._clock()
-        out = {
-            "due_at": None,
-            "due_in_sec": None,
-            "inflight": None,
-            "urge": None,
-            "heartbeat_age_sec": None,
-            "watchdog_sec": COLLECT_WATCHDOG_SEC,
-        }
-        try:
-            due, inflight, urge = self.client.mget(DUE_KEY, INFLIGHT_KEY, URGE_KEY)
-            heartbeat = self.client.get(HEARTBEAT_KEY)
-        except Exception:  # noqa: BLE001
-            return out
-        if due is not None:
-            out["due_at"] = float(due)
-            out["due_in_sec"] = round(float(due) - now, 1)
-        out["inflight"] = inflight is not None
-        out["urge"] = urge is not None
-        if heartbeat is not None:
-            out["heartbeat_age_sec"] = round(now - float(heartbeat), 1)
-        return out
+        span = max(1, int(period_sec))
+        added = 0
+        for sid in switch_ids:
+            offset = random.uniform(0, span) if jitter else 0.0
+            added += int(bool(self.client.zadd(
+                DUE_KEY, {str(int(sid)): now + offset}, nx=True)))
+        return added
 
-    # ---- 写 -------------------------------------------------------------
-    def claim(self, *, period_sec: int, lease_sec: int) -> Claim:
-        """原子抢跑。`lease_sec` 必须 ≥ 轮长上界（与轮次锁同口径）。"""
+    def remove(self, switch_id: int) -> None:
+        sid = str(int(switch_id))
+        self.client.zrem(DUE_KEY, sid)
+
+    def due_ids(self, *, limit: int, now: float | None = None) -> list[int]:
+        moment = self._clock() if now is None else now
+        rows = self.client.zrangebyscore(DUE_KEY, "-inf", moment,
+                                         start=0, num=max(0, int(limit)))
+        return [int(item) for item in rows]
+
+    def inflight_count(self) -> int:
+        return int(self.client.hlen(INFLIGHT_KEY))
+
+    def due_total(self) -> int:
+        return int(self.client.zcard(DUE_KEY))
+
+    def due_count(self, *, now: float | None = None) -> int:
+        moment = self._clock() if now is None else now
+        return int(self.client.zcount(DUE_KEY, "-inf", moment))
+
+    # ---- 抢跑 / 结算 ----------------------------------------------------
+    def claim(self, switch_id: int, *, lease_sec: int) -> Claim | None:
+        sid = str(int(switch_id))
         token = uuid.uuid4().hex
         now = self._clock()
         code = int(self.client.eval(
-            _CLAIM_LUA, 4,
-            DUE_KEY, URGE_KEY, INFLIGHT_KEY, ROUND_LOCK_KEY,
-            repr(float(now)), token, int(lease_sec),
+            _CLAIM_LUA, 4, DUE_KEY, URGE_KEY, INFLIGHT_KEY, INFLIGHT_EXP_KEY,
+            sid, repr(float(now)), token, int(lease_sec),
         ))
         self._bump(code)
-        return Claim(code=code, token=token, urged=(code == 2),
+        if code != CLAIM_GRANTED:
+            return None
+        return Claim(switch_id=int(switch_id), token=token,
                      started_wall=now, started_mono=self._mono())
 
-    def finish(self, claim: Claim, *, period_sec: int) -> dict:
-        """结算并排下一轮。**失败也要让调用方能看见原因**（不静默吞）。"""
+    def finish(self, claim: Claim, *, period_sec: int, interval_sec: int | None = None) -> dict:
+        """结算并排下一次。`interval_sec` 用调用方量到的本轮间隔（缺省用耗时现算）。"""
         now = self._clock()
         elapsed = max(0.0, self._mono() - claim.started_mono)
         period = float(max(1, int(period_sec)))
-        # 起始 + max(P, 轮长)；等价于 start + elapsed + max(0, P − elapsed)。
-        next_at = claim.started_wall + elapsed + max(0.0, period - elapsed)
-        matched, written, urged_late = self.client.eval(
-            _FINISH_LUA, 4,
-            DUE_KEY, URGE_KEY, INFLIGHT_KEY, HEARTBEAT_KEY,
-            claim.token, repr(float(next_at)), repr(float(now)),
-            int(max(COLLECT_WATCHDOG_SEC * 3, 30)),
+        interval = float(interval_sec) if interval_sec is not None else max(period, elapsed)
+        next_at = claim.started_wall + interval
+        matched, written, urged = self.client.eval(
+            _FINISH_LUA, 5, DUE_KEY, URGE_KEY, INFLIGHT_KEY, INFLIGHT_EXP_KEY, HEARTBEAT_KEY,
+            str(int(claim.switch_id)), claim.token, repr(float(next_at)),
+            repr(float(now)), int(HEARTBEAT_TTL_SEC),
         )
-        gap = max(0.0, float(written) - now)
         return {
-            "round_length_sec": round(elapsed, 3),
+            "poll_length_sec": round(elapsed, 3),
             "period_sec": int(period),
-            "gap_sec": round(gap, 3),
-            "next_due_at": float(written),
-            "urged": bool(claim.urged or int(urged_late)),
+            "interval_sec": round(interval, 3),
+            "gap_sec": round(max(0.0, float(written or now) - now), 3),
             "inflight_matched": bool(int(matched)),
+            "urged": bool(int(urged)),
         }
 
-    def abort(self, claim: Claim, *, lease_sec: int) -> None:
-        """抢到但轮次锁没拿到：还回 inflight，并把被消费的 urge 恢复。"""
+    def abort(self, claim: Claim) -> None:
         try:
-            self.client.eval(_ABORT_LUA, 2, URGE_KEY, INFLIGHT_KEY,
-                             claim.token, int(lease_sec))
+            self.client.eval(_ABORT_LUA, 3, DUE_KEY, INFLIGHT_KEY, INFLIGHT_EXP_KEY,
+                             str(int(claim.switch_id)), claim.token)
         except Exception:  # noqa: BLE001 —— 兜底路径，失败就让键自己过期
             pass
 
+    # ---- 回收 / 观测 ----------------------------------------------------
+    def reap(self, *, now: float | None = None) -> list[int]:
+        """回收"租约已过、进程大概已经死了"的 inflight，把 due 提前到现在重试。
+
+        **必须校验 token 还在**：`inflight_exp` 与 `inflight` 是同一次写入，
+        但两个键的删除不是原子的；只按 exp 回收会把**别人刚抢到**的那一条清掉。
+        """
+        moment = self._clock() if now is None else now
+        expired = self.client.zrangebyscore(INFLIGHT_EXP_KEY, "-inf", moment)
+        reaped: list[int] = []
+        for raw in expired:
+            sid = str(raw)
+            value = self.client.hget(INFLIGHT_KEY, sid)
+            if value is None:
+                self.client.zrem(INFLIGHT_EXP_KEY, sid)
+                continue
+            try:
+                lease_until = float(str(value).rsplit("|", 1)[-1])
+            except ValueError:
+                lease_until = 0.0
+            if lease_until > moment:
+                continue
+            self.client.hdel(INFLIGHT_KEY, sid)
+            self.client.zrem(INFLIGHT_EXP_KEY, sid)
+            self.client.zadd(DUE_KEY, {sid: moment}, xx=True)
+            reaped.append(int(sid))
+        return reaped
+
+    def heartbeat(self, now: float | None = None) -> None:
+        moment = self._clock() if now is None else now
+        self.client.set(HEARTBEAT_KEY, repr(float(moment)), ex=HEARTBEAT_TTL_SEC)
+
+    def state(self, *, now: float | None = None) -> dict:
+        moment = self._clock() if now is None else now
+        out = {"due_total": 0, "overdue": 0, "inflight": 0,
+               "oldest_overdue_sec": None, "next_due_in_sec": None,
+               "urge": None, "heartbeat_age_sec": None,
+               "watchdog_sec": COLLECT_WATCHDOG_SEC}
+        try:
+            out["due_total"] = int(self.client.zcard(DUE_KEY))
+            out["overdue"] = int(self.client.zcount(DUE_KEY, "-inf", moment))
+            out["inflight"] = int(self.client.hlen(INFLIGHT_KEY))
+            first = self.client.zrange(DUE_KEY, 0, 0, withscores=True)
+            if first:
+                out["next_due_in_sec"] = round(float(first[0][1]) - moment, 1)
+            if out["overdue"]:
+                oldest = self.client.zrangebyscore(DUE_KEY, "-inf", moment,
+                                                   start=0, num=1, withscores=True)
+                if oldest:
+                    out["oldest_overdue_sec"] = round(moment - float(oldest[0][1]), 1)
+            urge = self.client.get(URGE_KEY)
+            out["urge"] = float(urge) if urge is not None else None
+            beat = self.client.get(HEARTBEAT_KEY)
+            out["heartbeat_age_sec"] = round(moment - float(beat), 1) if beat else None
+        except Exception:  # noqa: BLE001 —— 读降级：字段全 null，界面写"未知"
+            return out
+        return out
+
     def _bump(self, code: int) -> None:
-        """空跑计数器。**观测用，不允许它影响主流程**。"""
-        name = {0: "in_flight", -1: "busy", -2: "not_due"}.get(code, "claimed")
-        key = _counter_key(name)
+        name = {CLAIM_INFLIGHT: "in_flight", CLAIM_NOT_DUE: "not_due",
+                CLAIM_UNSCHEDULED: "unscheduled"}.get(code, "claimed")
+        key = f"netpulse:collect:tick:{name}"
         try:
             pipe = self.client.pipeline()
             pipe.incr(key)
@@ -258,10 +279,13 @@ class CollectScheduler:
 
 
 def request_urge(client, *, ttl_sec: int) -> dict:
-    """置「催一轮」标志。重复点击合并（`NX`），不延长已有 TTL。"""
-    created = bool(client.set(URGE_KEY, "1", nx=True, ex=int(ttl_sec)))
-    return {
-        "requested": True,
-        "coalesced": not created,
-        "urge_ttl_sec": int(ttl_sec),
-    }
+    """全局催采：把 `urge` 写成一个 epoch，`min(due, urge)` 让所有设备立即到期一次。
+
+    **不重写每台的 due**：重写会毁掉锚点，还会在 77 台上同时制造一次尖峰。
+    重复点击只更新时间戳（不叠加轮次）。
+    """
+    moment = time.time()
+    created = bool(client.set(URGE_KEY, repr(float(moment)),
+                              nx=True, ex=int(ttl_sec)))
+    return {"requested": True, "coalesced": not created,
+            "urge_ttl_sec": int(ttl_sec)}

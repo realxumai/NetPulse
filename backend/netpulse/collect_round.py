@@ -127,7 +127,8 @@ def start_round(gate: RoundGate, round_id: str, switch_ids: set[int]) -> Collect
 def run_round(barrier: CollectRound, *, fetch, ledger: list[LedgerRow],
               period_sec: int, whitelisted: set[str] | None = None,
               ports: list[PortState] | None = None,
-              workers: int = 1, order: list[int] | None = None) -> RoundOutcome:
+              workers: int = 1, order: list[int] | None = None,
+              settle_fn=None) -> RoundOutcome:
     """逐台取数 → 全部终态 → **结算一次**。
 
     `fetch(switch_id) -> list[Sighting]`：单台取数。**它抛异常不影响其余设备**
@@ -186,7 +187,10 @@ def run_round(barrier: CollectRound, *, fetch, ledger: list[LedgerRow],
     if not barrier.ready():
         return outcome
 
-    outcome.settled = settle(
+    # **单设备轮询注入 `settle_switch`**（2026-11-03）：它要额外的 2P 跨设备窗口，
+    # 而整轮路径继续用默认的 `settle`。两条路径共用"收齐才结算"这一层。
+    settle_impl = settle_fn or settle
+    outcome.settled = settle_impl(
         rows=ledger,
         sightings=outcome.sightings,
         success_ids=barrier.success_ids(),

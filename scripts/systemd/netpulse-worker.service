@@ -1,5 +1,5 @@
 [Unit]
-Description=NetPulse Celery worker（collect + enforce 两个队列）
+Description=NetPulse Celery 采集 worker（collect 队列；每台一个轮询任务）
 # **★ docker.service 与下面的就绪门是 2026-11-02 补的**：本次开机实测 Redis 容器比本服务
 # 晚起约 9 分钟，worker 起来就在 `Cannot connect to redis://…` 上白重试到 25/100 次。
 # Celery 自带重连、最后自愈了，所以这不是正确性缺陷，只是空窗——那 9 分钟一次都没采。
@@ -21,14 +21,11 @@ EnvironmentFile=/etc/netpulse.env
 # 投进来的任务），所以让它等，而不是让它空转重试——重试期间 `systemctl status` 显示 active，
 # 从日志上看不出「服务活着但一轮都没跑」，就绪门退 1 反而是可见的。等不到交给 RestartSec 重试。
 ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.0.1:6379
-# `--concurrency=2`：一轮之内的并发是**工人池**（`COLLECT_REPLICAS=19`，V7 §2.5），
-# 不是 Celery 进程数。这里一个进程跑 collect、一个跑 enforce 就够——
-# 把 concurrency 调大只会让两轮采集叠着进同一个库，不会让单轮更快。
-# **`--prefetch-multiplier=1`（2026-11-03，锚定排程）**：beat 现在每 10 秒投一次
-# 看门狗。默认预取（concurrency×4）会让正在跑长轮的进程把后续看门狗消息囤在
-# 自己的保留缓冲里，另一个并发进程闲着——投递延迟被拉到轮长，锚定排程就退化成
-# 「一轮 + 一段随机延迟」。1 = 每人手里最多一条，空跑的控制消息不占位。
-ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q collect,enforce --concurrency=2 --prefetch-multiplier=1 --hostname netpulse@localhost --loglevel=INFO
+# **逐设备轮询（2026-11-03）**：一台一个任务，`--pool=threads --concurrency=19`
+# 就是 §2.5 的 `W`。**不要用 prefork 19**：19 个解释器约 2GB，且 DM 连接池吃不住。
+# 线程池里每个任务自己开一个 Session（`make_engine` 的 pool 已按 W 放大）。
+# **enforce 单独一个 unit**：SSH 任务不能被 19 个采集线程挤在后面。
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q collect --pool=threads --concurrency=19 --prefetch-multiplier=1 --hostname netpulse-collect@localhost --loglevel=INFO
 Restart=always
 RestartSec=5
 # 就绪门自己最多等 90 秒，别被 systemd 缺省的 90 秒启动超时正好卡住。

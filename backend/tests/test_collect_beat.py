@@ -16,7 +16,6 @@ import time
 import unittest
 from unittest import mock
 
-from netpulse.collect_shell import tick
 from netpulse.host_lock import RoundLock
 from netpulse.stores import (
     DEFAULT_COLLECT_PERIOD_SEC,
@@ -211,7 +210,7 @@ class BeatScheduleTests(unittest.TestCase):
             schedule = celery_app.beat_schedule()
             self.assertIn("collect-huawei", schedule)
             entry = schedule["collect-huawei"]
-            self.assertEqual(entry["task"], "netpulse.collect_tick")
+            self.assertEqual(entry["task"], "netpulse.collect_dispatch")
             self.assertEqual(entry["options"]["queue"], "collect")
             self.assertEqual(entry["schedule"], float(COLLECT_WATCHDOG_SEC))
             self.assertGreater(COLLECT_WATCHDOG_SEC, 0)
@@ -391,180 +390,53 @@ class RoundLeaseTests(unittest.TestCase):
             self.assertFalse(lock.renewal_running())
 
 
-class RoundLockWiringTests(unittest.TestCase):
-    """**两个入口的接线**——这条只能测接线。
-
-    2026-10-30 修的正是「beat 侧漏传 `round_lock`」，而所有锁语义的单测都自己构锁传进去，
-    测不到「到底传没传」；`load_inputs` 漏搬 trunk 列也是同一类**静默失效 + 单测全绿**。
-    所以 C2（租约现算）与 C3（把锁交给本轮）**各自**在两个入口上钉一遍，
-    一条只测单边的用例挡不住「漏一处」。
-    """
-
-    KEY = "netpulse:collect:round"
-
-    class SpyLock:
-        """记录 `try_acquire` 收到的租约值，并交出 owner 供断言。"""
-
-        def __init__(self, redis):
-            self.redis = redis
-            self.ttl = None
-            self.released = False
-
-        def try_acquire(self, ttl_sec):
-            self.ttl = ttl_sec
-            return self.redis.set(RoundLockWiringTests.KEY, "spy-owner",
-                                  nx=True, ex=ttl_sec)
-
-        def renew_failed(self):
-            return False
-
-        @property
-        def degraded(self):
-            return False
-
-        def release(self):
-            self.released = True
-
-    def test_beat_entry_uses_the_measured_lease_and_passes_the_lock(self):
-        from unittest import mock
-
-        from netpulse import collect_shell
-
-        captured = {}
-
-        def fake_run(session, **kwargs):
-            captured.update(kwargs)
-            return {"dispatched": True, "reason": "dispatched"}
-
-        redis = FakeRedis()
-        spy = self.SpyLock(redis)
-        session = object()
-        with mock.patch.object(collect_shell, "round_lease_sec",
-                               lambda period, **kw: 777), \
-                mock.patch("netpulse.collect_worker.run_collect_round", fake_run):
-            collect_shell.tick(enabled=True, session=session, round_lock=spy)
-
-        self.assertEqual(spy.ttl, 777,
-                         "beat 入口没走 round_lease_sec 会退回写死的 2×P")
-        self.assertIs(captured.get("round_lock"), spy,
-                      "beat 轮没把锁交给本轮，续租失败就挡不住 enforce")
-        self.assertTrue(spy.released, "拿到锁就必须释放")
-
-    def test_urge_path_does_not_take_the_round_lock_here(self):
-        """**催采不再并行跑轮**（2026-11-03，单入口）：API 侧只置标志，
-        轮次锁只由 worker 的 `tick()` 拿。这条替换原来的「手工入口接线」用例——
-        手工入口已删除，**测不到的东西不要留着假装还守着**。
-
-        真正的 202/409/审计 判据在 `test_dm.py::TaskRunAndManualDmTests`。
-        """
-        from netpulse.collect_urge import urge
-        from netpulse.errors import ApiError
-
-        class Redis:
-            def __init__(self):
-                self.store = {}
-
-            def set(self, key, value, nx=False, ex=None):
-                if nx and key in self.store:
-                    return False
-                self.store[key] = value
-                return True
-
-        redis = Redis()
-        user = type("U", (), {"username": "tester"})()
-        with mock.patch.dict(os.environ, {"SNMP_COLLECT_ENABLED": "0"}):
-            with self.assertRaises(ApiError) as caught:
-                urge(object(), redis=redis, period_sec=150, engine=None,
-                     user=user, now=None, ip_source=None)
-        self.assertEqual(caught.exception.status, 409)
-        self.assertEqual(caught.exception.message, "collect_disabled")
-        self.assertEqual(redis.store, {}, "开关关着时不该留下没人消费的标志")
-
-
 class CollectTickWiringTests(unittest.TestCase):
-    def test_collect_tick_passes_a_redis_backed_round_lock(self):
-        """**beat 轮必须拿跨进程的那把锁**（V7 §2.5.2）。
+    def test_dispatch_uses_worker_count_and_enqueues_poll_tasks(self):
+        """派发器接线：limit = W、投 `netpulse.poll_switch` 到 collect 队列。
 
-        `collect_tick` 原来调 `tick(...)` 时没传 `round_lock`，于是落到
-        `process_round_lock()`——它的 `client` 是 `None`，**只在同一个进程里互斥**。
-        worker 是 `concurrency=2`，两个 tick 落在两个子进程里就各自拿到一把，
-        两轮真的重叠。2026-10-30 停摆演练补跑时实测到一次（06:22:41 与 06:23:48
-        两轮并行，37/15 台记 `drop: per-host lock busy`）。
-
-        **这条只能测接线**：`TickMutexTests` 全都自己 `RoundLock(fake_redis)` 传进去，
-        测的是「锁给对了会挡住」，测不到「`collect_tick` 到底传没传」——
-        与 `load_inputs` 漏搬 trunk 列是同一类静默失效。
+        这条只能测接线：`dispatch_due` 自己的逻辑由 `test_collect_beat` 之外的
+        `test_dispatch_due` 覆盖，这里钉的是"任务到底有没有把 W 与队列传对"。
         """
         from unittest import mock
 
         from netpulse import celery_app
+        from netpulse.collect_schedule import Claim
 
         captured = {}
 
-        def fake_tick(**kwargs):
+        class StubSchedule:
+            def heartbeat(self): pass
+            def zcard(self, key): return 0
+            def due_total(self): return 0
+            def reap(self): return []
+            def due_count(self): return 1
+
+        def fake_dispatch_due(**kwargs):
             captured.update(kwargs)
-            return {"dispatched": False, "reason": "test"}
+            return {"claimed": [], "removed": [], "reaped": [], "due": 1}
 
-        class FakeSession:
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                return False
-
-            def commit(self):
-                pass
-
-        class FakeEngine:
-            def dispose(self):
-                pass
-
-        fake_redis = FakeRedis()
-        with mock.patch.object(celery_app, "tick", fake_tick), \
-                mock.patch("netpulse.collect_shell.snmp_enabled", lambda: True), \
-                mock.patch("netpulse.db.make_engine", lambda *a, **k: FakeEngine()), \
-                mock.patch("netpulse.crypto.load_keys", lambda text: ()), \
-                mock.patch("netpulse.main.load_master", lambda: b"key"), \
+        with mock.patch("netpulse.collect_shell.snmp_enabled", lambda: True), \
+                mock.patch("netpulse.host_lock.redis_client",
+                           lambda: type("R", (), {"zcard": lambda self, key: 0})()), \
+                mock.patch("netpulse.collect_schedule.Scheduler", lambda client: StubSchedule()), \
+                mock.patch("netpulse.collect_shell.dispatch_due", fake_dispatch_due), \
+                mock.patch("netpulse.db.make_engine", lambda *a, **k: type("E", (), {"dispose": lambda self: None})()), \
                 mock.patch("netpulse.main.load_password", lambda: "pw"), \
-                mock.patch("netpulse.host_lock.redis_client", lambda: fake_redis), \
-                mock.patch("sqlalchemy.orm.Session", lambda engine: FakeSession()):
-            celery_app.collect_tick()
+                mock.patch("sqlalchemy.orm.Session", lambda engine: type("S", (), {
+                    "__enter__": lambda self: self, "__exit__": lambda *a: False,
+                    "commit": lambda self: None})()):
+            celery_app.collect_dispatch()
 
-        self.assertIn("round_lock", captured, "beat 轮没传轮次锁会静默退回进程内锁")
-        self.assertIn("schedule", captured,
-                      "beat 轮没传排程器会绕开 due 闸门，看门狗每 10 秒开一轮")
-        lock = captured["round_lock"]
-        self.assertIsNotNone(lock.client, "轮次锁必须是 Redis 支撑的跨进程锁")
-        self.assertTrue(lock.try_acquire())
-        self.assertFalse(lock.try_acquire())
+        from netpulse.stores import configured_workers
 
-
-class TickMutexTests(unittest.TestCase):
-    def test_tick_reports_round_busy_when_the_lock_is_held(self):
-        """锁被占着 → `round_busy`，**不取数**。"""
-        redis = FakeRedis()
-        holder = RoundLock(redis)
-        self.assertTrue(holder.try_acquire())
-        result = tick(enabled=True, session=object(), round_lock=holder)
-        self.assertFalse(result["dispatched"])
-        self.assertEqual(result["reason"], "round_busy")
-
-    def test_tick_needs_a_session_before_touching_the_lock(self):
-        """没有会话时**不碰锁**——不该为一个跑不了的轮次占住全局锁。"""
-        redis = FakeRedis()
-        lock = RoundLock(redis)
-        result = tick(enabled=True, session=None, round_lock=lock)
-        self.assertEqual(result["reason"], "needs_session")
-        # 锁还没被拿（随后能拿到）
-        self.assertTrue(lock.try_acquire())
-
-    def test_disabled_switch_never_touches_the_lock(self):
-        redis = FakeRedis()
-        lock = RoundLock(redis)
-        result = tick(enabled=False, session=object(), round_lock=lock)
-        self.assertEqual(result["reason"], "snmp_collect_disabled")
-        self.assertTrue(lock.try_acquire())
+        self.assertEqual(captured["limit"], max(1, configured_workers()),
+                         "派发上限必须是 W，否则会一次投几百台")
+        self.assertIn("enqueue", captured)
+        with mock.patch.object(celery_app.app, "send_task") as sent:
+            captured["enqueue"](Claim(switch_id=7, token="t",
+                                      started_wall=1.0, started_mono=0.0))
+        args, kwargs = sent.call_args
+        self.assertEqual(args[0], "netpulse.poll_switch")
+        self.assertEqual(kwargs["queue"], "collect")
 
 
-if __name__ == "__main__":
-    unittest.main()

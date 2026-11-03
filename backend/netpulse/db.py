@@ -13,7 +13,15 @@ def utcnow() -> datetime:
 
 def make_engine(password: str, host: str = "127.0.0.1", port: int = 5236, user: str = "NETPULSE"):
     url = f"dm+dmPython://{quote_plus(user)}:{quote_plus(password)}@{host}:{port}"
-    return create_engine(url)
+    # 逐设备轮询（2026-11-03）：collect worker 是 `--pool=threads --concurrency=19`，
+    # 每个任务开一个 Session，同时也存在 status/enforce 的短会话。SQLAlchemy 缺省
+    # 5+10 会在 19 台并发时排队等连接（现象是"轮询卡住"而不是报错）。
+    from netpulse.stores import configured_workers
+
+    size = max(4, int(configured_workers()))
+    return create_engine(
+        url, pool_size=size + 4, max_overflow=4,
+        pool_pre_ping=True, pool_recycle=1800, pool_timeout=30)
 
 
 def reload(session: Session, model, **unique):

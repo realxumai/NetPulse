@@ -32,7 +32,7 @@ SERVICE_DIR=/etc/systemd/system
 ENV_FILE=/etc/netpulse.env
 
 # 三个服务是一个整体：少一个就是「半启动」，所以不允许分开列。
-SERVICES=(netpulse-api netpulse-worker netpulse-beat)
+SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-beat)
 
 while [ $# -gt 0 ]; do
     case "$1" in

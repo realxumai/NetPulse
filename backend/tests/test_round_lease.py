@@ -227,10 +227,11 @@ class StaleEventPeriodTests(unittest.TestCase):
                  if isinstance(node, ast.Call)
                  and isinstance(node.func, ast.Name)
                  and node.func.id == "stale_collect_events"]
-        self.assertEqual(len(calls), 1, "调用点数量变了，这条检查要跟着改")
-        kwargs = {kw.arg for kw in calls[0].keywords}
-        self.assertIn("period_sec", kwargs,
-                      "漏传 period_sec 会让事件侧退回 120 秒阈值")
+        self.assertGreaterEqual(len(calls), 1, "调用点数量变了，这条检查要跟着改")
+        for index, call in enumerate(calls):
+            kwargs = {kw.arg for kw in call.keywords}
+            self.assertIn("period_sec", kwargs,
+                          f"第 {index} 处调用漏传 period_sec，事件侧会退回 120 秒阈值")
 
 
 class EnforceDispatchTests(unittest.TestCase):

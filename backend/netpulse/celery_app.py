@@ -4,12 +4,11 @@ import os
 
 from celery import Celery
 
-from netpulse.collect_shell import tick
-
 broker = os.environ.get("CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
 app = Celery("netpulse", broker=broker)
 app.conf.task_routes = {
-    "netpulse.collect_tick": {"queue": "collect"},
+    "netpulse.collect_dispatch": {"queue": "collect"},
+    "netpulse.poll_switch": {"queue": "collect"},
     # 阻断单独一个队列：采集轮不能因为等 SSH 而被拖住，反过来也一样。
     "netpulse.enforce_round": {"queue": "enforce"},
     # 状态看板的滚动与清理（§26.6）：纯 SQL、不联网。放进 collect 队列——
@@ -27,7 +26,7 @@ def beat_schedule() -> dict:
     覆盖率才能诚实地降下去。**周期采集只在 `SNMP_COLLECT_ENABLED=1` 时登记**。
 
     **★ 采集的节拍不再是 `P`（2026-11-03，锚定排程）**：beat 每
-    `COLLECT_WATCHDOG_SEC`（10 秒）投一次 `collect_tick` 当**看门狗**，
+    `COLLECT_WATCHDOG_SEC`（10 秒）投一次 `collect_dispatch` 当**派发器**，
     真正的「下一轮什么时候跑」由 Redis 的 `due` 键决定（`collect_schedule.py`），
     结算后按 `起始 + max(P, 轮长)` 排下一轮。
 
@@ -55,7 +54,7 @@ def beat_schedule() -> dict:
         return schedules
 
     schedules["collect-huawei"] = {
-        "task": "netpulse.collect_tick",
+        "task": "netpulse.collect_dispatch",
         # **常量，不是 `P`**：这一跳只问「到点了吗」。空跑的代价是一次
         # `MGET`，不开库；`P` 在结算时现读，所以改配置不需要重启 beat。
         "schedule": float(COLLECT_WATCHDOG_SEC),
@@ -81,75 +80,144 @@ def _public(result: dict) -> dict:
     }
 
 
-@app.task(name="netpulse.collect_tick")
-def collect_tick():
-    """采集看门狗的一跳（beat 每 `COLLECT_WATCHDOG_SEC` 投一次）。
+@app.task(name="netpulse.collect_dispatch")
+def collect_dispatch():
+    """派发器：每 10 秒把到期的设备投成一个个 `poll_switch` 任务。
 
-    **★ 必须自己加载主密钥（2026-10-22，W2-4 修掉）**：原来这里调
-    `tick(session=session, enabled=True)` **没有传 `keys`**，
-    于是 worker 没有解密凭证的密钥 → **77 台全部失败**（`TypeError: 'NoneType'
-    object is not iterable`，`wall=0.361` 秒）。
-    **这条路径此前从没跑过**——因为 `app.conf.beat_schedule` 是空的，beat 从不注册任务。
-    「函数存在」与「函数被用上」是两件事，**「手工轮跑得通」也不等于「beat 轮跑得通」**：
-    手工轮由 Web 进程带着 `keys` 启动，beat 轮是另一个进程、另一套初始化。
-
-    `load_master()` 读的是**按 `__file__` 算出来的绝对路径**
-    （`backend/.runtime/master.key`），**不依赖进程的工作目录**——
-    所以 worker 从哪儿起都能读到同一把钥匙。
-
-    **★ 也必须自己传跨进程的轮次锁（2026-10-30 修掉）**：原来这里没传 `round_lock`，
-    `tick()` 就落到 `process_round_lock()`——那把锁的 `client` 是 `None`，**只在同一个
-    进程里互斥**。而 worker 是 `concurrency=2`，两个 tick 落在两个子进程里，
-    各自拿到自己的进程内锁 → **两轮真的重叠**。停摆演练补跑时实测到一次：
-    06:22:41 与 06:23:48 两轮并行，后一轮 37 台、前一轮 15 台记
-    `drop: not_ready / per-host lock busy`。**这不是「多采一遍」**：`miss_rounds`
-    会推进两次 → 在线终端被误判离线（§4.5）。
-
-    **★ 锚定排程（2026-11-03）**：这一跳先做**无数据库的 `precheck`**——
-    没到点、或有轮在跑时直接返回，**连 engine 都不建**（原来每 10 秒开一次
-    连接只为说一句「还没到点」）。到点后由 `tick()` 里的 `claim` 做权威判定，
-    结算时 `finish` 排下一轮；`scheduling`（轮长/间隔/是否催采）在轮次记录写盘
-    之后才出来，所以用 `annotate_round` 事后合并进 `task_runs.message`。
+    **不开数据库**（除非需要补种）：`ZCOUNT due <= now` 为 0 就直接返回。
+    一台设备一个任务，慢设备只占一个 worker 槽——这是"一台慢设备不再拖累
+    全网采样密度"的落点。
     """
-    from netpulse.collect_shell import snmp_enabled
+    import logging
 
-    if not snmp_enabled():
-        return _public(tick(enabled=False))
     from sqlalchemy.orm import Session
 
-    from netpulse.collect_schedule import CollectScheduler
-    from netpulse.crypto import load_keys
+    from netpulse.collect_schedule import (
+        DUE_KEY,
+        INFLIGHT_EXP_KEY,
+        INFLIGHT_KEY,
+        Scheduler,
+    )
+    from netpulse.collect_shell import dispatch_due, seed_if_empty, snmp_enabled
     from netpulse.db import make_engine
-    from netpulse.host_lock import RoundLock, redis_client
-    from netpulse.main import load_master, load_password
-    from netpulse.task_runs import annotate_round
+    from netpulse.host_lock import redis_client
+    from netpulse.main import load_password
+    from netpulse.stores import configured_period, configured_workers
 
+    log = logging.getLogger(__name__)
+    if not snmp_enabled():
+        return {"due": 0, "claimed": [], "disabled": True}
     client = redis_client()
     if client is None:
         # 没有 Redis 就没有排程（也没有 broker，这一跳本来就投不出来）。
-        # **不用 `schedule=None` 兜底**：那会让看门狗每 10 秒开一轮，
-        # 把 `P` 下限直接击穿——宁可停采并让原因可见。
-        return {"dispatched": False, "reason": "scheduler_unavailable"}
-    schedule = CollectScheduler(client)
-    pre = schedule.precheck()
-    if pre is not None and not pre["inflight"] and not pre["urge"]:
-        due = pre["due"]
-        if due is not None and due > pre["now"]:
-            return {"dispatched": False, "reason": "not_due"}
+        return {"due": 0, "claimed": [], "error": "redis_unavailable"}
+    schedule = Scheduler(client)
+    schedule.heartbeat()
+    period = configured_period()
+    workers = max(1, int(configured_workers()))
+
+    # **旧版（整轮）用的是三个 STRING 键**，与本版的 ZSET/HASH 同名不同型。
+    # 直接沿用会 `WRONGTYPE`（2026-11-03 首次上线实测到）。清掉重建是安全的：
+    # 这三条只是排程状态，没有业务事实。
+    try:
+        due_total = int(client.zcard(DUE_KEY))
+    except Exception as exc:                 # noqa: BLE001
+        if "WRONGTYPE" not in str(exc):
+            raise
+        client.delete(DUE_KEY, INFLIGHT_KEY, INFLIGHT_EXP_KEY)
+        due_total = 0
+
+    engine = None
+    try:
+        if due_total == 0:
+            engine = make_engine(load_password())
+            with Session(engine) as session:
+                seeded = seed_if_empty(session, schedule, period_sec=period)
+                session.commit()
+            if seeded:
+                log.info("collect_dispatch: seeded %s switches", seeded)
+    except Exception:                       # noqa: BLE001 —— 补种失败不挡派发
+        log.exception("collect_dispatch: seeding failed")
+    finally:
+        if engine is not None:
+            engine.dispose()
+
+    reaped = schedule.reap()
+    if schedule.due_count() == 0:
+        return {"due": 0, "claimed": [], "reaped": reaped}
 
     engine = make_engine(load_password())
     try:
         with Session(engine) as session:
-            result = tick(session=session, enabled=True,
-                          keys=load_keys(load_master().decode("ascii")),
-                          round_lock=RoundLock(client), schedule=schedule)
-            scheduling = (result or {}).get("scheduling")
-            task_run = (result or {}).get("task_run") or {}
-            if scheduling and task_run.get("id"):
-                annotate_round(session, task_run["id"], {"scheduling": scheduling})
+            result = dispatch_due(
+                session=session, schedule=schedule, limit=workers,
+                period_sec=period,
+                enqueue=lambda claim: app.send_task(
+                    "netpulse.poll_switch",
+                    args=[claim.switch_id, claim.token, claim.started_wall],
+                    queue="collect"),
+            )
             session.commit()
     finally:
         engine.dispose()
+    return {"due": result["due"], "claimed": result["claimed"],
+            "removed": result["removed"], "reaped": result["reaped"]}
+
+
+@app.task(name="netpulse.poll_switch")
+def poll_switch_task(switch_id, token, started_wall):
+    """一次设备轮询。**一台一个任务**，失败只影响这一台。"""
+    import logging
+    import time
+    from datetime import datetime, timezone
+
+    from sqlalchemy.orm import Session
+
+    from netpulse.collect_schedule import Claim, Scheduler
+    from netpulse.collect_store import LedgerRace
+    from netpulse.collect_worker import poll_switch
+    from netpulse.crypto import load_keys
+    from netpulse.db import make_engine
+    from netpulse.host_lock import redis_client
+    from netpulse.main import load_master, load_password
+    from netpulse.stores import configured_period
+    from netpulse.task_runs import record_poll
+
+    log = logging.getLogger(__name__)
+    client = redis_client()
+    if client is None:
+        return {"dispatched": False, "reason": "redis_unavailable",
+                "reschedule": False}
+    schedule = Scheduler(client)
+    job = Claim(switch_id=int(switch_id), token=token,
+                started_wall=float(started_wall),
+                started_mono=time.monotonic())
+    period = configured_period()
+    engine = make_engine(load_password())
+    result = None
+    try:
+        with Session(engine) as session:
+            result = poll_switch(
+                job, session=session, schedule=schedule,
+                keys=load_keys(load_master().decode("ascii")))
+            record_poll(
+                session, switch_id=int(switch_id),
+                started_at=datetime.fromtimestamp(job.started_wall, tz=timezone.utc),
+                finished_at=datetime.now(timezone.utc), result=result)
+            session.commit()
+    except LedgerRace as exc:                # 并发插入同一 MAC：下一跳重试
+        schedule.abort(job)
+        log.warning("poll_switch %s ledger race: %s", switch_id, exc)
+        result = {"dispatched": False, "reason": "ledger_race",
+                  "reschedule": False}
+    except Exception:                        # noqa: BLE001
+        # **异常路径还回去**：due 留在过去 → 下一跳重试；绝不让这台静默停采。
+        schedule.abort(job)
+        raise
+    finally:
+        engine.dispose()
+    if result is not None and result.get("reschedule", True):
+        schedule.finish(job, period_sec=period)
     return _public(result)
 
 

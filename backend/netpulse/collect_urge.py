@@ -11,7 +11,6 @@
 
 from __future__ import annotations
 
-from netpulse.collect_health import round_lease_sec
 from netpulse.collect_schedule import request_urge
 from netpulse.collect_shell import snmp_enabled
 from netpulse.errors import ApiError
@@ -32,7 +31,8 @@ def urge(session, *, redis, period_sec: int, engine, user, now, ip_source) -> di
         raise ApiError(409, "collect_disabled")
     if redis is None:
         raise ApiError(503, "redis_unavailable")
-    ttl = round_lease_sec(period_sec, engine=engine)
+    # 催采标志的 TTL：至少两个周期，够派发器在最长轮询之后仍能看到它。
+    ttl = max(300, 2 * max(1, int(period_sec)))
     data = request_urge(redis, ttl_sec=ttl)
     from netpulse.services import _audit
 

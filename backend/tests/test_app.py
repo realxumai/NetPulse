@@ -11,7 +11,6 @@ from cryptography.fernet import Fernet
 from netpulse.auth import verify_hmac
 from netpulse.celery_app import app as celery_app
 from netpulse.celery_app import beat_schedule
-from netpulse.collect_shell import tick
 from netpulse.errors import ApiError
 from netpulse.httpapi import create_app
 from netpulse.services import preview_replicas
@@ -120,9 +119,10 @@ class AppTests(unittest.TestCase):
     def test_collect_queue_only(self):
         """三个队列路由：采集、阻断、状态滚动。**阻断单独一个**，免得 SSH 把采集轮拖住。"""
         self.assertEqual(list(celery_app.conf.task_routes),
-                         ["netpulse.collect_tick", "netpulse.enforce_round",
-                          "netpulse.status_maintenance"])
-        self.assertEqual(celery_app.conf.task_routes["netpulse.collect_tick"]["queue"], "collect")
+                         ["netpulse.collect_dispatch", "netpulse.poll_switch",
+                          "netpulse.enforce_round", "netpulse.status_maintenance"])
+        self.assertEqual(celery_app.conf.task_routes["netpulse.collect_dispatch"]["queue"], "collect")
+        self.assertEqual(celery_app.conf.task_routes["netpulse.poll_switch"]["queue"], "collect")
         self.assertEqual(celery_app.conf.task_routes["netpulse.enforce_round"]["queue"], "enforce")
         self.assertEqual(
             celery_app.conf.task_routes["netpulse.status_maintenance"]["queue"], "collect")
@@ -137,20 +137,6 @@ class AppTests(unittest.TestCase):
         finally:
             if old is not None:
                 os.environ["SNMP_COLLECT_ENABLED"] = old
-
-    def test_tick_does_not_poll(self):
-        """开关关着不是失败。开着但没有数据库会话也不取数。"""
-        walked = []
-
-        def walk_fn(*_args, **_kwargs):
-            walked.append(1)
-            raise AssertionError("walked")
-
-        self.assertEqual(tick(enabled=False)["reason"], "snmp_collect_disabled")
-        opened = tick(MacSource(), enabled=True, walk_fn=walk_fn)
-        self.assertEqual(opened["reason"], "needs_session")
-        self.assertEqual(opened["dispatched"], False)
-        self.assertEqual(walked, [])
 
     def test_preview_does_not_write_replicas(self):
         """预览**只算不写**：`w_init` 是占位初值，`capacity` 给建议，运行值不动。
