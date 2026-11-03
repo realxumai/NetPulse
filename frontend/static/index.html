@@ -142,7 +142,7 @@
               · 阈值 {{ freshness.threshold_sec }} 秒{{ stallBasisText(freshness) }}
               · {{ freshness.stale_count }}/{{ freshness.active_count }} 台过期</span>
             <span class="spacer"></span>
-            <span>本页内容均为那一轮的结果</span>
+            <span>本页内容均为各设备最近一次轮询的结果</span>
           </div>
 
           <!-- 运行参数回落（2026-10-30，A6）。**必须与「采集停摆」分开**：
@@ -154,7 +154,7 @@
             <strong>采集周期 P 用的是默认值</strong>
             <span>当前 {{ freshness.period_sec }} 秒、阈值 {{ freshness.threshold_sec }} 秒，
               `P` 未经人工确认。上面「采集已停」的判定按 `2 × max(P, 实测间隔)` 算——
-              长轮机器上起作用的是实测间隔那半边，但 `P` 同时是离线阈值与覆盖率分母的根，
+              单次轮询较慢的机器上起作用的是实测间隔那半边，但 `P` 同时是离线阈值与覆盖率分母的根，
               请到「采集副本」向导确认后写入。</span>
           </div>
 
@@ -1527,7 +1527,7 @@
                          这个数就至少多大。不写，长轮机器上「8 分钟前」会被读成「这台设备
                          8 分钟没数据」，而那 8 分钟里有 6 分钟本轮正在跑。 -->
                     <span :title="(scope.row.observed_at || '从未采样')
-                                  + ' · 记的是本轮起始时刻，不是这台刚被读到的那一刻'">{{ heartbeatText(scope.row) }}</span>
+                                  + ' · 记的是本次轮询起始时刻，不是这台刚被读到的那一刻'">{{ heartbeatText(scope.row) }}</span>
                   </template>
                 </el-table-column>
                 <el-table-column label="运行时长" width="110" prop="uptime_seconds"
@@ -1602,7 +1602,7 @@
                   <span><b>运行时长</b>{{ uptimeText(statusDetail.uptime_seconds) }}</span>
                   <span><b>端口</b>{{ statusDetail.ports_up }} / {{ statusDetail.ports_total }} up</span>
                   <span><b>ICMP</b>{{ statusDetail.icmp_ok === null || statusDetail.icmp_ok === undefined ? '未探测' : (statusDetail.icmp_ok ? '通' + (statusDetail.icmp_rtt_ms === null || statusDetail.icmp_rtt_ms === undefined ? '' : '（' + statusDetail.icmp_rtt_ms + ' ms）') : '不通') }}</span>
-                  <span><b>采集</b>{{ statusDetail.collect_ok === null || statusDetail.collect_ok === undefined ? '未采' : (statusDetail.collect_ok ? '本轮成功' : '本轮失败') }}</span>
+                  <span><b>采集</b>{{ statusDetail.collect_ok === null || statusDetail.collect_ok === undefined ? '未采' : (statusDetail.collect_ok ? '本次轮询成功' : '本次轮询失败') }}</span>
                 </div>
                 <p v-if="statusDetail.last_error" class="hint">最近错误：{{ statusDetail.last_error }}</p>
                 <p v-if="statusDetail.note" class="hint">{{ statusDetail.note }}</p>
@@ -1692,27 +1692,28 @@
 
           <section v-show="page === 'wizard'" class="stack wizard-grid">
             <el-card shadow="never" class="wide-card">
-              <template #header>请求立即采集（催一轮）</template>
-              <p class="hint">采集是**单入口**：这一轮只能由自动排程发起。点这里只置一个「催采」标志——
-                当前轮结算后立即开下一轮（不并行、不叠加）；已有待跑的请求时只算一次。不改副本数、不写 <code>COLLECT_REPLICAS</code>、不注册定时任务。</p>
+              <template #header>请求立即采集（催采）</template>
+              <p class="hint">采集由**逐设备排程**发起：每台设备有自己的下一次时间。点这里只置一个「催采」标志——
+                所有设备立即到期一次（不并行、不叠加）；已有待跑的请求时只算一次。不改副本数、不写 <code>COLLECT_REPLICAS</code>、不注册定时任务。</p>
               <p class="metric-label">{{ manualProgressText() }}</p>
               <el-button type="primary" :loading="manualRound && manualRound.inflight" @click="startManualRound">请求立即采集</el-button>
             </el-card>
             <el-card shadow="never" class="wide-card">
-              <template #header>最近轮次 <span class="count">{{ taskRuns.length }}</span></template>
-              <el-empty v-if="!taskRuns.length" description="还没有轮次记录"></el-empty>
+              <template #header>最近设备轮询 <span class="count">{{ taskRuns.length }}</span></template>
+              <el-empty v-if="!taskRuns.length" description="还没有轮询记录"></el-empty>
               <el-table v-else :data="taskRuns" size="small">
                 <el-table-column prop="id" label="#" width="70"></el-table-column>
                 <el-table-column prop="task_name" label="任务" width="150"></el-table-column>
+                <el-table-column prop="switch_id" label="设备" width="90"></el-table-column>
                 <el-table-column prop="status" label="状态" width="110"></el-table-column>
                 <el-table-column label="耗时" width="90">
-                  <template #default="scope">{{ scope.row.message && scope.row.message.duration_sec != null ? scope.row.message.duration_sec + "s" : "-" }}</template>
+                  <template #default="scope">{{ rowSeconds(scope.row) }}</template>
                 </el-table-column>
                 <el-table-column label="结果">
                   <template #default="scope">{{ runCountsText(scope.row) }}</template>
                 </el-table-column>
               </el-table>
-              <p class="hint">只记轮次收尾结果，不记录每台耗时。按台算 P95 要等采集并发改造把每台墙钟存下来。</p>
+              <p class="hint">每台设备每次轮询一行（<code>collect_switch</code>，保留 180 天）；耗时是该台本次取数的墙钟。</p>
             </el-card>
             <el-card shadow="never" class="metric-card">
               <p class="metric-label">当前已保存的副本数</p>

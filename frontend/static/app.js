@@ -106,15 +106,15 @@ function stallBasisText(f) {
     return "（阈值口径来自旧后端：按 2 × P，重启后端服务后改按实测间隔）";
   }
   if (f.interval_source === "fallback") {
-    return "（读不到实测轮长，按 2 × P = " + f.period_sec + " 秒判）";
+    return "（读不到实测轮询耗时，按 2 × P = " + f.period_sec + " 秒判）";
   }
   let inner = f.interval_source === "measured"
-    ? "实测一轮最长 " + Math.round(f.max_round_sec) + " 秒"
-    : "近 " + (f.rounds_sampled || 0) + " 轮都比 P 短";
+    ? "实测单次轮询最长 " + Math.round(f.max_round_sec) + " 秒"
+    : "近 " + (f.rounds_sampled || 0) + " 次轮询都比 P 短";
   inner += "，P = " + f.period_sec + " 秒";
   if (f.cap_sec && f.max_round_sec && f.max_round_sec > f.cap_sec) {
     // 夹过上限必须说出来，否则「间隔 1800 秒」会被读成实测值，而它其实是上界。
-    inner = "最长轮 " + Math.round(f.max_round_sec) + " 秒已夹在上界 " + f.cap_sec
+    inner = "最长一次轮询 " + Math.round(f.max_round_sec) + " 秒已夹在上界 " + f.cap_sec
       + " 秒，P = " + f.period_sec + " 秒";
   }
   return "（2 × 间隔 " + f.interval_sec + " 秒：" + inner + "）";
@@ -447,8 +447,8 @@ createApp({
       }
       const every = Number(sum.load_every_rounds) || 1
       const period = Number(sum.period_sec) || 90
-      return "负载每 " + every + " 轮读一次（周期 " + period + " 秒 ≈ "
-        + Math.round(every * period / 60) + " 分钟），所以这一列可能是更早那轮的读数。"
+      return "负载每 " + every + " 次轮询读一次（周期 " + period + " 秒 ≈ "
+        + Math.round(every * period / 60) + " 分钟），所以这一列可能是更早一次轮询的读数。"
         + "读到了就写数，没读到写「未采到」，不写 0%。"
     }
 
@@ -611,11 +611,11 @@ createApp({
       const schedStalled = !!(sched && sched.stalled === true)
       const schedText = () => "排程侧：`due` 已过 "
         + ageText(Math.max(0, Math.round(-(sched.due_in_sec || 0))))
-        + "、无轮在跑（看门狗 " + sched.watchdog_sec + " 秒一跳，宽限 " + sched.grace_sec + " 秒）"
+        + "、没有在跑的轮询（派发器 " + sched.watchdog_sec + " 秒一跳，宽限 " + sched.grace_sec + " 秒）"
       if (round === undefined) {
         // 新前端 + 旧后端会真实出现（静态文件立刻生效，后端要重启）。
         // **缺就明说**，不要让它静默变成「一切正常」。
-        out.push({ level: "warning", title: "最近一轮的采集结果没有返回（后端版本过旧）",
+        out.push({ level: "warning", title: "最近一次设备轮询结果没有返回（后端版本过旧）",
                    detail: "本框无法判断「轮子在跑但一台都没采到」这一类故障。请重启后端服务。" })
       } else if (round && round.attempted > 0 && round.success === 0) {
         let detail = round.first_error ? "第一条失败原因：" + round.first_error : ""
@@ -628,7 +628,7 @@ createApp({
         // 时间解析不了就整段不写，不要留一个「（前）」——`durationText` 空串是合法返回。
         const when = durationText(round.started_at)
         out.push({ level: "error",
-                   title: "最近一轮" + (when ? "（" + when + "前）" : "") + round.attempted
+                   title: "最近一次轮询" + (when ? "（" + when + "前）" : "") + round.attempted
                      + " 台全部采集失败，一台都没采到",
                    detail: detail })
       } else if (summary.stalled) {
@@ -637,10 +637,10 @@ createApp({
                    title: "采集已停摆：" + stallAge() + stallExtra(),
                    detail: "下面所有行都是「采样过期」——这是采集停了，不是这批设备同时掉线。"
                      + (schedStalled ? " " + schedText() + "。"
-                       : "「距上次成功采集」是相对**本轮起始**算的，一轮多久它就至少涨到多久。") })
+                       : "「距上次成功采集」是相对**本次轮询起始**算的，一次轮询多久它就至少涨到多久。") })
       } else if (schedStalled) {
         out.push({ level: "error",
-                   title: "排程未投轮：" + schedText(),
+                   title: "排程未派发：" + schedText(),
                    detail: "轮子没在转，但数据还没旧到触发停摆阈值（"
                      + summary.stall_threshold_sec + " 秒），所以下面各行暂时不是「采样过期」。"
                      + "先看 netpulse-beat / netpulse-worker 服务与 Redis 的 `netpulse:collect:due`。" })
@@ -890,7 +890,7 @@ createApp({
         // 这个按钮只置催采标志，当前轮结算后才开下一轮。
         notice.value = data.coalesced
           ? "已有一个待跑的采集请求，当前轮结束后立即开始"
-          : "已请求立即采集：当前轮结束后开始（进度看「最近轮次」）"
+          : "已请求立即采集：到期的设备会立即开始（进度看「最近设备轮询」）"
         await refreshManual()
       } catch (exc) {
         error.value = exc.message
@@ -3466,16 +3466,31 @@ createApp({
 
     function manualProgressText() {
       const state = manualRound.value
-      if (!state) return "排程状态不可用（Redis 未连接），是否在采请看「最近轮次」。"
-      if (state.inflight) return "本轮采集中，下一轮在结算后自动排定。"
-      if (state.urge) return "已请求立即采集，等当前轮结束/下一跳就开始。"
+      if (!state) return "排程状态不可用（Redis 未连接），是否在采请看「最近设备轮询」。"
+      if (state.inflight) return "还有设备在轮询；下一轮在各自结束后自动排定。"
+      if (state.urge) return "已请求立即采集，等正在跑的轮询结束/下一跳就开始。"
       const due = state.due_in_sec
       if (due === null || due === undefined) return "下一轮时间未排定（服务刚启动时 10 秒内会开始）。"
       if (due <= 0) return "下一轮随时开始（已到点）。"
       return "下一轮约 " + Math.ceil(due) + " 秒后开始。"
     }
 
+    function rowSeconds(row) {
+      const message = (row && row.message) || {}
+      const value = message.poll_length_sec != null ? message.poll_length_sec : message.duration_sec
+      return value != null ? value + "s" : "-"
+    }
+
     function runCountsText(row) {
+      // 逐设备轮询（2026-11-03）：一行一次，没有 counts；显示终态与侧列跳过数。
+      if (row && row.task_name === "collect_switch") {
+        const message = (row && row.message) || {}
+        const parts = [message.terminal || "-"]
+        if (message.side_skipped && message.side_skipped.length) {
+          parts.push("侧列跳过 " + message.side_skipped.length)
+        }
+        return parts.join(" / ")
+      }
       const counts = (row.message && row.message.counts) || {}
       const parts = []
       for (const key of ["success", "failure", "timeout", "drop", "circuit"]) {
@@ -3527,7 +3542,7 @@ createApp({
       whiteSort, whiteSortOrders, whiteTableRef, whiteRows, whiteTotal, whiteRowIndex,
       whiteFilterActive, whiteFiltered, whiteTruncated, whiteAddVisible, openWhiteAdd,
       resetWhiteFilters, onWhiteSortChange, ipHint,
-      manualRound, taskRuns, startManualRound, manualProgressText, runCountsText,
+      manualRound, taskRuns, startManualRound, manualProgressText, runCountsText, rowSeconds,
       // 批量登记
       batchForm, batchResult, batchNotice, batchRegister, batchReasonText, previewBatchRange,
       batchTooLarge, batchSplitHint, batchBatchCount, BATCH_LIMIT, BATCH_CHUNK, BATCH_SECONDS,
