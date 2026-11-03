@@ -61,7 +61,12 @@ from sqlalchemy.orm import Session
 
 from netpulse.cli_feedback import parse_port_config
 from netpulse.collect_columns import port_kind
-from netpulse.collect_health import DEFAULT_PERIOD_SEC, is_collect_stale
+from netpulse.collect_health import (
+    DEFAULT_PERIOD_SEC,
+    collect_stale_threshold_sec,
+    interval_state,
+    is_collect_stale,
+)
 from netpulse.db import utcnow
 from netpulse.errors import ApiError
 from netpulse.models import BlockRecord, ConfigBackup, LldpNeighbor, Switch, SwitchPort
@@ -390,7 +395,8 @@ def build_port_panel(
 ) -> dict:
     """一台交换机的端口面板契约。见 V7 §二十五。
 
-    `stale` 用**设备上次成功采集**判（`switch.last_collect_time` 超过 2 × P），
+    `stale` 用**设备上次成功采集**判（`switch.last_collect_time` 超过停摆阈值
+    `2 × max(P, 实测间隔)`），
     不是用端口行的 `last_poll_time`：端口行停在旧轮次而整台还在采，说明这台
     这一轮没采到端口列，面板同样是旧数据，但只有 `last_collect_time` 能反映
     「采集整体停摆」这件事（10-27 / 10-28 两次停 16 小时）。
@@ -471,7 +477,14 @@ def build_port_panel(
         # 聚合成员与聚合口的 trunk VLAN 读自这份备份。**必须随契约返回**：
         # 八天前的配置与此刻的设备是两件事，界面要能把这句话说出来。
         "config_backup_at": _iso(facts["at"]),
-        "stale": is_collect_stale(switch.last_collect_time, moment, period_sec),
+        # 阈值与横幅/逐行过期**同一把尺子**（`2 × max(P, 实测间隔)`，2026-11-03）。
+        # 面板这里以前直接吃 `2×P`：锚定排程之后一轮实测 435~630 秒，
+        # 于是「整轮还在正常跑」的面板也被标成过期。
+        "stale": is_collect_stale(switch.last_collect_time, moment,
+                                  threshold_sec=collect_stale_threshold_sec(
+                                      period_sec,
+                                      interval_state(period_sec, session=session)
+                                      ["interval_sec"])),
         "bays": bays,
         "logical": logical,
         "stats": stats,

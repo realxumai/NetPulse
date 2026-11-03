@@ -893,7 +893,7 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
                    now: datetime, period_sec: int = 60, policies=(), firmware_by_switch=None,
                    round_id: str | None = None, workers: int = 1,
                    open_blocks=None, block_effect=None, drift_announced=None,
-                   config_names=None, order=None):
+                   config_names=None, order=None, settle_fn=None):
     """不碰数据库的一轮。`fetch(switch)` 抛 `FetchNotReady` / `CollectionFailed`。
 
     `workers` 是**同时取数的设备数**（§2.5 的 `W`）。默认 1 = 原来的串行语义，
@@ -919,6 +919,7 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
     outcome = run_round(
         barrier, fetch=_fetch, ledger=ledger, period_sec=period_sec,
         whitelisted=authorized, ports=ports, workers=workers, order=order,
+        settle_fn=settle_fn,
     )
     # 连续失败计数**只是指标**：不参与投递，也没有「到几次就不试」的阈值（§10.1）。
     for switch_id, kind in outcome.terminals.items():
@@ -1232,334 +1233,365 @@ def dispatch_order(session, switch_ids, *, rounds: int = 5) -> list[int]:
                                                  switch_id))
 
 
-def run_collect_round(session, *, now: datetime | None = None, keys=None, walk_fn=None,
-                      column_fn=None, cli_text_fn=None, runtime: CollectRuntime | None = None,
-                      source: MacSource | None = None, policies=None, side_walk=None,
-                      on_progress=None, round_id: str | None = None,
-                      workers: int | None = None, channel_for=None,
-                      gate_fn=None, icmp_channel=None) -> dict:
-    """从库里取出目标，跑完一轮，成功的才落库。
+DISPATCH_ENFORCE = "dispatch"
+HELD_BY_ROUND_LOCK = "held_by_round_lock"
+HELD_BY_HOST_LOCK = "held_by_host_lock"
+SKIP_ENFORCE = "skip"
 
-    **并发的边界**：只有 `fetch`（取数）进工人池；`load_inputs` 与 `persist_round`
-    都在主线程、用同一个 `Session`。所以池子里的闭包**一个查询都不发**——
-    设备对象在 `collect_targets` 里已经取好，凭证只是解密，不碰库。
-    以后往 `fetch` 里加任何 `session.xxx` 都会变成跨线程用 Session，那是数据损坏级错误。
 
-    `policies=None` 表示**从库里读已启用的策略**；显式传 `()` 是「本轮没有策略」，
-    给离线判据用。两者的区别必须保留：把 `()` 当成「没传」会让测试读到开发库的策略。
+def enforce_dispatch_decision(*, execute_mode: str, has_enqueue: bool,
+                              round_lock=None, host_renew_failed: bool = False) -> str:
+    """这一轮到底要不要把 `enqueue` 交给执行器。抽成函数是为了**能被单测打到**：
+    它原来只是 `run_collect_round` 里的一个 `if`，而那段只有连着达梦跑一整轮才走到，
+    与 2026-10-29「`load_inputs` 漏搬 trunk 列、护栏静默失效而单测还全绿」是同一类形状。
+
+    | 返回 | 含义 |
+    |---|---|
+    | `dispatch` | 执行模式开着、本轮有 `enqueue`、轮次锁仍然在手 → 交给执行器 |
+    | `held_by_round_lock` | **本轮该下发但轮次锁续租失败** → 一条命令都不发（§2.4 第 4 条） |
+    | `skip` | 没有该下发的决策，或 `ENFORCE_MODE=off` 本来就只判定不下发 |
+
+    `round_lock=None` 时这道闸不生效（离线夹具与未传锁的旧调用）。
     """
-    moment = now or datetime.now(timezone.utc)
+    if execute_mode == "off" or not has_enqueue:
+        return SKIP_ENFORCE
+    # 逐设备轮询没有全局轮次锁，改看**这一台自己的 per-host 锁**有没有续租失败。
+    if host_renew_failed:
+        return HELD_BY_HOST_LOCK
+    if round_lock is not None and round_lock.renew_failed():
+        return HELD_BY_ROUND_LOCK
+    return DISPATCH_ENFORCE
+
+
+# ---- 逐设备轮询（2026-11-03，V7 §2.5.2）------------------------------------
+#
+# 一次只跑一台。除"跨设备 flap 用 2×P 时间窗口"外，其余全部复用整轮路径的
+# 同一套组件：`assemble_round`（barrier 只有一个成员，收齐即结算）、
+# `fetch_switch`、`apply_side_columns`、`_write_status`、`plan_round`、
+# `_dispatch_enforce`。**不另造第二套判定**。
+
+FLAP_KEY = "netpulse:collect:flap:{mac}"
+
+
+def recent_switch_ids(client, macs, *, window_sec: float, now: float) -> dict[str, set[int]]:
+    """每个 MAC 在 `window` 内出现过的交换机集合（含本台，调用方自行剔除）。"""
+    if client is None or not macs:
+        return {}
+    ordered = sorted(macs)
+    pipe = client.pipeline()
+    for mac in ordered:
+        pipe.zrangebyscore(FLAP_KEY.format(mac=mac), now - window_sec, "+inf")
+    out = {}
+    for mac, rows in zip(ordered, pipe.execute()):
+        if rows:
+            out[mac] = {int(item) for item in rows}
+    return out
+
+
+def remember_sightings(client, sightings, *, window_sec: float, now: float) -> None:
+    """把本次看到的 (mac, switch) 记进 2P 窗口。**结算提交之后才写**。"""
+    if client is None or not sightings:
+        return
+    pipe = client.pipeline()
+    for item in sightings:
+        key = FLAP_KEY.format(mac=item.mac)
+        pipe.zadd(key, {str(item.switch_id): now})
+        pipe.zremrangebyscore(key, "-inf", now - window_sec)
+        pipe.expire(key, int(window_sec) + 60)
+    pipe.execute()
+
+
+def _poll_runtime(runtime: CollectRuntime | None) -> tuple[CollectRuntime, str]:
+    """装配 per-host 锁与续租线程（与整轮路径同一套，见 §2.4）。"""
     runtime = runtime or CollectRuntime()
-    source = source or MacSource()
-    if workers is None:
-        from netpulse.stores import configured_workers
-
-        workers = configured_workers()
-    workers = max(1, int(workers))
-    from netpulse import enforce_service
-    from netpulse.policies import enabled_policies
-
-    # **装配跨进程锁与续租任务**（W2-2，§2.4）。
-    #
-    # Redis 不可用时**不静默**：锁降级成进程内的（读侧可接受），
-    # 而 `DegradableHostLock.degraded` 会被记进本轮结果，运维看得见。
-    # **写侧（阻断下发）不降级**——没有跨进程锁就不能下发。
-    #
-    # `NETPULSE_HOST_LOCK=memory` 是**退路**：只用进程内锁，**只在单副本部署下安全**。
-    # 它存在的理由是 Redis 出问题时还能继续跑（2026-10-22 实测到开发机的 Redis 时钟
-    # 跳变会让锁键成片过期，一轮丢 19/77 台）。**没有 `off`**——没有锁就是
-    # 「两台设备同时被写」的可能。
     lock_kind = lock_mode()
     if lock_kind == "memory":
         runtime.lock = MemoryHostLock()
         runtime.renewer = None
         runtime.redis = None
-    else:
-        if runtime.redis is None:
-            runtime.redis = redis_client()
-        redis_lock = None
-        if runtime.redis is not None:
-            from netpulse.host_lock import RedisHostLock
+        return runtime, lock_kind
+    if runtime.redis is None:
+        runtime.redis = redis_client()
+    if runtime.redis is not None:
+        from netpulse.host_lock import RedisHostLock
 
-            redis_lock = RedisHostLock(runtime.redis, ttl_sec=LOCK_TTL_SEC)
-        if isinstance(runtime.lock, MemoryHostLock) and redis_lock is not None:
+        redis_lock = RedisHostLock(runtime.redis, ttl_sec=LOCK_TTL_SEC)
+        if isinstance(runtime.lock, MemoryHostLock):
             runtime.lock = DegradableHostLock(redis_lock=redis_lock,
                                              memory_lock=runtime.lock)
-        if runtime.renewer is None and redis_lock is not None:
+        if runtime.renewer is None:
             runtime.renewer = Renewer(redis_lock, interval_sec=RENEW_INTERVAL_SEC)
             runtime.renewer.start()
+    return runtime, lock_kind
 
-    if policies is None:
-        policies = enabled_policies(session)
-    targets = collect_targets(session)
+
+def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=None,
+                cli_text_fn=None, source=None, now=None, gate_fn=None,
+                icmp_channel=None, on_progress=None, channel_for=None,
+                runtime: CollectRuntime | None = None, policies=None,
+                side_walk=None) -> dict:
+    """一次设备轮询：取数 → 结算 → 落库 → 状态 → 事件 → 阻断决策 → 记录。
+
+    与整轮的区别只有三处：① 只有一台，barrier 一个成员；② 跨设备 flap 看 2P
+    窗口（`recent_switch_ids` / `remember_sightings`）；③ 调度单位是本台。
+    """
+    from netpulse import enforce_service
+    from netpulse.binding_rules import binding_violation_events
+    from netpulse.collect_health import stale_collect_events
+    from netpulse.collect_round import terminal_of
+    from netpulse.collect_store import (
+        effective_authorized_macs,
+        ledger_rows_locked,
+        load_port_bindings,
+        load_ports,
+        persist_decision_events,
+        persist_switch,
+    )
+    from netpulse.policies import enabled_policies
+    from netpulse.services import _probe_credentials, latest_config_block_names
+    from netpulse.settlement import LedgerRow, settle_switch
     from netpulse.stores import configured_period
 
-    period_sec = configured_period()
-    # **没有可用 SNMP 凭证的设备不进本轮**（§26.3、§10.1 的分母口径）：
-    # 那是配置错，不是设备故障。它们也不产生历史样本，只写一行
-    # `state='unconfigured'`，好让看板说清「这一台是没配好，不是不在线」。
-    # 判据读的是采集真正会用的那份解析快照，不查档案表。
-    unconfigured: list[tuple[Switch, str]] = []
-    if keys is not None:
-        ready = []
-        for switch in targets:
-            gap = status_probe.snmp_credential_gap(switch)
-            if gap:
-                unconfigured.append((switch, gap))
-            else:
-                ready.append(switch)
-        targets = ready
-    switch_ids = [switch.id for switch in targets]
-    # **投递顺序改 LPT（D19）**：慢台先派，压掉负载不均造成的尾部空转。
-    # 只影响入池顺序与旁路列的派发顺序，不影响结算（归并仍按 switch_id）。
-    order = dispatch_order(session, switch_ids)
-    dispatch_rank = {switch_id: index for index, switch_id in enumerate(order)}
-    loaded = load_inputs(session, switch_ids, now=moment)
-    # 阻断上下文：**在取数之前读**，所以 `block_effect` 用的是上一轮旁路列的结果。
-    # 差一轮是刻意的保守方向：看不到就按「仍在阻断」，最多多等一轮，
-    # 而反过来会在每轮重复下发同一条命令（见 enforce_service.load_block_effect）。
-    open_blocks = enforce_service.load_open_blocks(session)
-    port_index = {(port.switch_id, port.port_ifindex): port for port in loaded.ports}
-    block_effect = enforce_service.load_block_effect(open_blocks, port_index)
-    drift_announced = enforce_service.drift_announced(session, open_blocks)
-    execute_mode = enforce_service.mode()
-    mac_seconds: dict[int, float] = {}
-    side_seconds: dict[int, float] = {}
-    from netpulse.services import _probe_credentials, latest_config_block_names
+    moment = now or datetime.now(timezone.utc)
+    runtime, lock_kind = _poll_runtime(runtime)
+    source = source or MacSource()
+    switch = session.get(Switch, job.switch_id)
+    if (switch is None or not switch.is_active or switch.vendor != "huawei"
+            or getattr(switch, "collect_paused", False)):
+        schedule.remove(job.switch_id)
+        return {"dispatched": False, "reason": "not_eligible",
+                "switch_id": job.switch_id, "reschedule": False}
 
-    # **离线回放模式**（注入了 `walk_fn` 且没有主密钥）：既不发包也不写看板。
-    # 拿夹具 IP 去 ping / GET 只会得到「不可达」，那是探针的错，不是设备的。
+    period_sec = configured_period()
     fixture_mode = walk_fn is not None and keys is None
+    # **没有可用 SNMP 凭证**：配置错，不是设备故障（§26.3）。写一行
+    # `state='unconfigured'`，不取数、不推进 miss_rounds，照常排下一次。
+    if keys is not None and not fixture_mode:
+        gap = status_probe.snmp_credential_gap(switch)
+        if gap:
+            status_report = _write_status(
+                session, samples={}, terminals={}, skipped={},
+                unconfigured=[(switch, gap)], now=moment, period_sec=period_sec,
+                round_no=int(switch.poll_seq or 0), enabled=True,
+                load_by_switch={})
+            return {"dispatched": True, "reason": "unconfigured",
+                    "switch_id": switch.id, "terminal": "unconfigured",
+                    "poll_seq": int(switch.poll_seq or 0), "status": status_report,
+                    "events": 0, "settle": None}
+    views = load_ports(session, [switch.id])
+    port_states = [PortState(
+        switch_id=view.switch_id, port_ifindex=view.port_ifindex, role=view.role,
+        port_name=view.port_name, mac_count_threshold=view.mac_count_threshold,
+        suspect_cascade=view.suspect_cascade,
+        enforce_suppressed=view.enforce_suppressed,
+        link_type=view.link_type, allowed_vlans=view.allowed_vlans,
+    ) for view in views]
+    gate_reports: dict[int, status_probe.GateResult] = {}
+
+    def _on_gate(switch_id: int, result) -> None:
+        gate_reports[switch_id] = result
+
     if fixture_mode:
         icmp = icmp_probe.Channel(False, "fixture")
         effective_gate = gate_fn
+        credentials = {"ip_address": switch.ip_address,
+                       "snmp_version": switch.snmp_version or "v2c",
+                       "community": "fixture"}
     else:
-        # 第 4 项自检要「对一台在册交换机 ping 通」。样本优先取**最近采到过**的设备：
-        # 拿一台长期关机的当样本，会把「设备关机」误判成「本机 ICMP 被禁」。
-        sample_ips = [switch.ip_address for switch in targets
-                      if switch.last_collect_time is not None][:3]
-        icmp = icmp_channel or icmp_probe.channel(sample_ips)
+        icmp = icmp_channel or icmp_probe.channel([switch.ip_address])
         effective_gate = gate_fn or status_probe.gate
+        credentials = _probe_credentials(keys, switch)
 
-    gate_reports: dict[int, status_probe.GateResult] = {}
+    if on_progress is not None:
+        on_progress({"switch_id": switch.id, "phase": "mac"})
+    started = time.monotonic()
+    sightings: list = []
+    terminal = "success"
+    skipped: dict = {}
+    try:
+        text = cli_text_for(switch, cli_text_fn=cli_text_fn, walk_fn=walk_fn,
+                            column_fn=column_fn, keys=keys)
+        sightings = fetch_switch(
+            switch, source=source, credentials=credentials, walk_fn=walk_fn,
+            port_views=views, lock=runtime.lock, timeout_sec=runtime.timeout_sec,
+            cli_text=text, renewer=runtime.renewer,
+            gate_fn=effective_gate, icmp=icmp,
+            on_gate=None if fixture_mode else _on_gate,
+        )
+    except FetchNotReady as exc:
+        terminal = "drop"
+        skipped = {switch.id: {"terminal": "drop", "reason": "not_ready",
+                               "detail": str(exc)[:300]}}
+    except Exception as exc:                            # noqa: BLE001
+        terminal = terminal_of(exc)
+        skipped = {switch.id: {"terminal": terminal,
+                               "reason": getattr(exc, "reason", None) or type(exc).__name__,
+                               "detail": str(exc)[:300]}}
+    mac_seconds = round(time.monotonic() - started, 3)
+    if on_progress is not None:
+        on_progress({"switch_id": switch.id, "phase": "mac_done"})
 
-    def _collect_gate(switch_id: int, result) -> None:
-        gate_reports[switch_id] = result
+    if policies is None:
+        policies = enabled_policies(session)
+    authorized = effective_authorized_macs(session, now=moment)
+    macs = {item.mac for item in sightings}
+    locked = ledger_rows_locked(session, switch.id, macs)
+    rows = [LedgerRow(mac=row.mac_address, miss_rounds=row.miss_rounds or 0,
+                      status=row.status or "online",
+                      current_switch_id=row.current_switch_id,
+                      current_port_ifindex=row.current_port_ifindex,
+                      current_port_name=row.current_port_name)
+            for row in locked.values()]
+    window = max(1.0, 2.0 * float(period_sec))
+    wall_now = time.time()
+    recent = (recent_switch_ids(runtime.redis, macs, window_sec=window, now=wall_now)
+              if runtime.redis is not None else {})
 
-    def fetch(switch):
-        started = time.monotonic()
-        if on_progress is not None:
-            on_progress({"switch_id": switch.id, "phase": "mac"})
-        try:
-            # **只对 `mac_source='cli'` 的设备开 SSH**，规则见 `cli_text_for`。
-            text = cli_text_for(switch, cli_text_fn=cli_text_fn, walk_fn=walk_fn,
-                                column_fn=column_fn, keys=keys)
-            if fixture_mode:
-                credentials = {
-                    "ip_address": switch.ip_address,
-                    "snmp_version": switch.snmp_version or "v2c",
-                    "community": "fixture",
-                }
-            else:
-                credentials = _probe_credentials(keys, switch)
-            return fetch_switch(
-                switch, source=source, credentials=credentials, walk_fn=walk_fn,
-                port_views=loaded.ports, lock=runtime.lock, timeout_sec=runtime.timeout_sec,
-                cli_text=text, renewer=runtime.renewer,
-                gate_fn=effective_gate, icmp=icmp,
-                on_gate=None if fixture_mode else _collect_gate,
-            )
-        finally:
-            mac_seconds[switch.id] = round(time.monotonic() - started, 3)
-            # 进度按**完成**计数。并发时按「开始」计数会在取数还早着的时候就报满。
-            if on_progress is not None:
-                on_progress({"switch_id": switch.id, "phase": "mac_done"})
+    def _settle_one(**kw):
+        return settle_switch(
+            kw["rows"], kw["sightings"], switch.id,
+            period_sec=kw["period_sec"], whitelisted=kw["whitelisted"],
+            ports=kw["ports"], recent_switch_ids=recent)
 
-    firmware = {switch.id: switch.firmware_version for switch in targets}
-    # 端口名自检的数据（§5.1 端口名自检）：判定层不碰库，取块名这一步只能在这一层做。
-    # 只读 `config_backups`，不连设备。
+    open_blocks = {key: value for key, value in
+                   enforce_service.load_open_blocks(session).items()
+                   if key[0] == switch.id}
+    port_index = {(port.switch_id, port.port_ifindex): port for port in port_states}
+    block_effect = enforce_service.load_block_effect(open_blocks, port_index)
+    drift_announced = enforce_service.drift_announced(session, open_blocks)
+    execute_mode = enforce_service.mode()
+    firmware = {switch.id: switch.firmware_version}
     config_names = latest_config_block_names(session, firmware)
-    result = assemble_round(
-        targets, ports=loaded.ports, ledger=loaded.ledger, authorized=loaded.authorized,
-        fetch=fetch, runtime=runtime, now=moment, policies=policies,
-        firmware_by_switch=firmware, round_id=round_id, workers=workers,
-        open_blocks=open_blocks, block_effect=block_effect,
-        drift_announced=drift_announced,
-        config_names=config_names,
-        order=order,
+
+    assembled = assemble_round(
+        [switch], ports=port_states, ledger=rows, authorized=authorized,
+        fetch=lambda _switch: sightings, runtime=runtime, now=moment,
+        period_sec=period_sec, policies=policies, firmware_by_switch=firmware,
+        workers=1, open_blocks=open_blocks, block_effect=block_effect,
+        drift_announced=drift_announced, config_names=config_names,
+        settle_fn=_settle_one,
     )
-    outcome = result.get("outcome")
-    # 轮次号在**写状态之前**取，且一轮只取一次——旁路列降频与状态桶都要用同一个数。
-    round_no = None
-    if result.get("dispatched"):
-        round_no = next_round_no_shared(session, runtime.redis)
-        result["round_no"] = round_no
-        # **负载两列（V7 §26.6，阶段 P4）**。`LOAD_POLL_ENABLED` 关着时这一段
-        # 一行都不执行——不发 GET、不写列（§15.11.1 三关未过之前默认就是关）。
-        # 只读**本轮门控通过且 MAC 采成功**的台：连基础列都答不上的台，再补两列
-        # 只会把单包超时加进整轮，读回来的还是 0 行。
-        load_by_switch: dict[int, dict] = {}
-        result["load"] = {"enabled": False, "attempted": 0, "failed": 0,
-                          "every": status_probe.load_every_rounds(),
-                          "round_no": round_no, "error": None}
-        if status_probe.load_poll_enabled() and not fixture_mode:
-            load_by_switch, load_report = collect_loads(
-                load_read_targets(targets, outcome),
-                credentials_for=lambda switch: _probe_credentials(keys, switch),
-                runtime=runtime, workers=workers, round_no=round_no,
-                on_progress=on_progress,
-            )
-            load_report["enabled"] = True
-            result["load"] = load_report
-        result["status"] = _write_status(
-            session,
-            samples=gate_reports,
-            terminals=outcome.terminals if outcome is not None else {},
-            skipped=outcome.skipped if outcome is not None else {},
-            unconfigured=unconfigured,
-            now=moment,
-            period_sec=period_sec,
-            round_no=round_no,
-            enabled=not fixture_mode,
-            load_by_switch=load_by_switch,
-        )
-    if outcome is not None and outcome.settled is not None:
-        from netpulse.binding_rules import binding_violation_events
-        from netpulse.collect_health import stale_collect_events
+    outcome = assembled.get("outcome")
+    settled = outcome.settled if outcome is not None else None
+    report = None
+    if settled is not None and outcome is not None:
+        report = persist_switch(
+            session, switch.id, settled,
+            sightings=outcome.sightings, terminal=terminal,
+            token=job.token, now=moment, port_views=port_states,
+            authorized=authorized)
+        if report.get("applied"):
+            remember_sightings(runtime.redis, outcome.sightings,
+                               window_sec=window, now=wall_now)
 
-        extra = stale_collect_events(session, switch_ids, moment)
-        extra.extend(binding_violation_events(
-            outcome.sightings, loaded.bindings,
-            success_ids={sid for sid, kind in outcome.terminals.items() if kind == "success"},
-        ))
-        # 执行模式下 `enqueue` 由执行结果写事件，这里不再记「已判定、未投递」。
-        result["events"] = decision_events(
-            result["plan"], hold_enqueue=(execute_mode == "off"))
-        persist_round(session, outcome, now=moment, authorized=loaded.authorized,
-                      port_views=loaded.ports)
-        drift = enforce_service.drift_events(result["plan"], open_blocks=open_blocks)
-        persist_decision_events(session, list(result["events"]) + extra + drift, now=moment)
-        # **旁路列按档位降频**（W2-1，V7 §4.3.8）：每台本轮要采哪几档，
-        # 按 `round_no % N == switch_id % N` 错开；从没试过的档这轮必采。
-        tier_by_switch: dict[int, tuple[str, ...]] = {}
-        for switch in targets:
-            tier_by_switch[switch.id] = tiers_for_switch(
-                switch.id, round_no, switch.side_tiers_done,
-            )
-
-        def _columns_for(switch):
-            labels = tier_by_switch.get(switch.id)
-            if not labels:
+    # ---- 旁路列（档位按本台 poll_seq）--------------------------------------
+    side: dict = {}
+    side_seconds = None
+    labels = tiers_for_switch(switch.id, int(switch.poll_seq or 0),
+                              switch.side_tiers_done)
+    columns = columns_for_tiers(labels) if labels else None
+    walker = side_column_walker(column_fn=column_fn, walk_fn=walk_fn, keys=keys,
+                                side_walk=side_walk,
+                                columns_for=lambda _switch: columns)
+    if walker is not None and terminal == "success":
+        def _side_credentials(_switch):
+            if column_fn is not None:
                 return None
-            return columns_for_tiers(labels)
+            if fixture_mode:
+                return credentials
+            return _probe_credentials(keys, _switch)
 
-        walker = side_column_walker(
-            column_fn=column_fn, walk_fn=walk_fn, keys=keys, side_walk=side_walk,
-            columns_for=_columns_for,
-        )
-        side = {}
-        if walker is not None:
-            pending = [switch for switch in targets
-                       if outcome.terminals.get(switch.id) == "success"]
-            # 旁路列也按同一份 LPT 顺序派发：慢台在 MAC 段已经先跑，
-            # 但旁路列的耗时并不跟 MAC 段同分布（W2-1 降频后它就是大头），
-            # 所以这里同样按历史总耗时降序，不退回 `switch_id`。
-            pending.sort(key=lambda switch: (dispatch_rank.get(switch.id, len(dispatch_rank)),
-                                             switch.id))
+        began = time.monotonic()
+        walked = collect_side_blobs(
+            [switch], walker=walker, credentials_for=_side_credentials,
+            timeout_sec=runtime.timeout_sec, workers=1, on_progress=on_progress,
+            lock=runtime.lock, renewer=runtime.renewer)
+        for switch_id, blob, error, seconds in walked:
+            if error is not None:
+                side_report = {"skipped": ["side_walk"], "error": error}
+            else:
+                try:
+                    side_report = apply_side_columns(session, switch_id, blob, now=moment)
+                except Exception as exc:                # noqa: BLE001
+                    side_report = {"skipped": ["side_walk"],
+                                   "error": f"{type(exc).__name__}: {exc}"}
+            side[switch_id] = {
+                "if_rows": side_report.get("if_rows", 0),
+                "svi_rows": side_report.get("svi_rows", 0),
+                "arp_filled": side_report.get("arp_filled", 0),
+                "lldp_rows": side_report.get("lldp_rows", 0),
+                "serial": side_report.get("serial"),
+                "skipped": list(side_report.get("skipped") or []),
+                "seconds": round(seconds, 3),
+            }
+            side_seconds = round(time.monotonic() - began, 3)
+        if labels:
+            merged = mark_tiers_done(switch.side_tiers_done, labels)
+            if merged != (switch.side_tiers_done or ""):
+                switch.side_tiers_done = merged
 
-            def _side_credentials(switch):
-                if column_fn is not None:
-                    return None
-                if walk_fn is not None and keys is None:
-                    return {
-                        "ip_address": switch.ip_address,
-                        "snmp_version": switch.snmp_version or "v2c",
-                        "community": "fixture",
-                    }
-                return _probe_credentials(keys, switch)
+    # ---- 负载两列（按本台 poll_seq 每 N 次一读）--------------------------
+    load_by_switch: dict[int, dict] = {}
+    if (status_probe.load_poll_enabled() and not fixture_mode
+            and terminal == "success"
+            and int(switch.poll_seq or 0) % max(1, status_probe.load_every_rounds()) == 0):
+        try:
+            load_by_switch[switch.id] = status_probe.read_load(credentials, walk_fn=walk_fn)
+        except Exception as exc:                        # noqa: BLE001
+            load_by_switch[switch.id] = {"enabled": True, "cpu": None, "mem": None,
+                                         "entity": None,
+                                         "reason": f"{type(exc).__name__}: {exc}"}
 
-            # **旁路列也进工人池**：真机 2026-10-20 复测里 MAC 段只用 36 秒，
-            # 整轮却被旁路列拖到 19 分钟——一台读不回的设备在 16 列上各等 15 秒。
-            # 旁路列不是结算输入（某列残了只跳过这一列），所以这里超时只记 `skipped`。
-            walked = collect_side_blobs(
-                pending, walker=walker, credentials_for=_side_credentials,
-                timeout_sec=runtime.timeout_sec, workers=workers, on_progress=on_progress,
-                lock=runtime.lock, renewer=runtime.renewer,
-            )
-            for switch_id, blob, error, seconds in walked:
-                if error is not None:
-                    report = {"skipped": ["side_walk"], "error": error}
-                else:
-                    try:
-                        report = apply_side_columns(session, switch_id, blob, now=moment)
-                    except Exception as exc:           # noqa: BLE001
-                        report = {"skipped": ["side_walk"],
-                                  "error": f"{type(exc).__name__}: {exc}"}
-                side[switch_id] = {
-                    "if_rows": report.get("if_rows", 0),
-                    "svi_rows": report.get("svi_rows", 0),
-                    "arp_filled": report.get("arp_filled", 0),
-                    "lldp_rows": report.get("lldp_rows", 0),
-                    "serial": report.get("serial"),
-                    "skipped": list(report.get("skipped") or []),
-                    "seconds": round(seconds, 3),
-                }
-                if error is not None:
-                    side[switch_id]["error"] = error
-                side_seconds[switch_id] = round(seconds, 3)
-                if on_progress is not None:
-                    on_progress({"switch_id": switch_id, "phase": "side_done",
-                                 "report": side[switch_id]})
-            # **记下本轮试过的档位**（W2-1）。记的是「试过」不是「成功」——
-            # 试过但没走完的档位仍按自己的 N 轮重试，不会每轮都试。
-            # 这一步必须在本轮结束前落库，否则下次重启会重新按「从没试过」处理。
-            for switch in targets:
-                labels = tier_by_switch.get(switch.id)
-                if not labels:
-                    continue
-                merged = mark_tiers_done(switch.side_tiers_done, labels)
-                if merged != (switch.side_tiers_done or ""):
-                    switch.side_tiers_done = merged
-        result["side"] = side
-        result["side_tiers"] = {str(k): list(v) for k, v in sorted(tier_by_switch.items())}
-        result["side_round_no"] = round_no
-        # **锁模式记进轮次结果**（W2-2）。运维看到「这轮丢了一半设备」时，
-        # 要能一眼看出是锁降级/Redis 抖了，还是设备真的有问题。
-        result["lock_mode"] = lock_kind
-        result["lock_degraded"] = bool(getattr(runtime.lock, "degraded", False))
-        skipped_ids = sorted(switch_id for switch_id, item in side.items() if item.get("error"))
-        result["side_skipped"] = len(skipped_ids)
-        result["side_skipped_ids"] = skipped_ids
-        # 自动阻断**晚于本轮 MAC 结算**，也晚于旁路列回写（阻断效果判定要用新回写的
-        # `admin_status`/`access_vlan`）。三者都完成之后才谈下发。
-        if execute_mode != "off" and result["plan"].enqueue:
-            result["enforce"] = _dispatch_enforce(
-                session,
-                result["plan"],
-                targets=targets,
-                policies=policies,
-                firmware=firmware,
-                open_blocks=open_blocks,
-                keys=keys,
-                now=moment,
-                mode=execute_mode,
-                channel_for=channel_for,
-                lock=runtime.lock,
-                renewer=runtime.renewer,
-            )
-    result["bound_skipped"] = loaded.bound_skipped
-    result["timings"] = {
-        str(switch_id): {"mac": mac_seconds.get(switch_id),
-                         "side": side_seconds.get(switch_id)}
-        for switch_id in sorted(set(mac_seconds) | set(side_seconds))
+    status_report = _write_status(
+        session, samples=gate_reports, terminals={switch.id: terminal},
+        skipped=skipped, unconfigured=[], now=moment, period_sec=period_sec,
+        round_no=int(switch.poll_seq or 0), enabled=not fixture_mode,
+        load_by_switch=load_by_switch)
+
+    extra: list[dict] = stale_collect_events(session, [switch.id], moment,
+                                             period_sec=period_sec)
+    if settled is not None:
+        extra.extend(binding_violation_events(
+            outcome.sightings, load_port_bindings(session, now=moment),
+            success_ids={switch.id}))
+    plan = assembled.get("plan")
+    events: list[dict] = []
+    enforce_result = None
+    if plan is not None:
+        events = decision_events(plan, hold_enqueue=(execute_mode == "off"))
+        drift = enforce_service.drift_events(plan, open_blocks=open_blocks)
+        persist_decision_events(session, list(events) + extra + drift, now=moment)
+        decision = enforce_dispatch_decision(
+            execute_mode=execute_mode, has_enqueue=bool(plan.enqueue),
+            host_renew_failed=bool(getattr(runtime.lock, "renew_failed", None)
+                                   and runtime.lock.renew_failed(switch.id)
+                                   if hasattr(runtime.lock, "renew_failed") else False))
+        if decision == HELD_BY_HOST_LOCK:
+            enforce_result = {"held": True, "reason": "lock_renew_failed"}
+        elif decision == DISPATCH_ENFORCE:
+            enforce_result = _dispatch_enforce(
+                session, plan, targets=[switch], policies=policies,
+                firmware=firmware, open_blocks=open_blocks, keys=keys,
+                now=moment, mode=execute_mode, channel_for=channel_for,
+                lock=runtime.lock, renewer=runtime.renewer)
+    else:
+        persist_decision_events(session, extra, now=moment)
+
+    report_summary = {
+        "dispatched": True,
+        "reason": "dispatched",
+        "switch_id": switch.id,
+        "terminal": terminal,
+        "poll_seq": int(switch.poll_seq or 0),
+        "mac_seconds": mac_seconds,
+        "side_seconds": side_seconds,
+        "side": side,
+        "side_tiers": list(labels),
+        "status": status_report,
+        "settle": report,
+        "events": len(events) + len(extra),
+        "enforce": enforce_result,
+        "lock_mode": lock_kind,
+        "lock_degraded": bool(getattr(runtime.lock, "degraded", False)),
     }
-    from netpulse.task_runs import record_round
-
-    result["task_run"] = record_round(
-        session,
-        round_id=result.get("round_id") or "",
-        started_at=moment,
-        finished_at=datetime.now(timezone.utc),
-        result=result,
-    )
-    return result
+    return report_summary

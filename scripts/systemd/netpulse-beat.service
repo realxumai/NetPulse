@@ -1,21 +1,31 @@
 [Unit]
 Description=NetPulse Celery beat（只注册周期任务，不取数）
-After=network-online.target netpulse-api.service netpulse-worker.service
-Wants=network-online.target
+# **★ docker.service 与下面的就绪门是 2026-11-02 补的**：本次开机实测 `netpulse-redis-1`
+# 比本服务晚起约 9 分钟，beat 这段时间一直在 `Connection error: Error 111 … Trying again`。
+# 它会自愈（本次 11:21:22 恢复投递），但空窗期内一次采集都没投出去。
+After=network-online.target docker.service netpulse-api.service netpulse-worker.service
+Wants=network-online.target docker.service
 
 [Service]
 Type=simple
 User=xumai
 Group=xumai
+# 与 worker 同一条：缺省软限 1024 太紧（原因见 netpulse-worker.service 的同名行）。
+LimitNOFILE=65535
 WorkingDirectory=/opt/test/NetPulse/backend
 EnvironmentFile=/etc/netpulse.env
+# 就绪门：等 Redis 6379 最多 90 秒。beat 的 broker 就是 Redis，连不上时它只会退避重试，
+# 状态始终 active、看不出「排期器活着但什么都没投」；等不到就退 1，由 RestartSec 重来。
+ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.0.1:6379
 # **★ 改 `P` 之后必须 `systemctl restart netpulse-beat`。**
 # `celery_app.beat_schedule()` 在**模块导入时**求值一次，beat 进程只在启动那刻读 P：
 # 只改 `backend/.runtime/collect_replicas.json` 不会让已在跑的 beat 换周期，
 # 页面上 P 变了、实际节奏没变——这种「配置生效了一半」最难查。
+# 本仓库的 `scripts/netpulse.sh restart` 已把三个服务一起重启，不再只有 Web 进程。
 ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app beat --loglevel=INFO --schedule /opt/test/NetPulse/backend/.runtime/celerybeat-schedule --pidfile /opt/test/NetPulse/backend/.runtime/celerybeat.pid
 Restart=always
 RestartSec=5
+TimeoutStartSec=180
 TimeoutStopSec=30
 KillSignal=SIGTERM
 

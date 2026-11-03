@@ -29,7 +29,6 @@ from netpulse.db import utcnow
 from netpulse.enforce_service import mode as enforce_mode
 from netpulse.errors import ApiError, StoreDown
 from netpulse.false_positive import mark_false_positive
-from netpulse.manual_collect import ManualCollector
 from netpulse.policies import create_policy, disable_policy, list_policies, update_policy
 from netpulse.release_service import run_release
 from netpulse.status_service import (
@@ -98,18 +97,28 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     app.state.keys = master_keys
     app.state.master_raw = master_raw
     app.state.clock = clock
-    # 手工触发的一轮采集。**不注册 beat、不写 `COLLECT_REPLICAS`**，只跑一次。
-    #
-    # **跨进程的一轮互斥（W2-4）**：beat 轮跑在 Celery worker 进程，与本进程
-    # **不共享任何状态**（`runtime.gate` 每次都是新建的）。两轮同时跑的后果
-    # 不是「多采一遍」——**同一轮数据被算两次**，`miss_rounds` 推进两次 →
-    # **在线终端被误判离线**（§4.5）。所以手工轮与 beat 轮共用一把
-    # **跨进程**的全局轮次锁（Redis）；Redis 不可用时回落进程内锁
-    # （**只在单副本部署下安全**）。
-    from netpulse.host_lock import RoundLock, redis_client
+    # 采集是**单入口**（2026-11-03，锚定排程）：原来这里有一个 `ManualCollector`，
+    # 会在 Web 进程里并行跑一整轮。现在两个「跑一轮」按钮只置
+    # `netpulse:collect:urge`——真正的轮次由 beat 看门狗 + `collect_schedule`
+    # 的 due 键排，当前轮结算后立即投下一轮（gap=0 一次），**不再有第二条采集路径**。
+    # 这样 10-30 那类「两个入口漏传锁」的事故从结构上消失；轮次锁保留为纯保险。
+    from netpulse.host_lock import redis_client
 
     _redis = redis_client()
-    manual = ManualCollector(engine, master_keys, round_lock=RoundLock(_redis))
+
+    def _request_urge(session, user, request) -> dict:
+        """置催采标志（两个按钮共用）。判据与审计在 `collect_urge.urge`。"""
+        from netpulse.collect_urge import urge
+
+        return urge(
+            session,
+            redis=_redis,
+            period_sec=period_state(replicas)["period_sec"],
+            engine=engine,
+            user=user,
+            now=clock(),
+            ip_source=request.client.host if request.client else None,
+        )
 
     @app.exception_handler(ApiError)
     async def on_api_error(_request, exc: ApiError):
@@ -744,27 +753,19 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
 
     @app.post("/api/v1/status/refresh")
     async def status_refresh(request: Request):
-        """整网手动刷新：投递一次与 beat 相同的采集轮（§26.2）。
+        """整网刷新：**催一轮**，不并行跑轮（2026-11-03 起）。
 
-        已有轮次在跑返回 **202「本轮进行中」**，不叠加第二轮——两轮同时跑会让
-        同一轮数据被算两次（§2.5.2）。实现上就是 `POST /api/v1/collect/round` 的
-        同一个 `ManualCollector`，不另起第二套轮次。
+        旧行为是投一条与 beat 并行的采集轮（`ManualCollector`）。现在采集是
+        单入口（beat 看门狗 + 锚定排程）：这个按钮只置催采标志，
+        **当前轮结算后立即投下一轮**（间隔 0，一次），点几次也只算一次。
         """
         status_guard()
         with Session(engine) as session:
             user = _session_user(session, request)
-            try:
-                data = manual.start(
-                    operator=user.username,
-                    ip_source=request.client.host if request.client else None,
-                    now=clock(),
-                )
-            except ApiError as exc:
-                if exc.message != "round_busy":
-                    raise
-                return JSONResponse(status_code=202, content={
-                    "code": 0, "message": "本轮进行中", "data": {"round_busy": True}})
-        return {"code": 0, "message": "ok", "data": data}
+            data = _request_urge(session, user, request)
+            session.commit()
+        return JSONResponse(status_code=202, content={
+            "code": 0, "message": "已请求，当前轮结束后立即开始", "data": data})
 
     @app.post("/api/v1/switches/{switch_id}/deactivate")
     async def retire(switch_id: int, request: Request):
@@ -1126,26 +1127,32 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
 
     @app.post("/api/v1/collect/round")
     async def start_collect_round(request: Request):
-        """手工跑一轮采集。**异步**：立刻返回 `round_id`，进度用 GET 查。
+        """请求立即采集（催一轮）。**202 = 已请求，不是已开始**。
 
         不写 `COLLECT_REPLICAS`、不注册 beat、不改端口、不下发阻断。
         是否真的阻断仍由执行端在下一轮判定时决定（§5.6）。
         """
         with Session(engine) as session:
             user = _session_user(session, request)
-            data = manual.start(
-                operator=user.username,
-                ip_source=request.client.host if request.client else None,
-                now=clock(),
-            )
-        return {"code": 0, "message": "ok", "data": data}
+            data = _request_urge(session, user, request)
+            session.commit()
+        return JSONResponse(status_code=202, content={
+            "code": 0, "message": "已请求，当前轮结束后立即开始", "data": data})
 
     @app.get("/api/v1/collect/round")
     async def collect_round_status(request: Request):
-        """当前或最近一次手工轮的进度。没跑过时 `phase='idle'`。"""
+        """锚定排程的只读快照：下一轮什么时候跑 / 有没有在跑 / 有没有催采。
+
+        替代原来的「手工轮进度」。字段见 `collect_schedule.CollectScheduler.state()`；
+        Redis 读不到时字段全为 null（不是 500）——这只影响展示，不影响采集。
+        """
         with Session(engine) as session:
             _session_user(session, request)
-        return {"code": 0, "message": "ok", "data": manual.status()}
+        if _redis is None:
+            return {"code": 0, "message": "ok", "data": None}
+        from netpulse.collect_schedule import Scheduler
+
+        return {"code": 0, "message": "ok", "data": Scheduler(_redis).state()}
 
     @app.get("/api/v1/task-runs")
     async def task_runs(request: Request, limit: int = 20):

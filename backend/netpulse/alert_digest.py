@@ -135,6 +135,12 @@ def collect_events(session: Session, *, now: datetime, period_sec: int,
             "last_collect_at": health["last_collect_at"],
             "age_sec": health["age_sec"],
             "threshold_sec": health["threshold_sec"],
+            # 阈值怎么来的也要一起给（2026-11-03）：接收方只看 `threshold_sec=1260`
+            # 分不清「P=150 但一轮实测 630 秒」与「P 就是 630 秒」，
+            # 而这两条的处理办法完全不同（查采集 vs 改 P）。
+            "interval_sec": health.get("interval_sec"),
+            "interval_source": health.get("interval_source"),
+            "period_sec": health.get("period_sec"),
         })
     return events, summary
 

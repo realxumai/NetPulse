@@ -1,15 +1,17 @@
 """采集调度入口。开关默认关。开着但没有数据库会话时不取数。"""
 
+import logging
 import os
 
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from netpulse.host_lock import process_round_lock
 from netpulse.models import Switch
 from netpulse.settlement import touch_last_collect
 from netpulse.snmp_source import MacSource
 from netpulse.stores import configured_period
+
+log = logging.getLogger(__name__)
 
 
 def snmp_enabled() -> bool:
@@ -35,71 +37,6 @@ def probe_enabled() -> bool:
     return os.environ.get("SNMP_PROBE_ENABLED", "1") != "0"
 
 
-def tick(
-    source: MacSource | None = None,
-    *,
-    enabled: bool | None = None,
-    session: Session | None = None,
-    runtime=None,
-    walk_fn=None,
-    column_fn=None,
-    cli_text_fn=None,
-    now=None,
-    keys=None,
-    on_progress=None,
-    workers=None,
-    round_lock=None,
-) -> dict:
-    """一轮采集的入口。开关关着、或开着但没有会话时，都不取数。
-
-    | reason | 含义 |
-    |---|---|
-    | `snmp_collect_disabled` | `SNMP_COLLECT_ENABLED` 关着（默认）。不是失败。 |
-    | `needs_session` | 开关开了，但这次调用没有数据库会话。不 walk。 |
-    | `round_busy` | **上一轮还在跑**（手工轮或 beat 轮）。不投下一轮。 |
-    | `no_switches` | 没有华为在册设备。不是采集失败。 |
-    | `dispatched` | 这一轮已经在同一次调用里收齐并结算。判定停在告警。 |
-
-    **全局互斥（W2-2 / W2-4）**：beat 轮跑在 Celery worker 进程、手工轮跑在 Web
-    进程，**两者之间没有共享的进程内状态**（`runtime.gate` 每次都是新建的）。
-    而两轮同时跑的后果不是「多采一遍」——**同一轮数据被算两次**，
-    `miss_rounds` 推进两次 → **在线终端被误判离线**（§4.5）。
-    所以这里拿**跨进程的全局轮次锁**（`host_lock.RoundLock`）；拿不到就是
-    `round_busy`。
-
-    barrier 留在同一次调用里。当前 Celery 没有 result backend，按交换机拆任务
-    会在半轮上结算。`walk_fn` 只在测试里注入；不传就用锁定版 PySNMP。
-    """
-    if enabled is None:
-        enabled = snmp_enabled()
-    if not enabled:
-        return {"dispatched": False, "reason": "snmp_collect_disabled"}
-    if session is None:
-        return {"dispatched": False, "reason": "needs_session"}
-    from netpulse.collect_worker import run_collect_round
-
-    lock = round_lock if round_lock is not None else process_round_lock()
-    ttl = max(180, 2 * configured_period())
-    if not lock.try_acquire(ttl):
-        # **上一轮还在跑**：不排队、不叠加，也不写轮次记录（那不是一轮）。
-        return {"dispatched": False, "reason": "round_busy"}
-    try:
-        return run_collect_round(
-            session,
-            now=now,
-            keys=keys,
-            walk_fn=walk_fn,
-            column_fn=column_fn,
-            cli_text_fn=cli_text_fn,
-            runtime=runtime,
-            source=source,
-            on_progress=on_progress,
-            workers=workers,
-        )
-    finally:
-        lock.release()
-
-
 def apply_collect_clock(session: Session, outcomes: dict[int, str], now) -> set[int]:
     """只给成功终态写 last_collect_time。失败、丢弃、超时、熔断都不写。"""
     ready = touch_last_collect(outcomes)
@@ -107,3 +44,58 @@ def apply_collect_clock(session: Session, outcomes: dict[int, str], now) -> set[
         return ready
     session.execute(update(Switch).where(Switch.id.in_(ready)).values(last_collect_time=now))
     return ready
+
+
+# ---- 逐设备派发（2026-11-03，V7 §2.5.2）-------------------------------------
+#
+# 派发器每 10 秒一跳：回收过期 inflight → 取到期设备 → 逐台 claim → 投
+# `poll_switch`。**这里不取数、不结算**，所以不开事务、不碰 device_ledger。
+
+
+def seed_if_empty(session: Session, schedule, *, period_sec: int) -> int:
+    """首次部署 / Redis 恢复 / 全部停采后恢复：给在册设备补 due（带抖动）。"""
+    from netpulse.collect_store import collect_targets
+
+    if schedule.due_total() > 0:
+        return 0
+    targets = collect_targets(session)
+    return schedule.seed([switch.id for switch in targets], period_sec=period_sec)
+
+
+def dispatch_due(*, session: Session, schedule, limit: int, period_sec: int,
+                 enqueue) -> dict:
+    """取到期设备并投递。`enqueue(claim)` 由调用方注入（生产是 Celery，测试是列表）。
+
+    返回 `claimed / removed / reaped / due` 四个数，供派发记录与验收读。
+    """
+    from netpulse.collect_health import device_lease_sec
+    from netpulse.models import Switch
+
+    schedule.heartbeat()
+    reaped = schedule.reap()
+    # **在途任务先占额度**：否则每 10 秒都会按 W 再抢一批，队列里堆出 2~3 倍
+    # 的待跑任务，`inflight` 也不再等于"实际在跑几台"。
+    room = max(0, int(limit) - schedule.inflight_count())
+    ids = schedule.due_ids(limit=room)
+    claimed: list[int] = []
+    removed: list[int] = []
+    for switch_id in ids:
+        switch = session.get(Switch, switch_id)
+        if (switch is None or not switch.is_active or switch.vendor != "huawei"
+                or getattr(switch, "collect_paused", False)):
+            schedule.remove(switch_id)
+            removed.append(switch_id)
+            continue
+        lease = device_lease_sec(switch_id, session=session, period_sec=period_sec)
+        claim = schedule.claim(switch_id, lease_sec=lease)
+        if claim is None:
+            continue
+        try:
+            enqueue(claim)
+        except Exception:                               # noqa: BLE001
+            # 入队失败：还回去，下一跳重试。**不能吞**——吞了这台就永远不采。
+            schedule.abort(claim)
+            raise
+        claimed.append(switch_id)
+    return {"claimed": claimed, "removed": removed, "reaped": reaped,
+            "due": len(ids)}

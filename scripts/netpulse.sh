@@ -1,16 +1,25 @@
 #!/usr/bin/env bash
-# NetPulse 本机服务的启动 / 停止 / 重启 / 状态（Linux 版，对应 netpulse.ps1）。
+# NetPulse 单机服务的启动 / 停止 / 重启 / 状态（Linux 版，对应 netpulse.ps1）。
 #
-# 原本只有一条命令：cd backend && .venv/bin/python -m netpulse.main
-# 这个脚本把它包起来，补上手工做的三件事：
-#   1. 停的时候按监听端口找 PID，不按进程名杀；
-#   2. 启动前检查前置条件（.venv / 口令文件 / 达梦 5236 能不能连上）；
-#   3. 日志落到 backend/.runtime/（已在 .gitignore 里）。
+# **★ 2026-11-02 起本脚本委托给 systemd 三个 unit**（netpulse-api / netpulse-worker /
+# netpulse-beat，V7 §11.1）。原先它只 `nohup python -m netpulse.main` 起一个 Web 进程，
+# 于是出现「以为重启了、跑的却还是旧采集」：改代码或改 `P` 之后 `restart` 只换掉 API 进程，
+# worker 仍是旧代码、beat 仍是旧周期（`beat_schedule()` 在模块导入时求值一次）。
+# 现在 start/stop/restart 一律覆盖三个服务，**不再有半启动这条路**。
 #
-# 只管应用进程，不管达梦，也不管 Redis。用法：
+# 需要 sudo：三个 unit 是系统级服务（V7 §11.1 定的部署形态）。本机已配 NOPASSWD，
+# 没配的话脚本会把 sudo 的提示原样透给你。
+#
+# 只管 NetPulse 三个服务，不管达梦、不管 Redis 容器（它们各自的 restart policy 负责），
+# 但启动前会把两者当作前置条件探测一次（--no-check 跳过）。
+#
+# 用法：
 #   ./scripts/netpulse.sh status
-#   ./scripts/netpulse.sh start [--port 8081] [--no-check]
-#   ./scripts/netpulse.sh foreground
+#   ./scripts/netpulse.sh start
+#   ./scripts/netpulse.sh restart
+#   ./scripts/netpulse.sh logs [--service netpulse-beat]
+#   ./scripts/netpulse.sh enable            # 开机自启三个服务
+#   ./scripts/netpulse.sh foreground [--port 8090]   # 临时实例，**不含采集**，见该分支的警告
 # 行尾必须是 LF（与仓库其他文件一致），改动后不要引入 CRLF。
 set -u
 IFS=$'\n\t'
@@ -18,10 +27,18 @@ IFS=$'\n\t'
 ACT=status
 PORT=0
 NOCHECK=0
+ONE_SERVICE=""
+SERVICE_DIR=/etc/systemd/system
+ENV_FILE=/etc/netpulse.env
+
+# 三个服务是一个整体：少一个就是「半启动」，所以不允许分开列。
+SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-beat)
+
 while [ $# -gt 0 ]; do
     case "$1" in
-        start|stop|restart|status|foreground) ACT=$1 ;;
+        start|stop|restart|status|enable|foreground|logs) ACT=$1 ;;
         --port|-p) shift; PORT=${1:-0} ;;
+        --service) shift; ONE_SERVICE=${1:-} ;;
         --no-check) NOCHECK=1 ;;
         *) echo "未知参数：$1" >&2; exit 2 ;;
     esac
@@ -32,16 +49,44 @@ SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 ROOT=$(dirname "$SCRIPT_DIR")
 BACKEND="$ROOT/backend"
 PYTHON="$BACKEND/.venv/bin/python"
+[ -x "$PYTHON" ] || PYTHON=$(command -v python3)
 PWD_FILE="$ROOT/dm8/netpulse.pwd"
 RUNTIME="$BACKEND/.runtime"
-LOG_OUT="$RUNTIME/server.out.log"
-LOG_ERR="$RUNTIME/server.err.log"
 
+# 需要 root 时才加 sudo；已经是 root 就不套一层。
+SUDO=""
+if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
+
+# 端口与采集开关都读 /etc/netpulse.env——**它是运行参数的唯一真相**（V7 §11.1），
+# 脚本不再生造一份默认值，否则「脚本里看到的」和「服务实际跑出来的」又会分叉。
+env_value() { # $1=KEY
+    [ -r "$ENV_FILE" ] || return 0
+    sed -n "s/^$1=//p" "$ENV_FILE" | tail -n1 | tr -d "\"' \t\r"
+}
+
+ENV_PORT=$(env_value NETPULSE_PORT)
+[ -n "${ENV_PORT}" ] || ENV_PORT=8080
 if [ "$PORT" -le 0 ]; then
-    if [ -n "${NETPULSE_PORT:-}" ]; then PORT=$NETPULSE_PORT; else PORT=8080; fi
+    if [ -n "${NETPULSE_PORT:-}" ]; then PORT=$NETPULSE_PORT; else PORT=$ENV_PORT; fi
 fi
 
-# 判「能不能连」就直接 TCP 连一次，超时照 ps1 的 1.5 秒。
+units_installed() {
+    local s
+    for s in "${SERVICES[@]}"; do
+        [ -f "$SERVICE_DIR/$s.service" ] || return 1
+    done
+    return 0
+}
+
+install_hint() {
+    echo "三个 unit 没装到 $SERVICE_DIR/。装机步骤（一次即可）："
+    echo "  sudo cp $SCRIPT_DIR/systemd/netpulse*.service $SERVICE_DIR/"
+    echo "  sudo cp $SCRIPT_DIR/systemd/netpulse.env $ENV_FILE"
+    echo "  sudo systemctl daemon-reload"
+    echo "  sudo systemctl enable --now netpulse-api netpulse-worker netpulse-beat"
+}
+
+# 判「能不能连」就直接 TCP 连一次，超时 1.5 秒。
 tcp_probe() { # $1=host $2=port
     "$PYTHON" - "$1" "$2" <<'PYEOF' 2>/dev/null
 import socket, sys
@@ -78,127 +123,173 @@ port_listening() {
 foreign_listener_hint() {
     echo "端口 $PORT 已经有监听，但看不到它所属的进程（多半由其他用户启动）。"
     echo "  当前用户：$(id -un)。提权确认：sudo ss -lptn 'sport = :$PORT'"
-    echo "  停止：sudo kill <PID>；或用 --port 换一个端口。"
+    echo "  这不是本脚本要停的东西：本脚本只停 systemd 的三个 unit。"
+    echo "  要换端口跑临时实例：./scripts/netpulse.sh foreground --port 8091"
+}
+
+# 周期采集登记的判据：**只读那个开关，不改它**。
+# 关掉 ≠ 坏了（V7 §27 同一条口径），所以这里只报状态，不做「帮他打开」的事。
+collect_switch_line() {
+    local v
+    v=$(env_value SNMP_COLLECT_ENABLED)
+    if [ "$v" = "1" ]; then
+        local p="?"
+        [ -r "$RUNTIME/collect_replicas.json" ] && p=$(sed -n 's/.*"period_sec"[ ]*:[ ]*\([0-9]*\).*/\1/p' "$RUNTIME/collect_replicas.json" | head -n1)
+        echo "周期采集：开（SNMP_COLLECT_ENABLED=1，P=${p} 秒；改 P 后必须重启 beat，本脚本的 restart 已包含）"
+    elif [ -z "$v" ]; then
+        echo "周期采集：关（$ENV_FILE 里没有 SNMP_COLLECT_ENABLED，代码默认关）"
+    else
+        echo "周期采集：关（SNMP_COLLECT_ENABLED=$v）——beat 只会登记 status-maintenance，不会自动轮"
+    fi
 }
 
 show_status() {
+    local s st en bad=0
+    for s in "${SERVICES[@]}"; do
+        st=$($SUDO systemctl is-active "$s" 2>/dev/null)
+        en=$($SUDO systemctl is-enabled "$s" 2>/dev/null)
+        printf '  %-16s %s（开机自启：%s）\n' "$s" "${st:-unknown}" "${en:-unknown}"
+        [ "$st" = active ] || bad=1
+    done
     local pid; pid=$(listener_pid)
     if [ -n "$pid" ]; then
-        echo "在跑：PID $pid，端口 $PORT"; return 0
+        echo "  Web 监听：端口 $PORT，PID $pid"
+    elif port_listening; then
+        echo "  Web 监听：端口 $PORT 被别人占着（看不到 PID），NetPulse 未必在跑"
+    else
+        echo "  Web 监听：端口 $PORT 没有监听"
     fi
-    if ss -ltn 2>/dev/null | awk '{print $4}' | grep -qE "[:.]$PORT$"; then
-        echo "端口 $PORT 被其他进程占着，但不是 NetPulse。"; return 1
-    fi
-    echo "没在跑：端口 $PORT 没有监听。"; return 2
-}
-
-stop_svc() {
-    local pid; pid=$(listener_pid)
-    if [ -z "$pid" ]; then
-        if port_listening; then
-            # **不能当「没有可停的进程」返回成功**：调用方（restart）会接着 start，
-            # 新进程绑定失败退出，而旧进程继续跑旧代码——2026-10-30 实测踩到。
-            foreign_listener_hint; return 1
-        fi
-        echo "没有可停的 NetPulse 进程。"; return 0
-    fi
-    echo "停止 PID $pid…"
-    kill "$pid" 2>/dev/null || true
-    local i=0
-    while [ $i -lt 20 ]; do
-        sleep 0.25
-        [ -z "$(listener_pid)" ] && [ -z "$(ss -ltn 2>/dev/null | awk '{print $4}' | grep -E "[:.]$PORT$")" ] && break
-        i=$((i+1))
-    done
-    if [ -n "$(ss -ltn 2>/dev/null | awk '{print $4}' | grep -E "[:.]$PORT$")" ]; then
-        # 最常见成因：进程属于别的用户（例如 root 起的），`kill` 无权限但不报错。
-        # 必须把「谁还占着」说出来——否则调用方只能看到一句「已启动/已在跑」。
-        local owner
-        owner=$(ps -o user= -p "$pid" 2>/dev/null | tr -d ' ')
-        echo "端口没有在预期时间内释放，请手工确认占用进程。"
-        echo "  仍占用：PID $pid，属主 ${owner:-未知}（当前用户：$(id -un)）"
-        [ "$owner" = "root" ] && [ "$(id -un)" != "root" ] \
-            && echo "  需要提权：sudo kill $pid（或用 --port 换端口）"
-        return 1
-    fi
-    echo "已停。"; return 0
+    collect_switch_line
+    echo "  beat 最近一次投递："
+    $SUDO journalctl -u netpulse-beat --no-pager -n 200 2>/dev/null \
+        | grep -E "Sending due task" | tail -n 2 | sed 's/^/    /'
+    echo "  worker 最近一轮结果："
+    $SUDO journalctl -u netpulse-worker --no-pager -n 300 2>/dev/null \
+        | grep -E "collect_tick.*succeeded" | tail -n 1 | sed 's/^/    /'
+    [ "$bad" -eq 0 ] && return 0 || return 1
 }
 
 prereqs() {
     local missing=0
-    if [ ! -x "$PYTHON" ]; then
-        echo "  - 虚拟环境不在：$PYTHON"
-        echo "      装依赖：cd backend && python3 -m venv .venv && .venv/bin/python -m pip install -r requirements.txt"
-        missing=1
+    if ! units_installed; then
+        echo "  - unit 没安装。"; install_hint; missing=1
     fi
-    if [ ! -f "$PWD_FILE" ]; then
-        echo "  - 达梦口令文件不在：$PWD_FILE"
-        echo "      它是 NETPULSE_PASSWORD 的默认值；也可以改用环境变量 NETPULSE_PASSWORD"
+    if [ ! -r "$ENV_FILE" ]; then
+        echo "  - 运行参数文件不可读：$ENV_FILE（三个 unit 的 EnvironmentFile 都指向它）"
+        echo "      装机：sudo cp $SCRIPT_DIR/systemd/netpulse.env $ENV_FILE"
         missing=1
-    fi
-    if [ ! -f "$RUNTIME/master.key" ]; then
-        # 不是错。首次启动会自己生成，凭证密文都用它加密，删掉等于全部凭证读不出来。
-        echo "  提示：master.key 还没有，首次启动会自动生成。生成后不要删。"
     fi
     if [ "$NOCHECK" -eq 0 ]; then
         if ! tcp_probe 127.0.0.1 5236; then
-            echo "  - 达梦在 127.0.0.1:5236 连不上（TCP 探测超时或拒绝）。应用启动即报错。"
+            echo "  - 达梦在 127.0.0.1:5236 连不上（TCP 探测超时或拒绝）。api 一起来就会报错。"
             echo "      它是独立服务，不归本脚本管：先确认 dm8/docker-compose.yml 那套起着。"
             echo "      容器在跑却报这条，先查 docker ps 的端口映射与 IPv4 可达性，别急着重建容器。"
             missing=1
+        fi
+        # Redis 只挡得住采集，挡不住界面：它不可用时读可降级、写必须拒绝（V7 §2.4），
+        # 界面还得开着让人看出「停摆」，所以这一条**只提示、不算失败**。
+        if ! tcp_probe 127.0.0.1 6379; then
+            echo "  提示：Redis 在 127.0.0.1:6379 连不上。worker/beat 的 ExecStartPre 会等它，"
+            echo "        等不到就按 RestartSec 重试——**采集不会跑**，但界面照常能开。"
+            echo "        起来一份：docker compose -f $ROOT/docker-compose.redis.yml up -d"
         fi
     fi
     return $missing
 }
 
-start_svc() {
-    if ! prereqs; then
-        echo "前置条件不满足（见上），确实要跳过检查就加 --no-check。"; return 1
+systemctl_do() { # $1=start|stop|restart|enable
+    local act=$1 s failed=""
+    if ! units_installed; then
+        echo "三个 unit 没安装，本脚本不代替 systemd 起进程。"; install_hint; return 1
     fi
-    if [ -n "$(listener_pid)" ]; then
-        echo "已经在跑了。要重启请用 restart。"; return 0
+    if ! $SUDO systemctl "$act" "${SERVICES[@]}"; then
+        echo "$act 失败（sudo 可能被拒绝，或 unit 有问题）。看：systemctl status netpulse-api"
+        return 1
     fi
-    if port_listening; then
-        # 端口被看不到 pid 的进程占着（别人启的）。直接往下走会让新进程绑定失败、
-        # 10 秒后才在错误日志里看到 Errno 98，提示方向完全指错。
-        foreign_listener_hint; return 1
+    if [ "$act" = stop ]; then
+        sleep 1
+        for s in "${SERVICES[@]}"; do
+            [ "$($SUDO systemctl is-active "$s" 2>/dev/null)" = active ] && failed="$failed $s"
+        done
+        if [ -n "$failed" ]; then
+            echo "仍在跑：$failed"; return 1
+        fi
+        echo "已停：${SERVICES[*]}"
+        return 0
     fi
-    mkdir -p "$RUNTIME"
-    echo "启动 NetPulse：端口 $PORT，日志 $LOG_OUT"
-    (cd "$BACKEND" && NETPULSE_PORT="$PORT" nohup "$PYTHON" -m netpulse.main \
-        >> "$LOG_OUT" 2>> "$LOG_ERR" & echo $! > "$RUNTIME/netpulse.pid")
-    local pid i=0
-    pid=$(listener_pid)
+    # start/restart 后确认端口真的在听——旧脚本踩过的坑是「绑定失败但脚本报成功」。
+    local i=0 pid=""
     while [ $i -lt 40 ] && [ -z "$pid" ]; do
         sleep 0.25
         pid=$(listener_pid)
         i=$((i+1))
     done
-    if [ -n "$pid" ]; then
-        echo "已启动：PID $pid，界面 http://127.0.0.1:$PORT/"
-        echo "  日志：tail -n 30 '$LOG_OUT'"
-        return 0
+    for s in "${SERVICES[@]}"; do
+        local st; st=$($SUDO systemctl is-active "$s" 2>/dev/null)
+        printf '  %-16s %s\n' "$s" "${st:-unknown}"
+        [ "$st" = active ] || failed="$failed $s"
+    done
+    if [ -n "$failed" ]; then
+        echo "没起来：$failed"
+        echo "  看日志：journalctl -u netpulse-worker -n 50   （就绪门等不到 Redis 会在这里说明）"
+        return 1
     fi
-    echo "10 秒内没有监听端口，启动多半失败了。看错误日志："
-    [ -f "$LOG_ERR" ] && tail -n 20 "$LOG_ERR" | sed 's/^/  /'
-    return 1
+    if [ -n "$pid" ]; then
+        echo "已启动：界面 http://127.0.0.1:$PORT/，PID $pid"
+    else
+        echo "三个服务都是 active，但端口 $PORT 10 秒内没监听——看 journalctl -u netpulse-api"
+        return 1
+    fi
+    collect_switch_line
+    echo "  采集是不是真跑起来了别看这句，要等一轮落地：./scripts/netpulse.sh status"
+    return 0
+}
+
+show_logs() {
+    local s="${ONE_SERVICE:-netpulse-beat}"
+    echo "── $s（journald，最近 40 行）──"
+    $SUDO journalctl -u "$s" --no-pager -n 40 2>&1 | tail -n 40
 }
 
 case "$ACT" in
     status) show_status ;;
-    start) start_svc ;;
-    stop) stop_svc ;;
-    restart)
-        # **停不下去就不能开新的**。旧写法是 `stop_svc >/dev/null; start_svc`：
-        # 停失败的提示被丢掉、返回值被忽略，start 接着打印「已经在跑了」并返回 0，
-        # 结果是「以为重启了、跑的还是旧代码」（2026-10-30 实测踩到，见 CHANGELOG）。
-        if ! stop_svc; then
-            echo "重启中止：旧进程没有停下，新进程未启动（当前跑的仍是旧代码）。" >&2
-            exit 1
+    start)
+        if ! prereqs; then
+            echo "前置条件不满足（见上），确实要跳过检查就加 --no-check。"; exit 1
         fi
-        start_svc
+        systemctl_do start
         ;;
+    restart)
+        # **停不下去就不算重启完成**：旧写法只看 API 进程，worker/beat 会带着旧代码继续跑。
+        # 现在交给 systemd，它自己保证三个都被换掉；这里只负责**说清楚换了哪三个**。
+        if ! prereqs; then
+            echo "前置条件不满足（见上），确实要跳过检查就加 --no-check。"; exit 1
+        fi
+        systemctl_do restart
+        ;;
+    stop) systemctl_do stop ;;
+    enable)
+        if ! units_installed; then echo "unit 没安装。"; install_hint; exit 1; fi
+        if ! $SUDO systemctl enable "${SERVICES[@]}"; then
+            echo "设置开机自启失败（sudo 被拒绝？）"; exit 1
+        fi
+        echo "已设为开机自启：${SERVICES[*]}"
+        ;;
+    logs) show_logs ;;
     foreground)
+        echo "!! 这是**临时实例**：只起 Web 进程，**不启 worker 与 beat**，"
+        echo "!! 所以这一条命令**不会让周期采集跑起来**（周期采集走 systemd 三个 unit）。"
+        echo "!! 用途是在不改 /etc/netpulse.env、不碰生产服务的前提下看界面或调试代码。"
+        if [ ! -x "$BACKEND/.venv/bin/python" ]; then
+            echo "虚拟环境不在：$BACKEND/.venv"; exit 1
+        fi
+        if port_listening; then
+            foreign_listener_hint
+        fi
+        # 环境也从同一份文件读，避免「临时实例的开关和生产不一样」。
+        if [ -r "$ENV_FILE" ]; then
+            set -a; . "$ENV_FILE"; set +a
+        fi
         echo "前台启动（端口 $PORT），Ctrl+C 停止。"
         (cd "$BACKEND" && NETPULSE_PORT="$PORT" exec "$PYTHON" -m netpulse.main)
         ;;

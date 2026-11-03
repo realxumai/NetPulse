@@ -410,6 +410,8 @@ button, input, textarea { font-family: inherit; }
    必须与「网络不可达」在视觉上分开，否则「没采到」会被读成「坏了」（§26.7）。 */
 .st-actions { margin-left: auto; display: inline-flex; gap: 8px; }
 .st-drawer-actions { justify-content: flex-start; margin-top: 18px; }
+.st-alerts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.st-alerts .el-alert__description { font-size: 12px; line-height: 1.6; }
 .st-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 12px; }
 .st-chip {
   padding: 2px 10px; font-size: 12.5px; border-radius: 999px;

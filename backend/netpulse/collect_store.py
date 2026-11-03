@@ -397,3 +397,159 @@ def persist_decision_events(session: Session, events: list[dict], *, now: dateti
         ))
     session.flush()
     return len(events)
+
+# ---- 逐设备轮询（2026-11-03）：按台加载与落库 --------------------------------
+#
+# 原来的 `load_inputs` / `persist_round` 都是"整轮"口径：读全部台账、读全部端口、
+# 回写所有行。逐设备下那样做是 O(N²)，而且两台并发会把彼此刚写的 `miss_rounds`
+# 覆盖掉。所以这里只取"这一台当前归属的行 + 本次看到的 MAC 行"。
+
+
+def ledger_for_switch(session: Session, switch_id: int,
+                      macs: set[str] | None = None) -> list[LedgerRow]:
+    """取这一台结算需要的台账行（**不加锁**，仅用于预读/测试）。"""
+    wanted = set(macs or ())
+    stmt = select(DeviceLedger).where(
+        or_(DeviceLedger.current_switch_id == switch_id,
+            DeviceLedger.mac_address.in_(sorted(wanted)) if wanted else False))
+    return [LedgerRow(mac=row.mac_address, miss_rounds=row.miss_rounds or 0,
+                      status=row.status or "online",
+                      current_switch_id=row.current_switch_id,
+                      current_port_ifindex=row.current_port_ifindex,
+                      current_port_name=row.current_port_name)
+            for row in session.scalars(stmt.order_by(DeviceLedger.mac_address))]
+
+
+def ledger_rows_locked(session: Session, switch_id: int,
+                       macs: set[str]) -> dict[str, DeviceLedger]:
+    """锁住这一台的行与本次 sighting 的 MAC 行（按 `mac_address` 排序防死锁）。"""
+    cond = DeviceLedger.current_switch_id == switch_id
+    if macs:
+        cond = or_(cond, DeviceLedger.mac_address.in_(sorted(macs)))
+    rows = session.scalars(
+        select(DeviceLedger).where(cond)
+        .order_by(DeviceLedger.mac_address).with_for_update()).all()
+    return {row.mac_address: row for row in rows}
+
+
+class LedgerRace(Exception):
+    """并发插入同一 MAC 撞了 `mac_address UNIQUE`。由调用方回滚、下一跳重试。"""
+
+
+def persist_switch(
+    session: Session,
+    switch_id: int,
+    settled,
+    *,
+    sightings: list[Sighting],
+    terminal: str,
+    token: str,
+    now: datetime,
+    port_views: list[PortState] | None = None,
+    authorized: set[str] | None = None,
+) -> dict:
+    """把**这一台**的结算结果落库。单事务；`token` 是幂等栅栏。
+
+    栅栏：`switches.last_poll_token` 只接受"比上次新"的一次。同一 token 重试、
+    或者任务被重复投递，第二次 `UPDATE` 命中 0 行 → 直接返回 `applied=False`，
+    **不会把 `miss_rounds` 推进两次**（那会把在线终端误判离线）。
+    """
+    from sqlalchemy import update
+    from sqlalchemy.exc import IntegrityError
+
+    authorized = authorized or set()
+    summary = {"applied": False, "ledger_inserted": 0, "ledger_updated": 0,
+               "events": 0, "history": 0, "ports_touched": 0,
+               "last_collect_refreshed": 0}
+
+    fence = session.execute(
+        update(Switch)
+        .where(Switch.id == switch_id,
+               or_(Switch.last_poll_token.is_(None),
+                   Switch.last_poll_token != token))
+        .values(last_poll_token=token,
+                poll_seq=func.coalesce(Switch.poll_seq, 0) + 1))
+    if fence.rowcount == 0:
+        return summary
+    summary["applied"] = True
+
+    seen = {item.mac for item in sightings if item.switch_id == switch_id}
+    locked = ledger_rows_locked(session, switch_id, seen)
+
+    for mac, row in settled.rows.items():
+        target = locked.get(mac)
+        if target is None:
+            target = DeviceLedger(mac_address=mac)
+            session.add(target)
+            locked[mac] = target
+            summary["ledger_inserted"] += 1
+        else:
+            summary["ledger_updated"] += 1
+        target.miss_rounds = row.miss_rounds
+        target.status = row.status
+        if row.current_switch_id is not None:
+            target.current_switch_id = row.current_switch_id
+            target.current_port_ifindex = row.current_port_ifindex
+            target.current_port_name = row.current_port_name
+        elif getattr(row, "location_cleared", False):
+            target.current_switch_id = None
+            target.current_port_ifindex = None
+            target.current_port_name = None
+        target.is_authorized = mac in authorized
+        if target.first_seen is None:
+            target.first_seen = now
+        if mac in seen:
+            target.last_seen = now
+
+    for event in settled.events:
+        if event.get("event_type") not in ("unauthorized", "mac_flap"):
+            continue
+        session.add(DetectionEvent(
+            event_type=event["event_type"], mac_address=event.get("mac"),
+            switch_id=event.get("switch_id"), port_ifindex=event.get("port_ifindex"),
+            port_name=event.get("port_name"), port_role=event.get("port_role"),
+            source_channel="collect", severity="warning", created_at=now))
+        summary["events"] += 1
+
+    for entry in settled.history:
+        if entry.get("change_type") == "disappear":
+            session.add(DetectionEvent(
+                event_type="offline", mac_address=entry.get("mac"),
+                source_channel="collect", severity="info", created_at=now))
+            summary["events"] += 1
+        located = settled.rows.get(entry.get("mac"))
+        session.add(DeviceLocationHistory(
+            mac_address=entry.get("mac"),
+            switch_id=entry.get("switch_id", None if located is None else located.current_switch_id),
+            port_ifindex=entry.get("port_ifindex", None if located is None else located.current_port_ifindex),
+            port_name=entry.get("port_name", None if located is None else located.current_port_name),
+            change_type=entry.get("change_type"), changed_at=now))
+        summary["history"] += 1
+
+    counts = port_mac_counts(sightings, {switch_id})
+    for view in (port_views or []):
+        if view.switch_id != switch_id:
+            continue
+        port = session.scalars(
+            select(SwitchPort)
+            .where(SwitchPort.switch_id == view.switch_id,
+                   SwitchPort.port_ifindex == view.port_ifindex)).one_or_none()
+        if port is None:
+            continue
+        key = (view.switch_id, view.port_ifindex)
+        port.mac_count = counts.get(key, 0)
+        port.suspect_cascade = settled.cascade.get(key, False)
+        summary["ports_touched"] += 1
+
+    # 只有成功终态刷新 last_collect_time（与整轮口径一致）。
+    if terminal == "success":
+        switch = session.get(Switch, switch_id)
+        if switch is not None:
+            switch.last_collect_time = now
+            summary["last_collect_refreshed"] = 1
+
+    try:
+        session.flush()
+    except IntegrityError as exc:                       # 并发插入同一 MAC
+        raise LedgerRace(str(exc)) from exc
+    return summary

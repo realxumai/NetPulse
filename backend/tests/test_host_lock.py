@@ -404,5 +404,24 @@ return"""
         self.assertEqual([e["event_type"] for e in events], ["enforce_skipped"])
 
 
+class ClientReuseTests(unittest.TestCase):
+    """`redis_client()` 必须按 URL 复用（2026-11-02 实测的 fd 泄漏）。
+
+    判据不是「能造出客户端」，而是**同一 URL 返回同一个对象**：原先每次调用都新建
+    客户端且没有任何调用方关闭，redis-py 的连接池与连接成环、只能靠循环 GC 回收；
+    实际跑到 1616 轮时 worker 握了 1022 个 ESTAB → 6379，撞上 fd 上限后每轮全失败。
+    """
+
+    def test_same_url_reuses_one_client(self):
+        from netpulse import host_lock
+
+        first = host_lock.redis_client("redis://127.0.0.1:6379/0")
+        second = host_lock.redis_client("redis://127.0.0.1:6379/0")
+        self.assertIsNotNone(first, "redis 是锁版本依赖，不该拿不到客户端")
+        self.assertIs(first, second, "同一 URL 每次新建就是 fd 泄漏")
+        other = host_lock.redis_client("redis://127.0.0.1:6379/1")
+        self.assertIsNot(first, other, "不同 URL 不能共用连接池")
+
+
 if __name__ == "__main__":
     unittest.main()

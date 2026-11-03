@@ -1,23 +1,39 @@
 [Unit]
-Description=NetPulse Celery worker（collect + enforce 两个队列）
-After=network-online.target netpulse-api.service
-Wants=network-online.target
+Description=NetPulse Celery 采集 worker（collect 队列；每台一个轮询任务）
+# **★ docker.service 与下面的就绪门是 2026-11-02 补的**：本次开机实测 Redis 容器比本服务
+# 晚起约 9 分钟，worker 起来就在 `Cannot connect to redis://…` 上白重试到 25/100 次。
+# Celery 自带重连、最后自愈了，所以这不是正确性缺陷，只是空窗——那 9 分钟一次都没采。
+After=network-online.target docker.service netpulse-api.service
+Wants=network-online.target docker.service
 
 [Service]
 Type=simple
 User=xumai
 Group=xumai
+# fd 软上限。systemd 缺省给 1024，而 `redis_client()` 每轮会新建一个不关闭的连接
+# （2026-11-02 实测：1616 轮后该 worker 进程握 1022 个 socket，全部指向 6379，
+# 之后每一轮 77 台全记 `OSError: [Errno 24] Too many open files`）。
+# **这行是止血，不是修复**——泄漏要按「客户端复用」去改，改完前别把上限调回 1024。
+LimitNOFILE=65535
 WorkingDirectory=/opt/test/NetPulse/backend
 EnvironmentFile=/etc/netpulse.env
-# `--concurrency=2`：一轮之内的并发是**工人池**（`COLLECT_REPLICAS=19`，V7 §2.5），
-# 不是 Celery 进程数。这里一个进程跑 collect、一个跑 enforce 就够——
-# 把 concurrency 调大只会让两轮采集叠着进同一个库，不会让单轮更快。
-ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q collect,enforce --concurrency=2 --hostname netpulse@localhost --loglevel=INFO
+# 就绪门：等 Redis 6379 最多 90 秒。broker 连不上时本进程**无事可做**（它只执行 beat
+# 投进来的任务），所以让它等，而不是让它空转重试——重试期间 `systemctl status` 显示 active，
+# 从日志上看不出「服务活着但一轮都没跑」，就绪门退 1 反而是可见的。等不到交给 RestartSec 重试。
+ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.0.1:6379
+# **逐设备轮询（2026-11-03）**：一台一个任务，`--pool=threads --concurrency=19`
+# 就是 §2.5 的 `W`。**不要用 prefork 19**：19 个解释器约 2GB，且 DM 连接池吃不住。
+# 线程池里每个任务自己开一个 Session（`make_engine` 的 pool 已按 W 放大）。
+# **enforce 单独一个 unit**：SSH 任务不能被 19 个采集线程挤在后面。
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q collect --pool=threads --concurrency=19 --prefetch-multiplier=1 --hostname netpulse-collect@localhost --loglevel=INFO
 Restart=always
 RestartSec=5
-# Celery 收到 SIGTERM 是**温关机**：跑完手上的任务再退。一轮约 110 秒，
-# 给 180 秒；超时会被 SIGKILL，而那可能正好落在写库中途。
-TimeoutStopSec=180
+# 就绪门自己最多等 90 秒，别被 systemd 缺省的 90 秒启动超时正好卡住。
+TimeoutStartSec=180
+# Celery 收到 SIGTERM 是**温关机**：跑完手上的任务再退。原来给 180 秒，前提是「一轮约 110 秒」；
+# **2026-11-02 实测本机一轮 398.99 秒**（CPU 饱和的开发机，V7 记过这台墙钟是生产口径的 4~5 倍），
+# 180 秒到点就是 SIGKILL，而那可能正好落在写库中途。按实测上界给 420 秒。
+TimeoutStopSec=420
 KillSignal=SIGTERM
 KillMode=mixed
 

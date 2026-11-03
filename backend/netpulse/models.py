@@ -149,6 +149,12 @@ class Switch(Base):
     collect_paused = Column(Boolean, default=False)
     collect_paused_at = Column(DateTime(timezone=True))
     collect_paused_note = Column(String(765))
+    # 逐设备轮询（2026-11-03，V7 §2.5.2）。**每台自己的轮询计数**：
+    # T1~T4 档位与负载降频从「全局轮次取模」改成「本台计数取模」，
+    # Redis 丢失/进程重启都不打乱；`last_poll_token` 是落库幂等键
+    # （同一 token 重试不重复推进 `miss_rounds`）。见 sql/dm8/018。
+    poll_seq = Column(BigInteger, default=0)
+    last_poll_token = Column(String(64))
     created_at = Column(DateTime(timezone=True), server_default=_now())
     updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
 
