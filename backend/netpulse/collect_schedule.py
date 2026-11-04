@@ -44,6 +44,18 @@ HEARTBEAT_TTL_SEC = 30
 #: 空转计数器保留 1 小时。
 _COUNTER_TTL_SEC = 3600
 
+
+def _text(value) -> str:
+    """把 Redis 读回来的 bytes/str 统一成 str。
+
+    `redis_client()` 没开 `decode_responses`，读接口一律返回 bytes；
+    直接 `str()` 会得到 `b'…'` 字面量，拿去做 hget/zrem 是查不到也删不掉的。
+    """
+    if isinstance(value, (bytes, bytearray)):
+        return value.decode()
+    return str(value)
+
+
 #: 抢跑返回码（**必须互不相同**，Python 侧要能区分）。
 CLAIM_INFLIGHT = 0        # 这一台已有轮询在跑
 CLAIM_NOT_DUE = -2        # 没到点
@@ -216,18 +228,24 @@ class Scheduler:
 
         **必须校验 token 还在**：`inflight_exp` 与 `inflight` 是同一次写入，
         但两个键的删除不是原子的；只按 exp 回收会把**别人刚抢到**的那一条清掉。
+
+        **必须按 Redis 返回的原样解码**：`redis_client()` 没开 `decode_responses`，
+        `zrangebyscore` 返回 bytes。直接 `str(raw)` 会得到字面量 `b'2822'`，
+        于是 `hget` 查不到（走"token 已不在"分支）、`zrem` 也删不掉，
+        这一跳静默空转、且每 10 秒重复一次——2026-11-03 16:39 一次 worker 重启
+        就这样把三台正在跑的交换机永久留在 inflight 里，再没被采集过。
         """
         moment = self._clock() if now is None else now
         expired = self.client.zrangebyscore(INFLIGHT_EXP_KEY, "-inf", moment)
         reaped: list[int] = []
         for raw in expired:
-            sid = str(raw)
+            sid = _text(raw)
             value = self.client.hget(INFLIGHT_KEY, sid)
             if value is None:
                 self.client.zrem(INFLIGHT_EXP_KEY, sid)
                 continue
             try:
-                lease_until = float(str(value).rsplit("|", 1)[-1])
+                lease_until = float(_text(value).rsplit("|", 1)[-1])
             except ValueError:
                 lease_until = 0.0
             if lease_until > moment:

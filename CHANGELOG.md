@@ -10,6 +10,15 @@
 
 ## [未发布]
 
+- **2026-11-04 09:47:36** **修掉「worker 重启即永久掉台」：`Scheduler.reap()` 把 Redis 的 bytes 当字面量用，过期 inflight 永远回收不掉**
+  - **现象**：`switches` 2819 / 2822 / 2824 从 **2026-11-03 16:39** 起再没被采集过，`collect_paused=0`、`is_active=1`、`vendor=huawei`，配置上没任何理由停。三台在 `netpulse:collect:inflight` 里挂着已过期十几小时的租约，`due` 分数停在 16:35，每 10 秒的派发跳都把它们过滤掉（在途），`claim` 永远返回 `CLAIM_INFLIGHT`。
+  - **根因**：`reap()` 里 `sid = str(raw)`。`redis_client()` **没开 `decode_responses`**，`zrangebyscore` 返回 bytes，`str(b'2822')` 得到字面量 `"b'2822'"`——`hget` 查不到（走「token 已不在」分支），`zrem(INFLIGHT_EXP_KEY, "b'2822'")` 也删不掉（成员名是 `"2822"`）。这一跳既不报错也不改状态，每跳重复一次，**静默空转**。同样的写法在 `float(str(value)...)` 上还会把租约解析成 0.0（靠「只遍历已过期条目」侥幸不出事），一并改掉。
+  - **触发条件**：worker 重启/任务丢失时正在跑的那批台。2026-11-03 16:39:39 一次 restart 正好有三台在途（claim 16:39:19~16:39:59），任务被杀后没人 `finish` → 三台永久掉出轮询。**这是系统性缺陷，不是三台的偶发**：此后每次重启都会丢失当时在途的那一批。`seed_if_empty` 兜不住——它只在 `due_total()==0` 时补种，而 `due` 里 77 个成员一直都在。
+  - **修复**：新增 `_text()` 统一解码 bytes/str，`reap()` 的 `sid` 与租约解析都走它。**不要改成给 `redis_client()` 开 `decode_responses`**：锁与旁路列还有别的调用方按 bytes 写（`host_lock` 的 Lua 比对、`inflight_ids` 的 `int(item)`），全局改编码是把一个局部 bug 换成一片兼容性风险。
+  - **测试为什么没抓住**：`test_collect_schedule.py` 的 `FakeRedis` 返回 str，真 Redis 返回 bytes。新增 `BytesRedis`（读接口返回 bytes）+ `test_expired_inflight_is_recovered_with_bytes_client`，**旧代码在这条用例上必红**。
+  - **运维动作**：三台残留键已按「租约已过期 + token 仍是旧值」原子归位（`HDEL inflight` / `ZREM inflight_exp` / `ZADD due now`），worker 09:42:06 重启加载修复；重启后 `reaped` 恢复工作、无新增过期条目。**判据**：`zrangebyscore netpulse:collect:inflight_exp -inf now` 恒为空。
+  - **测试**：`tests/test_collect_schedule.py` 新增 1 条（bytes 形状），15 条全 OK；`tests/test_collect_beat.py` 20 条全 OK。
+
 - **2026-11-04 08:52:32** **执行「降低逐设备轮询写放大」修订版计划：任务 0~3 落地并全网生效（08:36 起），任务 4 依测量决定不做；顺带修掉一条准入正确性缺陷**
   - **任务 0 先归因，结果推翻了两条计划假设**（脚本 `test/2026-11-03-per-device-write-amplification/measure_write_amplification.py`，只读；留档见同目录 `NOTES.md`）：
     - **放大的主体不是 `unauthorized`，而是 `mac_flap`**——近 24 小时 `mac_flap` **289845 行（占全部事件 73.3%）**，`unauthorized` 只有 51853 行（13.1%）、`uplink_only` 29334 行（7.4%）；`switch_ports.mac_count` 口径下**终端口 700 个 MAC / 非终端口 20160 个，非终端承载 96.6%**。所以原计划当成"另一半"的任务 3 对写入率贡献很小，**真正的大头是审核时以 P0-4 加进去的窗口那条**——它同时是性能项与准入正确性项。

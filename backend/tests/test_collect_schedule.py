@@ -210,6 +210,24 @@ class _Clock:
         self.mono += seconds
 
 
+class BytesRedis(FakeRedis):
+    """模拟真实客户端：`redis_client()` 没开 `decode_responses`，读接口返回 bytes。
+
+    2026-11-03 的掉台事故就是被 FakeRedis 的 str 返回值掩盖的：`str(b'2822')`
+    得到 `b'2822'` 字面量，`hget` 查不到、`zrem` 删不掉，reap 静默空转。
+    """
+
+    def zrangebyscore(self, *args, **kwargs):
+        rows = super().zrangebyscore(*args, **kwargs)
+        if kwargs.get("withscores"):
+            return [(member.encode(), score) for member, score in rows]
+        return [member.encode() for member in rows]
+
+    def hget(self, key, field):
+        value = super().hget(key, field)
+        return value.encode() if value is not None else None
+
+
 def scheduler(redis, clock=None):
     clock = clock or _Clock()
     return Scheduler(redis, clock=clock.now, monotonic=lambda: clock.mono)
@@ -338,6 +356,19 @@ class ReapTests(unittest.TestCase):
         redis.zadd(DUE_KEY, {"1": 900})
         sched.claim(1, lease_sec=300)
         self.assertEqual(sched.reap(), [])
+
+    def test_expired_inflight_is_recovered_with_bytes_client(self):
+        """真实 Redis 返回 bytes：回收必须能解码，否则这台永久掉出轮询。"""
+        redis = BytesRedis()
+        clock = _Clock()
+        sched = scheduler(redis, clock)
+        redis.zadd(DUE_KEY, {"1": 900})
+        claim = sched.claim(1, lease_sec=300)
+        clock.wait(301)
+        self.assertEqual(sched.reap(), [1])
+        self.assertNotIn(str(1), redis.hashes[INFLIGHT_KEY])
+        self.assertNotIn(str(1), redis.zsets.get(INFLIGHT_EXP_KEY, {}))
+        self.assertAlmostEqual(redis.zsets[DUE_KEY]["1"], 1301, places=3)
 
 
 class StateTests(unittest.TestCase):
