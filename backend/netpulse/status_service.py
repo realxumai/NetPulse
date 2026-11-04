@@ -48,6 +48,21 @@ STATE_LABELS = {
     "never": "未采样",
 }
 
+#: 采样新鲜度（**与设备状态正交**，2026-11-04）。
+#:
+#: 为什么必须拆开：`display_state` 是**互斥**的派生链（停摆 > 停采 > 未配置 >
+#: 采样过期 > 状态本身），`stale` 会把 `online` 整个盖掉。于是采集一旦跟不上
+#: （2026-11-04 实测 74/77 台逾期、心跳 5~10 分钟前），整张表只剩「采样过期」，
+#: 运维读不到「这台到底在不在线」——而这两件事的**成因和处置完全不同**：
+#: 采样过期是采集侧的问题（`P`/`W`/写放大/排程），设备不可达是网络侧的问题。
+#: **拆开不等于允许拿旧数据当现在**：`freshness=stale` 时状态列必须同时标出
+#: 「数据 N 分钟前」，横幅承担「整网不新鲜」，每行承担「设备侧最后一次结论」。
+FRESH_LABELS = {
+    "fresh": "新鲜",
+    "stale": "采样过期",
+    "never": "从未采样",
+}
+
 #: 可用性窗口。24h / 7d 用 1h 桶，180d 用 1d 桶（§26.7 的列）。
 WINDOWS = (
     ("24h", timedelta(hours=24), "1h"),
@@ -380,11 +395,22 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
         # 编一个出来比空着更糟（§26.8「不知道的写未采到」）。
         "load_enabled": load_poll_enabled(),
         "load_every_rounds": load_every_rounds(),
+        # `counts` 是旧口径（按 `display_state` 混维累计），保留给旧前端。
+        # 新界面用下面两组：**设备侧与采样侧分开数**，否则停摆时全都算进「采样过期」，
+        # 「有几台真的不在线」这个数就消失了。
         "counts": {},
+        "reach_counts": {},
+        "fresh_counts": {},
+        # 文案由服务端下发，前端不另抄一份（与 `state_label` 同一纪律）。
+        "fresh_labels": dict(FRESH_LABELS),
     }
     for row in rows:
         summary["counts"][row["display_state"]] = \
             summary["counts"].get(row["display_state"], 0) + 1
+        summary["reach_counts"][row["reach_state"]] = \
+            summary["reach_counts"].get(row["reach_state"], 0) + 1
+        summary["fresh_counts"][row["freshness"]] = \
+            summary["fresh_counts"].get(row["freshness"], 0) + 1
     return {"summary": summary, "switches": rows}
 
 
@@ -404,6 +430,25 @@ def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
         status is None or observed is None
         or (_naive(now) - _naive(observed)).total_seconds() > max(1, int(threshold_sec))
     )
+    # ---- 两个正交维度（2026-11-04）----------------------------------------
+    # `reach` 回答「这台设备最后一次答话时是什么状态」，**不受陈旧影响**；
+    # `freshness` 回答「这个结论有多旧」。两者不许互相覆盖：`display_state`
+    # 那条互斥链保留只为兼容旧前端与既有筛选，新界面按这两列渲染。
+    if paused:
+        reach = "paused"
+    elif status is None:
+        reach = "never"
+    else:
+        reach = status.state or "unknown"
+    age_sec = None
+    if observed is not None:
+        age_sec = max(0, int((_naive(now) - _naive(observed)).total_seconds()))
+    if status is None or observed is None:
+        freshness = "never"
+    elif stale:
+        freshness = "stale"
+    else:
+        freshness = "fresh"
     if stalled:
         display = "stale"
     elif paused:
@@ -417,9 +462,12 @@ def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
     else:
         display = status.state
     note = None
-    if display == "unreachable" and status is not None and status.icmp_ok is None:
+    # note 描述的是**设备侧**的事实，所以按 `reach` 判而不是按 `display`：
+    # 按 display 判时，采样过期会把「ICMP 未启用」「本轮采集失败」一起吞掉，
+    # 而那两条恰恰是过期时最该看到的线索。
+    if reach == "unreachable" and status is not None and status.icmp_ok is None:
         note = "（ICMP 未启用，无法区分关机与断网）"
-    if display == "online" and status is not None and status.collect_ok is False:
+    if reach == "online" and status is not None and status.collect_ok is False:
         note = "本轮采集失败"
     paused_info = None
     if paused:
@@ -439,6 +487,16 @@ def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
         "state_since": _iso(status.state_since) if status else None,
         "display_state": display,
         "state_label": STATE_LABELS.get(display, display),
+        # ★ 两个正交维度（2026-11-04）。`display_state` 是为了兼容旧前端与既有
+        # 筛选保留的**混维**派生值；新界面按 `reach_*` + `freshness` 分两列渲染，
+        # **不许再用 `display_state` 画状态列**——那样「采样过期」会盖掉「在线」。
+        "reach_state": reach,
+        "reach_label": STATE_LABELS.get(reach, reach),
+        "freshness": freshness,
+        "freshness_label": FRESH_LABELS.get(freshness, freshness),
+        #: 最后一次采样距现在多少秒（`None` = 从未采样）。**它才是「数据多旧」的那句话**，
+        #: 前端拿它渲染「数据 9 分钟前」，不要在浏览器里自己算时间差（D15）。
+        "age_sec": age_sec,
         "note": note,
         "icmp_ok": status.icmp_ok if status else None,
         "icmp_rtt_ms": status.icmp_rtt_ms if status else None,
@@ -476,6 +534,8 @@ def switch_detail(session: Session, switch_id: int, *, now: datetime,
     # 抽屉里也要能看出「这一行是按哪把尺子判过期的」——列表与详情两处用同一个来源，
     # 否则同一时刻两处对不上，就又变成「界面自己跟自己吵架」。
     row["stall_threshold_sec"] = stall.get("threshold_sec")
+    # 停摆是**全局**事实，详情抽屉要能按同一条规则去饱和（§26.3 的 D16）。
+    row["stalled"] = bool(stall.get("stale"))
     row["interval_sec"] = stall.get("interval_sec")
     row["interval_source"] = stall.get("interval_source")
     row["cadence_sec"] = stall.get("cadence_sec")

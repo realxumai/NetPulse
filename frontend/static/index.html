@@ -1444,6 +1444,11 @@
                 <span class="st-actions">
                   <el-button size="small" :loading="statusLoading" @click="loadStatus">刷新列表</el-button>
                   <el-button size="small" @click="refreshAllStatus">请求立即采集</el-button>
+                  <!-- 30 秒自动刷新（2026-11-04）。**必须显示「最近刷新时刻」**：
+                       定时刷新一旦静默失败，页面上的数字看起来和刚才一模一样，
+                       不说清停在几点几分，就会被当成「此刻就是这样」。 -->
+                  <span v-if="autoRefreshText()" class="st-auto-hint"
+                        :class="{ warn: statusAutoFailed > 0 }">{{ autoRefreshText() }}</span>
                 </span>
               </template>
 
@@ -1459,25 +1464,39 @@
                           :title="item.title" :description="item.detail"></el-alert>
               </div>
 
+              <!-- 汇总条拆成**两行**（2026-11-04）：上面是设备侧（最后一次采样的结论），
+                   下面是采样侧（数据新不新鲜）。分开数才对得上：停摆时「77 台在线、
+                   77 台采样过期」才是真话，合成一行就只剩后者，读起来像全网掉线。 -->
               <div v-if="statusData" class="st-summary">
-                <span v-for="item in statusSummaryRows(statusData)" :key="item.state"
-                      class="st-chip" :class="item.cls">{{ item.label }}<b>{{ item.count }}</b></span>
-                <span class="hint">周期 {{ statusData.summary.period_sec }} 秒 · 超过 2 个周期没有采样即「采样过期」</span>
+                <div class="st-summary-row">
+                  <span class="st-summary-tag">设备状态</span>
+                  <span v-for="item in statusSummaryRows(statusData)" :key="'s-' + item.state"
+                        class="st-chip" :class="item.cls">{{ item.label }}<b>{{ item.count }}</b></span>
+                </div>
+                <div class="st-summary-row">
+                  <span class="st-summary-tag">采样</span>
+                  <span v-for="item in statusFreshRows(statusData)" :key="'f-' + item.state"
+                        class="st-chip" :class="item.cls">{{ item.label }}<b>{{ item.count }}</b></span>
+                  <span class="hint">周期 {{ statusData.summary.period_sec }} 秒 · 超过 2 个周期没有采样即「采样过期」</span>
+                </div>
               </div>
 
               <!-- 筛选（2026-10-30）。搜设备名 / 管理 IP——「这台在哪一行」是
-                   运维翻这张表的第一句话。状态项从数据里取（只列出现过的态）。 -->
+                   运维翻这张表的第一句话。状态项从数据里取（只列出现过的态）。
+                   2026-11-04：状态与采样是两个维度，下拉只筛设备侧，
+                   「只看采样过期」是独立开关——查采集的人和查网络的人不是同一件事。 -->
               <div v-if="statusData" class="table-tools">
                 <el-input v-model="statusQuery" placeholder="搜设备名 / 管理 IP" clearable
                           style="width: 240px">
                   <template #prefix><span class="tool-icon">⌕</span></template>
                 </el-input>
-                <el-select v-model="statusStateFilter" placeholder="状态" clearable style="width: 180px">
+                <el-select v-model="statusStateFilter" placeholder="设备状态" clearable style="width: 180px">
                   <el-option v-for="opt in statusStateOptions" :key="opt.value"
                              :label="opt.label" :value="opt.value"></el-option>
                 </el-select>
+                <el-checkbox v-model="statusStaleOnly" border size="small">只看采样过期</el-checkbox>
                 <el-checkbox v-model="statusAbnormalOnly" border size="small">只看异常</el-checkbox>
-                <span class="hint">「只看异常」= 排除在线与人工停采；未采样 / 采样过期也算异常（那是「不知道」）</span>
+                <span class="hint">「只看异常」= 设备侧不在线，或采样已过期；两个维度任一异常都算「不知道」</span>
               </div>
 
               <!-- 表头排序（2026-10-30）。与台账同一套约定：`sortable="custom"` 只画箭头，
@@ -1503,20 +1522,41 @@
                 </el-table-column>
                 <el-table-column label="管理 IP" min-width="150" prop="ip_address"
                                  sortable="custom" :sort-orders="statusSortOrders"></el-table-column>
-                <el-table-column label="状态" min-width="230" prop="display_state"
+                <!-- ★ 状态列按 `reach_state`（设备侧，2026-11-04）。**不许再用
+                     `display_state`**：那是混维派生值，「采样过期」会把「在线」盖掉。
+                     过期时状态后面跟一句「数据 N 分钟前」——拆维不是拿旧数据当现在，
+                     是让「设备答没答话」和「这个答案多旧」各自可见。 -->
+                <el-table-column label="状态" min-width="230" prop="reach_state"
                                  sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope">
-                    <span class="st-state" :class="stateClass(scope.row.display_state)">
-                      <i class="st-dot"></i>{{ scope.row.state_label }}
+                    <!-- 停摆时**去饱和**（§26.3 的 D16：停摆不许有红色误导排障方向）。
+                         文字仍照实写「网络不可达 / 在线」，只是不再用告警色——
+                         颜色在这里表达「此刻要不要动手」，不是「最后一次结论是什么」。 -->
+                    <span class="st-state"
+                          :class="statusData.summary.stalled ? 'st-muted' : stateClass(scope.row.reach_state)">
+                      <i class="st-dot"></i>{{ scope.row.reach_label }}
                     </span>
-                    <span v-if="scope.row.state_since && ['online', 'snmp_down', 'unreachable'].indexOf(scope.row.display_state) !== -1"
+                    <span v-if="scope.row.state_since && ['online', 'snmp_down', 'unreachable'].indexOf(scope.row.reach_state) !== -1"
                           class="hint">已持续 {{ durationText(scope.row.state_since) }}</span>
+                    <span v-if="dataAgeText(scope.row)" class="st-age-stale">{{ dataAgeText(scope.row) }}</span>
                     <span v-if="scope.row.flapping" class="st-flap" title="最近 30 分钟状态翻转 ≥ 3 次">抖动</span>
                     <div v-if="scope.row.note" class="hint">{{ scope.row.note }}</div>
                     <div v-if="scope.row.paused_info" class="hint">
                       停于 {{ fmtTime(scope.row.paused_info.paused_at) }}{{ scope.row.paused_info.note ? ' · ' + scope.row.paused_info.note : ' · 没写备注' }}
                     </div>
                     <div v-if="scope.row.last_error" class="hint">最近错误：{{ scope.row.last_error }}</div>
+                  </template>
+                </el-table-column>
+                <!-- 采样列（2026-11-04）：数据新不新鲜，与设备在不在线**分开**。
+                     「过期」是采集侧的问题（P / W / 写放大 / 排程积压），不是设备掉线。 -->
+                <el-table-column label="采样" width="150" prop="freshness"
+                                 sortable="custom" :sort-orders="statusSortOrders">
+                  <template #default="scope">
+                    <span class="st-state"
+                          :class="scope.row.freshness === 'fresh' ? 'st-online'
+                                  : (scope.row.freshness === 'stale' ? 'st-fresh-stale' : 'st-muted')">
+                      <i class="st-dot"></i>{{ freshnessText(scope.row, statusData) }}
+                    </span>
                   </template>
                 </el-table-column>
                 <el-table-column label="最后心跳" width="110" prop="observed_at"
@@ -1585,6 +1625,7 @@
 
               <p class="hint">
                 「在线」= 这台答了 SNMP，不代表表读全了；「SNMP 不可达」= 管理面读不到（可能要查 community / ACL / VTY）；「网络不可达」= ICMP 与 SNMP 都不通，倒班环境里多数是下班关机。
+                <b>「状态」与「采样」是两件事</b>：「采样过期」说明这条状态有多旧（采集侧的问题），不是设备掉线——过期时状态后面会跟「数据 N 分钟前」。
                 可用性要连着覆盖率一起看；样本不足时不给百分比。「未启用 / 未采样」不是 0。
               </p>
             </el-card>
@@ -1596,7 +1637,9 @@
                        size="min(940px, 96vw)" @close="closeStatusDetail">
               <div v-if="statusDetail">
                 <div class="st-facts">
-                  <span><b>状态</b><span class="st-state" :class="stateClass(statusDetail.display_state)"><i class="st-dot"></i>{{ statusDetail.state_label }}</span></span>
+                  <span><b>状态</b><span class="st-state" :class="statusDetail.stalled ? 'st-muted' : stateClass(statusDetail.reach_state)"><i class="st-dot"></i>{{ statusDetail.reach_label }}</span></span>
+                  <span><b>采样</b><span class="st-state"
+                        :class="statusDetail.freshness === 'fresh' ? 'st-online' : (statusDetail.freshness === 'stale' ? 'st-fresh-stale' : 'st-muted')"><i class="st-dot"></i>{{ freshnessText(statusDetail, statusData) }}</span></span>
                   <span><b>IP</b>{{ statusDetail.ip_address }}</span>
                   <span><b>最后心跳</b>{{ heartbeatText(statusDetail) }}</span>
                   <span><b>运行时长</b>{{ uptimeText(statusDetail.uptime_seconds) }}</span>

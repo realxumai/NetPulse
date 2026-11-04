@@ -123,9 +123,19 @@ const LABELS = {
   unconfigured: "未配置采集凭证", stale: "采样过期", paused: "人工停采", never: "未采样",
 };
 function row(id, display) {
+  // 2026-11-04：状态与采样拆成两个正交维度（§26.3）。`stale` **不再是一种设备状态**，
+  // 它只是「采样过期」；设备侧仍是 `online`。夹具必须两个字段都给——
+  // `statusSummaryRows()` 按 `reach_state` 汇总，只给 `state` 会让「1 台不在线」
+  // 那条**凭空消失**（⑥c 就是这么红的），而这不是功能坏了，是夹具停在拆维之前。
+  const reach = display === "stale" ? "online" : display;
   return {
     id, name: `sw-${id}`, ip_address: `10.0.0.${id}`, is_active: true,
-    state: display === "stale" ? "online" : display,
+    state: reach,
+    reach_state: reach,
+    reach_label: LABELS[reach],
+    freshness: display === "stale" ? "stale" : "fresh",
+    freshness_label: display === "stale" ? "采样过期" : "新鲜",
+    age_sec: display === "stale" ? 1200 : 120,
     observed_at: isoAgo(120), state_since: isoAgo(600),
     display_state: display, state_label: LABELS[display],
     ports_total: 48, ports_up: 40, cpu_percent: 12, mem_percent: 30,

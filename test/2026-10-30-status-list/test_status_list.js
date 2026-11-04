@@ -9,8 +9,11 @@
 //   ② 排序对**全集**生效（跨页比较），不是「当前页内部排一次」；
 //   ③ 设备名 / 管理 IP 是两列各自可排，IP 按每段数值比；
 //   ④ 「未采到 / 样本不足」两个方向都沉底——**倒序也不许翻到第一屏**；
-//   ⑤ 状态列正序 = 该看的在前，online 在最后；「只看异常」排除在线与人工停采；
-//   ⑥ 条件一变回第 1 页，页码越界被夹回最后一页。
+//   ⑤ 状态列正序 = 该看的在前，online 在最后；「只看异常」= 设备侧不在线 或 采样过期；
+//   ⑥ 条件一变回第 1 页，页码越界被夹回最后一页；
+//   ⑦ **设备状态与采样过期是两个维度**（2026-11-04）：同一行可以 `reach_state=online`
+//      且 `freshness=stale`，前者不被后者改写；状态下拉只筛设备侧，过期走独立开关。
+//      这一条是本次拆维的核心回归——把 `reach_state` 混回 `display_state` 即红。
 //
 // 跑法：node test/2026-10-30-status-list/test_status_list.js
 
@@ -129,34 +132,48 @@ function check(name, fn) {
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
 }
-function stateOf(row) { return row.display_state; }
+// 2026-11-04：状态列按 `reach_state`（设备侧），采样列按 `freshness`。
+// **不再用 `display_state`**——那是混维派生值，采样过期会把在线盖掉。
+function stateOf(row) { return row.reach_state; }
 
 // ---------- 造数据 ----------
 // 47 台；IP 尾段故意与 id 反向，且含 .9 / .10 这类字符串序会排错的；
-// 状态按 7 种轮转（保证每种都有）；每 7 台里另有 2 台「未采样」以外的异常分布。
-const STATES = ["online", "snmp_down", "unreachable", "unconfigured", "stale", "paused", "never"];
+// 设备侧 6 种状态轮转；**采样新鲜度独立轮转**（每 5 台一台过期），
+// 这样「在线但采样过期」这种行一定存在——它是这次拆维要钉住的形状。
+const REACH_STATES = ["online", "snmp_down", "unreachable", "unconfigured", "paused", "never"];
 const LABELS = {
   online: "在线", snmp_down: "SNMP 不可达", unreachable: "网络不可达",
   unconfigured: "未配置采集凭证", stale: "采样过期", paused: "人工停采", never: "未采样",
 };
+const FRESH_LABELS = { fresh: "新鲜", stale: "采样过期", never: "从未采样" };
 const rows = [];
 for (let i = 1; i <= 47; i += 1) {
-  const display = STATES[(i - 1) % STATES.length];
+  const reach = REACH_STATES[(i - 1) % REACH_STATES.length];
+  const isStale = i % 5 === 0 && reach !== "never";
+  const freshness = reach === "never" ? "never" : (isStale ? "stale" : "fresh");
+  // 兼容字段仍按**旧的互斥链**算，用来证明它确实会混维（与 reach 对比）
+  const display = reach === "paused" ? "paused"
+    : (reach === "never" ? "never" : (isStale ? "stale" : reach));
   rows.push({
     id: i,
     name: `sw-${String(i).padStart(2, "0")}`,
     ip_address: `10.0.0.${48 - i}`,
     is_active: true,
-    state: display === "paused" || display === "never" ? null : display,
-    observed_at: display === "never" ? null : "2026-10-30T10:00:00",
+    state: reach === "paused" || reach === "never" ? null : reach,
+    observed_at: reach === "never" ? null : "2026-10-30T10:00:00",
     state_since: "2026-10-30T09:00:00",
+    reach_state: reach,
+    reach_label: LABELS[reach],
+    freshness,
+    freshness_label: FRESH_LABELS[freshness],
+    age_sec: reach === "never" ? null : (isStale ? 900 : 30),
     display_state: display,
     state_label: LABELS[display],
     note: null,
     icmp_ok: null,
     icmp_rtt_ms: null,
     snmp_ok: null,
-    uptime_seconds: display === "never" ? null : 1000 * i,
+    uptime_seconds: reach === "never" ? null : 1000 * i,
     // 每 7 台里 1 台「未采到」（load 开着、值为 NULL），1 台负载开关关掉（未启用）
     cpu_percent: (i % 7 === 0 || i % 7 === 1) ? null : 10 + i,
     mem_percent: i % 7 === 0 ? null : 20 + i,
@@ -172,12 +189,21 @@ for (let i = 1; i <= 47; i += 1) {
       "180d": { samples: 100, coverage: 0.9, availability: (i % 30) / 30, displayable: true, collect_rate: 1 },
     },
     flapping: false,
-    paused: display === "paused",
-    paused_info: display === "paused" ? { paused_at: "2026-10-30T08:00:00", note: "更换" } : null,
+    paused: reach === "paused",
+    paused_info: reach === "paused" ? { paused_at: "2026-10-30T08:00:00", note: "更换" } : null,
   });
 }
 b.statusData.value = {
-  summary: { period_sec: 150, stalled: false, load_enabled: true, load_every_rounds: 10 },
+  summary: {
+    period_sec: 150, stalled: false, load_enabled: true, load_every_rounds: 10,
+    fresh_labels: FRESH_LABELS,
+    fresh_counts: rows.reduce((acc, r) => {
+      acc[r.freshness] = (acc[r.freshness] || 0) + 1; return acc;
+    }, {}),
+    reach_counts: rows.reduce((acc, r) => {
+      acc[r.reach_state] = (acc[r.reach_state] || 0) + 1; return acc;
+    }, {}),
+  },
   switches: rows,
 };
 
@@ -235,12 +261,20 @@ check("设备名列可独立排序（按名称）", () => {
 });
 
 check("状态列正序 = 该看的在前，online 最后", () => {
-  b.onStatusSortChange({ prop: "display_state", order: "ascending" });
+  b.onStatusSortChange({ prop: "reach_state", order: "ascending" });
   const first = b.statusRows.value[0];
   assert(stateOf(first) === "snmp_down", `正序首行应为 snmp_down，实际 ${stateOf(first)}`);
   const all = b.statusRows.value;
   assert(stateOf(all[all.length - 1]) === "online",
     `正序末行应为 online，实际 ${stateOf(all[all.length - 1])}`);
+});
+
+check("采样列正序 = 过期最前、新鲜最后", () => {
+  b.onStatusSortChange({ prop: "freshness", order: "ascending" });
+  const all = b.statusRows.value;
+  assert(all[0].freshness === "stale", `采样列正序首行应为 stale，实际 ${all[0].freshness}`);
+  assert(all[all.length - 1].freshness === "fresh",
+    `采样列正序末行应为 fresh，实际 ${all[all.length - 1].freshness}`);
 });
 
 check("CPU 列：未采到 / 未启用沉底，**倒序也不翻到最前**", () => {
@@ -303,31 +337,77 @@ check("关键字的筛选条件一变就回第 1 页", () => {
   assert(b.statusTotal.value === 9, `sw-0 应命中 9 台，实际 ${b.statusTotal.value}`);
 });
 
-check("状态筛选逐项生效（含未采样 / 采样过期）", () => {
+check("状态筛选逐项生效（设备侧，只剩 reach 六态）", () => {
   b.statusQuery.value = "";
   flushWatchers();
   b.statusStateFilter.value = "never";
   flushWatchers();
   const all = b.statusRows.value;
-  assert(all.length === 6, `never 应 6 台，实际 ${all.length}`);
-  assert(all.every((r) => r.display_state === "never"), "结果里混进了别的状态");
+  assert(all.length === 7, `never 应 7 台，实际 ${all.length}`);
+  assert(all.every((r) => r.reach_state === "never"), "结果里混进了别的状态");
+  // 「采样过期」**不再是状态筛选项**（2026-11-04）：它属于另一个维度，
+  // 混进来就等于允许用设备状态的口径去筛采样问题。
   b.statusStateFilter.value = "stale";
   flushWatchers();
-  assert(b.statusRows.value.every((r) => r.display_state === "stale"), "stale 筛选结果不对");
+  assert(b.statusTotal.value === 0, `「采样过期」不该能当设备状态筛，实际命中 ${b.statusTotal.value}`);
   b.statusStateFilter.value = "";
   flushWatchers();
 });
 
-check("「只看异常」排除在线与人工停采，保留未采样 / 采样过期", () => {
+check("「只看采样过期」是独立维度，与设备状态互不影响", () => {
+  b.statusPageSize.value = 50;
+  b.statusStaleOnly.value = true;
+  flushWatchers();
+  const all = b.statusRows.value;
+  assert(all.length === 8, `采样过期应 8 台，实际 ${all.length}`);
+  assert(all.every((r) => r.freshness === "stale"), "结果里混进了非过期行");
+  // ★ 核心回归：过期不许改写设备状态。这一组里必须同时存在 online 与 paused
+  //   两种 reach——它们都"在线/在册"，只是数据旧了。
+  const reachSet = new Set(all.map((r) => r.reach_state));
+  assert(reachSet.has("online"), "「在线但采样过期」这种行必须存在，否则这条用例没覆盖到");
+  assert(reachSet.has("paused"), "人工停采的台也会有采样过期，两个维度本就不互斥");
+  b.statusStaleOnly.value = false;
+  flushWatchers();
+});
+
+check("设备状态与采样不会互相覆盖（同一行两个字段并存）", () => {
+  b.statusPageSize.value = 50;
+  b.statusStateFilter.value = "online";
+  flushWatchers();
+  const online = b.statusRows.value;
+  assert(online.length > 0, "应存在在线设备");
+  const staleOnline = online.filter((r) => r.freshness === "stale");
+  assert(staleOnline.length > 0, "应存在「在线但采样过期」的行");
+  const row = staleOnline[0];
+  // 两个字段同时成立：状态是 online，采样是 stale，且带得出「多旧」
+  assert(row.reach_state === "online" && row.freshness === "stale",
+    `同一行应为 online/stale，实际 ${row.reach_state}/${row.freshness}`);
+  assert(row.age_sec !== null && row.age_sec > 0, "过期行必须带 age_sec，否则界面写不出「数据 N 分钟前」");
+  // 兼容字段此时会被混维成 stale——它还在，但新界面不再拿它画状态列
+  assert(row.display_state === "stale", "兼容字段 display_state 应仍是旧链的结果");
+  b.statusStateFilter.value = "";
+  flushWatchers();
+});
+
+check("「只看异常」= 设备侧不在线 或 采样过期（两个维度任一）", () => {
   b.statusPageSize.value = 50;      // 一页看完，才能查全集里出现过哪些状态
   b.statusAbnormalOnly.value = true;
   flushWatchers();
   const all = b.statusRows.value;
   const states = new Set(all.map(stateOf));
-  assert(all.length === 34, `应剩 34 台（47 − 在线 7 − 人工停采 6），实际 ${all.length}`);
-  assert(!states.has("online"), "「只看异常」里不该有在线");
-  assert(!states.has("paused"), "「只看异常」里不该有人工停采");
-  assert(states.has("never") && states.has("stale"), "未采样 / 采样过期应算异常");
+  // 47 − 在线 8 − 人工停采 8 = 31；再加上「在线/停采但采样过期」的 3 台 = 34
+  assert(all.length === 34, `应剩 34 台，实际 ${all.length}`);
+  // **「在线」本身不再是排除条件**（2026-11-04）：拆维后「在线但采样过期」必须留在
+  // 异常集合里——数据旧了也是「不知道」。排除的只有「在线 **且** 新鲜」这一类。
+  assert(!all.some((r) => r.reach_state === "online" && r.freshness === "fresh"),
+    "「在线且新鲜」的行不该出现在「只看异常」里");
+  assert(all.some((r) => r.reach_state === "online" && r.freshness === "stale"),
+    "「在线但采样过期」应保留在异常里（这正是拆维要保住的信息）");
+  assert(!all.some((r) => r.reach_state === "paused" && r.freshness !== "stale"),
+    "人工停采且采样新鲜的台不该进异常");
+  assert(states.has("never"), "未采样应算异常");
+  // 过期只由 freshness 判，不再是某个 reach 态
+  assert(all.some((r) => r.freshness === "stale"), "采样过期应算异常");
   b.statusAbnormalOnly.value = false;
   flushWatchers();
 });
@@ -347,6 +427,7 @@ check("页长改成 50 后页码夹回第 1 页，且一次给出全部 47 行",
   b.statusQuery.value = "";
   b.statusStateFilter.value = "";
   b.statusAbnormalOnly.value = false;
+  b.statusStaleOnly.value = false;
   flushWatchers();
   b.statusCurrentPage.value = 3;
   b.statusPageSize.value = 50;
@@ -409,5 +490,165 @@ check("设备名点击仍然开详情抽屉，且不被整行点击抢走", () =
     "设备名应仍然 @click.stop 开详情");
 });
 
-console.log(`\n通过 ${passed} 项，失败 ${failures.length} 项`);
-process.exit(failures.length ? 1 : 0);
+console.log("\n[设备状态列表：30 秒自动刷新]");
+
+// 这一段测的是 2026-11-04 加的定时刷新。`onMounted` 在上面是桩、定时器不会自己起，
+// 所以直接驱动 `statusAutoTick()`；判据 `shouldAutoRefresh()` 单独可测——
+// **判据埋在 tick 里就测不到**（同后端 `enforce_dispatch_decision` 的教训）。
+//
+// **必须是 `checkAsync`**：`check()` 是同步 try/catch，把 `async` 函数塞进去时
+// 断言全在第一个 `await` 之后跑，`check` 早就把这条记成 PASS 了——绿得毫无意义。
+const realFetch = global.fetch;
+// `loadingAt` 是**发请求那一刻**的 `statusLoading` 快照。
+// 只看 `await` 之后的终值抓不到「静默刷新也把遮罩打开过」——那时它已经被
+// `finally` 复位成 false 了，反向验证里这条假绿过一次。
+function stubFetch(payload, ok = true) {
+  const calls = [];
+  const loadingAt = [];
+  global.fetch = async (url) => {
+    calls.push(url);
+    loadingAt.push(b.statusLoading.value);
+    return { ok, status: ok ? 200 : 500, json: async () => payload };
+  };
+  return { calls, loadingAt };
+}
+function statusPayload(rowsIn) {
+  return {
+    code: 0,
+    data: {
+      switches: rowsIn.map((row) => ({
+        ...row,
+        availability: { samples: 10, coverage: 0.9, collect_rate: 0.9, d24: 99, d7: 99, d180: null },
+      })),
+      summary: {},
+    },
+  };
+}
+async function checkAsync(name, fn) {
+  try {
+    await fn();
+    passed += 1;
+    console.log(`  PASS  ${name}`);
+  } catch (exc) {
+    failures.push(name);
+    console.log(`  FAIL  ${name}\n        ${exc && exc.message}`);
+  }
+}
+
+async function autoRefreshChecks() {
+  await checkAsync("判据：只在这三条同时成立时才拉", async () => {
+    assert(b.shouldAutoRefresh({ page: "status", hidden: false, busy: false }) === true,
+      "状态页 + 前台 + 空闲 应该拉");
+    assert(b.shouldAutoRefresh({ page: "switches", hidden: false, busy: false }) === false,
+      "别的页面不该拉");
+    assert(b.shouldAutoRefresh({ page: "status", hidden: true, busy: false }) === false,
+      "标签页在后台不该拉（白烧请求）");
+    assert(b.shouldAutoRefresh({ page: "status", hidden: false, busy: true }) === false,
+      "上一次还没回来时不该叠加");
+  });
+
+  await checkAsync("不在状态页时 statusAutoTick 一个请求都不发", async () => {
+    b.page.value = "switches";
+    const { calls } = stubFetch(statusPayload([rows[0]]));
+    await b.statusAutoTick();
+    assert(calls.length === 0, "别的页面也发了请求：" + JSON.stringify(calls));
+  });
+
+  await checkAsync("成功刷新：换掉列表、不动 loading 遮罩、记下时刻", async () => {
+    b.page.value = "status";
+    b.statusData.value = statusPayload([rows[0]]).data;
+    b.statusAutoAt.value = null;
+    b.statusAutoFailed.value = 3;
+    b.statusLoading.value = false;
+    const { calls, loadingAt } = stubFetch(statusPayload([rows[0], rows[1]]));
+    await b.statusAutoTick();
+    assert(calls.some((u) => u.indexOf("/api/v1/status/switches") === 0),
+      "没请求状态列表：" + JSON.stringify(calls));
+    assert(b.statusData.value.switches.length === 2, "列表没被换成新数据");
+    assert(loadingAt.indexOf(true) === -1,
+      "静默刷新在发请求时把 loading 打开了——整张表会被遮罩闪一下");
+    assert(b.statusLoading.value === false, "静默刷新结束后 loading 没复位");
+    assert(b.statusAutoAt.value instanceof Date, "没记下最近成功时刻");
+    assert(b.statusAutoFailed.value === 0, "成功一次后连续失败计数要归零");
+  });
+
+  await checkAsync("失败刷新：保留上一份数据、失败计数递增、时刻不前进", async () => {
+    const keep = b.statusData.value;
+    const before = b.statusAutoAt.value;
+    b.statusAutoFailed.value = 0;
+    stubFetch({ code: 500, message: "boom" }, false);
+    // 这条路径故意会 `console.warn`（失败必须可见），测试里把噪音吞掉，
+    // **不许顺手把 warn 删掉**——它是「数据停在几点」那句小字的来源之一。
+    const realWarn = console.warn;
+    console.warn = () => {};
+    try {
+      await b.statusAutoTick();
+    } finally {
+      console.warn = realWarn;
+    }
+    assert(b.statusData.value === keep, "失败时不许把上一份数据清掉");
+    assert(b.statusAutoFailed.value === 1, "失败计数没递增");
+    assert(b.statusAutoAt.value === before, "失败不该把「最近刷新时刻」往前推");
+  });
+
+  await checkAsync("抽屉开着时：只搬实时字段，不冲掉已加载的时间线 / 事件", async () => {
+    // **走 `statusAutoTick` 而不是直接调 `syncOpenDetail`**：直接调只能证明
+    // 那个函数自己是对的，证不了「定时刷新真的接上了它」——接不上就是抽屉
+    // 一直停在打开那一刻（表格说不可达、抽屉说在线）。
+    b.page.value = "status";
+    // **夹具自检**：挑一台状态不是 online 的。第一版拿 `rows[0]`（恰好是 online），
+    // 「不合并」也能通过断言——反向验证时这条假绿过一次，所以这里先钉住前提。
+    const live = rows.find((row) => row.reach_state !== "online");
+    assert(live && live.reach_state !== "online", "夹具坏了：没有非 online 的行");
+    const stale = { ...live, reach_state: "online", reach_label: "在线", freshness: "fresh", age_sec: 5 };
+    b.statusDetail.value = {
+      ...stale,
+      // 详情接口才有的字段：定时刷新不许把它们冲掉
+      recent_events: [{ id: 1, text: "已加载的事件" }],
+      unreachable_hours: [1, 2, 3],
+    };
+    b.statusDetailOpen.value = true;
+    stubFetch(statusPayload([live]));
+    await b.statusAutoTick();
+    assert(b.statusDetail.value.reach_state === live.reach_state,
+      "抽屉里的状态没跟着列表更新");
+    assert(b.statusDetail.value.recent_events.length === 1
+      && b.statusDetail.value.recent_events[0].text === "已加载的事件",
+      "定时刷新把抽屉的最近事件冲掉了");
+    assert(b.statusDetail.value.unreachable_hours.length === 3,
+      "定时刷新把抽屉的不可达时段冲掉了");
+    b.statusDetailOpen.value = false;
+    b.statusDetail.value = null;
+  });
+
+  await checkAsync("那句小字：成功说「每 30 秒」，失败必须说清「数据停在几点」", async () => {
+    b.statusAutoAt.value = new Date(2026, 10, 4, 14, 32, 10);
+    b.statusAutoFailed.value = 0;
+    const okText = b.autoRefreshText();
+    assert(okText.indexOf("每 30 秒") !== -1, "成功态没说刷新周期：" + okText);
+    assert(okText.indexOf("14:32:10") !== -1, "成功态没显示最近刷新时刻：" + okText);
+    b.statusAutoFailed.value = 2;
+    const badText = b.autoRefreshText();
+    assert(badText.indexOf("失败") !== -1, "失败态没提失败：" + badText);
+    assert(badText.indexOf("停在 14:32:10") !== -1, "失败态没说数据停在哪：" + badText);
+    b.statusAutoAt.value = null;
+    assert(b.autoRefreshText() === "", "还没刷新过时不该显示这句");
+  });
+}
+
+global.fetch = realFetch;
+
+check("模板真的挂了这句小字，且失败态有独立样式", () => {
+  assert(statusSeg.indexOf("autoRefreshText()") !== -1, "标题栏没显示最近刷新时刻");
+  assert(statusSeg.indexOf("statusAutoFailed > 0") !== -1, "失败态没有区分");
+  const CSS = fs.readFileSync(
+    path.join(__dirname, "..", "..", "frontend", "static", "app.css"), "utf8");
+  assert(CSS.indexOf(".st-auto-hint.warn") !== -1, "失败态没有独立样式");
+});
+
+// 异步那几条必须等完再出结论——先打印「通过 N 项」再让断言失败，等于自欺。
+(async () => {
+  await autoRefreshChecks();
+  console.log(`\n通过 ${passed} 项，失败 ${failures.length} 项`);
+  process.exit(failures.length ? 1 : 0);
+})();

@@ -373,6 +373,20 @@ createApp({
     const statusContract = ref(null)
     const statusPauseBusy = ref(false)
 
+    // ---- 30 秒自动刷新（2026-11-04）--------------------------------------
+    // **原先这一页只在「进页面 / 点刷新列表 / 重登」时拉一次**，`heartbeatText()`
+    // 又是拿 `Date.now()` 在渲染那一刻算的、`age_sec` / `freshness` 是服务端在请求时
+    // 算好下发的快照——页面开着不动，那一行会一直写着「40 秒前 · 新鲜」，实际早过期了。
+    // 数字看着是活的、标签还断言「新鲜」，比单纯显示旧数据更容易误导。
+    //
+    // 定时器只重读**只读接口**（`/status/switches` + `/collect/freshness`）：
+    // 不打设备、不产生轮次，与「请求立即采集」是两件事（后者要过轮次锁，§26.3）。
+    const STATUS_AUTO_REFRESH_MS = 30000
+    const statusAutoAt = ref(null)      // 最近一次成功刷新的本地时刻
+    const statusAutoFailed = ref(0)     // 连续失败次数
+    let statusAutoTimer = null
+    let statusAutoBusy = false
+
     // D17（同 D11 的教训）：静态文件即时生效、后端要重启才换代码，
     // 「新前端 + 旧后端」是必然出现的状态。只查模板真会读、读不到就会
     // 报错或给出假结论的键——`availability` 在任何一行都必须带上
@@ -383,6 +397,11 @@ createApp({
       for (const row of data.switches) {
         if (!Object.prototype.hasOwnProperty.call(row, "state")) missing.add("state")
         if (!Object.prototype.hasOwnProperty.call(row, "observed_at")) missing.add("observed_at")
+        // `reach_state` / `freshness` 是 2026-11-04 拆维后的两个正交维度。
+        // **缺了必须整块不画**：退回 `display_state` 画状态列正是这次要修的病
+        // （采样过期盖掉在线），静默降级等于让旧形状态悄悄回来。
+        if (!Object.prototype.hasOwnProperty.call(row, "reach_state")) missing.add("reach_state")
+        if (!Object.prototype.hasOwnProperty.call(row, "freshness")) missing.add("freshness")
         const win = row.availability && row.availability["24h"]
         if (!win || !Object.prototype.hasOwnProperty.call(win, "samples")
             || !Object.prototype.hasOwnProperty.call(win, "coverage")
@@ -465,17 +484,97 @@ createApp({
       return durationText(row.observed_at) + "前"
     }
 
-    async function loadStatus() {
-      statusLoading.value = true
+    // `silent`（2026-11-04）只给 30 秒自动刷新用：**不置 `statusLoading`**。
+    // 置了会让整张表每半分钟被一次 loading 遮罩盖住——用户正看着某一行、
+    // 停在第 3 页时画面反复闪，比不刷新更烦。手动刷新仍走加载态：那是用户按下去的，
+    // 必须有反馈。
+    async function loadStatus(opts) {
+      const silent = Boolean(opts && opts.silent)
+      if (!silent) statusLoading.value = true
       try {
         const data = (await api("/api/v1/status/switches")).data
         const issue = statusContractIssue(data)
         // **契约自检不过就整块不画**（D17）：宁可一行报错，不要一张假表。
         statusContract.value = issue || null
         statusData.value = data
+        // 成功才更新「最近刷新时刻」，失败时它停在最后一次成功上——
+        // 界面那句「数据停在 14:32」就是靠这个说真话。
+        statusAutoAt.value = new Date()
+        statusAutoFailed.value = 0
       } finally {
-        statusLoading.value = false
+        if (!silent) statusLoading.value = false
       }
+    }
+
+    // **判据单独抽成纯函数**：`tests` 里 `onMounted` 是桩、定时器根本不会起，
+    // 判据埋在 `statusAutoTick` 里就测不到（同 `enforce_dispatch_decision` 的教训）。
+    // 三条都必要：不在状态页拉它没意义；标签页在后台时拉是纯浪费；
+    // 上一次还没回来就跳过——30 秒一次的请求叠起来会在慢网下越积越多。
+    function shouldAutoRefresh(state) {
+      return state.page === "status" && !state.hidden && !state.busy
+    }
+
+    // 抽屉开着的时候，定时刷新换掉的是**列表**那一份，抽屉里还是打开那一刻的快照——
+    // 会出现「表格说网络不可达、抽屉说在线」并排给人看。这里只搬**实时字段**；
+    // 时间线 / 最近事件 / 曲线各有自己的接口与粒度，不在这里覆盖（会冲掉已加载的桶）。
+    const DETAIL_LIVE_KEYS = [
+      "reach_state", "reach_label", "state", "state_since",
+      "freshness", "freshness_label", "age_sec", "observed_at",
+      "icmp_ok", "icmp_rtt_ms", "snmp_ok", "uptime_seconds", "collect_ok",
+      "ports_up", "ports_total", "cpu_percent", "mem_percent",
+      "availability", "paused", "last_error",
+    ]
+
+    function syncOpenDetail() {
+      if (!statusDetailOpen.value || !statusDetail.value) return
+      const rowsNow = (statusData.value && statusData.value.switches) || []
+      const fresh = rowsNow.find((row) => row.id === statusDetail.value.id)
+      if (!fresh) return
+      const merged = { ...statusDetail.value }
+      for (const key of DETAIL_LIVE_KEYS) {
+        if (key in fresh) merged[key] = fresh[key]
+      }
+      statusDetail.value = merged
+    }
+
+    async function statusAutoTick() {
+      const hidden = typeof document !== "undefined"
+        && document.visibilityState === "hidden"
+      if (!shouldAutoRefresh({ page: page.value, hidden, busy: statusAutoBusy })) return
+      statusAutoBusy = true
+      try {
+        await loadStatus({ silent: true })
+        syncOpenDetail()
+        // 横幅一起刷：采集停摆的判断是全局的，列表新、横幅还挂着「停摆 30 分钟」
+        // 会让人以为列表也不可信。它自己吞异常，不会把这里带崩。
+        await loadFreshness()
+      } catch (exc) {
+        // **失败必须可见**（AGENTS：回落要看得见）。静默吞掉的话，
+        // 「数据停在 14:32」与「此刻就是这样」在界面上长得一模一样。
+        statusAutoFailed.value += 1
+        if (typeof console !== "undefined") console.warn("status auto refresh failed", exc)
+      } finally {
+        statusAutoBusy = false
+      }
+    }
+
+    // 切回前台立刻补一次：后台期间一次都没拉，回来最想看的就是「现在」。
+    function onVisibilityChange() {
+      if (typeof document === "undefined" || document.visibilityState === "hidden") return
+      statusAutoTick()
+    }
+
+    // 标题栏那句小字。**失败时不许只显示「最近 14:32」**——那读起来像「刷新过了」，
+    // 实际是「从 14:32 起就没成功过」。
+    function autoRefreshText() {
+      const at = statusAutoAt.value
+      if (!at) return ""
+      const pad = (n) => String(n).padStart(2, "0")
+      const clock = pad(at.getHours()) + ":" + pad(at.getMinutes()) + ":" + pad(at.getSeconds())
+      if (statusAutoFailed.value > 0) {
+        return "自动刷新连续失败 " + statusAutoFailed.value + " 次 · 数据停在 " + clock
+      }
+      return "每 30 秒自动刷新 · 最近 " + clock
     }
 
     async function openStatusDetail(row) {
@@ -567,20 +666,73 @@ createApp({
       return "tl-down"
     }
 
+    // ---- 设备状态与采样新鲜度是**两个维度**（2026-11-04）------------------
+    // 起因：`display_state` 是互斥派生链，「采样过期」会把「在线」整个盖掉。
+    // 采集跟不上时（实测 74/77 台逾期、心跳 5~10 分钟前）整屏只剩「采样过期」，
+    // 运维读不到「这台到底在不在线」——而这两件事的成因和处置完全不同：
+    // 采样过期查采集侧（P / W / 写放大 / 排程），不在线查网络侧。
+    // **拆开不等于拿旧数据当现在**：状态列必须并排标出「数据 N 分钟前」。
+    const FRESH_FALLBACK_LABELS = { fresh: "新鲜", stale: "采样过期", never: "从未采样" }
+
+    function freshnessLabel(row, data) {
+      if (row && row.freshness_label) return row.freshness_label
+      const labels = (data && data.summary && data.summary.fresh_labels) || {}
+      return labels[row && row.freshness] || FRESH_FALLBACK_LABELS[row && row.freshness] || "未知"
+    }
+
+    // 采样列的一句话：过期时带时长，新鲜时不写「0 秒」（那是噪声）。
+    function freshnessText(row, data) {
+      const label = freshnessLabel(row, data)
+      if (!row || row.freshness === "never") return label
+      if (row.freshness === "stale") {
+        return row.age_sec === null || row.age_sec === undefined
+          ? label : label + " " + ageText(row.age_sec)
+      }
+      return label
+    }
+
+    // 状态列旁边那句限定语。**只在过期时出现**：新鲜时「数据 40 秒前」是噪声，
+    // 过期时不写就会被读成「此刻在线」。
+    function dataAgeText(row) {
+      if (!row || row.age_sec === null || row.age_sec === undefined) return ""
+      if (row.freshness !== "stale") return ""
+      return "数据 " + ageText(row.age_sec) + "前"
+    }
+
     // 汇总条：按固定顺序列派生态。**只列真正出现过的态**——把「0 台未配置」
     // 也画出来，会被读成「有这一栏要关注」（与 §26.7 文案纪律同一条）。
+    // 2026-11-04 起按 `reach_state` 统计（设备侧），采样侧另起一行。
     function statusSummaryRows(data) {
       if (!data || !Array.isArray(data.switches)) return []
-      const order = ["online", "snmp_down", "unreachable", "unconfigured", "stale", "paused", "never"]
+      // 停摆时汇总条也去饱和（同 D16 的行级规则）：全绿的「在线 72」在停摆期间
+      // 会被读成「一切正常」，而那时一行红色与一行绿色都是假的。
+      const dim = !!(data.summary && data.summary.stalled)
+      const order = ["online", "snmp_down", "unreachable", "unconfigured", "paused", "never"]
       const seen = new Map()
       for (const row of data.switches) {
-        const key = row.display_state
+        const key = row.reach_state
         if (!seen.has(key)) {
-          seen.set(key, { state: key, label: row.state_label || key, count: 0, cls: stateClass(key) })
+          seen.set(key, {
+            state: key, label: row.reach_label || key, count: 0,
+            cls: dim ? "st-muted" : stateClass(key),
+          })
         }
         seen.get(key).count += 1
       }
       return order.filter((key) => seen.has(key)).map((key) => seen.get(key))
+    }
+
+    // 采样侧汇总。**与状态行并列而不是合并**：停摆时「77 台在线、77 台采样过期」
+    // 才是真话，合成一行就只剩后者。
+    function statusFreshRows(data) {
+      if (!data || !data.summary || !data.summary.fresh_counts) return []
+      const order = ["fresh", "stale", "never"]
+      return order.filter((key) => data.summary.fresh_counts[key] > 0).map((key) => ({
+        state: key,
+        label: (data.summary.fresh_labels || FRESH_FALLBACK_LABELS)[key] || key,
+        count: data.summary.fresh_counts[key],
+        cls: key === "fresh" ? "st-online" : (key === "stale" ? "st-fresh-stale" : "st-muted"),
+      }))
     }
 
     // 告警提示框（§26.8，2026-11-02）。**只列「要人看一眼或动一下」的事实**，
@@ -633,9 +785,11 @@ createApp({
                    detail: detail })
       } else if (summary.stalled) {
         // 原文案原样保留（§26 D16：停摆单独报一行，不许画成「77 台同时离线」）。
+        // 2026-11-04 拆维后补一句：状态列显示的是**停摆前的快照**，不是此刻结论。
         out.push({ level: "error",
                    title: "采集已停摆：" + stallAge() + stallExtra(),
-                   detail: "下面所有行都是「采样过期」——这是采集停了，不是这批设备同时掉线。"
+                   detail: "下面各行的「状态」是停摆前最后一次采到的结论（不是此刻），「采样」列全部标过期。"
+                     + "这是采集停了，不是这批设备同时掉线。"
                      + (schedStalled ? " " + schedText() + "。"
                        : "「距上次成功采集」是相对**本次轮询起始**算的，一次轮询多久它就至少涨到多久。") })
       } else if (schedStalled) {
@@ -656,8 +810,9 @@ createApp({
                    title: summary.open_block_records + " 条阻断记录尚未释放",
                    detail: "端口可能还在设备上关着。请到「准入 → 阻断记录」核对后解除（点一次不等于复原，见 §5.6.2）。" })
       }
-      // 异常台数只在**没有停摆**时列：停摆时表里每一行都被降成「采样过期」，
-      // 那时逐台计数没有信息量（§26 判据 ③）。
+      // 异常台数只在**没有停摆**时列：停摆时每一台都过期，逐台计数没有信息量
+      // （§26 判据 ③）。2026-11-04 起按 `reach_state`（设备侧）统计，**不再把
+      // 「采样过期」算进「不在线」**——那正是这次要拆开的两个维度。
       if (!summary.stalled) {
         const bad = (statusSummaryRows(data) || []).filter((item) =>
           ["snmp_down", "unreachable", "unconfigured", "never"].includes(item.state))
@@ -665,7 +820,19 @@ createApp({
           out.push({ level: "warning",
                      title: bad.reduce((sum, item) => sum + item.count, 0) + " 台不在线",
                      detail: bad.map((item) => item.label + " " + item.count + " 台").join(" · ")
-                       + "。用「只看异常」把它们排到前面；倒班关机属正常，先看「最后心跳」。" })
+                       + "。用「只看异常」把它们排到前面；倒班关机属正常，先看「采样」列与「最后心跳」。" })
+        }
+        // ★ 采样滞后（2026-11-04）。**这是采集侧的事实，不是设备掉线**：
+        // 拆维之前它被折进「77 台采样过期」，读起来像全网故障；现在单独报，
+        // 并明确「状态列仍是最后一次采到的结论」。成因在 P / W / 写放大 / 排程。
+        const staleCount = (summary.fresh_counts && summary.fresh_counts.stale) || 0
+        if (staleCount > 0) {
+          out.push({ level: "warning",
+                     title: staleCount + " 台采样已过期，设备状态是最后一次采到的结论",
+                     detail: "过期阈值 " + (summary.stall_threshold_sec === undefined
+                       ? "未知" : summary.stall_threshold_sec + " 秒") + stallBasisText(summary)
+                       + "。这不是这些设备掉线：先看排程侧有没有积压（due 逾期 / 在跑几台），"
+                       + "再看单次轮询耗时是否被写库拖长。按「采样」列正序可把这些台排在最前。" })
         }
       }
       return out
@@ -682,14 +849,22 @@ createApp({
     const statusQuery = ref("")
     const statusStateFilter = ref("")
     const statusAbnormalOnly = ref(false)
-    // 「异常」= 不是在线、也不是人工停采。**「未采样 / 采样过期」算异常**：
-    // 它们代表「不知道」，而这张页的用途就是找「哪台该看一眼」（§26.7）。
-    const STATUS_ABNORMAL_STATES = ["snmp_down", "unreachable", "unconfigured", "stale", "never"]
+    // 「只看采样过期」（2026-11-04）：拆维之后这是一个**独立的**筛选维度。
+    // 原来它混在「只看异常」里，而这两件事该找的人不同（一个查采集、一个查网络）。
+    const statusStaleOnly = ref(false)
+    // 「异常」= 设备侧不在线，或采样侧过期。两个维度任一异常都算「该看一眼」，
+    // 但**筛选维度分开**：状态下拉只列设备侧，过期用独立复选框。
+    const STATUS_ABNORMAL_STATES = ["snmp_down", "unreachable", "unconfigured", "never"]
+    const statusIsAbnormal = (row) =>
+      STATUS_ABNORMAL_STATES.includes(row.reach_state) || row.freshness === "stale"
     // 状态列排序：正序 = 越该看一眼的越靠前，`online` 永远在最后。
     // 这张页不是资产清单，把 77 台在线排第一屏对「要处理什么」没有帮助。
+    // 2026-11-04 起按 `reach_state`（不再有 stale 这一档——它属于采样列）。
     const STATUS_STATE_RANK = {
-      snmp_down: 0, unreachable: 1, unconfigured: 2, stale: 3, never: 4, paused: 5, online: 6,
+      snmp_down: 0, unreachable: 1, unconfigured: 2, never: 3, paused: 4, online: 5,
     }
+    // 采样列排序：过期最前、从未其次、新鲜最后（与状态列同方向）。
+    const STATUS_FRESH_RANK = { stale: 0, never: 1, fresh: 2 }
     // 与台账同一组约定：默认 IP 正序、两态（不提供「第三次点击取消排序」）、
     // 常量而非内联字面量（内联每次重渲染都是新引用，Element Plus 会 watch
     // `defaultSort` 把排序弹回去）。
@@ -707,22 +882,24 @@ createApp({
       const rows = data && Array.isArray(data.switches) ? data.switches : []
       const q = statusQuery.value.trim().toLowerCase()
       return rows.filter((row) => {
-        if (statusStateFilter.value && row.display_state !== statusStateFilter.value) return false
-        if (statusAbnormalOnly.value && !STATUS_ABNORMAL_STATES.includes(row.display_state)) return false
+        if (statusStateFilter.value && row.reach_state !== statusStateFilter.value) return false
+        if (statusStaleOnly.value && row.freshness !== "stale") return false
+        if (statusAbnormalOnly.value && !statusIsAbnormal(row)) return false
         if (!q) return true
         return [row.name, row.ip_address].some((v) => String(v || "").toLowerCase().includes(q))
       })
     })
 
-    // 状态筛选项**从数据里取**（`display_state` + 服务端下发的 `state_label`），
+    // 状态筛选项**从数据里取**（`reach_state` + 服务端下发的 `reach_label`），
     // 不在前端另抄一份文案：与汇总条同一口径——只列真正出现过的态，多列一个
     // 0 台的态会被读成「有这一栏要关注」（§26.7 文案纪律）。
+    // 采样过期**不在这里**（2026-11-04）：它是另一个维度，用「只看采样过期」筛。
     const statusStateOptions = computed(() => {
       const data = statusData.value
       if (!data || !Array.isArray(data.switches)) return []
       const labels = new Map()
-      for (const row of data.switches) labels.set(row.display_state, row.state_label || row.display_state)
-      const order = ["online", "snmp_down", "unreachable", "unconfigured", "stale", "paused", "never"]
+      for (const row of data.switches) labels.set(row.reach_state, row.reach_label || row.reach_state)
+      const order = ["online", "snmp_down", "unreachable", "unconfigured", "paused", "never"]
       return order.filter((key) => labels.has(key)).map((key) => ({ value: key, label: labels.get(key) }))
     })
 
@@ -744,10 +921,14 @@ createApp({
       // 「未启用」与「未采到」都不是数值（§26.8），两者一起沉底。
       if (prop === "cpu_percent") return row.load_enabled ? statusNumber(row.cpu_percent) : null
       if (prop === "mem_percent") return row.load_enabled ? statusNumber(row.mem_percent) : null
-      if (prop === "display_state") {
-        const rank = STATUS_STATE_RANK[row.display_state]
+      if (prop === "reach_state") {
+        const rank = STATUS_STATE_RANK[row.reach_state]
         // 不认识的态（新后端 + 旧前端）排在已有的态之后，但不沉底到最后：
         // 它是一条真实的行，不是「没有数据」。
+        return rank === undefined ? 99 : rank
+      }
+      if (prop === "freshness") {
+        const rank = STATUS_FRESH_RANK[row.freshness]
         return rank === undefined ? 99 : rank
       }
       if (prop.indexOf("availability_") === 0) {
@@ -798,7 +979,7 @@ createApp({
       statusPage.value = 1
     }
     // 条件一变就回第一页，理由同台账页：停在第 5 页看新的筛选结果，多半是一片空白。
-    watch([statusQuery, statusStateFilter, statusAbnormalOnly, statusPageSize], () => {
+    watch([statusQuery, statusStateFilter, statusAbnormalOnly, statusStaleOnly, statusPageSize], () => {
       statusPage.value = 1
     })
 
@@ -1323,7 +1504,7 @@ createApp({
       topology: { group: "资产", title: "拓扑", lead: "按 LLDP 邻居推子图，只读：不连设备、不写库。选一台交换机作为根，从它往外推。" },
       // 设备状态页（V7 §二十六，2026-10-29）。导语把最容易误读的两件事说在前头：
       // 「在线」不等于「数据是新的」，「网络不可达」很可能是下班关机而不是故障。
-      status: { group: "资产", title: "设备状态", lead: "状态来自每一轮采集的门控（SNMP 为主，ICMP 只作第二通道）。「在线」指这台设备答了 SNMP，不代表表读全了；「网络不可达」在倒班环境里多数是下班关机，不是故障。停摆时全部行显示采样过期，横幅会单独说明。" },
+      status: { group: "资产", title: "设备状态", lead: "「状态」来自最后一次采样的门控（SNMP 为主，ICMP 只作第二通道）——「在线」指这台设备答了 SNMP，不代表表读全了；「网络不可达」在倒班环境里多数是下班关机，不是故障。「采样」是另一个维度：数据新不新鲜。状态过期时两列会同时标出来（状态后跟「数据 N 分钟前」），不会互相盖掉——采样过期是采集侧的问题，不是在线的结论。" },
       // 白名单页没有导语（2026-10-26 去掉「一期只做全局绑定。状态只有启用和停用。」）。
       // 那两句是阶段说明，不是操作提示：状态只有启用/停用，界面上筛选下拉和标签已经在说；
       // 「一期只做全局绑定」是路线图用词，对操作者没有可执行信息，只会占掉标题右侧一行。
@@ -3506,6 +3687,10 @@ createApp({
         scheduleMeasure()
       })
       window.addEventListener("resize", onWindowResize)
+      // 30 秒自动刷新（2026-11-04）。**注册与注销必须成对**：这个 setup 会一直活着，
+      // 定时器漏在 unMounted 外面就会在别的页面上继续偷偷拉接口。
+      document.addEventListener("visibilitychange", onVisibilityChange)
+      statusAutoTimer = setInterval(statusAutoTick, STATUS_AUTO_REFRESH_MS)
       refresh()
       // 台账卡片要等 refresh 把数据填进来才在 DOM 里成型，
       // 所以观察器得在 refresh 之后再挂一次。
@@ -3519,6 +3704,11 @@ createApp({
     // 监听留着会在别的页面上反复量一个不存在的表格。
     onUnmounted(() => {
       window.removeEventListener("resize", onWindowResize)
+      document.removeEventListener("visibilitychange", onVisibilityChange)
+      if (statusAutoTimer) {
+        clearInterval(statusAutoTimer)
+        statusAutoTimer = null
+      }
       if (ledgerResizeObserver) ledgerResizeObserver.disconnect()
     })
 
@@ -3583,12 +3773,22 @@ createApp({
       statusData, statusLoading, statusDetail, statusDetailLoading,
       statusSeries, statusGranularity, statusContract, statusPauseBusy,
       statusDetailOpen, closeStatusDetail,
+      // 30 秒自动刷新（2026-11-04）：`statusAutoAt` 给模板显示「最近刷新时刻」，
+      // `statusAutoFailed` 是连续失败计数；`statusAutoTick` / `shouldAutoRefresh`
+      // 导出是为了让 `test/2026-10-30-status-list` 能直接驱动与断言
+      // （那里的 `onMounted` 是桩，定时器不会自己起）。
+      statusAutoAt, statusAutoFailed, statusAutoTick, shouldAutoRefresh, autoRefreshText,
+      syncOpenDetail,
       loadStatus, openStatusDetail, loadStatusSeries, probeStatus, togglePause,
       stateClass, durationText, uptimeText, availText, loadText, memText, loadTitle,
-      heartbeatText, bucketClass, statusSummaryRows, statusAlerts, timelineCells, bucketTitle,
+      heartbeatText, bucketClass, statusSummaryRows, statusFreshRows, statusAlerts,
+      timelineCells, bucketTitle,
       availTitle, collectRateText, barStyle, histCounts, histWindowText, histHeight, eventText, refreshAllStatus,
+      // 两个正交维度（2026-11-04）：状态列按 reach_state，采样列按 freshness
+      freshnessLabel, freshnessText, dataAgeText,
       // 设备状态的筛 / 排 / 页（2026-10-30）
-      statusQuery, statusStateFilter, statusAbnormalOnly, statusStateOptions, statusFiltered,
+      statusQuery, statusStateFilter, statusAbnormalOnly, statusStaleOnly,
+      statusStateOptions, statusFiltered,
       statusDefaultSort, statusSortOrders, statusRows, statusTotal, statusPageSizes,
       statusPageSize, statusCurrentPage, onStatusSortChange,
       // 探测时效与采集时间
