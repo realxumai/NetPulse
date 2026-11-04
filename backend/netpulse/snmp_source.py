@@ -173,6 +173,7 @@ class MacSource:
 
     async def _walk(self, switch_id, credentials, mac_source, method, walk_fn) -> WalkResult:
         from netpulse.mac_probe import _userdata
+        from netpulse.snmp_walk import open_engine, supports_engine
 
         userdata = _userdata(credentials)
         result = WalkResult()
@@ -181,26 +182,34 @@ class MacSource:
                  and not (mac_source == "snmp" and t[2] == "l2mam")]
         # mac_source 已经指明了走哪一列，**不重走别的阶梯**——
         # 阶梯是**探测**（mac_probe）的职责，采集只按已定的路取数。
-        for label, bases, kind in tiers:
-            for base in bases:
-                rows, report = await walk_fn(credentials, userdata, base, method=method)
-                result.seconds += float(report.get("seconds", 0.0))
-                if not report.get("completed"):
-                    # **残表当失败，且不退到下一级**（模块 docstring）
-                    raise CollectionFailed(
-                        "partial_walk",
-                        f"{label} {base} stop_reason={report.get('stop_reason')} "
-                        f"error={report.get('error')!r}")
-                if not rows:
-                    continue                      # 0 行不算命中
-                result.tier, result.column = label, base
-                # **映射列必须在解码之前取好**：解码这一步是纯计算，
-                # 而 walk_fn 是异步的——把 await 混进解码里会让「解码」这个
-                # 纯函数没法单测，也让我第一版在同步函数里 await 协程直接崩。
-                bridge_map = (await self._bridge_map(walk_fn, credentials, userdata,
-                                                      method)) if kind == "bridge" else None
-                self._decode_rows(rows, base, kind, result, bridge_map)
-                return result
+        #
+        # **整轮共用一个 SnmpEngine（2026-11-04，容量第 1 步）**：阶梯 + 桥端口映射
+        # 列原本每列各建一个引擎（635 ms/个），且这 635 ms 是纯 Python 构造，
+        # 在 GIL 下与走表抢同一个核。改由这里统一持有、`walk_fn` 接受 `engine=`
+        # 时才传（单测的假 walk 不接受）。
+        with open_engine(supports_engine(walk_fn)) as engine:
+            extra = {"engine": engine} if engine is not None else {}
+            for label, bases, kind in tiers:
+                for base in bases:
+                    rows, report = await walk_fn(credentials, userdata, base,
+                                                 method=method, **extra)
+                    result.seconds += float(report.get("seconds", 0.0))
+                    if not report.get("completed"):
+                        # **残表当失败，且不退到下一级**（模块 docstring）
+                        raise CollectionFailed(
+                            "partial_walk",
+                            f"{label} {base} stop_reason={report.get('stop_reason')} "
+                            f"error={report.get('error')!r}")
+                    if not rows:
+                        continue                      # 0 行不算命中
+                    result.tier, result.column = label, base
+                    # **映射列必须在解码之前取好**：解码这一步是纯计算，
+                    # 而 walk_fn 是异步的——把 await 混进解码里会让「解码」这个
+                    # 纯函数没法单测，也让我第一版在同步函数里 await 协程直接崩。
+                    bridge_map = (await self._bridge_map(walk_fn, credentials, userdata,
+                                                          method, extra)) if kind == "bridge" else None
+                    self._decode_rows(rows, base, kind, result, bridge_map)
+                    return result
         raise CollectionFailed(
             "tier_exhausted",
             "三级 SNMP 阶梯都没有行（"
@@ -253,15 +262,25 @@ class MacSource:
             result.rows.append({"mac": mac, "port_ifindex": ifindex,
                                 "vlan": vlan, "from_tier": result.tier})
 
-    async def _bridge_map(self, walk_fn, credentials, userdata, method) -> dict[str, int]:
+    async def _bridge_map(self, walk_fn, credentials, userdata, method,
+                          extra: dict | None = None) -> dict[str, int]:
         rows, report = await walk_fn(credentials, userdata, BRIDGE_BASE_PORT_IFINDEX,
-                                     method=method)
+                                     method=method, **(extra or {}))
         if not report.get("completed"):
             raise CollectionFailed(
                 "partial_walk",
                 f"{BRIDGE_BASE_PORT_IFINDEX} stop_reason={report.get('stop_reason')} "
                 f"error={report.get('error')!r}")
-        return {tail: int(value) for tail, value in rows if str(value).isdigit()}
+        # **key 必须是 base 之后的那一段（桥端口号），不是完整 OID**（2026-11-04 修）。
+        # `walk_column` 返回的 oid 是**完整 OID**，而 `_decode_rows` 拿
+        # `dot1dTpFdbPort` 的**值**（桥端口号）来查这张表。原来这里写成
+        # `{tail: …}` 却把整个 oid 当 key，两边永远对不上 →
+        # 每一条都落到 `bridge_port_unmapped`，整台按采集失败记。
+        # 库里 77 台全是 `snmp_l2mam`（不走这条阶梯），所以这个缺陷一直没被踩到；
+        # 只要有一台探测成 `snmp`，它就会 100% 失败，且报错文案像是设备的问题。
+        prefix = BRIDGE_BASE_PORT_IFINDEX + "."
+        return {str(oid)[len(prefix):]: int(value) for oid, value in rows
+                if str(oid).startswith(prefix) and str(value).isdigit()}
 
 
 def _mac_is_legal(mac: str) -> bool:
@@ -279,14 +298,19 @@ def _mac_is_legal(mac: str) -> bool:
     return True
 
 
-async def _default_walk_fn(credentials, userdata, base, *, method="bulk"):
-    """包一层，把 `walk_column` 的秒数也带进 report——`T_snmp` 口径要用它。"""
+async def _default_walk_fn(credentials, userdata, base, *, method="bulk", engine=None):
+    """包一层，把 `walk_column` 的秒数也带进 report——`T_snmp` 口径要用它。
+
+    `engine` 由 `MacSource._walk` 在同一个 ``asyncio.run`` 里共享进来；
+    **从上层调用（不传）时仍是「一列一引擎」**，行为与本函数从前的版本一致。
+    """
     from netpulse.snmp_walk import walk_column
 
     import time
 
     started = time.perf_counter()
-    rows, report = await walk_column(credentials, userdata, base, method=method)
+    rows, report = await walk_column(credentials, userdata, base, method=method,
+                                     engine=engine)
     report = dict(report)
     report.setdefault("seconds", round(time.perf_counter() - started, 3))
     return rows, report

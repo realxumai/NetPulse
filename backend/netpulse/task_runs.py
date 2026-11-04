@@ -215,6 +215,11 @@ def record_poll(session: Session, *, switch_id: int, started_at: datetime,
         "poll_seq": result.get("poll_seq"),
         "terminal": terminal,
         "poll_length_sec": result.get("task_seconds", result.get("mac_seconds")),
+        # **阶段拆分**（2026-11-04，容量整改第 0 步）。总数说明不了「该改哪儿」：
+        # 实测中位 101 秒里，19 列 SNMP 走表只要 31 秒，其余花在结算/落库/旁路落库。
+        # 键名由 `collect_worker.poll_switch` 固定为 pre/fetch/settle/persist/side/
+        # status/events，**改动要同步容量脚本**，否则历史断档。
+        "phase_sec": result.get("phase_sec"),
         "side_seconds": result.get("side_seconds"),
         "side_tiers": list(result.get("side_tiers") or []),
         "side_skipped": [k for k, v in (result.get("side") or {}).items()

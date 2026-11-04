@@ -3,9 +3,28 @@
 import os
 
 from celery import Celery
+from celery.signals import worker_process_init
 
 broker = os.environ.get("CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
 app = Celery("netpulse", broker=broker)
+
+
+@worker_process_init.connect
+def _reset_inherited_clients(**_kwargs):
+    """prefork 子进程启动时丢掉从父进程继承的 Redis 连接（2026-11-04）。
+
+    **换 prefork 就必须补这一条**。`redis_client()` 按 URL 缓存客户端
+    （2026-11-02 的 fd 泄漏修复），fork 之后每个子进程都继承了父进程那一批
+    socket——10 个子进程往同一个连接上写，Redis 协议直接错乱，症状是偶发的
+    `ResponseError` / 半条响应，**只在并发起来之后才出现**，最难查的那一类。
+
+    线程池模式（改 prefork 之前）没有这个问题：所有线程共享一个进程，
+    本来就用同一个客户端。所以这不是新缺陷，是换并发模型带来的新前置条件。
+    """
+    from netpulse.host_lock import reset_clients
+
+    reset_clients()
+
 app.conf.task_routes = {
     "netpulse.collect_dispatch": {"queue": "collect"},
     "netpulse.poll_switch": {"queue": "collect"},

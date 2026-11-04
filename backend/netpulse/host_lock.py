@@ -312,6 +312,30 @@ def redis_client(url: str | None = None):
         return _CLIENTS.setdefault(target, client)
 
 
+def reset_clients() -> int:
+    """丢掉所有缓存的 Redis 客户端，返回关掉了几个。
+
+    **唯一用途是 prefork 子进程启动时清继承来的连接**（2026-11-04，容量第 1 步）。
+    fork 之后父子共享同一批 socket，而 `_CLIENTS` 是模块级缓存——子进程会继承
+    父进程建好的连接，10 个子进程往同一个 socket 上写就是 Redis 协议错乱
+    （症状是偶发 `ResponseError` / 半条响应，只在并发起来之后才出现）。
+
+    **在子进程里 close 是安全的**：TCP socket 在内核里由多个 fd 引用，
+    关掉一个只减引用计数，不会给对端发 FIN——父进程那一侧的 fd 仍然有效。
+    """
+    with _CLIENTS_GUARD:
+        clients = list(_CLIENTS.values())
+        _CLIENTS.clear()
+    closed = 0
+    for client in clients:
+        try:
+            client.close()
+            closed += 1
+        except Exception:                   # noqa: BLE001 —— 关不掉也不该挡住启动
+            pass
+    return closed
+
+
 # 锁模式的开关。
 #
 # `redis`（默认）：进程内 + Redis 两层，跨副本安全。

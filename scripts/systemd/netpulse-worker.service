@@ -21,11 +21,24 @@ EnvironmentFile=/etc/netpulse.env
 # 投进来的任务），所以让它等，而不是让它空转重试——重试期间 `systemctl status` 显示 active，
 # 从日志上看不出「服务活着但一轮都没跑」，就绪门退 1 反而是可见的。等不到交给 RestartSec 重试。
 ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.0.1:6379
-# **逐设备轮询（2026-11-03）**：一台一个任务，`--pool=threads --concurrency=19`
-# 就是 §2.5 的 `W`。**不要用 prefork 19**：19 个解释器约 2GB，且 DM 连接池吃不住。
-# 线程池里每个任务自己开一个 Session（`make_engine` 的 pool 已按 W 放大）。
-# **enforce 单独一个 unit**：SSH 任务不能被 19 个采集线程挤在后面。
-ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q collect --pool=threads --concurrency=19 --prefetch-multiplier=1 --hostname netpulse-collect@localhost --loglevel=INFO
+# **★ 2026-11-04 改成 prefork（容量第 1 步）**：原来是
+# `--pool=threads --concurrency=19`，把 `W` 直接当线程数。实测证明这条路走不通：
+#
+#   SnmpEngine() 635 ms/个，SNMP 走表的 ASN.1 编解码也是纯 Python——
+#   **这些活全被 GIL 锁在单核上**。6 台并发走 T0 三列的加速比只有 **1.28×**
+#   （单台 4.23 秒 → 6 台墙钟 19.8 秒，理想是 6×）。外推到 19 并发：
+#   单台约 62 秒，正好撞上 `COLLECT_TIMEOUT_SEC = 60` → 旁路列整块被丢、
+#   MAC 段大面积记 `terminal=timeout`。
+#
+# prefork 每个子进程是独立解释器、独立 GIL，才谈得上真并行。`--concurrency=10`
+# 是进程数不是线程数：本机 12 核，留 2 核给达梦/uvicorn/enforce。
+# **`W`（`configured_workers`）必须与这里对齐**，否则派发器会按 `W` 认领，
+# 多出来的任务在队列里排队、`inflight` 租约到点被 reap，变成「重复派发」。
+#
+# `--max-tasks-per-child=100`：prefork 的子进程长跑会有内存与句柄累积，
+# 每 100 个任务回收一次（一个任务约 100~150 秒，即约 3~4 小时）。
+# 回收发生在**任务之间**，不影响正在跑的那台。
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q collect --pool=prefork --concurrency=10 --prefetch-multiplier=1 --max-tasks-per-child=100 --hostname netpulse-collect@localhost --loglevel=INFO
 Restart=always
 RestartSec=5
 # 就绪门自己最多等 90 秒，别被 systemd 缺省的 90 秒启动超时正好卡住。

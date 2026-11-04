@@ -55,6 +55,8 @@ GETNEXT 一次只返回一个 varbind，天然不受影响，所以现有走 GET
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import inspect
 from typing import Iterable
 
 # GETBULK 单次请求的 varbind 上限。现场 64 够用；报文过大时设备会自己截断。
@@ -77,6 +79,48 @@ def split_by_column(varbinds: Iterable, base: str) -> list[tuple[str, str]]:
     """从一次响应里挑出落在目标列的 (oid, value)，按响应原序保留。"""
     prefix = base + "."
     return [(str(o), str(v)) for o, v in varbinds if str(o).startswith(prefix)]
+
+
+def supports_engine(walk_fn) -> bool:
+    """`walk_fn` 是否接受 ``engine=``。
+
+    存在的理由只有一个：``walk_fn`` 是本仓库的**注入点**，单测里的假 walk
+    只认 ``(credentials, userdata, base, *, method=…)``，硬塞一个 ``engine``
+    会把它们全打成 ``TypeError``。所以「要不要传」必须问签名，不能假定。
+    ``**kwargs`` 也算接受（转发函数多半这么写）。
+    """
+    try:
+        params = inspect.signature(walk_fn).parameters
+    except (TypeError, ValueError):        # C 函数 / 内建的签名读不到
+        return False
+    if "engine" in params:
+        return True
+    return any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+
+
+@contextlib.contextmanager
+def open_engine(enabled: bool = True):
+    """在一个 ``asyncio.run`` 内共享的 ``SnmpEngine``；``enabled=False`` 时产出 ``None``。
+
+    **只在同一个事件循环里用**：引擎的 dispatcher 绑在创建它时的 loop 上，
+    跨 ``asyncio.run`` 复用是未定义行为。本仓库的复用范围因此正好是
+    「一台设备一轮」——``collect_columns._walk_side`` 与
+    ``snmp_source.MacSource._walk`` 各自就是一个 ``asyncio.run``。
+
+    实测（2026-11-04，真机 848）：19 列从 24.84 秒降到 7.11 秒（3.49×），
+    逐列行数与 ``completed`` 全部一致。``SnmpEngine()`` 本身 635 ms/个，
+    19 列就是 12 秒纯构造开销，而这 12 秒在 GIL 下与走表抢同一个核。
+    """
+    if not enabled:
+        yield None
+        return
+    from pysnmp.hlapi.v3arch.asyncio import SnmpEngine
+
+    engine = SnmpEngine()
+    try:
+        yield engine
+    finally:
+        engine.close_dispatcher()
 
 
 async def get_instance(credentials, userdata, oid: str, *, port: int = 161,
@@ -155,7 +199,8 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
                       row_cap: int = DEFAULT_ROW_CAP,
                       snmp_timeout: float = DEFAULT_SNMP_TIMEOUT,
                       snmp_retries: int = DEFAULT_SNMP_RETRIES,
-                      row_sink=None, transport=None, cmd_fns=None):
+                      row_sink=None, transport=None, cmd_fns=None,
+                      engine=None):
     """按列走完一张表。``userdata`` 是 ``mac_probe._userdata(credentials)`` 的结果。
 
     返回 ``(rows, report)``，``report`` 是一个 dict：
@@ -257,7 +302,21 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
     if method not in ("bulk", "next"):
         raise ValueError(f"method 只能是 bulk / next，收到 {method!r}")
 
-    engine = SnmpEngine()
+    # **引擎复用（2026-11-04，容量第 1 步）**：默认（``engine=None``）仍是
+    # 「一次 walk 一个引擎、用完即关」，与从前完全一致。
+    # 传进来一个引擎就**只用不关**，由调用方在一个 ``asyncio.run`` 里统一关闭。
+    #
+    # 为什么要这个开关：``SnmpEngine()`` 实测 **635 ms/个**，而旁路 19 列 +
+    # MAC 阶梯每列各建一次——单台光建引擎就 12 秒以上。它又是纯 Python 构造，
+    # 在 GIL 下与走表抢同一个核，于是「建引擎」和「走表」互相拖慢，
+    # 19 并发时单台撞上 60 秒超时、旁路列整块被丢（见 §2.5 容量分析）。
+    #
+    # **只能在同一个事件循环里复用**：引擎的 dispatcher 绑在创建它时的 loop 上，
+    # 跨 ``asyncio.run`` 复用是未定义行为。``_walk_side`` / ``MacSource._walk``
+    # 各自就是一个 ``asyncio.run``，所以复用范围正好是「一台设备一轮」。
+    owns_engine = engine is None
+    if owns_engine:
+        engine = SnmpEngine()
     rows: list[tuple[str, str]] = []
     mid_cross = 0
     requests = 0
@@ -340,4 +399,6 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
             "cursors": cursors,
         }
     finally:
-        engine.close_dispatcher()
+        # 复用模式下由调用方关闭；这里关掉会把同一轮后续列的引擎一起废掉。
+        if owns_engine:
+            engine.close_dispatcher()

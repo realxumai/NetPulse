@@ -1374,6 +1374,21 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
 
     moment = now or datetime.now(timezone.utc)
     poll_started = time.monotonic()
+    # ---- 阶段计时（2026-11-04，容量整改第 0 步）--------------------------
+    # **这不是调试用代码，是容量判据的一部分**：`task_seconds` 只给总数，
+    # 2026-11-04 实测中位 101 秒、而 19 列 SNMP 走表只要 31 秒，剩下的钱花在哪
+    # 靠猜是猜不出来的（猜过两轮：DB 往返、连接池，都不是）。
+    # 每一段都是 `time.monotonic()` 差值，无 I/O、无分配；一条轮询只多几微秒。
+    # 落库走 `record_poll` 的 `phases`，读取用「按 switch_id 取最近 N 条」。
+    # **段名不要改**：看板与容量脚本按这些键聚合，改名等于历史断档。
+    phases: dict[str, float] = {}
+    _mark_at = [poll_started]
+
+    def _mark(name: str) -> None:
+        now_mono = time.monotonic()
+        phases[name] = round(now_mono - _mark_at[0], 3)
+        _mark_at[0] = now_mono
+
     runtime, lock_kind = _poll_runtime(runtime)
     source = source or MacSource()
     switch = session.get(Switch, job.switch_id)
@@ -1426,6 +1441,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
 
     if on_progress is not None:
         on_progress({"switch_id": switch.id, "phase": "mac"})
+    _mark("pre")            # 建运行时 / 读端口 / 解凭证 / 门控前置
     started = time.monotonic()
     sightings: list = []
     terminal = "success"
@@ -1450,6 +1466,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
                                "reason": getattr(exc, "reason", None) or type(exc).__name__,
                                "detail": str(exc)[:300]}}
     mac_seconds = round(time.monotonic() - started, 3)
+    _mark("fetch")          # MAC 段：SNMP 走表 + ICMP 门控（含 per-host 锁）
     if on_progress is not None:
         on_progress({"switch_id": switch.id, "phase": "mac_done"})
 
@@ -1531,6 +1548,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         deduped_settle += dropped
         return kept, dropped
 
+    _mark("settle")         # 台账行预读（FOR UPDATE）+ 跨台 flap 窗口 + 结算
     if settled is not None and outcome is not None:
         report = persist_switch(
             session, switch.id, settled,
@@ -1543,6 +1561,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
             remember_sightings(runtime.redis, outcome.sightings,
                                window_sec=window, now=wall_now,
                                terminal_only=terminal_only)
+    _mark("persist")        # 台账 / 事件 / 历史 / 端口计数的单事务落库
 
     # ---- 旁路列（档位按本台 poll_seq）--------------------------------------
     side: dict = {}
@@ -1589,6 +1608,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
             merged = mark_tiers_done(switch.side_tiers_done, labels)
             if merged != (switch.side_tiers_done or ""):
                 switch.side_tiers_done = merged
+    _mark("side")           # 旁路列走表 + `apply_side_columns` 的落库
 
     # ---- 负载两列（按本台 poll_seq 每 N 次一读）--------------------------
     load_by_switch: dict[int, dict] = {}
@@ -1607,6 +1627,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         skipped=skipped, unconfigured=[], now=moment, period_sec=period_sec,
         round_no=int(switch.poll_seq or 0), enabled=not fixture_mode,
         load_by_switch=load_by_switch)
+    _mark("status")         # 状态行写入（含每 N 次一轮的负载两列）
 
     extra: list[dict] = stale_collect_events(session, [switch.id], moment,
                                              period_sec=period_sec)
@@ -1648,6 +1669,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     else:
         persist_decision_events(session, extra, now=moment)
 
+    _mark("events")         # 过期事件 / 绑定违规 / 决策事件 / 阻断判定
     report_summary = {
         "dispatched": True,
         "reason": "dispatched",
@@ -1657,6 +1679,8 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         "task_seconds": round(time.monotonic() - poll_started, 3),
         "terminal": terminal,
         "poll_seq": int(switch.poll_seq or 0),
+        # 阶段拆分（2026-11-04）。键名固定，见函数开头的说明。
+        "phase_sec": dict(phases),
         "mac_seconds": mac_seconds,
         "side_seconds": side_seconds,
         "side": side,

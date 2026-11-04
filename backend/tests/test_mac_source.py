@@ -158,7 +158,9 @@ class WalkTierTests(unittest.TestCase):
                 for tail, _mac in REAL_BRIDGE_TAILS[:2]]
         walker = fake_walk({
             BRIDGE_FDB_PORT: rows,
-            BRIDGE_BASE_PORT_IFINDEX: [("10", "52"), ("11", "53")],
+            BRIDGE_BASE_PORT_IFINDEX: [
+                (full(BRIDGE_BASE_PORT_IFINDEX, "10", "52"), "52"),
+                (full(BRIDGE_BASE_PORT_IFINDEX, "11", "53"), "53")],
         })
         result = MacSource().walk(1, credentials=CREDS, mac_source="snmp",
                                   walk_fn=walker)
@@ -177,7 +179,8 @@ class WalkTierTests(unittest.TestCase):
                 (full(BRIDGE_FDB_PORT, REAL_BRIDGE_TAILS[0][0], "10"), "10"),
                 (full(BRIDGE_FDB_PORT, REAL_BRIDGE_TAILS[1][0], "99"), "99"),
             ],
-            BRIDGE_BASE_PORT_IFINDEX: [("10", "52")],
+            BRIDGE_BASE_PORT_IFINDEX: [
+                (full(BRIDGE_BASE_PORT_IFINDEX, "10", "52"), "52")],
         })
         with self.assertRaises(CollectionFailed) as ctx:
             MacSource().walk(1, credentials=CREDS, mac_source="snmp", walk_fn=walker)
@@ -237,7 +240,8 @@ class PartialWalkTests(unittest.TestCase):
                                 "error": "No SNMP response received before timeout"}),
             BRIDGE_FDB_PORT: [(full(BRIDGE_FDB_PORT, REAL_BRIDGE_TAILS[0][0], "10"),
                                "10")],
-            BRIDGE_BASE_PORT_IFINDEX: [("10", "52")],
+            BRIDGE_BASE_PORT_IFINDEX: [
+                (full(BRIDGE_BASE_PORT_IFINDEX, "10", "52"), "52")],
         })
         with self.assertRaises(CollectionFailed):
             MacSource().walk(1, credentials=CREDS, mac_source="snmp_l2mam",
@@ -249,7 +253,8 @@ class PartialWalkTests(unittest.TestCase):
         walker = fake_walk({
             BRIDGE_FDB_PORT: [(full(BRIDGE_FDB_PORT, REAL_BRIDGE_TAILS[0][0], "10"),
                                "10")],
-            BRIDGE_BASE_PORT_IFINDEX: ([("10", "52")],
+            BRIDGE_BASE_PORT_IFINDEX: ([
+                (full(BRIDGE_BASE_PORT_IFINDEX, "10", "52"), "52")],
                                        {"completed": False, "stop_reason": "timeout",
                                         "error": "单包超过 30.0s 未返回"}),
         })
@@ -344,7 +349,8 @@ class QbridgeIndexTests(unittest.TestCase):
             QBRIDGE_FDB_PORT: [],
             BRIDGE_FDB_PORT: [(full(BRIDGE_FDB_PORT, REAL_BRIDGE_TAILS[0][0], "10"),
                                "10")],
-            BRIDGE_BASE_PORT_IFINDEX: [("10", "52")],
+            BRIDGE_BASE_PORT_IFINDEX: [
+                (full(BRIDGE_BASE_PORT_IFINDEX, "10", "52"), "52")],
         })
         result = MacSource().walk(1, credentials=CREDS, mac_source="snmp",
                                   walk_fn=walker)
