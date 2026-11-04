@@ -10,7 +10,29 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const FAILED = [];
 const check = (l, ok, x = "") => { if (!ok) FAILED.push(l); console.log(`${ok ? "PASS" : "FAIL"} ${l}${x ? " | " + x : ""}`); };
 
+// 2026-11-04：这个脚本验的是**浏览器里的真页面**，要 :8080 前后台 + :9222 CDP 调试端口
+// + 一个会话 token，缺一样都跑不了。环境不具备时不能算失败——否则它在回归里永远是
+// 一条红（`ERROR: fetch failed` / exit=2），红久了就没人看，它守的东西等于没人守。
+// 口径与 `2026-10-28-port-viz-eval/pp_contract_check.js` 统一：
+//   环境不具备 → SKIP（exit 0）；断言失败 → exit 1；真跑挂了 → exit 2。
+async function preflight() {
+  if (!TOKEN) {
+    console.log("SKIP  没给会话 token：node check_stale_probe.js <token> [设备名]");
+    console.log("      它验浏览器里的真页面，需要 :8080 前后台 + :9222 CDP 调试端口。");
+    process.exit(0);
+  }
+  try {
+    const r = await fetch(`${DEBUG}/json/version`, { signal: AbortSignal.timeout(1500) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  } catch (e) {
+    console.log(`SKIP  ${DEBUG} 没有可用的 CDP 调试端口（${e.message}）`);
+    console.log("      起法：google-chrome --headless=new --remote-debugging-port=9222 about:blank");
+    process.exit(0);
+  }
+}
+
 (async () => {
+  await preflight();
   const tab = await (await fetch(`${DEBUG}/json/new?${encodeURIComponent(BASE + "/")}`, { method: "PUT" })).json();
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   const pending = new Map(); let id = 0;

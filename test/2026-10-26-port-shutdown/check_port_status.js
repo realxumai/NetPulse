@@ -15,9 +15,15 @@
 // 跑法：node check_port_status.js
 
 const fs = require("fs");
+const path = require("path");
 
-const APP = fs.readFileSync("D:/test/NetPulse/frontend/static/app.js", "utf8");
-const HTML = fs.readFileSync("D:/test/NetPulse/frontend/static/index.html", "utf8");
+// 2026-11-04：三处路径原写死 `D:/test/NetPulse`（Windows 时代），迁到 Linux 后
+// 一跑就 ENOENT——**脚本自己坏了，报的错却像是「端口状态列没了」**。
+// 改成按脚本位置反推仓库根，与 `2026-10-28-topology-impl` / `2026-10-26-w3-3` 同一口径。
+const ROOT = path.resolve(__dirname, "..", "..");
+
+const APP = fs.readFileSync(path.join(ROOT, "frontend", "static", "app.js"), "utf8");
+const HTML = fs.readFileSync(path.join(ROOT, "frontend", "static", "index.html"), "utf8");
 
 let passed = 0;
 const failures = [];
@@ -114,7 +120,7 @@ check("portStatus 已从 setup 导出（否则模板里取不到，整列空白�
 
 console.log("\n[3] 数据来源");
 check("后端 list_ports 给了三个字段", () => {
-  const SVC = fs.readFileSync("D:/test/NetPulse/backend/netpulse/services.py", "utf8");
+  const SVC = fs.readFileSync(path.join(ROOT, "backend", "netpulse", "services.py"), "utf8");
   const start = SVC.indexOf("def list_ports(");
   assert(start >= 0, "找不到 list_ports");
   const block = SVC.slice(start, SVC.indexOf("\ndef ", start + 10));

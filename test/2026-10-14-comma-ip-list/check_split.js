@@ -11,8 +11,16 @@
 //
 // 顺带把 `verify_against_iprange.py` 要用的输入也一并打印出来做交叉验证。
 import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const APP = "D:/test/NetPulse/frontend/static/app.js";
+// 2026-11-04：路径原写死 `D:/test/NetPulse`（Windows 时代），仓库迁到 Linux 后
+// 这个脚本一跑就 ENOENT——**校验脚本自己坏了，而它报的错与它要守的规则无关**，
+// 于是「批量登记不能把点列表合成区间」这条规则实际上已经没人守了。
+// 改成按脚本位置反推仓库根（本文件是 ESM，没有 `__dirname`）。
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+
+const APP = path.join(ROOT, "frontend", "static", "app.js");
 const src = fs.readFileSync(APP, "utf8");
 
 // 按名字取函数源码。取不到就让脚本失败——**静默跳过等于没测**。

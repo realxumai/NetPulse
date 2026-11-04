@@ -74,8 +74,20 @@ class WorkerPoolTests(unittest.TestCase):
         self.assertEqual(outcome.terminals, {switch_id: "success" for switch_id in ids})
         self.assertGreater(gauge.peak, 1, "取数没有并发，工人池没接上")
         self.assertLessEqual(gauge.peak, 8, "同时在飞的取数超过了 W")
-        # 串行 40 × 20ms = 0.8s；W=8 理想 0.1s。上界放到 0.5s，只证明「不是串行」。
-        self.assertLess(elapsed, 0.5, f"40 台 W=8 用了 {elapsed:.2f}s，接近串行")
+        # 墙钟判据**不能写死绝对秒数**（原来写 0.5s）。2026-11-04 的回归里这条红了：
+        # 40 台 W=8 用了 0.60s——而那一刻机器上正跑着 10 个 prefork 采集进程。
+        # **红的不是「并发没生效」，是机器在忙**。绝对阈值把「环境噪声」与
+        # 「池子退化成串行」混成了同一个信号，于是它时而红时而绿，红了也没人敢信。
+        # 改成同一进程内先量一遍同样负载的串行耗时，再比比值：真并行约 1/W，
+        # 退化成串行约 1.0。两边随机器忙闲一起缩放，比值才稳。
+        serial_started = time.monotonic()
+        run_round(start_round(RoundGate(), "r0", set(ids)),
+                  fetch=fetch, ledger=[], period_sec=60, workers=0)
+        serial_elapsed = time.monotonic() - serial_started
+        self.assertLess(
+            elapsed, serial_elapsed * 0.75,
+            f"40 台 W=8 用了 {elapsed:.2f}s，本机串行基准 {serial_elapsed:.2f}s，"
+            "比值没降下来：池子接近串行")
 
     def test_workers_below_one_is_serial(self):
         calls = []
@@ -199,7 +211,16 @@ class SideBlobTests(unittest.TestCase):
         self.assertEqual([row[0] for row in rows], list(range(1, 41)))
         self.assertGreater(gauge.peak, 1, "旁路列还是串行")
         self.assertLessEqual(gauge.peak, 8)
-        self.assertLess(elapsed, 0.5, f"40 台 W=8 用了 {elapsed:.2f}s")
+        # 同 `WorkerPoolTests`：改成本机串行基准的比值，不再写死 0.5s。
+        serial_started = time.monotonic()
+        collect_side_blobs(self._switches(40), walker=walker,
+                           credentials_for=lambda switch: {},
+                           timeout_sec=5, workers=0, lock=None)
+        serial_elapsed = time.monotonic() - serial_started
+        self.assertLess(
+            elapsed, serial_elapsed * 0.75,
+            f"40 台 W=8 用了 {elapsed:.2f}s，本机串行基准 {serial_elapsed:.2f}s，"
+            "比值没降下来：旁路列接近串行")
 
     def test_one_dead_device_is_skipped_not_fatal(self):
         def walker(switch, credentials):

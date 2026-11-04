@@ -7,7 +7,9 @@ const path = require('path')
 const vm = require('vm')
 const http = require('http')
 
-const root = '/opt/test/NetPulse'
+// 2026-11-04：`root` 原写死 `/opt/test/NetPulse`，改成按脚本位置反推，
+// 免得仓库搬家后这个脚本又变成「一跑就 ENOENT」的死脚本。
+const root = path.resolve(__dirname, '..', '..')
 const sandbox = {
   console, setTimeout, clearTimeout, setInterval, clearInterval,
   sessionStorage: { getItem: () => '' },
@@ -74,8 +76,10 @@ function getJson(url, token) {
   })
 }
 
+// 联机段要靠两个实例（旧后端 :8080 / 新后端 :8090）与一个会话 token，
+// 缺任何一个都只能跑离线段。**不能因此 exit 非零**——否则这个脚本在回归里
+// 永远是一条红，红久了就没人看它，它守的契约也就等于没人守（2026-11-04 修）。
 const token = process.argv[2]
-if (!token) { console.error('用法：node pp_contract.js <会话 token>，token 需两个实例共用同一个主密钥'); process.exit(2) }
 
 const AGG = [406, 818, 819, 2894, 2895, 3173]
 const PLAIN = [362, 3172]
@@ -112,6 +116,13 @@ const PLAIN = [362, 3172]
   }
 
   const problems = synthProblems.slice()
+  if (!token) {
+    // 离线段（模板编译 + 五条合成判据）已经跑完，且它才是「不看现场也能守」的部分。
+    console.log('\n  SKIP  联机段：没给 token，跳过 8080/8090 实机契约对照')
+    console.log('        （要用：node pp_contract_check.js <会话 token>，且 :8090 第二实例在跑）')
+    console.log(`\n离线结果：${synthProblems.length ? `${synthProblems.length} 个问题` : '全部通过'}`)
+    process.exit(synthProblems.length ? 1 : 0)
+  }
   for (const [label, port, expectIssue] of [['旧后端 :8080', 8080, true], ['新后端 :8090', 8090, false]]) {
     for (const sid of AGG) {
       const panel = await getJson(`http://127.0.0.1:${port}/api/v1/switches/${sid}/port-panel`, token)

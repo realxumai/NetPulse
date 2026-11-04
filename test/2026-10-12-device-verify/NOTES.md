@@ -719,3 +719,13 @@ V7 §十八 明写固件升级不会自动重探，设备升级到支持 SNMP �
   「上次采集空值写明未采集（一期）」）
 - 完整 CDP 套件 **26/26**
 - 标黄分支 **5/5**（配合 `_stale_fixture.py` 把 406 的探测时间改到 40 天前，验完还原）
+
+## 2026-11-04：环境不具备时改报 SKIP
+
+`check_stale_probe.js` / `check_switches_page.js` 验的是**浏览器里的真页面**，
+要 `:8080` 前后台 + `:9222` CDP 调试端口 + 会话 token。缺任何一样，原来的表现是
+`ERROR: fetch failed` + `exit 2`——在回归里与「断言失败」长得一样。
+
+加了 `preflight()`：没 token → `SKIP`（exit 0）并打印用法；`:9222` 探不通 → `SKIP`
+（exit 0）并打印起浏览器的方法。断言失败仍是 `exit 1`，真跑挂了仍是 `exit 2`。
+口径与 `2026-10-28-port-viz-eval/pp_contract_check.js` 统一。

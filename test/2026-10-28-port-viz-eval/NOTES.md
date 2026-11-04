@@ -207,3 +207,13 @@ Vue 渲染异常后把**整个组件**换成 `<!---->`，于是「弹层标题�
 > 沙箱里 `Vue.compile` 需要能给属性值做实体解码的 `document.createElement` 桩
 > （`innerHTML` setter + `children[0].getAttribute('foo')`），否则编译任何带属性的模板都会抛
 > `getAttribute of undefined`——那是桩不够，不是模板错。
+
+## 2026-11-04：没有 token 时不再 exit 2
+
+原来 `if (!token) process.exit(2)` 写在**离线段之前**：模板编译与五条合成判据都在
+联机段里，于是「没给 token」连带把离线校验也跳过了，而且退出码非零——
+回归里它永远是一条红，红久了没人看。
+
+现在：`root` 改按脚本位置反推；离线段（模板编译 + 5 条合成判据）**无条件先跑**，
+没 token 时打印 `SKIP 联机段` 并 `exit 0`（离线判据有失败仍 `exit 1`）。
+联机段需要 `:8080` 旧后端 + `:8090` 新后端 + 一个会话 token。

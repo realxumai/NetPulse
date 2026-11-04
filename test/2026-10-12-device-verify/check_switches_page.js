@@ -14,7 +14,28 @@ function check(label, ok, extra = "") {
   console.log(`${ok ? "PASS" : "FAIL"} ${label}${extra ? " | " + extra : ""}`);
 }
 
+// 2026-11-04：需要 :8080 前后台 + :9222 CDP 调试端口 + 会话 token。
+// 环境不具备时报 SKIP（exit 0），不能报失败——否则回归里永远红一条，
+// 红久了没人看，这个脚本守的东西就等于没人守。口径同
+// `2026-10-28-port-viz-eval/pp_contract_check.js`。
+async function preflight() {
+  if (!TOKEN) {
+    console.log("SKIP  没给会话 token：node check_switches_page.js <token>");
+    console.log("      它验浏览器里的真页面，需要 :8080 前后台 + :9222 CDP 调试端口。");
+    process.exit(0);
+  }
+  try {
+    const r = await fetch(`${DEBUG}/json/version`, { signal: AbortSignal.timeout(1500) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  } catch (e) {
+    console.log(`SKIP  ${DEBUG} 没有可用的 CDP 调试端口（${e.message}）`);
+    console.log("      起法：google-chrome --headless=new --remote-debugging-port=9222 about:blank");
+    process.exit(0);
+  }
+}
+
 (async () => {
+  await preflight();
   const tab = await (await fetch(`${DEBUG}/json/new?${encodeURIComponent(BASE + "/")}`, { method: "PUT" })).json();
   const ws = new WebSocket(tab.webSocketDebuggerUrl);
   const pending = new Map(); let id = 0; const errs = [];
