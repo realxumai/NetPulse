@@ -315,6 +315,42 @@ T_snmp   = 这一轮所有列 walk 的墙钟秒数之和
 > T1~T4 与负载降频。**没有全局快照了**：跨设备一致性只剩 2P 窗口。
 > 落库幂等靠 `switches.last_poll_token`（同一 token 重试不重复推进 miss_rounds）。
 
+> **★ 2026-11-04 写放大三项改造（灰度中，判据与实测见 `test/2026-11-03-per-device-write-amplification/`）。**
+> 基线（2026-11-03 17:33 只读采样，77 台、`P=150`、W=19）：单次轮询 `settle.ledger_updated`
+> 中位 **275 行 / p90 392**，`detection_events` **约 1140 行/分钟**、其中 **`mac_flap` 占 73.3%**
+> （24 小时 289845 条，而 `unauthorized` 只有 51890 条）；`switch_ports.mac_count` 口径下
+> **终端口 700 个 MAC / 非终端口 20160 个（非终端承载 96.6%）**。同期实际吞吐 **4.9 次/分钟**，
+> 而 `P=150` 应有约 30.8 次/分钟（**完成率 16.1%**）、77 台里 **70 台到期未派**、峰值并发 16/19
+> ——所以瓶颈是**单次轮询被写入拖长**，不是派发不公，这也否证了「加 `W` 能救心跳」。
+> 三条判据：
+> 1. **台账只写有终端位置的 MAC**（`settlement.is_terminal_place` 同一份判据）。**计数代替写入**：
+>    `SettleOutcome.ignored_non_terminal` 进 `task_runs.message.settle`，「这台看到多少个不是终端的东西」
+>    仍然可查。**`unauthorized` 事件一条不少**（AGENTS：`unauthorized` 只看白名单、与 `port.role` 无关，
+>    告警照常产生），`switch_ports.mac_count` / `suspect_cascade` 也仍按**全部** sighting 数。
+>    **硬判据（收错就出问题的那一条）**：位置**在本台**的行即使这一轮只在干道/上联被看到，
+>    仍照旧复位 `miss_rounds=0` 并刷 `last_seen`——`P=150` 时离线阈值 `ceil(300/150)+1 = 3`，
+>    「非终端一律不更新已有行」会让在线终端在三轮（约 7.5 分钟）内被写成 `offline` 并补一条假 `disappear`。
+> 2. **2×P 抖动窗口只记终端位置**（`collect_worker.remember_sightings`）。**这一条不是性能项，是准入正确性**：
+>    窗口按全量 sighting 记的时候，核心机 `Eth-Trunk1` 上看到的每一个 MAC 都会让接入机把它判成
+>    `mac_flap`——**不改位置、不出 `unauthorized`、不投递阻断**，而汇聚机每 150 秒续一次窗口、
+>    `2P=300` 秒内永不失效，等于把这些终端**永久**挡在准入之外。这是 W3-4（§4.5）在整轮里修掉的形状，
+>    被 2026-11-03 的逐设备化重新引入；对照用例 `test_a_trunk_port_does_not_take_the_location`
+>    只走整轮 `settle()`，所以当时没有红。
+> 3. **`unauthorized` 与它的决策行按小时去重**（`netpulse/event_dedupe.py`，§27.4 补的那一条）。
+>    每个未授权 MAC 每轮原本落**两行**（settle 侧一行 + 判定侧一行，`event_type` 是判定原因），
+>    只去重一侧达不到目标。**去重只决定「要不要再写这行告警」，不决定判定**——
+>    `plan_round` 吃的仍是全量事件，阻断投递时机、单台配额、护栏复核一概不受影响。
+>
+> **两条时序判据**（漏任何一条的后果是漏报，不是重复）：① 占键必须**晚于幂等栅栏**——栅栏不过的那一次
+> 如果占了键，这一小时就再也没有这条告警；② 占键必须**与写库同生死**——`poll_switch_task` 整任务只有
+> 一次 commit，`LedgerRace` 与任何异常都回滚整笔，所以 `event_dedupe.release()` 挂在两条回滚路径上。
+>
+> **灰度形态是名单不是布尔**：`COLLECT_TERMINAL_ONLY_LEDGER` / `COLLECT_EVENT_DEDUPE`
+> （`netpulse/runtime_flags.py`），取值 `空=关 / all=全网 / 逗号分隔的 switches.id`，**代码默认关**；
+> **改完要重启 worker**（环境变量只在进程启动时读一次，这一点与 `P` 不同——`P` 每台现读、不用重启 beat）。
+> 开关状态与实际生效位随 `task_runs.message.write_amp` 下发，**「台账行少了」与「判定坏了」必须在读数上分得开**
+> （§2.5 回落必须可见是同一条纪律）。
+
 1. **统计量保留 P95，不换**（理由见上）。`W_rec = max(1, ceil(Load / 0.7))` 与
    `/0.7` 占用率目标**一并保持不变**。
 2. **建议值取最近 `K = 3` 个独立测量批次的 `Load` 中位数**，单批次不再直接作为建议输入。
@@ -2170,6 +2206,25 @@ ntopng 那边（§1.6）有 CSV/JSON 按固定列序导入，**本节的批量�
 > 1. **聚合口进端口表**（`port_kind` 返回 `aggregate`，`_update_ports` 建行），**`role` 仍是 `unknown`**——「采集可以给出建议，但不能写 `role`」（§5.2）没有松动，建行只为让**名字**存在；
 > 2. **判定层按名字排除**（`is_terminal_place` / `netpulse/portname.py` 的 `is_aggregate_port`），不新增 `role` 取值；
 > 3. **错值自愈**：台账当前位置若指向一个已被证明是「非终端口」的口，结算把它**清空**并写一行 `device_location_history(change_type='unlocated')`。**这一步必需**——`mac_flap` 分支刻意「不改 `current_port_*`」，所以写过一次的错值不会被任何后续轮次覆盖，2895 那 98 条就是这样停了整整一周。
+>
+> **★ 2026-11-04 补：台账只写终端位置之后，上面三条一条都没松（§2.5.2 写放大改造的第 1 条）。**
+> 「只出现在非终端口」的 MAC 不再新建台账行、不再刷 `miss_rounds` / `last_seen`、不写 `appear` 历史，
+> 改为累加 `ignored_non_terminal` 计数（进 `task_runs.message.settle`）。**三件事必须同时成立**，
+> 少一件就是把性能改动做成了检测改动：
+> ① **`unauthorized` 事件照出**（含 `reason=uplink_only` / `multi_port_same_switch`，
+> 现在 `reason` 也落进 `detection_events.detail`，不必再用 `switch_id IS NULL` 反推）——
+> AGENTS 那条「`unauthorized` 只看白名单，与 `port.role` 无关，告警照常产生」没有因为省写入而松动；
+> ② **`switch_ports.mac_count` 与 `suspect_cascade` 仍按全部 sighting 数**，级联判定要看上联口的数量；
+> ③ **位置在本台的行照旧复位 `miss_rounds`**——那一类是「终端搬到了一个非终端口被学到」，
+> 不是「消失了」，写成离线等于凭空造出一台不存在的下线设备。
+> **已有的 `current_switch_id IS NULL` 历史行不删、不清零**（实测存量 171 行，台账共 986 行），
+> 位置历史要留着回答「这台下面有哪些终端」。
+> 另记一条**逐设备路径专属的回归**：2×P 抖动窗口原先记的是全部 sighting，
+> 于是核心机干道上的 MAC 会让接入机把同一 MAC 判成 `mac_flap`——**不定位、不告警、不阻断**，
+> 且汇聚机每轮续窗口、窗口内永不失效。现在窗口与第 ① 条用**同一份** `terminal_places` 判据
+> （不在窗口那一层另写角色白名单——两份判据走散正是本节第 2 条的成因），
+> 副作用是「搬到全网都只在干道可见」的终端会照常推进 `miss_rounds`，**这是有意的**：
+> 它已经不是任何接入口上的终端了。
 >
 > 实测（2026-10-26 16:31/16:33 连跑两轮，77/77 成功）：白名单落在汇聚机的 **102 → 5 条**（剩下的 5 条是 2895 自己 `GE0/0/1~16` 上真实接入的终端，`trusted`/`user` 口，本就该在那），`mac_flap` **574 → 329** 条/轮；位置历史里 `move` 105 条（被搬到真正的接入口）、`unlocated` 86 条（没有接入口证据，空白）。抽样复核：`bc:5e:33:c3:be:78` 由 2895 改为 **407 `GE1/0/8`**、`24:97:ed:1b:d8:02` 改为 **2890 `GE0/0/11`**、`24:32:ae:e4:6a:7b` 改为 **2889 `GE0/0/2`**。
 >
@@ -7879,6 +7934,30 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 - 写 Redis 用 `SET key 1 NX EX 3600`。**TTL 3600 大于窗口 600**，覆盖「beat 进程重启后同一窗口被再算一遍」。
 - **Redis 不可用时照发**，`task_runs` 的 `message` 里记 `dedupe=degraded`。**重复推送的代价小于漏推**：漏推时接收端以为一切正常，重复时接收端只是多看一条。
 - 指纹里带 `state_since` 而不是只带 `switch_id`：同一台在一天里进进出出多次 `unreachable`，每次都该发；只带 `switch_id` 会把第二、三次吞掉。
+
+**★ 2026-11-04 补：采集侧落库前走同一条 TTL，但不共用一把键（`netpulse/event_dedupe.py`）。**
+逐设备轮询之后，一个未授权 MAC 每轮落**两行** `detection_events`——settle 侧一行 `unauthorized`
+（`collect_store.persist_switch`）+ 判定侧一行原因（`decision_events` → `persist_decision_events`，
+`event_type` 是 `no_policy` / `uplink_only` / `skipped_protected` / `enforce_held` …）。
+实测 24 小时这两族合计 105280 行，告警页只取最新 200 条（`services.list_events`），
+同一件事把列表刷满之后**真变化反而看不见**。现在的口径：
+
+- 键 `netpulse:evt:unauth:{source}:{switch_id}:{mac}:{slot}`，`source` 取 `settle` / `decision`，
+  **两侧各留一条**——合成一把会把判定侧整行吃掉，而那一行恰恰回答「为什么这条没发下去」。
+  `slot` 有位置时用 `port_ifindex`；**非终端那类事件的 `switch_id` / `port_ifindex` 都是 `NULL`**，
+  这时用 `reason` 当槽位、`switch_id` 用**本轮轮询的那一台**，否则所有台塌成同一把键、跨台互相吞。
+- TTL **3600 秒，与本节上面那条同值**（两处不共享常量：一处是外发通道、一处是落库前，生命周期不同；
+  **改 TTL 必须两处一起改**，不然会变成「界面每小时一条、Webhook 每轮一条」那种不一致）。
+- **只去重 `unauthorized` 这一族**：`offline` / `disappear` / `appear` / `move` / `mac_flap`
+  是状态变化，每次出现都要留痕，一律不去重。
+- **只决定「要不要再写这行」，不决定判定**：投递给 `plan_round` 的事件仍是全量，
+  所以阻断时机、单台配额（§5.2 第 6 条）、护栏复核都不受去重影响。
+- 两条时序判据：**占键晚于幂等栅栏**（`switches.last_poll_token` 判过之后）；
+  **占键与写库同生死**（整任务一次 commit，`LedgerRace` 与任何异常回滚时 `event_dedupe.release()` 把键退回去）。
+  违背任意一条，代价都不是多一条重复，而是**这一小时这条告警永久没有**。
+- **Redis 不可用 / 读不到时照写**，与本节上面那条同口径：重复的代价小于漏报。
+- `detection_events` 的语义因此从「每次轮询的快照」改为「**每小时内首次出现**」；
+  §26.4 那条「`collect_stale` 每小时一条」是同一方向的既有先例。
 
 ### 27.5 表、加密与载荷
 

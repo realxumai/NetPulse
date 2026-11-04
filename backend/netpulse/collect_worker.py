@@ -70,7 +70,7 @@ from netpulse.models import (
     SwitchPort,
     SwitchSvi,
 )
-from netpulse.settlement import PortState
+from netpulse.settlement import PortState, terminal_places
 from netpulse.snmp_source import (
     CollectionFailed,
     CollectionNotReady,
@@ -1288,12 +1288,27 @@ def recent_switch_ids(client, macs, *, window_sec: float, now: float) -> dict[st
     return out
 
 
-def remember_sightings(client, sightings, *, window_sec: float, now: float) -> None:
-    """把本次看到的 (mac, switch) 记进 2P 窗口。**结算提交之后才写**。"""
+def remember_sightings(client, sightings, *, window_sec: float, now: float,
+                       terminal_only: bool = True) -> None:
+    """把本次看到的 (mac, switch) 记进 2P 窗口。**结算提交之后才写**。
+
+    **只记终端位置**（2026-11-04，任务 2，判据复用 `settlement.terminal_places` 那一份，
+    不在这里另写角色白名单——两份判据迟早走散就是 W3-4 的成因）。
+    不这么做的代价是实测出来的：窗口里混进干道/上联 sighting 之后，
+    「核心机 `Eth-Trunk1` 看到 + 接入机接入口看到」的每一个 MAC 都会在接入机那一次
+    被判成 `mac_flap`——**不改位置、不出 `unauthorized`、不投递阻断**，而汇聚机每 150 秒
+    续一次窗口、`2P=300` 秒内不会失效，等于**把这些终端永久挡在准入之外**。
+    `detection_events` 的 `mac_flap` 近 24 小时 289845 行（占全部事件 73.3%）就是这条的形状。
+    整轮时代靠 `settle()` 里「只比较 `places` 的台数」天然不含干道，逐设备化时把这条丢了，
+    对照用例 `test_dm.py::test_a_trunk_port_does_not_take_the_location` 只走整轮路径，所以没红。
+    """
     if client is None or not sightings:
         return
+    items = terminal_places(list(sightings)) if terminal_only else list(sightings)
+    if not items:
+        return
     pipe = client.pipeline()
-    for item in sightings:
+    for item in items:
         key = FLAP_KEY.format(mac=item.mac)
         pipe.zadd(key, {str(item.switch_id): now})
         pipe.zremrangebyscore(key, "-inf", now - window_sec)
@@ -1329,11 +1344,16 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
                 cli_text_fn=None, source=None, now=None, gate_fn=None,
                 icmp_channel=None, on_progress=None, channel_for=None,
                 runtime: CollectRuntime | None = None, policies=None,
-                side_walk=None) -> dict:
+                side_walk=None, dedupe_claims: list[str] | None = None) -> dict:
     """一次设备轮询：取数 → 结算 → 落库 → 状态 → 事件 → 阻断决策 → 记录。
 
     与整轮的区别只有三处：① 只有一台，barrier 一个成员；② 跨设备 flap 看 2P
     窗口（`recent_switch_ids` / `remember_sightings`）；③ 调度单位是本台。
+
+    `dedupe_claims`（2026-11-04，任务 3）：**由调用方持有的一个列表**，本函数把本次
+    新占的去重键追加进去。做成入参而不是返回值，是因为 `LedgerRace` 会从函数中间抛出去——
+    返回值那条路走不到调用方，**键占了、行没落库**就成了「这一小时的告警永久丢失」。
+    调用方（`celery_app.poll_switch_task`）在任何回滚路径上都要 `event_dedupe.release()`。
     """
     from netpulse import enforce_service
     from netpulse.binding_rules import binding_violation_events
@@ -1436,8 +1456,23 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     if policies is None:
         policies = enabled_policies(session)
     authorized = effective_authorized_macs(session, now=moment)
-    macs = {item.mac for item in sightings}
-    locked = ledger_rows_locked(session, switch.id, macs)
+    # ---- 写放大三项改造的灰度位（2026-11-04，见 netpulse/runtime_flags.py）----
+    from netpulse import event_dedupe, runtime_flags
+
+    terminal_only = runtime_flags.enabled_for(runtime_flags.TERMINAL_ONLY, switch.id)
+    dedupe_on = runtime_flags.enabled_for(runtime_flags.EVENT_DEDUPE, switch.id)
+    if dedupe_claims is None:
+        dedupe_claims = []
+    # 任务 1：**预读的锁集合只取本台有终端位置的 MAC**。
+    # `ledger_rows_locked` 的另一支（`current_switch_id == 本台`）不动，所以
+    # 「原本定位在本台、这一轮只在干道/上联被看到」的行仍然会被读进来并复位
+    # `miss_rounds`（P0-1）。实测非终端口承载 96.6% 的 MAC 数（终端 700 / 非终端 20160），
+    # 这一支不收，`FOR UPDATE` 的行数就还是 275~446。
+    # **与 `persist_switch` 里那一处必须同判据**：不同步就是「一处锁 300 行、一处锁 30 行」。
+    own_sightings = [item for item in sightings if item.switch_id == switch.id]
+    terminal_macs = {item.mac for item in terminal_places(own_sightings)}
+    locked = ledger_rows_locked(session, switch.id, terminal_macs if terminal_only
+                                else {item.mac for item in sightings})
     rows = [LedgerRow(mac=row.mac_address, miss_rounds=row.miss_rounds or 0,
                       status=row.status or "online",
                       current_switch_id=row.current_switch_id,
@@ -1446,14 +1481,17 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
             for row in locked.values()]
     window = max(1.0, 2.0 * float(period_sec))
     wall_now = time.time()
-    recent = (recent_switch_ids(runtime.redis, macs, window_sec=window, now=wall_now)
+    # 读窗口的 MAC 集合 = 终端 sighting ∪ 本台现有行。**少了后半截会退化成假离线**：
+    # 缺席结算靠 `recent.get(mac)` 判断「只是刚搬走」，读不到就会把在线终端推进 `miss_rounds`。
+    read_macs = set(terminal_macs) | {row.mac for row in rows}
+    recent = (recent_switch_ids(runtime.redis, read_macs, window_sec=window, now=wall_now)
               if runtime.redis is not None else {})
 
     def _settle_one(**kw):
         return settle_switch(
             kw["rows"], kw["sightings"], switch.id,
             period_sec=kw["period_sec"], whitelisted=kw["whitelisted"],
-            ports=kw["ports"], recent_switch_ids=recent)
+            ports=kw["ports"], recent_switch_ids=recent, terminal_only=terminal_only)
 
     open_blocks = {key: value for key, value in
                    enforce_service.load_open_blocks(session).items()
@@ -1476,15 +1514,35 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     outcome = assembled.get("outcome")
     settled = outcome.settled if outcome is not None else None
     report = None
+    deduped_settle = 0
+
+    def _settle_event_filter(events_list):
+        """任务 3：`unauthorized` 按小时去重。
+
+        **这个回调只在 `persist_switch` 判过幂等栅栏之后被调用**（位置不是随手放的：
+        栅栏不过的那一次如果占了键，这一小时就再也没有这条告警了）。
+        """
+        nonlocal deduped_settle
+        if not dedupe_on or runtime.redis is None:
+            return events_list, 0
+        kept, dropped = event_dedupe.filter_events(
+            runtime.redis, switch.id, events_list,
+            source=event_dedupe.SOURCE_SETTLE, claims=dedupe_claims)
+        deduped_settle += dropped
+        return kept, dropped
+
     if settled is not None and outcome is not None:
         report = persist_switch(
             session, switch.id, settled,
             sightings=outcome.sightings, terminal=terminal,
             token=job.token, now=moment, port_views=port_states,
-            authorized=authorized)
+            authorized=authorized,
+            event_filter=_settle_event_filter if dedupe_on else None)
         if report.get("applied"):
+            # 任务 2：窗口只记终端位置（判据 `terminal_places` 同一份，不在这里另写）。
             remember_sightings(runtime.redis, outcome.sightings,
-                               window_sec=window, now=wall_now)
+                               window_sec=window, now=wall_now,
+                               terminal_only=terminal_only)
 
     # ---- 旁路列（档位按本台 poll_seq）--------------------------------------
     side: dict = {}
@@ -1559,8 +1617,19 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     plan = assembled.get("plan")
     events: list[dict] = []
     enforce_result = None
+    deduped_decisions = 0
     if plan is not None:
         events = decision_events(plan, hold_enqueue=(execute_mode == "off"))
+        # 任务 3 的另一半（P0-3）：决策侧那一行也要去重，否则每个未授权 MAC 每轮还是两行。
+        # **去重只作用于「写告警行」，不作用于「判定」**——`plan` 是拿**全量** settled.events
+        # 算出来的（上面那行），所以阻断投递的时机、单台配额、护栏复核一概不受去重影响。
+        # 顺序判据：只有 `persist_switch` 真的落库了（`applied`）才占键；栅栏不过的那一次
+        # 连 settle 侧都没写，这里也不许占键。
+        if (dedupe_on and runtime.redis is not None and events
+                and report is not None and report.get("applied")):
+            events, deduped_decisions = event_dedupe.filter_events(
+                runtime.redis, switch.id, events,
+                source=event_dedupe.SOURCE_DECISION, claims=dedupe_claims)
         drift = enforce_service.drift_events(plan, open_blocks=open_blocks)
         persist_decision_events(session, list(events) + extra + drift, now=moment)
         decision = enforce_dispatch_decision(
@@ -1598,5 +1667,17 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         "enforce": enforce_result,
         "lock_mode": lock_kind,
         "lock_degraded": bool(getattr(runtime.lock, "degraded", False)),
+        # 灰度位**必须回写到读数里**：「台账行少了」这件事在没有开关读数的情况下
+        # 与「判定坏了」在库里长得一模一样（AGENTS：回落必须可见的同一条纪律）。
+        # `terminal_only` / `event_dedupe` 是名单原文（`all` / `off` / `320,406`），
+        # 不是布尔——「只对两台生效」和「关了」要分得开。
+        "write_amp": {
+            "terminal_only": runtime_flags.describe(runtime_flags.TERMINAL_ONLY),
+            "event_dedupe": runtime_flags.describe(runtime_flags.EVENT_DEDUPE),
+            "applied_here": {"terminal_only": terminal_only,
+                             "event_dedupe": dedupe_on},
+            "deduped_settle": deduped_settle,
+            "deduped_decisions": deduped_decisions,
+        },
     }
     return report_summary

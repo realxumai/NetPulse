@@ -144,6 +144,27 @@
 - **★ ICMP 只走 `/usr/bin/ping` 子进程，且只许降级不许判离线（2026-10-29，V7 §15.11.2）。** 本机 `net.ipv4.ping_group_range = 1 0`，非特权 ICMP socket 被禁（DGRAM `EACCES`、RAW `EPERM`）；`/usr/bin/ping` 带 `cap_net_raw`，普通用户可用。**禁止改 sysctl、禁止给 Python 解释器 `setcap`、禁止自写 raw socket。** 主判据永远是 SNMP（现场有禁 ICMP 的交换机）；ICMP 只作第二通道，**不许单独判离线**。启动自检四项，**只有第 4 项「对一台在册交换机 ping 通」是真判据**（前三项只证明二进制能跑，回环不需要 cap）。
 - **★ CPU / 内存的 OID 走的是「先补原文再核」这条路（V7 §15.11.1，2026-10-29 三关全过）。** 早先 `vendor/mibs` 缺 `HUAWEI-ENTITY-EXTENT-MIB` 原文，`hwEntityCpuUsage` / `hwEntityMemUsage` **只算叶名线索**；不许凭 Zabbix 模板、网上编号或记忆写死数字。顺序固定：补原文 → `resolve_oids.py` 核 → 真机 GET（0<x≤100、**两台不同固件**、与 `display cpu-usage` 同量级）。**三关已过，所以 `LOAD_POLL_ENABLED` 默认改成 1（2026-10-29 拍板）**；但界面写法不变：**开关显式关掉写「未启用」、读了没读到写「未采到」，都不写 0%**。
 - **并发度分两项。** `K_i` 只数 SSH，默认 `K_ssh(P) = P/3600`（MAC、ARP、LLDP 走 SNMP，只把每小时一次的配置备份摊进 VTY）。净空是 `S = Σ(T_round,i) / W`，`T_round` 是该设备这一轮的墙钟秒数。工人副本数按 V7 §2.5 的工时 `Load` 计算。周期采集每轮算一次，禁止把 `T_snmp` 或 `T_round` 乘上 `K_ssh` / `K_cli`。全网退回 CLI 时才使用 V6 的包络 `K(P) = 1 + P/1800 + P/3600`，此时 `T_round = T × K(P)`，已生效的副本数不得低于 2 / 5 / 14。禁止把这份包络当成 SNMP 主路径的建议 `W`。向导用 `T_onboard = 15s` 预填初值（默认档 8 / 18 / 48），这个数不是建议 `W`，也不是 `T_snmp`。建议值未经人工确认不得改 `COLLECT_REPLICAS`。应用不挂载 Docker socket，不自己启停容器。禁止使用未分项的常数 `1.2`。同一台的 CLI 回退合并进一次 SSH，用实测秒数作为 `T_round`，禁止把全网 K 写成 `2.2`（V6-P0-1，V7 §2.1、§2.2、§2.5）。
+- **★ 写放大三项改造（2026-11-04，V7 §2.5.2 / §4.5 / §27.4）三条判据，收错任何一条都不是「少写几行」而是把检测改掉**：
+  ① **台账只写有终端位置的 MAC**，但 **`unauthorized` 事件一条不少**（AGENTS 那条「`unauthorized` 只看白名单、
+  与 `port.role` 无关，**告警照常产生**」没有因为省写入而松动），`switch_ports.mac_count` / `suspect_cascade`
+  仍按**全部** sighting 数，跳过的行数走 `SettleOutcome.ignored_non_terminal` 计数进 `task_runs.message.settle`。
+  **硬判据**：位置在本台的行即使这一轮只在干道/上联被看到，仍照旧复位 `miss_rounds=0` 并刷 `last_seen`——
+  `P=150` 时离线阈值 `ceil(300/150)+1=3`，「非终端一律不更新已有行」会让在线终端三轮内被写成 `offline`
+  并补一条假 `disappear`（`test_settle_switch.py::test_row_on_this_switch_seen_only_on_trunk_stays_online`
+  与落库侧 `test_dm.py::WriteAmplificationDmTests::test_row_located_here_is_still_refreshed_when_only_on_trunk` 各钉一层）。
+  ② **2×P 抖动窗口只记终端位置**——这条是**准入正确性**不是性能：全量记窗口时核心机 `Eth-Trunk1` 上看到的
+  每个 MAC 都会让接入机判 `mac_flap`（**不定位、不出 `unauthorized`、不投递阻断**，汇聚机每轮续窗口、300 秒内
+  永不失效）。这是 W3-4 在整轮里修掉的形状被 2026-11-03 逐设备化重新引入，而对照用例只走整轮 `settle()` 所以没红。
+  判据**只许复用 `terminal_places` 那一处**，不许在窗口层另写一份角色白名单。
+  ③ **`unauthorized` 与它的决策行按小时去重**（`event_dedupe.py`，settle / decision **各一把键**，合成一把会把
+  判定侧整行吃掉；非终端那类键用**本轮 `switch_id` + `reason`**，因为事件里的 `switch_id`/`port_ifindex` 是 `NULL`）。
+  **去重只决定「要不要再写这行告警」，不决定判定**——喂给 `plan_round` 的仍是全量事件。
+  **两条时序判据**：占键必须晚于幂等栅栏（`switches.last_poll_token`）；占键必须与写库同生死
+  （`poll_switch_task` 整任务一次 commit，`LedgerRace` 与任何异常回滚时 `event_dedupe.release()` 退键）。
+  违背任一条的后果是**这一小时这条告警永久没有**，不是多一条重复。Redis 不可用照写。
+  **灰度是名单不是布尔**（`runtime_flags.py`：`COLLECT_TERMINAL_ONLY_LEDGER` / `COLLECT_EVENT_DEDUPE`，
+  空=关、`all`=全网、逗号=这些 `switches.id`），**代码默认关**，生效状态随 `task_runs.message.write_amp` 下发
+  ——「台账行少了」与「判定坏了」必须在读数上分得开。改开关要**重启 worker**（环境变量只在启动时读一次）。
 - **★ per-host 锁必须覆盖两段取数，且「派发顺序」与「归并顺序」是两件事（2026-10-29，D18 / D19）。**
   - **旁路列段也要持锁**：`collect_side_blobs` 的 `lock` 是**必填关键字**（显式传 `None` 只允许出现在离线调度夹具里），段内按台 `try_acquire → 续租登记 → 取数 → 查 `renew_failed` → finally 释放`；拿不到锁按 `side_walk` 跳过（记 `side_skipped`），**不影响 MAC 结算、不推进 `miss_rounds`**。**别把它改回可选默认 `None`**——W2-1 降频后旁路列是 `T_round` 的大头，补锁前锁只覆盖 `mac` 段、覆盖率 **46.5%**（`test/2026-10-28-p0-plan/lock_coverage.py`），漏传的表现是护栏静默失效而不是报错。
   - **派发用 LPT（慢的先派）**：`collect_worker.dispatch_order` 读最近若干轮 `task_runs.message.per_switch_sec`，逐台取 `mac+side` 的**中位**降序；**缺历史的台按已知台的中位处理**（不排最后、也不假设它快）。**只认覆盖了本轮目标一半以上的轮次**——`task_runs` 里混着单台探针轮，不过滤会让除那一台外全无历史，LPT **静默退化成按 id 排**。

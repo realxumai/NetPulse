@@ -223,6 +223,9 @@ def record_poll(session: Session, *, switch_id: int, started_at: datetime,
         "lock_degraded": bool(result.get("lock_degraded")),
         "settle": result.get("settle"),
         "events": result.get("events"),
+        # 灰度位与去重计数（2026-11-04）。**没有这一项就无法区分「台账行少了」与
+        # 「判定坏了」**——开关是名单原文（`all`/`off`/`320,406`），不是布尔。
+        "write_amp": result.get("write_amp"),
         "sends": False,
     }
     if result.get("reason") and result.get("reason") != "dispatched":

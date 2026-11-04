@@ -195,23 +195,34 @@ def poll_switch_task(switch_id, token, started_wall):
     period = configured_period()
     engine = make_engine(load_password())
     result = None
+    # 任务 3（2026-11-04）：本次新占的去重键。**列表由调用方持有**——
+    # `LedgerRace` 是从 `poll_switch` 中间抛出来的，返回值那条路走不到这里，
+    # 键如果占了就删不掉，结果不是「重复一条」而是「这一小时再没有这条告警」。
+    dedupe_claims: list[str] = []
     try:
         with Session(engine) as session:
             result = poll_switch(
                 job, session=session, schedule=schedule,
-                keys=load_keys(load_master().decode("ascii")))
+                keys=load_keys(load_master().decode("ascii")),
+                dedupe_claims=dedupe_claims)
             record_poll(
                 session, switch_id=int(switch_id),
                 started_at=datetime.fromtimestamp(job.started_wall, tz=timezone.utc),
                 finished_at=datetime.now(timezone.utc), result=result)
             session.commit()
     except LedgerRace as exc:                # 并发插入同一 MAC：下一跳重试
+        from netpulse import event_dedupe
+        event_dedupe.release(client, dedupe_claims)
         schedule.abort(job)
         log.warning("poll_switch %s ledger race: %s", switch_id, exc)
         result = {"dispatched": False, "reason": "ledger_race",
                   "reschedule": False}
     except Exception:                        # noqa: BLE001
         # **异常路径还回去**：due 留在过去 → 下一跳重试；绝不让这台静默停采。
+        # 同一支里先把去重键放掉（判据 2：占键与写库同生死）——回滚了却留着键，
+        # 下一跳会把这一轮真该报的那条告警当成「这一小时已经报过了」。
+        from netpulse import event_dedupe
+        event_dedupe.release(client, dedupe_claims)
         schedule.abort(job)
         raise
     finally:

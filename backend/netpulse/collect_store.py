@@ -63,6 +63,7 @@ from netpulse.settlement import (
     PortState,
     Sighting,
     port_mac_counts,
+    terminal_places,
     touch_last_collect,
 )
 
@@ -447,12 +448,17 @@ def persist_switch(
     now: datetime,
     port_views: list[PortState] | None = None,
     authorized: set[str] | None = None,
+    event_filter=None,
 ) -> dict:
     """把**这一台**的结算结果落库。单事务；`token` 是幂等栅栏。
 
     栅栏：`switches.last_poll_token` 只接受"比上次新"的一次。同一 token 重试、
     或者任务被重复投递，第二次 `UPDATE` 命中 0 行 → 直接返回 `applied=False`，
     **不会把 `miss_rounds` 推进两次**（那会把在线终端误判离线）。
+
+    `event_filter`（2026-11-04，任务 3）：`(events) -> (保留的 events, 被去重的条数)`，
+    **只在栅栏判过之后**才调用。这个位置不是随手放的：去重占键如果早于栅栏，
+    一次重复投递就会白吃掉这一小时的那条告警。不传就是不去重（整轮路径与测试夹具）。
     """
     from sqlalchemy import update
     from sqlalchemy.exc import IntegrityError
@@ -460,7 +466,8 @@ def persist_switch(
     authorized = authorized or set()
     summary = {"applied": False, "ledger_inserted": 0, "ledger_updated": 0,
                "events": 0, "history": 0, "ports_touched": 0,
-               "last_collect_refreshed": 0}
+               "last_collect_refreshed": 0, "ignored_non_terminal": 0,
+               "events_deduped": 0}
 
     fence = session.execute(
         update(Switch)
@@ -474,9 +481,29 @@ def persist_switch(
     summary["applied"] = True
 
     seen = {item.mac for item in sightings if item.switch_id == switch_id}
-    locked = ledger_rows_locked(session, switch_id, seen)
+    # 任务 1（2026-11-04）：**锁集合只取「本台有终端位置」的 MAC**。
+    # `ledger_rows_locked` 的另一支（`current_switch_id == 本台`）照旧在，所以
+    # 「原本定位在本台、这一轮只在干道/上联被看到」的行**仍然会被读到并复位
+    # `miss_rounds`**——那是 P0-1 的硬判据，漏了它三轮就把在线终端写成离线。
+    # 收窄的意义在跨台：一个干道 MAC 被 5 台同时看到时，从前 5 台每轮都对**同一行**
+    # 取 `FOR UPDATE`（实测非终端口承载 96.6% 的 MAC 数），现在只有位置那台碰它。
+    seen_terminal = {item.mac for item in terminal_places(
+        [item for item in sightings if item.switch_id == switch_id])}
+    # **锁集合以「结算打算写的行」为准**，不是以「sighting」为准。
+    # 两处调用点（另一处在 `collect_worker.poll_switch` 的预读）一旦谓词不一致，
+    # 少锁的那一侧会走进 `target is None → session.add(新行)` 的分支，
+    # 撞上 `mac_address UNIQUE` 抛 `LedgerRace`，**整台这一轮白跑**。
+    # 用并集把这扇门焊死：结算要写的行一定被锁住，锁的行数由预读的宽度决定。
+    to_write = {mac for mac, row in settled.rows.items()
+                if not getattr(row, "not_a_place", False)}
+    locked = ledger_rows_locked(session, switch_id, seen_terminal | to_write)
+    summary["ignored_non_terminal"] = int(getattr(settled, "ignored_non_terminal", 0) or 0)
 
     for mac, row in settled.rows.items():
+        if getattr(row, "not_a_place", False):
+            # 本轮看到了、但不该写（见 `settle_switch` 任务 1 那一段）。
+            # **不是**「本轮没看到」：那种行要走下面的缺席结算，两件事不许混。
+            continue
         target = locked.get(mac)
         if target is None:
             target = DeviceLedger(mac_address=mac)
@@ -501,14 +528,22 @@ def persist_switch(
         if mac in seen:
             target.last_seen = now
 
-    for event in settled.events:
+    settle_events = settled.events
+    if event_filter is not None:
+        settle_events, deduped = event_filter(list(settled.events))
+        summary["events_deduped"] = int(deduped)
+    for event in settle_events:
         if event.get("event_type") not in ("unauthorized", "mac_flap"):
             continue
         session.add(DetectionEvent(
             event_type=event["event_type"], mac_address=event.get("mac"),
             switch_id=event.get("switch_id"), port_ifindex=event.get("port_ifindex"),
             port_name=event.get("port_name"), port_role=event.get("port_role"),
-            source_channel="collect", severity="warning", created_at=now))
+            source_channel="collect", severity="warning", created_at=now,
+            # `reason` 以前不落库，导致历史行只能用「`switch_id IS NULL`」反推
+            # 「这是 uplink_only / multi_port_same_switch」（本次归因就这么推的）。
+            # 补上这一列之后，按 `event_type` + `detail` 就能直接分组（2026-11-04）。
+            detail=event.get("reason")))
         summary["events"] += 1
 
     for entry in settled.history:

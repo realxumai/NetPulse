@@ -37,9 +37,11 @@ from netpulse.collect_store import (
     collect_targets,
     count_non_global_bindings,
     effective_authorized_macs,
+    ledger_for_switch,
     load_inputs,
     load_ports,
     persist_round,
+    persist_switch,
 )
 from netpulse.crypto import decrypt, load_keys
 from netpulse.db import make_engine
@@ -120,7 +122,12 @@ from netpulse.status_store import (
     record_unconfigured,
 )
 from netpulse.stores import FileReplicaStore, MemoryNonce
-from netpulse.settlement import Sighting
+from netpulse.settlement import (
+    LedgerRow,
+    PortState,
+    Sighting,
+    settle_switch,
+)
 from netpulse.sign import sign
 from netpulse.snmp_source import CollectionFailed
 
@@ -4436,3 +4443,336 @@ class AlertChannelDmTests(DmFixture, unittest.TestCase):
         types_on, summary_on = events_with("1")
         self.assertIn("collect_stalled", types_on)
         self.assertTrue(summary_on["collect_stalled"])
+
+
+class WriteAmplificationDmTests(DmFixture, unittest.TestCase):
+    """逐设备轮询的写放大三项改造（2026-11-04，任务 1~3）在库里的形状。
+
+    纯逻辑那一半在 `tests/test_write_amp.py` 与 `tests/test_settle_switch.py`，
+    这里只钉**只有落库才看得见**的四件事：
+
+    | # | 判据 | 松了的后果 |
+    |---|---|---|
+    | 1 | 非终端 sighting 不写 `device_ledger`，但 `switch_ports.mac_count` 照数、`unauthorized` 照出 | 收多了把告警也收掉（违反 AGENTS「告警照常产生」）；收少了写放大没解决（实测单次重写 275 行、非终端承载 96.6% 的 MAC） |
+    | 2 | **位置在本台的行即使本轮只在干道被看到，也照旧复位 `miss_rounds`** | `P=150` 时阈值 3 轮，三轮后在线终端被写成 `offline` 并补一条假 `disappear` |
+    | 3 | 去重占键**晚于幂等栅栏**、且与写库同生死 | 栅栏不过那次占了键 = 这一小时再没有这条告警（比重复一条糟得多） |
+    | 4 | `poll_switch` 的接线：预读锁与结算都吃同一个灰度位、两处锁谓词同判据 | 2026-10-30 那类「漏传一个参数就静默失效、单测全绿」的同款形状 |
+    """
+
+    def setUp(self):
+        super().setUp()
+        # 灰度开关**不许被部署环境带进来的值影响**：本组用例直接调 `persist_switch`，
+        # 不经过 `runtime_flags`，但接线用例要读 `poll_switch` 的源码文本，
+        # 而 `poll_switch` 里用的是环境变量——所以这里把两个开关显式压成「关」。
+        self._flag_was = {
+            name: os.environ.get(name)
+            for name in ("COLLECT_TERMINAL_ONLY_LEDGER", "COLLECT_EVENT_DEDUPE")}
+        os.environ.pop("COLLECT_TERMINAL_ONLY_LEDGER", None)
+        os.environ.pop("COLLECT_EVENT_DEDUPE", None)
+
+    def tearDown(self):
+        for name, value in self._flag_was.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+        super().tearDown()
+
+    # ---- 夹具 ----
+    def _port(self, session, switch_id, ifindex, *, name, role):
+        session.add(SwitchPort(
+            switch_id=switch_id, port_ifindex=ifindex, port_name=name, role=role,
+            admin_status="up", oper_status="up", mac_count=0, suspect_cascade=False,
+            mac_count_threshold=5))
+        session.flush()
+
+    def _view(self, switch_id, ifindex, *, name, role):
+        return PortState(switch_id=switch_id, port_ifindex=ifindex, role=role,
+                         port_name=name)
+
+    def _events(self, session, mac, kind=None):
+        query = select(DetectionEvent).where(DetectionEvent.mac_address == mac)
+        if kind:
+            query = query.where(DetectionEvent.event_type == kind)
+        return list(session.scalars(query))
+
+    def _ledger(self, session, mac):
+        """`device_ledger` 按 MAC 查一行（本组用例的主判据）。"""
+        return session.scalars(
+            select(DeviceLedger).where(DeviceLedger.mac_address == mac)).one_or_none()
+
+    def _persist(self, session, switch_id, sightings, *, token, views,
+                 rows=None, authorized=(), terminal_only=True, recent=None,
+                 event_filter=None):
+        """跑一遍「结算 → 落库」，绕开 SNMP 与 Celery。
+
+        不直接调 `poll_switch` 是有意的：那一层的接线用 `test_poll_switch_wiring`
+        钉源码，落库口径用这里钉库——**混在一起的话，任一半场坏掉都只剩一个红**。
+        """
+        settled = settle_switch(
+            rows or [], sightings, switch_id, period_sec=150, ports=views,
+            whitelisted=set(authorized), recent_switch_ids=recent,
+            terminal_only=terminal_only)
+        return settled, persist_switch(
+            session, switch_id, settled, sightings=sightings, terminal="success",
+            token=token, now=NOW, port_views=views, authorized=set(authorized),
+            event_filter=event_filter)
+
+    # ---- 任务 1 ----
+    def test_non_terminal_sighting_writes_no_ledger_row_but_keeps_the_alert(self):
+        with Session(self.engine) as session:
+            sw = self._switch(session, name="接入-写放大", ip=IP_A)
+            sid = int(sw["id"])
+            self._port(session, sid, 9, name="GE0/0/9", role="uplink")
+            session.commit()
+            views = [self._view(sid, 9, name="GE0/0/9", role="uplink")]
+            sightings = [Sighting(sid, 9, "GE0/0/9", "uplink", MAC)]
+            settled, report = self._persist(session, sid, sightings, token="t1",
+                                            views=views)
+            session.commit()
+
+            self.assertIsNone(self._ledger(session, MAC), "非终端的新 MAC 不该进台账")
+            self.assertEqual(report["ledger_inserted"], 0)
+            self.assertEqual(report["ledger_updated"], 0)
+            self.assertEqual(report["ignored_non_terminal"], 1,
+                             "计数代替写入——没有它就无法区分「收了」与「坏了」")
+            events = self._events(session, MAC, "unauthorized")
+            self.assertEqual(len(events), 1, "AGENTS：告警照常产生")
+            self.assertEqual(events[0].detail, "uplink_only",
+                             "reason 现在落进 detail，历史行不必再靠 switch_id IS NULL 反推")
+            self.assertEqual(events[0].switch_id, None)
+            port = session.scalars(select(SwitchPort).where(
+                SwitchPort.switch_id == sid,
+                SwitchPort.port_ifindex == 9)).one()
+            self.assertEqual(int(port.mac_count), 1,
+                             "计数仍按全部 sighting（级联判定要看上联口）")
+
+    def test_row_located_here_is_still_refreshed_when_only_on_trunk(self):
+        """**P0-1 的落库形状**：位置在本台、本轮只在干道被看到 → 照旧复位 `miss_rounds`。
+
+        收掉这一支就是「三轮之后在线终端变离线 + 一条假 `disappear`」。
+        """
+        with Session(self.engine) as session:
+            sw = self._switch(session, name="接入-写放大", ip=IP_A)
+            sid = int(sw["id"])
+            self._port(session, sid, 7, name="GE0/0/7", role="user")
+            self._port(session, sid, 42, name="Eth-Trunk1", role="unknown")
+            session.add(DeviceLedger(mac_address=MAC, current_switch_id=sid,
+                                     current_port_ifindex=7, current_port_name="GE0/0/7",
+                                     status="online", miss_rounds=2,
+                                     last_seen=NOW - timedelta(minutes=30)))
+            session.commit()
+            views = [self._view(sid, 7, name="GE0/0/7", role="user"),
+                     self._view(sid, 42, name="Eth-Trunk1", role="unknown")]
+            sightings = [Sighting(sid, 42, "Eth-Trunk1", "unknown", MAC)]
+            rows = ledger_for_switch(session, sid, {MAC})
+            settled, report = self._persist(session, sid, sightings, token="t1",
+                                            views=views, rows=rows)
+            session.commit()
+
+            row = self._ledger(session, MAC)
+            self.assertEqual(int(row.miss_rounds), 0, "本台的行必须照常复位")
+            self.assertEqual(row.status, "online")
+            self.assertEqual(row.last_seen, NOW, "`last_seen` 要跟着刷新（还看得见它）")
+            self.assertEqual(int(row.current_port_ifindex), 7, "位置不许被干道改写")
+            self.assertEqual(report["ignored_non_terminal"], 0)
+            self.assertEqual(report["ledger_updated"], 1)
+            self.assertEqual(self._events(session, MAC, "offline"), [])
+
+    def test_whitelisted_terminal_mac_still_gets_a_row(self):
+        """白名单不改变「要不要建行」——终端位置照样建行，只是不出告警。"""
+        with Session(self.engine) as session:
+            sw = self._switch(session, name="接入-写放大", ip=IP_A)
+            sid = int(sw["id"])
+            self._port(session, sid, 7, name="GE0/0/7", role="user")
+            session.commit()
+            views = [self._view(sid, 7, name="GE0/0/7", role="user")]
+            sightings = [Sighting(sid, 7, "GE0/0/7", "user", MAC)]
+            self._persist(session, sid, sightings, token="t1", views=views,
+                          authorized=(MAC,))
+            session.commit()
+            row = self._ledger(session, MAC)
+            self.assertIsNotNone(row, "终端位置必须建行，白名单只免告警")
+            self.assertTrue(bool(row.is_authorized))
+            self.assertEqual(self._events(session, MAC, "unauthorized"), [])
+
+    # ---- 任务 3：时序与去重 ----
+    def test_event_filter_is_not_called_before_the_fence(self):
+        """**栅栏不过就不许占键**：同一 token 的第二次落库必须一次都不调用去重。"""
+        with Session(self.engine) as session:
+            sw = self._switch(session, name="接入-写放大", ip=IP_A)
+            sid = int(sw["id"])
+            self._port(session, sid, 9, name="GE0/0/9", role="uplink")
+            session.commit()
+            views = [self._view(sid, 9, name="GE0/0/9", role="uplink")]
+            sightings = [Sighting(sid, 9, "GE0/0/9", "uplink", MAC)]
+            calls: list[int] = []
+
+            def counting(events):
+                calls.append(len(events))
+                return events, 0
+
+            self._persist(session, sid, sightings, token="same", views=views,
+                          event_filter=counting)
+            session.commit()
+            _settled, second = self._persist(session, sid, sightings, token="same",
+                                             views=views, event_filter=counting)
+            session.commit()
+            self.assertEqual(calls, [1], "第二次栅栏没过，去重一次都不许问")
+            self.assertFalse(second["applied"])
+
+    def test_dedupe_writes_one_row_per_hour_and_release_restores_it(self):
+        class Fake:
+            def __init__(self):
+                self.strings: dict[str, str] = {}
+                self.pipelined = 0
+
+            def set(self, key, value, nx=False, ex=None):
+                if nx and key in self.strings:
+                    return False
+                self.strings[key] = str(value)
+                return True
+
+            def delete(self, *keys):
+                return sum(int(self.strings.pop(k, None) is not None) for k in keys)
+
+            def pipeline(self):
+                return _DedupePipe(self)
+
+        redis = Fake()
+        claims: list[str] = []
+        with Session(self.engine) as session:
+            sw = self._switch(session, name="接入-写放大", ip=IP_A)
+            sid = int(sw["id"])
+            self._port(session, sid, 7, name="GE0/0/7", role="user")
+            session.commit()
+            views = [self._view(sid, 7, name="GE0/0/7", role="user")]
+            sightings = [Sighting(sid, 7, "GE0/0/7", "user", MAC)]
+
+            def filter_settle(events):
+                from netpulse import event_dedupe
+
+                return event_dedupe.filter_events(redis, sid, events,
+                                                  source="settle", claims=claims)
+
+            self._persist(session, sid, sightings, token="t1", views=views,
+                          event_filter=filter_settle)
+            session.commit()
+            self.assertEqual(len(self._events(session, MAC, "unauthorized")), 1)
+            self.assertEqual(len(claims), 1)
+
+            _settled, second = self._persist(session, sid, sightings, token="t2",
+                                             views=views, event_filter=filter_settle)
+            session.commit()
+            self.assertEqual(len(self._events(session, MAC, "unauthorized")), 1,
+                             "同一小时内不重复写")
+            self.assertEqual(second["events_deduped"], 1)
+            self.assertEqual(second["events"], 0)
+
+            # 回滚路径：把键退回去，下一轮照常报（判据 2：占键与写库同生死）。
+            from netpulse import event_dedupe
+
+            self.assertEqual(event_dedupe.release(redis, claims), 1)
+            _settled, third = self._persist(session, sid, sightings, token="t3",
+                                            views=views, event_filter=filter_settle)
+            session.commit()
+            self.assertEqual(len(self._events(session, MAC, "unauthorized")), 2,
+                             "退回之后不许把这一小时的告警吞掉")
+
+    def test_mac_flap_is_never_deduped(self):
+        """只去重 `unauthorized`；`mac_flap` 是状态变化，每轮都要留痕。"""
+        class Fake:
+            def __init__(self):
+                self.strings: dict[str, str] = {}
+
+            def set(self, key, value, nx=False, ex=None):
+                if nx and key in self.strings:
+                    return False
+                self.strings[key] = str(value)
+                return True
+
+            def pipeline(self):
+                return _DedupePipe(self)
+
+        redis = Fake()
+        with Session(self.engine) as session:
+            sw = self._switch(session, name="接入-写放大", ip=IP_A)
+            sid = int(sw["id"])
+            self._port(session, sid, 7, name="GE0/0/7", role="user")
+            session.commit()
+            views = [self._view(sid, 7, name="GE0/0/7", role="user")]
+            sightings = [Sighting(sid, 7, "GE0/0/7", "user", MAC)]
+
+            def filter_settle(events):
+                from netpulse import event_dedupe
+
+                return event_dedupe.filter_events(redis, sid, events, source="settle")
+
+            self._persist(session, sid, sightings, token="t1", views=views,
+                          recent={MAC: {sid + 1}}, event_filter=filter_settle)
+            session.commit()
+            self.assertEqual(len(self._events(session, MAC, "mac_flap")), 1)
+            self._persist(session, sid, sightings, token="t2", views=views,
+                          recent={MAC: {sid + 1}}, event_filter=filter_settle)
+            session.commit()
+            self.assertEqual(len(self._events(session, MAC, "mac_flap")), 2,
+                             "抖动不去重")
+
+    # ---- 任务 1/2/3 的接线（源码文本级，和 `CollectTickWiringTests` 同一手法）----
+    def test_poll_switch_wiring(self):
+        """接线漏一条都是**静默失效**：2026-10-30 那次「漏传锁」单测全绿也看不出来。"""
+        import inspect
+
+        from netpulse import celery_app, collect_worker
+
+        poll = inspect.getsource(collect_worker.poll_switch)
+        self.assertIn("terminal_only=terminal_only", poll,
+                      "结算与窗口必须吃同一个灰度位；漏传=开关形同不存在")
+        self.assertIn("event_filter=_settle_event_filter", poll,
+                      "settle 侧不去重 = 每个未授权 MAC 每轮还是两行里的第一行")
+        self.assertIn("source=event_dedupe.SOURCE_DECISION", poll,
+                      "决策侧那一行也必须去重，否则 < 100 行/分钟达不到")
+        self.assertIn("terminal_macs", poll, "预读的锁集合要按终端位置收窄")
+        self.assertIn("read_macs", poll,
+                      "读窗口的集合 = 终端 sighting ∪ 本台现有行；少了后半截会把在线终端推进 miss_rounds")
+
+        stored = inspect.getsource(persist_switch)
+        self.assertIn("terminal_places", stored,
+                      "两处 `ledger_rows_locked` 的谓词必须同判据（另一处在 poll_switch）")
+        self.assertLess(stored.index('summary["applied"] = True'),
+                        stored.index("event_filter(list"),
+                        "去重必须晚于幂等栅栏")
+
+        task = inspect.getsource(celery_app.poll_switch_task)
+        self.assertEqual(task.count("event_dedupe.release(client, dedupe_claims)"), 2,
+                         "LedgerRace 与一般异常两条回滚路径都要退键——"
+                         "只在一处退，另一处就是「键占了、行没落库」")
+
+    def test_runtime_flags_default_is_off(self):
+        """**默认关**：部署了新代码不等于改了行为，改行为要显式改 `/etc/netpulse.env`。"""
+        from netpulse import runtime_flags
+
+        self.assertFalse(runtime_flags.enabled_for(runtime_flags.TERMINAL_ONLY, 320))
+        self.assertFalse(runtime_flags.enabled_for(runtime_flags.EVENT_DEDUPE, 320))
+
+
+class _DedupePipe:
+    """`event_dedupe.filter_events` 只用到 `set(nx=True, ex=...)` 与 `execute()`。"""
+
+    def __init__(self, owner):
+        self.owner = owner
+        self.queue: list = []
+
+    def set(self, key, value, nx=False, ex=None):
+        self.queue.append((key, nx))
+        return self
+
+    def execute(self):
+        out = []
+        for key, nx in self.queue:
+            if nx and key in self.owner.strings:
+                out.append(False)
+            else:
+                self.owner.strings[key] = "1"
+                out.append(True)
+        return out

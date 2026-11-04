@@ -37,6 +37,12 @@ class LedgerRow:
     #: 清空是**另一个意思**：那个位置被证明不成立（口是干道/上联/管理口），必须抹掉。
     #: 两者混成一个 `None` 会让「清空」永远落不了库。
     location_cleared: bool = False
+    #: 「这一轮不该写台账」——由 `settle_switch` 在**非终端且不属于本台**时置位（2026-11-04，任务 1）。
+    #: 之所以做成行上的标记而不是「根本不放进 `rows`」：`persist_switch` 要能区分
+    #: 「本轮没看到的行（要推进 `miss_rounds`）」与「本轮看到了但不该写」，
+    #: 少了这个标记就只能靠 `rows` 的键集合猜，而猜错的那一类是把在线终端推进离线。
+    #: **注意与 `location_cleared` 不是一件事**：清空是「位置被证明不成立」，这里是「不新增无位置的行」。
+    not_a_place: bool = False
 
 
 @dataclass
@@ -63,6 +69,12 @@ class SettleOutcome:
     events: list[dict] = field(default_factory=list)
     history: list[dict] = field(default_factory=list)
     cascade: dict[tuple[int, int], bool] = field(default_factory=dict)
+    #: 本轮「只在非终端口（上联/下联/管理/聚合干道）被看到、且不归属本台」的 MAC 数。
+    #: **计数代替写入**（2026-11-04，任务 1）：这些 MAC 不再产生台账行，但运维要能看出
+    #: 「这台设备下面看到了多少个不是终端的东西」——由 `poll_switch` 带进 `task_runs.message`。
+    #: 整轮 `settle()` 不填它（那是逐设备路径的判据），默认 0 而不是 None：
+    #: 「没有这一类」与「没统计」在界面上要分开，这里没有没统计这一档。
+    ignored_non_terminal: int = 0
 
 
 # 朝上游 / 朝下游 / 管理口：**三种都不是终端位置**。
@@ -271,6 +283,7 @@ def settle_switch(
     whitelisted: set[str] | None = None,
     ports: list[PortState] | None = None,
     recent_switch_ids: dict[str, set[int]] | None = None,
+    terminal_only: bool = True,
 ) -> SettleOutcome:
     """单台结算（2026-11-03，逐设备轮询）。**只处理这一台的行与 sighting。**
 
@@ -278,9 +291,17 @@ def settle_switch(
     - `recent_switch_ids` 是这台的 sighting 里，**每个 MAC 在 2×P 窗口内出现过的
       其它交换机**（调用方从 Redis 窗口取）。非空 = 这次看到的不是"移动"，
       而是**跨设备抖动/漂移**：写 `mac_flap`、不改位置、不产生 `unauthorized`。
+      **窗口只记终端位置**（2026-11-04，任务 2，见 `collect_worker.remember_sightings`）——
+      否则核心机干道上的 MAC 会把接入机上同一 MAC 永久冻在这里那一支。
     - 缺席行只在**该行确实归属于这一台**时 +1；若这个 MAC 在窗口内出现在别的台，
       说明它只是刚搬走、另一台的结算还没轮到这里，**不计数**（否则先结算的那台
       会把在线终端打成离线——这是整轮取消后退化最隐蔽的一处）。
+    - **本轮全在非终端口看到、且这一行不归属本台** → 不建行、不改已有行、不写历史，
+      只累加 `ignored_non_terminal`（2026-11-04，任务 1）。**`unauthorized` 事件照发**，
+      告警口径与端口角色无关。
+      这一支由 `terminal_only` 控制（灰度开关 `COLLECT_TERMINAL_ONLY_LEDGER`，
+      见 `netpulse/runtime_flags.py`）；**置 `False` 就回到 2026-11-03 的行为**，
+      用来在「台账少了」与「告警少了」之间做二分定位，不是长期形态。
     """
     allowed = whitelisted or set()
     recent = recent_switch_ids or {}
@@ -295,11 +316,44 @@ def settle_switch(
 
     for mac, seen in by_mac.items():
         row = outcome.rows.get(mac)
+        places = terminal_places(seen)
+        if terminal_only and not places and (
+                row is None or row.current_switch_id != switch_id):
+            # ---- 任务 1（2026-11-04）：非终端 sighting 不产生台账写入 ----
+            # 判据只有一条：本台这一轮**一个终端位置都没有**，而且这一行**不归属本台**
+            # （新 MAC，或位置在别的台上）。上联/下联/管理口/聚合干道看到的 MAC
+            # 不回答「终端在哪」，实测占全部 sighting 的 96.6%（`switch_ports.mac_count`
+            # 口径，终端口 700 / 非终端口 20160），却每台每轮都被重写一次
+            # `miss_rounds=0`/`status=online`/`last_seen`，并被多台同时锁在同一行上。
+            #
+            # **为什么放在 `others` 判定之前**（这条是实测定的，不是风格）：
+            # 窗口里记的是全部 sighting，所以「核心机干道看到 + 接入机接入口看到」的
+            # 每一个 MAC 都会先在别的台上留一条记录，再让本台把它判成 `mac_flap`——
+            # `detection_events` 的 `mac_flap` 近 24 小时 289845 行、占全部事件 73.3%，
+            # 而 `unauthorized` 只有 51890 行。**先判「根本不定位」，就不发 flap 事件**，
+            # 位置本来就不动，阻断本来也不该由一个干道 MAC 触发。
+            #
+            # **告警一条不少**（AGENTS：`unauthorized` 只看白名单，与 `port.role` 无关）：
+            # 事件照发，`reason=uplink_only` 的形状与原来逐字一致，
+            # 所以 `test_settle_switch.py::test_uplink_only_is_not_a_location` 与
+            # `test_enforce_plan.py` 那组护栏用例仍然全绿；降量交给按小时的 TTL 去重。
+            #
+            # **不动已有行**：不建行、不改 `miss_rounds`/`status`/位置、不写 `appear` 历史。
+            # 已存在的行**不删不清零**（V7 §4.5 的位置历史要留着回答「这台下面有哪些终端」）。
+            outcome.ignored_non_terminal += 1
+            if row is not None:
+                # 调用方把行读进来了（锁集合比终端 MAC 宽时会这样）——标记出来让 `persist_switch`
+                # 跳过，否则它会带着旧的 `miss_rounds` 被原样写回，还额外刷一次 `last_seen`。
+                row.not_a_place = True
+            if mac not in allowed:
+                outcome.events.append({
+                    "event_type": "unauthorized", "mac": mac, "enqueue_enforce": False,
+                    "port_role": "unknown", "reason": "uplink_only"})
+            continue
         if row is None:
             row = LedgerRow(mac=mac)
             outcome.rows[mac] = row
             outcome.history.append({"mac": mac, "change_type": "appear"})
-        places = terminal_places(seen)
         others = recent.get(mac, set()) - {switch_id}
         row.miss_rounds = 0
         row.status = "online"
