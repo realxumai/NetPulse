@@ -10,6 +10,226 @@
 
 ## [未发布]
 
+### 2026-11-04 16:00:58 — 修好四个死了三周的校验脚本；一个聚合口脚本的断言是假的；并发单测不再按绝对秒数判
+
+**起因**：全量回归时发现四个前端脚本一直红着。逐个查下去，问题不在断言，
+**在于没人跑**：单跑一条时那行 `ENOENT` / `exit=2` 很容易被当成"环境没准备好"划过去。
+
+**(1) 三个脚本的仓库根写死成 `D:/test/NetPulse`（Windows 时代）**——迁到 Linux 后一跑就
+`ENOENT`，而报错看起来像"某个功能没了"：
+
+| 脚本 | 死的后果 |
+|---|---|
+| `test/2026-10-14-comma-ip-list/check_split.js` | 「批量登记不能把点列表合成区间」这条规则 16 条断言，从迁机起没人守 |
+| `test/2026-10-26-location-aggregate/check_port_guard.js` | 聚合口护栏 3 条 |
+| `test/2026-10-26-port-shutdown/check_port_status.js` | 端口状态列 13 条 |
+
+改成按脚本位置反推仓库根（ESM 那个用 `fileURLToPath(import.meta.url)`）。修完立刻
+16 / 3 / 13 全过。
+
+**(2) `check_port_guard.js` 修好路径后"全绿"，但绿是假的**——反向验证才看出来：
+
+- 第 [1] [2] 条只查源码文本里有没有 `Eth-Trunk`，而那段代码里正好有一句注释
+  「MAC（2895 的 **Eth-Trunk1** 上是 248 个）」——**注释把断言喂饱了**；
+- 第 [3] 条**在测试里又抄了一份正则**再做断言，`app.js` 那份删掉也不会红。
+
+实测：把候选排除分支改成 `if (false) return false;`，脚本**依然 3/3 全绿**。
+已重写成把 `app.js` 里的真函数抠出来跑（`new Function` + 真行数据），7 条；
+夹具**特意反着设**（聚合口那条给 `link_type: "access"`，即给它"成为用户口的一切条件"，
+只留名字这一个差别），否则它会因 `link_type === "trunk"` 被排除、断言照样通过。
+三条反向验证：排除分支失效 → 红 3；`suggestionText` 分支失效 → 红 2；正则漏 `Vbdif` → 红 2。
+
+**(3) 两个 UI 脚本改为环境不具备时报 SKIP**。`2026-10-12-device-verify` 的
+`check_stale_probe.js` / `check_switches_page.js` 要 `:8080` + `:9222` CDP + token，
+缺一样就 `ERROR: fetch failed` + `exit 2`——与"断言失败"长得一样。加 `preflight()`：
+缺 token 或 `:9222` 不通 → `SKIP` + `exit 0`；断言失败仍 `exit 1`。
+`2026-10-28-port-viz-eval/pp_contract_check.js` 同理：原来 `if (!token) exit(2)` 写在
+离线段之前，把"模板编译 + 5 条合成判据"一起跳过了；现在离线段无条件先跑，
+没 token 只 SKIP 联机段。
+
+**(4) 后端 `test_collect_concurrency` 的墙钟断言在负载下必红**。原来是
+`assertLess(elapsed, 0.5)`（40 台 W=8）。回归时它报 `0.60s`——而那一刻机器上正跑着
+10 个 prefork 采集进程：**红的不是"并发没生效"，是机器在忙**。绝对阈值把环境噪声与
+真退化混成同一个信号。改成**同一进程内先量一遍同负载的串行耗时，再比比值**
+（`elapsed < serial * 0.75`；真并行约 1/W，退化成串行约 1.0，两边随忙闲一起缩放）。
+两处（`WorkerPoolTests`、`SideBlobTests`）都改了，连跑三次稳定。
+反向验证：让峰值照旧是 8、但活被锁串起来 → `0.85s vs 串行基准 0.83s` 红，
+报错自己说清了"比值没降下来"。
+
+**(5) 新增 `scripts/run-regression.sh`**：`[all|fe|be]`，一条命令跑完前端静态校验 +
+后端 `unittest discover`，三态收口 **OK / SKIP / FAIL**，SKIP 单独计数并在结尾提示
+"SKIP 不算通过"。约定写进 `AGENTS.md`：脚本不许写死仓库根；环境依赖脚本要 preflight；
+断言要真跑代码而不是查源码文本；墙钟断言不许写死绝对秒数。
+
+**回归结果**（`scripts/run-regression.sh`）：
+
+- 前端 9 个文件 **OK**、3 个 **SKIP**、**0 FAIL**，合计 174 条断言；
+- 后端 `unittest discover -s tests -t tests` → **957 项全过**；
+- 反向验证另做了 6 处变异（详见各 `NOTES.md`），都真会红。
+
+**顺带修**：`test/2026-11-02-alert-box` ⑥c 早在 15:33 那次已修（夹具缺 `reach_state`）。
+**遗留**：`test/2026-10-12-device-verify/probe_*.js` 里还有一批 `D:/test/NetPulse`，
+但那些是**一次性的真机探针**（写死设备 IP、要 SSH/SNMP 现场），不参与回归，未动。
+
+
+### 2026-11-04 15:33:00 — 设备状态页加 30 秒自动刷新（原先只有手动刷新，且时间冻结）
+
+**问题**：`frontend/static/app.js` 全文没有任何 `setInterval` / `setTimeout`，状态列表只在
+「进页面 / 点刷新列表 / 重登」时拉一次。更麻烦的是 `heartbeatText()` 用 `Date.now()`
+在渲染那一刻算、`age_sec` / `freshness` 是服务端请求时算好下发的快照——页面开着不动，
+那一行一直写「40 秒前 · 新鲜」，实际早已过期。**数字看着是活的、标签还断言「新鲜」**，
+比单纯显示旧数据更容易误导；用户 2026-11-04 上午看到的「大量设备采样过期」里，
+有一部分就是这样读出来的旧快照。
+
+**改动**：
+
+- `loadStatus({silent:true})`：静默刷新**不置 `statusLoading`**（否则整张表每 30 秒
+  被 loading 遮罩闪一下）；成功时记 `statusAutoAt`、失败计数归零。
+- `shouldAutoRefresh()`：判据抽成纯函数——在状态页 **且** 前台 **且** 上一次已返回。
+  后台标签页不拉，切回前台立刻补一次（`visibilitychange`）。
+- `statusAutoTick()` 同时刷新全局停摆横幅（`loadFreshness`）：列表新、横幅还挂着
+  「停摆 30 分钟」会让人以为列表也不可信。
+- **失败必须可见**：`statusAutoFailed` 连续计数 + 标题栏「自动刷新连续失败 N 次 ·
+  数据停在 14:32:10」。静默吞掉的话，「停在 14:32」与「此刻就是这样」长得一样。
+- `syncOpenDetail()`：抽屉开着时只搬实时字段（状态 / 新鲜度 / `age_sec` / 可用性 /
+  负载），**不覆盖**已加载的时间线、最近事件、不可达时段。
+- `setInterval` 在 `onMounted` 注册、`onUnmounted` 清掉——这个 setup 会一直活着，
+  漏掉注销就会在别的页面上继续偷偷拉接口。
+
+`V7 §26.3` 补「读取侧的 30 秒自动刷新」一节，明确它与两种手动刷新的区别
+（纯读、不打设备、不过轮次锁）。
+
+**测试**：`test/2026-10-30-status-list/test_status_list.js` 21 → **31 项**。新增一节
+「30 秒自动刷新」，含两条**夹具 / 测法上的自我修正**：
+
+1. 第一版把 `async` 函数塞进同步的 `check()`，断言全在 `await` 之后跑，`check` 早就
+   记成 PASS 了——改成 `checkAsync` 并等完再出结论；
+2. 只看 `await` 之后的 `statusLoading` 抓不到「静默刷新也开过遮罩」（`finally` 已复位），
+   改成**在 fetch 发出的那一刻采样**；抽屉那条第一版拿 `rows[0]`（恰好 online），
+   「不合并」也能通过，改成挑非 online 的行并先断言夹具前提。
+
+三条反向验证都做过：放开判据 → 2 条红；静默也置 loading → 1 条红；断开
+`syncOpenDetail` → 1 条红。静态文件即时生效，**不需要重启后端**（已用 `curl /app.js`
+确认线上已是新版）。
+
+---
+
+### 2026-11-04 15:04:44 — prefork 上线跑通：单台中位 66.4s → 9.4s，采样间隔 87.6s
+
+`scripts/deploy-worker-prefork.sh` 已由运维执行（unit 换 `--pool=prefork --concurrency=10
+--max-tasks-per-child=100`、`W` 19 → 10 走 `confirm_replicas` 带审计），随后重启了
+`netpulse-api`（前后台同一进程）与 `netpulse-beat`。**worker 没再重启**——它 14:54:36
+已经带着新代码起来，再重启一次等于白丢一次温关机。
+
+实测（`test/2026-11-04-capacity-plan/NOTES.md` §8.8）：进程 11 个；`fetch+side` 中位
+**8.2s**（改前 58s）；8 分钟 199 条轮询 `timeout` **0 条**；`observed_at` 年龄中位
+**87.6s**（改前 632s）；`lldp_neighbors.collected_at` 最新一条距取样 46 秒，旁路列在写。
+同档位组合前后对比 T0 20.7s → 2.6s（8.0×），**档位分布形状不变**，说明降频节奏没被改动。
+
+#### 两条要带走的经验
+
+**① 定量脚本必须显式统一时区。** `task_runs.started_at` 与 `switch_status.observed_at`
+存的是 UTC，DM 的 `sysdate` 是本地时间（东八区）。第一版探针用 `sysdate - observed_at`
+算年龄、用本地时间取窗口，得出「近 20 分钟 0 条任务、采样已停 8 小时」——**全是时区**。
+新增 `test/2026-11-04-capacity-plan/probe_after_deploy.py`（只读），两边统一走
+`datetime.now(timezone.utc)`，并把这条写进脚本注释。
+
+**② 换并发模型带出一个新的 DM 死锁，属第 3 步。** `[CODE:-6403] 死锁` on
+`UPDATE device_ledger SET ip_observed_at=?`：threads 模式共用一个进程、Session 串行时
+看不到，10 个真进程并发才出现。10 分钟 2 次（约 1%），后果是整轮回滚、`task_runs`
+一条不留——看板上与「没采到」长得一样。第 3 步一并处理（按 `switch_id` 排序加锁或
+对 `-6403` 重试）。
+
+---
+
+### 2026-11-04 13:11:31 — 容量第 1 步：采集引擎复用 + worker 换 prefork
+
+**根因**（见 `test/2026-11-04-capacity-plan/NOTES.md`）：SNMP 走表是纯 Python CPU
+（ASN.1 编解码 + `SnmpEngine()` 构造 635 ms/个），`--pool=threads` 下全被 GIL 锁在单核。
+6 台并发走 T0 三列的加速比只有 **1.28×**，外推 19 并发单台约 62 秒，
+正好撞 `COLLECT_TIMEOUT_SEC=60` → 旁路列整块被丢、MAC 段大面积 `terminal=timeout`。
+
+改动两半，缺一不可：
+
+**① 引擎复用**：`walk_column(engine=None)` 新增引擎参数；`snmp_walk.open_engine()`
+在**同一个 `asyncio.run`** 内共用一个 `SnmpEngine`（跨 loop 复用是未定义行为，
+所以复用范围正好是「一台设备一轮」）。`collect_columns._walk_side` 与
+`snmp_source.MacSource._walk` 各自持有。**默认 `engine=None` 时行为与此前完全一致**。
+`supports_engine()` 按签名决定「要不要传」——注入式假 walk 不接受 `engine=`，硬塞会 TypeError。
+
+真机实测（848）：19 列 **24.84s → 7.11s（3.49×）**，T0 三列 3.18s → 1.36s（2.34×），
+逐列行数与 `completed` 全部一致。
+
+**② `--pool=threads --concurrency=19` → `--pool=prefork --concurrency=10`**
+（`scripts/systemd/netpulse-worker.service`）。prefork 子进程各自独立解释器与 GIL，
+实测 10 台并发 **7.16×**（串行 45.3s → 墙钟 6.32s），同一台并行/串行结果一致、零残表。
+`--max-tasks-per-child=100` 每 3~4 小时回收一次子进程（在任务之间回收，不影响在跑的那台）。
+
+**`W` 必须与进程数对齐**（`configured_workers` 19 → 10，走 `confirm_replicas`、带审计）：
+派发器按 `room = W − inflight` 认领，`W` 大于实际进程数会让多出的任务在 broker 里排队、
+`inflight` 租约到点被 `reap` → 重复派发。
+
+**`worker_process_init` 清 Redis 客户端**（新增 `host_lock.reset_clients()`）：
+`redis_client()` 是模块级缓存，fork 后 10 个子进程继承同一批 socket，往同一连接上写
+就是 Redis 协议错乱（偶发 `ResponseError`/半条响应，**只在并发起来后才出现**）。
+线程池模式没有这个问题，**这是换并发模型引入的新前置条件，不是修旧 bug**。
+
+**不做 transport 复用**：只多 12% 收益（7.11 → 6.26 秒/19 列），却要引入
+「transport 必须与 credentials 的 IP 匹配」这条隐含约束。留到第 3 步。
+
+#### 顺带修掉：桥端口映射永远对不上（`snmp_source._bridge_map`）
+
+返回 `{tail: int(value)}`，但 `walk_column` 给的 oid 是**完整 OID**，而
+`_decode_rows` 拿 `dot1dTpFdbPort` 的**值**（桥端口号）来查 → 永远对不上 → 每一行都落
+`bridge_port_unmapped`、整台按采集失败记，报错文案还像是设备问题。
+
+**没被踩到的原因**：库里 77 台全是 `snmp_l2mam`，不走 ③BRIDGE 阶梯。
+**测试没抓到的原因**：`tests/test_mac_source.py` 对 FDB 列用 `full()` 拼完整 OID、
+对映射列却给了裸尾段——假 walk 与真 walk 契约不一致，正好遮住。
+真机实测确认 `walk_column` 返回 `1.3.6.1.2.1.17.1.4.1.2.1` 这类完整 OID 后，
+按正确契约修夹具并改 `_bridge_map` 剥前缀。
+
+#### 测试
+
+新增 `backend/tests/test_engine_reuse.py`（6 条），钉**接线**不钉收益。核心一条：
+**复用进来的引擎不许被 `walk_column` 关掉**——关了同一轮后面几列全废，
+症状只是「后面几列 0 行」，会被当成设备问题查很久。
+三条反向验证做过（去传参 / 无条件关引擎 / 改回旧 bridge map），各自 1~2 条变红。
+回归 132 条全绿。
+
+**部署尚未执行**：`/etc/systemd/system/netpulse-worker.service` 的覆盖需要 root
+（本机无免密 sudo）。已写 `scripts/deploy-worker-prefork.sh` 把「换 unit + 改 `W` + 重启」
+绑成一条命令（`sudo bash scripts/deploy-worker-prefork.sh`），因为 `--concurrency` 与 `W`
+只改一处会落进「重复派发」或「进程空转」两种坏状态。
+**在此之前线上仍是 threads 19，只拿到引擎复用的那部分收益**；`W` 已临时恢复为 19 与之对齐。
+
+### 2026-11-04 11:55:00 — 采集加阶段计时（容量整改第 0 步）
+
+`poll_switch` 新增七段计时：`pre / fetch / settle / persist / side / status / events`，
+随 `task_runs.message.phase_sec` 落库；`record_poll` 同步透传。
+
+**为什么非加不可**：`task_seconds` 只给总数，容量问题定位全靠猜，而且已经猜错两轮
+（先怀疑数据库往返、再怀疑连接池，实测并发下 `select 1` 仍是 6~7 ms，都不是）。
+加上之后第一次读数就推翻了两者——**fetch 70 秒 + side 60 秒 = 85%** 全在 SNMP 走表。
+
+**键名是契约**：`test/2026-11-04-capacity-plan/` 下的容量脚本按这些键聚合，改名等于历史断档。
+成本是一次轮询多几个 `time.monotonic()` 差值，无 I/O、无分配。
+
+同批实测结论见 `test/2026-11-04-capacity-plan/NOTES.md`（含 GIL 并行度、写放大、
+维护任务抢槽三组基准）：**`--pool=threads --concurrency=19` 下 SNMP 走表的并行加速比只有
+1.28×**，19 并发时每台旁路走表正好撞 `COLLECT_TIMEOUT_SEC=60`，列被整块丢弃。
+**改代码前请先读那份方案**，只调并发数会让情况更差。
+
+- **2026-11-04 11:08:33** **设备状态页把「设备在线」与「采样过期」拆成两个维度：采样过期不再盖掉在线状态**
+  - **现象与起因**：用户报「大量设备最后心跳在 5~10 分钟前，整屏显示采样过期」。核对运行期：`netpulse:collect:due` 77 台里 **74 台逾期**（最老 611 秒），这是采集侧容量问题（写放大改造 08:36 才全网生效，`P`/`W` 尚未重定）。但界面把它表达错了——`status_service._row` 的派生链是**互斥**的（停摆 > 停采 > 未配置 > 采样过期 > 状态本身），优先级 4 的 `stale` 把 `state` 整个盖掉，于是**运维读不到「这台到底在不在线」**，而这两件事的成因与处置完全不同：采样过期查采集侧（`P`/`W`/写放大/派发积压），不在线查网络侧（关机/断网/ACL/community）。
+  - **后端**（`status_service.py`）：新增两个正交字段——`reach_state`（`online`/`snmp_down`/`unreachable`/`unconfigured`/`paused`/`never`，即最后一次采样的结论，**不因陈旧而改变**）、`freshness`（`fresh`/`stale`/`never`，判据仍是 `now - observed_at > 停摆阈值`），外加 `age_sec`（距上次采样秒数，`null`=从未采样）。`display_state` / `state_label` **保留**（旧前端、既有筛选与 `counts` 仍在用），但**新界面不再用它画状态列**。`summary` 增加 `reach_counts` / `fresh_counts` / `fresh_labels`（计数仍由服务端算，前端不做算术，同 D15）。`note` 的两条判据从 `display` 改为 `reach`——采样过期时「ICMP 未启用」「本轮采集失败」这两条线索以前会被 stale 吞掉，现在照常出现。`switch_detail` 增加 `stalled`，供抽屉与列表用同一条规则去饱和。
+  - **前端**（`index.html` / `app.js` / `app.css`）：状态列按 `reach_state`、**新增「采样」列**（`width=150`，`stale` 时写「采样过期 N 分钟」）；过期时状态列并排显示「数据 N 分钟前」（`age_sec`，服务端下发）；汇总条拆成「设备状态」「采样」两行；状态下拉只列设备侧六态，新增独立的「只看采样过期」开关；「只看异常」改为两维任一异常（**允许出现 `online`/`paused`，只要它采样过期**）。
+  - **D16 那条判据不变，只换实现**：原来靠「把行改成采样过期」阻止红色误导排障方向；现在改为**停摆时状态列去饱和**（`st-muted`）——文字照实写，颜色只表达「此刻要不要动手」。**列表行、汇总条、详情抽屉三处同一规则**，都用服务端下发的 `stalled`（`summary.stalled` / `row.stalled`）判，不各判一套。采样列用中性琥珀，不借「网络不可达」的红（与「抖动」用紫同一条颜色预算）。
+  - **契约自检**（D17）：`reach_state` / `freshness` 加入必检项，缺了就整块不画并点名——**不许静默退回 `display_state` 画状态列**，那等于让这次要修的形状悄悄回来。
+  - **测试**：新增 `backend/tests/test_status_split.py`（9 条，纯函数喂假对象，不连设备/达梦），其中 `test_a_stale_but_online_switch_stays_online` 与 `test_a_stalled_whole_network_does_not_flip_reach` 是核心；`test/2026-10-30-status-list/test_status_list.js` 夹具改为两维形状（47 台，采样每 5 台一台过期，保证存在「在线但过期」行），从 21 条扩到 **24 条**，新增「采样列排序」「只看采样过期」「同一行两个字段并存」三条。**两条反向验证都做过**：把 `reach` 在 stale 时改回 `stale` → 后端 4 条红；把 `statusIsAbnormal` 去掉 freshness 条件 → 前端 1 条红。恢复后后端 15 条（含 `test_app` 6 条）与前端 24 条全绿。
+  - **文档**：V7 **§26.3**（新增 2026-11-04 修订段：两个正交维度、D16 换实现、回归用例）、**§26.7**（状态列序、筛选来源、「只看异常」的两维口径）。AGENTS 无需改——它记的「停摆时不许出现 77 台同时离线」仍然成立。
+  - **未做（明确遗留）**：① 本次只改展示口径，**没有解决积压本身**（74/77 逾期是容量问题，见 11-04 上午的周期评估）；② 新登记设备不进排程的补种缺口仍未修；③ 后端进程需重启才生效（静态文件立刻生效）。
+
 - **2026-11-04 09:47:36** **修掉「worker 重启即永久掉台」：`Scheduler.reap()` 把 Redis 的 bytes 当字面量用，过期 inflight 永远回收不掉**
   - **现象**：`switches` 2819 / 2822 / 2824 从 **2026-11-03 16:39** 起再没被采集过，`collect_paused=0`、`is_active=1`、`vendor=huawei`，配置上没任何理由停。三台在 `netpulse:collect:inflight` 里挂着已过期十几小时的租约，`due` 分数停在 16:35，每 10 秒的派发跳都把它们过滤掉（在途），`claim` 永远返回 `CLAIM_INFLIGHT`。
   - **根因**：`reap()` 里 `sid = str(raw)`。`redis_client()` **没开 `decode_responses`**，`zrangebyscore` 返回 bytes，`str(b'2822')` 得到字面量 `"b'2822'"`——`hget` 查不到（走「token 已不在」分支），`zrem(INFLIGHT_EXP_KEY, "b'2822'")` 也删不掉（成员名是 `"2822"`）。这一跳既不报错也不改状态，每跳重复一次，**静默空转**。同样的写法在 `float(str(value)...)` 上还会把租约解析成 0.0（靠「只遍历已过期条目」侥幸不出事），一并改掉。
