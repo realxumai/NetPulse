@@ -17,6 +17,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from netpulse import db
 from netpulse.models import BlockRecord, Switch
 
 DEFAULT_LIMIT = 200
@@ -24,7 +25,7 @@ MAX_LIMIT = 1000
 
 
 def _iso(value: datetime | None) -> str | None:
-    return value.strftime("%Y-%m-%dT%H:%M:%SZ") if value else None
+    return db.iso(value)
 
 
 def _size(limit, default: int = DEFAULT_LIMIT) -> int:

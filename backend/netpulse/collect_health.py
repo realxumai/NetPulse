@@ -26,6 +26,7 @@ from datetime import datetime, timedelta
 
 from sqlalchemy import select
 
+from netpulse import db
 from netpulse.models import DetectionEvent, Switch
 
 DEFAULT_PERIOD_SEC = 60
@@ -231,7 +232,7 @@ def freshness(session, now: datetime, period_sec: int = DEFAULT_PERIOD_SEC,
         "median_round_sec": state["median_round_sec"],
         "rounds_sampled": state["rounds_sampled"],
         "cap_sec": state["cap_sec"],
-        "last_collect_at": last.strftime("%Y-%m-%dT%H:%M:%SZ") if last else None,
+        "last_collect_at": db.iso(last),
         "age_sec": age_sec,
         "stale": stale,
         "never_collected": last is None,

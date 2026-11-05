@@ -27,6 +27,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from netpulse import db
 from netpulse import topology_schema as schema
 from netpulse.errors import ApiError
 from netpulse.models import AuditLog, Switch, TopologyNodeLayout
@@ -50,7 +51,7 @@ def layout_summary(session: Session) -> dict:
         "positions": {
             str(row.switch_id): [float(row.x_in), float(row.y_in)] for row in rows
         },
-        "updated_at": max(stamps).isoformat() if stamps else None,
+        "updated_at": db.iso(max(stamps)) if stamps else None,
     }
 
 

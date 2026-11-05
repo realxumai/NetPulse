@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from netpulse import db
 from netpulse.crypto import decrypt, encrypt
 from netpulse.errors import ApiError
 from netpulse.models import AlertChannel, AuditLog
@@ -173,7 +174,7 @@ def public_view(row: AlertChannel, keys) -> dict:
         "name": row.name,
         "channel_type": row.channel_type,
         "enabled": bool(row.enabled),
-        "created_at": row.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if row.created_at else None,
+        "created_at": db.iso(row.created_at),
         "url_host": None,
         "has_auth": False,
         "has_secret": False,

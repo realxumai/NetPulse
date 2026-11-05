@@ -21,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from netpulse import alert_channels
+from netpulse import db
 from netpulse.collect_health import freshness
 from netpulse.models import Switch, SwitchStatusModel, TaskRun
 
@@ -58,9 +59,8 @@ def _naive(moment: datetime) -> datetime:
 
 
 def iso(moment: datetime | None) -> str | None:
-    if moment is None:
-        return None
-    return _naive(moment).strftime("%Y-%m-%dT%H:%M:%SZ")
+    # 函数名留着（多处调用），实现只留一份：`db.iso` 会把 aware 先转 UTC。
+    return db.iso(moment)
 
 
 def collect_events(session: Session, *, now: datetime, period_sec: int,

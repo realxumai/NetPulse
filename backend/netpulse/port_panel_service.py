@@ -67,6 +67,7 @@ from netpulse.collect_health import (
     interval_state,
     is_collect_stale,
 )
+from netpulse import db
 from netpulse.db import utcnow
 from netpulse.errors import ApiError
 from netpulse.models import BlockRecord, ConfigBackup, LldpNeighbor, Switch, SwitchPort
@@ -123,7 +124,7 @@ _OTHER_FAMILY = (999, "其他")
 
 def _iso(value: datetime | None) -> str | None:
     """带 `Z` 的 UTC 时间。缺了 `Z`，浏览器会按**本地时间**解析，差出一个时区。"""
-    return value.strftime("%Y-%m-%dT%H:%M:%SZ") if value else None
+    return db.iso(value)
 
 
 def parse_port_name(port_name: str | None) -> tuple[str, tuple[int, int, int]] | None:
@@ -314,6 +315,9 @@ def _config_facts(session: Session, switch_id: int, rows) -> dict:
         members.setdefault(trunk, []).append(_member(row, name if row is None else row.port_name))
         if row is not None:
             member_of[int(row.port_ifindex)] = trunk
+    # `at` 留 **datetime**：调用方 `build_port_panel` 用 `_iso(facts["at"])` 统一出口。
+    # 这里若先序列化，下游会拿到 str 再进 `db.iso` —— `AttributeError: 'str' object
+    # has no attribute 'tzinfo'`（2026-11-05 回归逮到）。
     return {"at": backup.created_at, "trunks": trunks, "members": members, "member_of": member_of}
 
 

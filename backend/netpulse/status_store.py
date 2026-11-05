@@ -27,6 +27,7 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
+from netpulse import db
 from netpulse.models import SwitchStatusHistoryModel, SwitchStatusModel
 from netpulse.status_probe import (
     STATE_ONLINE,
@@ -49,7 +50,7 @@ def bucket_start(now: datetime) -> datetime:
 
 
 def _iso(value) -> str | None:
-    return value.strftime("%Y-%m-%dT%H:%M:%SZ") if value else None
+    return db.iso(value)
 
 
 def _status_row(session, switch_id: int) -> SwitchStatusModel | None:

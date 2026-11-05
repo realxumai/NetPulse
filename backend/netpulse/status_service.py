@@ -22,6 +22,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from netpulse import db
 from netpulse.collect_health import freshness
 from netpulse.status_probe import load_every_rounds, load_poll_enabled
 from netpulse.models import (
@@ -206,9 +207,7 @@ def _naive(moment: datetime) -> datetime:
 
 
 def _iso(moment: datetime | None) -> str | None:
-    if not moment:
-        return None
-    return _aware(moment).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return db.iso(moment)
 
 
 #: 周期采集的 `task_runs.task_name`（与 `collect_worker` 写入的一致）。

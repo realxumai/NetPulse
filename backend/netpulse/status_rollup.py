@@ -27,6 +27,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from netpulse import db
 from netpulse.models import Switch, SwitchStatusHistoryModel, TaskRun
 
 GRAN_5M = "5m"
@@ -307,7 +308,7 @@ def cleanup(session: Session, *, now: datetime, batch: int = CLEAN_BATCH) -> dic
         deleted[granularity] = total
     session.flush()
     return {"task": TASK_CLEANUP, "deleted": deleted,
-            "cut": {g: (now - keep).strftime("%Y-%m-%dT%H:%M:%SZ")
+            "cut": {g: db.iso(now - keep)
                     for g, keep in RETENTION.items()}}
 
 

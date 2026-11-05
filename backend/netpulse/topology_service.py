@@ -32,6 +32,7 @@ from sqlalchemy import select
 
 from netpulse import topology_schema as schema
 from netpulse.errors import ApiError
+from netpulse import db
 from netpulse.models import LldpNeighbor, Switch, SwitchPort
 from netpulse.trunk_path import FRESH, MAX_HOPS
 
@@ -59,7 +60,7 @@ def clamp_hops(value) -> int:
 
 
 def _iso(value: datetime | None) -> str | None:
-    return value.strftime("%Y-%m-%dT%H:%M:%SZ") if value else None
+    return db.iso(value)
 
 
 def _fresh(moment: datetime | None, now: datetime) -> bool:

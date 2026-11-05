@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from netpulse import db
 from netpulse.models import TaskRun
 
 ROUND_TASK = "collect_snmp"
@@ -188,8 +189,8 @@ def recent_runs(session: Session, limit: int = 20) -> list[dict]:
             "task_name": row.task_name,
             "switch_id": row.switch_id,
             "status": row.status,
-            "started_at": row.started_at,
-            "finished_at": row.finished_at,
+            "started_at": db.iso(row.started_at),
+            "finished_at": db.iso(row.finished_at),
             "message": message,
         })
     return out

@@ -27,6 +27,7 @@ from netpulse.checks import (
 )
 from netpulse.crypto import decrypt, encrypt
 from netpulse.collect_shell import probe_enabled
+from netpulse import db
 from netpulse.db import reload
 from netpulse.errors import ApiError
 from netpulse.fingerprint import request_fingerprint
@@ -1887,7 +1888,7 @@ def latest_config_block_names(session: Session, switch_ids) -> dict[int, frozens
 
 
 def _backup_public(row: ConfigBackup) -> dict:
-    created = row.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if row.created_at else None
+    created = db.iso(row.created_at)
     return {
         "id": int(row.id),
         "switch_id": int(row.switch_id),
@@ -2104,7 +2105,7 @@ def deactivate_switch(session: Session, *, operator: str, switch_id: int, reason
 
 
 def _whitelist_payload(row: Whitelist) -> dict:
-    created = row.created_at.strftime("%Y-%m-%dT%H:%M:%SZ") if row.created_at else None
+    created = db.iso(row.created_at)
     return {
         "code": 0,
         "message": "ok",
@@ -2150,7 +2151,7 @@ def create_api_client(session: Session, *, operator: str, body: dict, now: datet
         raise ApiError(409, "client_name") from exc
     _audit(session, operator, "api_client.create", "api_client", row.id,
            {"client_name": name}, now, ip_source)
-    return {"id": row.id, "client_name": name, "created_at": row.created_at}
+    return {"id": row.id, "client_name": name, "created_at": db.iso(row.created_at)}
 
 
 def issue_api_token(session: Session, client_id: int, *, operator: str, body: dict,
@@ -2195,7 +2196,7 @@ def issue_api_token(session: Session, client_id: int, *, operator: str, body: di
     # 审计里**只记作用域与到期**，不记 token / secret。审计表不是密钥仓库。
     _audit(session, operator, "api_token.issue", "api_token", row.id,
            {"client_id": client_id, "scopes": scopes,
-            "expires_at": expires_at.isoformat()}, now, ip_source)
+            "expires_at": db.iso(expires_at)}, now, ip_source)
     return {
         "id": row.id,
         "client_id": client_id,
@@ -2203,7 +2204,7 @@ def issue_api_token(session: Session, client_id: int, *, operator: str, body: di
         "token": raw,
         "hmac_secret": secret,
         "scopes": scopes,
-        "expires_at": expires_at,
+        "expires_at": db.iso(expires_at),
         "notice": "token 与 hmac_secret 只在本次响应里出现，请立刻保存",
     }
 
@@ -2220,7 +2221,7 @@ def list_api_clients(session: Session) -> list[dict]:
         {
             "id": row.id,
             "client_name": row.client_name,
-            "created_at": row.created_at,
+            "created_at": db.iso(row.created_at),
             "token_count": int(counts.get(row.id, 0) or 0),
         }
         for row in clients
@@ -2416,9 +2417,7 @@ def confirm_period(session: Session, store, *, operator: str, period_sec: int,
 
 
 def _iso(value) -> str | None:
-    if value is None:
-        return None
-    return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return db.iso(value)
 
 
 def _credential_state(switch: Switch, profile: CredentialProfile | None, revision) -> str:
@@ -2527,7 +2526,7 @@ def list_ports(session: Session, switch_id: int) -> list[dict]:
             # **`last_poll_time` 是「这两个状态是不是真的」的前提。**
             # 端口行也可能是 `set_port_role` 在采集之前建的（那时 `admin_status`
             # 取的是模型默认值 `up`），不带上这个时间，前端会把「没采过」画成「up」。
-            "last_poll_time": row.last_poll_time.isoformat() if row.last_poll_time else None,
+            "last_poll_time": db.iso(row.last_poll_time),
             "mac_count": mac_count,
             "suspect_cascade": bool(row.suspect_cascade),
             "link_type": row.link_type,
