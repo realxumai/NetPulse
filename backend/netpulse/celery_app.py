@@ -6,8 +6,16 @@ import os
 from celery import Celery
 from celery.signals import worker_process_init
 
+from netpulse.logsetup import install_utc_time
+
 broker = os.environ.get("CELERY_BROKER_URL", "redis://127.0.0.1:6379/0")
 app = Celery("netpulse", broker=broker)
+
+# 日志时间统一 UTC（T6，2026-11-05）。**必须在 import 期做**：celery 的 formatter
+# 是 `Logging.setup()` 在 worker / beat 启动时新建的，类属性先设好才继承得到；
+# prefork 子进程再从这个进程 fork 出去。
+# **不要改成连 `setup_logging` 信号**——celery 见到任何接收者就跳过自己整套配置。
+install_utc_time()
 
 
 @worker_process_init.connect

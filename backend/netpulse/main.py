@@ -11,6 +11,7 @@ from netpulse.db import make_engine
 from netpulse.dm_dialect import DMDialect  # noqa: F401
 from netpulse.host_lock import redis_client
 from netpulse.httpapi import create_app
+from netpulse.logsetup import configure_root, install_utc_time, uvicorn_log_config
 from netpulse.stores import RedisNonce, default_replica_store
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -60,9 +61,14 @@ def build():
 
 
 def main():
+    # 日志时间统一 UTC + 给 root 装 handler（T6，2026-11-05）。
+    # `install_utc_time()` 必须在 `uvicorn.run` 之前调：uvicorn 的 `dictConfig`
+    # 在启动时按 `LOGGING_CONFIG` 建 formatter，类属性先设好才轮得到它继承。
+    install_utc_time()
+    configure_root()
     host = os.environ.get("NETPULSE_HOST", "127.0.0.1")
     port = int(os.environ.get("NETPULSE_PORT", "8080"))
-    uvicorn.run(build(), host=host, port=port)
+    uvicorn.run(build(), host=host, port=port, log_config=uvicorn_log_config())
 
 
 if __name__ == "__main__":

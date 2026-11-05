@@ -11,6 +11,26 @@ def utcnow() -> datetime:
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
+def iso(value: datetime | None) -> str | None:
+    """跨线时间串的唯一出口（V7 §3240）。
+
+    **这个函数存在的唯一理由**：前端 `fmtTime` / `durationText` 走 `new Date()` /
+    `Date.parse()`，而**不带 `Z` 的 ISO 串会被按浏览器本地时区解析**。值本来是 UTC、
+    串里没写 Z，界面就早 8 小时。所以出口只有一个，且必须带 Z。
+
+    归一化是故意的：aware 输入先转 UTC 再丢 tzinfo，否则 `+08:00` 的墙上钟会被直接
+    加个 `Z`（同样错 8 小时）。V7 §647 的 `duration_sec` 事故就是 naive/aware 混用
+    的产物——这里不允许出现第二种解释。
+
+    精度到秒：与历史实现一致，`fmtTime` 也只显示到秒。
+    """
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        value = value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def make_engine(password: str, host: str = "127.0.0.1", port: int = 5236, user: str = "NETPULSE"):
     url = f"dm+dmPython://{quote_plus(user)}:{quote_plus(password)}@{host}:{port}"
     # 逐设备轮询（2026-11-03）：collect worker 是 `--pool=threads --concurrency=19`，

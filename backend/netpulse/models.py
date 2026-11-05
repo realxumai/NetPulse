@@ -15,13 +15,25 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.orm import declarative_base
-from sqlalchemy.sql import func
+
+from netpulse.db import utcnow
 
 Base = declarative_base()
 
-
-def _now():
-    return func.now()
+# 时间默认值**一律由 Python 写 UTC**（V7 §3240）。三条纪律，改之前先读：
+#
+# ① 不许用 `server_default` + SQLAlchemy 的 `func` 取库当前时间：那是**数据库会话的**
+#    CURRENT_TIMESTAMP，
+#    达梦会话是 +08:00，写进去的行会与代码写的 UTC 混在同一张表里（实测同一条
+#    `switches` 记录 `last_collect_time` 01:17 / `updated_at` 09:17）。快照见
+#    《NetPulse 时区统一整改方案 2026-11-05.md》§1.2。
+# ② 不许写成 `default=utcnow()`（**带括号**）：SQLAlchemy 只在类定义期求值一次，
+#    得到的是常量——全表时间会冻结在进程启动的那一刻。要传**函数对象**。
+# ③ `onupdate` 传 `func` 表达式同样是 DB 侧语义（编译出来是 `SET t=CURRENT_TIMESTAMP`），
+#    要改成 Python 侧回调，同样必须传函数对象。
+#
+# 测试 `tests/test_utc_timestamps.py` 钉的是「`default.arg` 可调用」而不是值——
+# sqlite 的 CURRENT_TIMESTAMP 本来就是 UTC，任何断言落库值的测试**改前改后都绿**。
 
 
 class User(Base):
@@ -31,7 +43,7 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     role = Column(String(20))
     is_active = Column(Boolean, default=True)
-    created_at = Column(DateTime(timezone=True), server_default=_now())
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class CredentialProfile(Base):
@@ -70,8 +82,8 @@ class CredentialProfile(Base):
     revision = Column(Integer, default=1)
     created_by = Column(String(150))
     updated_by = Column(String(150))
-    created_at = Column(DateTime(timezone=True), server_default=_now())
-    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class Switch(Base):
@@ -155,8 +167,8 @@ class Switch(Base):
     # （同一 token 重试不重复推进 `miss_rounds`）。见 sql/dm8/018。
     poll_seq = Column(BigInteger, default=0)
     last_poll_token = Column(String(64))
-    created_at = Column(DateTime(timezone=True), server_default=_now())
-    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class SwitchPort(Base):
@@ -521,7 +533,7 @@ class SwitchStatusModel(Base):
     collect_ok = Column(Boolean, nullable=True)
     last_error = Column(String(255), nullable=True)
     round_no = Column(BigInteger, nullable=True)
-    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class SwitchStatusHistoryModel(Base):
@@ -569,7 +581,7 @@ class AlertChannel(Base):
     channel_type = Column(String(20), nullable=False, default="webhook")
     config_json = Column(Text)
     enabled = Column(Boolean, default=True)
-    created_at = Column(DateTime(timezone=True), server_default=_now())
+    created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
 class TopologyNodeLayout(Base):
@@ -587,5 +599,5 @@ class TopologyNodeLayout(Base):
                        nullable=False, unique=True)
     x_in = Column(Float, nullable=False)
     y_in = Column(Float, nullable=False)
-    updated_at = Column(DateTime(timezone=True), server_default=_now(), onupdate=_now())
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     updated_by = Column(String(150), nullable=False)

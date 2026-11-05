@@ -4,6 +4,9 @@
 
 import hashlib
 import logging
+from datetime import datetime as _dt
+from datetime import timedelta as _td
+from datetime import timezone
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -189,6 +192,38 @@ def apply_security_headers(response, path: str):
         "object-src 'none'; base-uri 'self'; form-action 'self'"
     )
     return response
+
+
+def parse_moment(value, default):
+    """入站时间串 → **aware UTC**（T5）。
+
+    - 无时区的入参按 **UTC** 解释（V7 §4491 的约定；前端发的是 `toISOString()`）；
+    - 带 `Z` / 带偏移的按它自己换算；
+    - **默认值也要过一遍**：`clock()` 给的是 naive UTC，如果只有 `to` 带 `Z`，
+      `end <= start` 就在做 naive/aware 比较，抛 `TypeError`——端点是 **500 不是 400**。
+
+    返回值统一 aware 是有意的：`status_service.series()` 内部会用 `_naive()` 换回
+    naive UTC 再查桶，桶窗口与改造前**完全一致**，变的只是比较不再炸。
+    """
+    if not value:
+        moment = default
+    else:
+        try:
+            moment = _dt.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ApiError(400, "time") from exc
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(timezone.utc)
+
+
+def time_window(from_at, to, *, now, default_hours: int = 24):
+    """`/series` 的窗口：解析两端 + 校验顺序。缺省最近 `default_hours` 小时。"""
+    start = parse_moment(from_at, now - _td(hours=default_hours))
+    end = parse_moment(to, now)
+    if end <= start:
+        raise ApiError(400, "time")
+    return start, end
 
 
 def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock=utcnow, static_dir=None):
@@ -870,23 +905,13 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     async def status_switch_series(switch_id: int, request: Request,
                                    granularity: str = "5m",
                                    from_at: str | None = None, to: str | None = None):
-        """曲线桶数组（§26.7）。`from_at` / `to` 是 ISO 时间；缺省给最近 24 小时。"""
+        """曲线桶数组（§26.7）。`from_at` / `to` 是 ISO 时间；缺省给最近 24 小时。
+
+        两端一律归一成 aware UTC 再比较（`time_window`）——原来一端无时区、一端带 `Z`
+        时 `end <= start` 会抛 `TypeError`，调用方拿到的是 500 而不是 400。
+        """
         status_guard()
-        from datetime import datetime as _dt, timedelta as _td
-
-        def _parse(value, default):
-            if not value:
-                return default
-            try:
-                return _dt.fromisoformat(str(value).replace("Z", "+00:00"))
-            except ValueError as exc:
-                raise ApiError(400, "time") from exc
-
-        moment = clock()
-        start = _parse(from_at, moment - _td(hours=24))
-        end = _parse(to, moment)
-        if end <= start:
-            raise ApiError(400, "time")
+        start, end = time_window(from_at, to, now=clock())
         with Session(engine) as session:
             _session_user(session, request)
             _switch_exists(session, switch_id)
