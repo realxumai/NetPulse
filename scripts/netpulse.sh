@@ -267,7 +267,10 @@ systemctl_do() { # $1=start|stop|restart|enable
 show_logs() {
     local s="${ONE_SERVICE:-netpulse-beat}"
     echo "── $s（journald，最近 40 行）──"
-    $SUDO journalctl -u "$s" --no-pager -n 40 2>&1 | tail -n 40
+    # `--utc -o short-iso-precise` **不能省**：2026-11-05 起日志正文是 UTC，
+    # 而行首那个时间戳是 journald 自己打的、按**本机时区**显示，改不动。
+    # 不加 --utc 就会看到「行首 11:58 / 正文 03:58Z」——同一行两个时区，比原来更难读。
+    $SUDO journalctl -u "$s" --utc -o short-iso-precise --no-pager -n 40 2>&1 | tail -n 40
 }
 
 case "$ACT" in

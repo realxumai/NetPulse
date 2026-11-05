@@ -180,7 +180,16 @@ check("文本直接用后端的 label，不在前端拼接", () => {
 console.log("\n[6] 导出与画布");
 check("导出走 fetch + Bearer，不是 <a href> 直链", () => {
   assert(/api\/v1\/topology\/export\.vsdx\?root=/.test(js), "找不到导出地址");
-  assert(/Authorization:\s*"Bearer "\s*\+\s*token\.value/.test(js), "导出请求没带 Bearer（直链会 401）");
+  // 2026-11-05 复核修正：B4（M-08）把 token 注入收口进 `authFetch` 之后，
+  // 原断言匹配的内联 `Authorization: "Bearer " + token.value` 写法已经不存在，
+  // 于是**行为没坏、断言先红**。现在钉两件事：导出确实走 `authFetch`；
+  // `authFetch` 确实注入 Bearer。注释先剥掉再断言（同 [8] 的教训）。
+  const fn = js.slice(js.indexOf("async function exportTopology"),
+                      js.indexOf("async function importTopologyFile"));
+  const code = fn.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/[^\n]*$/gm, "");
+  assert(/await authFetch\(url\)/.test(code), "导出没走 authFetch（直链或裸 fetch 会 401）");
+  assert(/Authorization = "Bearer " \+ token\.value/.test(js), "authFetch 没注入 Bearer（会话 401）");
+  assert(!/<a[^>]+href="[^"]*export\.vsdx/.test(code), "导出退回了 <a href> 直链");
 });
 check("画布容器有硬高度（高度为 0 时图「渲染成功但看不见」）", () => {
   assert(/\.topo-canvas\s*\{[^}]*height:\s*\d+px/.test(css), ".topo-canvas 没有固定 height");
@@ -225,7 +234,9 @@ check("上传走 fetch + Bearer + 原始字节（不能走 api()，它会强设 
   const code = fn.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/[^\n]*$/gm, "");
   assert(/method:\s*"POST"/.test(code), "上传不是 POST");
   assert(/api\/v1\/topology\/layout/.test(code), "找不到上传地址");
-  assert(/Authorization:\s*"Bearer "\s*\+\s*token\.value/.test(code), "上传没带 Bearer");
+  // 同上（2026-11-05 复核修正）：Bearer 由 `authFetch` 统一注入，这里钉通道与注入点。
+  assert(/await authFetch\(/.test(code), "上传没走 authFetch（401 不会跳登录页）");
+  assert(/Authorization = "Bearer " \+ token\.value/.test(js), "authFetch 没注入 Bearer（会话 401）");
   assert(/body:\s*file/.test(code), "上传体不是文件字节");
   assert(!/\bapi\(/.test(code), "上传走了 api()：它会设 Content-Type: application/json");
 });

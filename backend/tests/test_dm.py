@@ -45,7 +45,7 @@ from netpulse.collect_store import (
     persist_switch,
 )
 from netpulse.crypto import decrypt, load_keys
-from netpulse.db import make_engine
+from netpulse.db import iso, make_engine
 from netpulse.dm_dialect import DMDialect  # noqa: F401
 from netpulse.enforce_plan import is_access_port
 from netpulse.enforce_service import (
@@ -3003,7 +3003,7 @@ class PortStatusViewDmTests(DmFixture, unittest.TestCase):
             # 活着的口，而且「没配置也活着」——2797 GE0/0/23 就是这一格
             self.assertEqual(rows[5]["admin_status"], "up")
             self.assertEqual(rows[5]["oper_status"], "up")
-            self.assertEqual(rows[5]["last_poll_time"], NOW.isoformat())
+            self.assertEqual(rows[5]["last_poll_time"], iso(NOW))
             # 配置里 shutdown 的口。与 `block_effect` 用的是同一个判据，不能各读一份
             self.assertEqual(rows[6]["admin_status"], "down")
             self.assertEqual(rows[6]["oper_status"], "down")
