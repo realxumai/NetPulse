@@ -31,12 +31,13 @@ ONE_SERVICE=""
 SERVICE_DIR=/etc/systemd/system
 ENV_FILE=/etc/netpulse.env
 
-# 三个服务是一个整体：少一个就是「半启动」，所以不允许分开列。
-SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-beat)
+# 这些服务是一个整体：少一个就是「半启动」，所以不允许分开列。
+# **新增 unit 时只改这一行**（`status`/`start`/`stop`/`restart`/`enable` 都遍历它）。
+SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-maintenance-worker netpulse-beat)
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        start|stop|restart|status|enable|foreground|logs) ACT=$1 ;;
+        start|stop|restart|status|enable|foreground|logs|init-admin) ACT=$1 ;;
         --port|-p) shift; PORT=${1:-0} ;;
         --service) shift; ONE_SERVICE=${1:-} ;;
         --no-check) NOCHECK=1 ;;
@@ -79,11 +80,13 @@ units_installed() {
 }
 
 install_hint() {
-    echo "三个 unit 没装到 $SERVICE_DIR/。装机步骤（一次即可）："
+    echo "unit 没装到 $SERVICE_DIR/。装机步骤（一次即可）："
     echo "  sudo cp $SCRIPT_DIR/systemd/netpulse*.service $SERVICE_DIR/"
-    echo "  sudo cp $SCRIPT_DIR/systemd/netpulse.env $ENV_FILE"
+    echo "  sudo install -m 600 -o root -g root $SCRIPT_DIR/systemd/netpulse.env $ENV_FILE"
     echo "  sudo systemctl daemon-reload"
-    echo "  sudo systemctl enable --now netpulse-api netpulse-worker netpulse-beat"
+    # **不要在这里手写 unit 名单**：漏一个新 unit 就等于「装机装不出它」，
+    # 而现象只是「那个队列没人消费」，跟服务没装一样难查。
+    echo "  sudo systemctl enable --now ${SERVICES[*]}"
 }
 
 # 判「能不能连」就直接 TCP 连一次，超时 1.5 秒。

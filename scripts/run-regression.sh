@@ -15,6 +15,9 @@
 #   OK   退出码 0，且输出里没有 SKIP            → 真的验了、真的过了
 #   SKIP 退出码 0，但输出里有 SKIP              → 环境不具备，**不算通过**
 #   FAIL 退出码非 0                             → 红了，必须看
+#   **后端的 SKIP 还有一个入口**：`unittest` 的跳过只在汇总行写 `OK (skipped=N)`，
+#   非 `-v` 时单条原因一个字都不出现。2026-11-04 起 `run_be` 也认这个数——
+#   「批量写套件因为采集在跑而整批没跑」必须是 SKIP，不能报 OK。
 #
 # 用法：
 #   scripts/run-regression.sh        # 前后端都跑
@@ -61,18 +64,29 @@ run_be() {
   echo
   echo "[后端] unittest discover -s tests -t tests"
   hr
-  local out code
-  out="$(cd "$ROOT/backend" && SNMP_PROBE_ENABLED=0 PYTHONPATH=. \
+  local out code n
+  out="$(cd "$ROOT/backend" && SNMP_PROBE_ENABLED=0 LOAD_POLL_ENABLED=0 PYTHONPATH=. \
         .venv/bin/python -m unittest discover -s tests -t tests 2>&1)"
   code=$?
-  if [ "$code" -eq 0 ]; then
-    ok=$((ok + 1))
-    printf '  %-58s OK    %s\n' "backend/tests" \
-      "$(printf '%s' "$out" | tail -3 | grep -oE 'Ran [0-9]+ tests?' | tail -1)"
-  else
+  # **退出码 0 不等于「全跑过了」**：unittest 的 skip 只打在汇总行
+  # `OK (skipped=N)`，非 `-v` 时单条原因一个字都不出现。2026-11-04 加的
+  # `tests/dm_batch_guard` 就是走这条路——「周期采集在跑 → 批量写套件整批 SKIP」，
+  # 按本脚本的三态口径那必须是 **SKIP 而不是 OK**，否则「176 条没跑」会伪装成通过。
+  n="$(printf '%s' "$out" | grep -oE '\(skipped=[0-9]+\)' | tail -1 | tr -dc '0-9')"
+  if [ "$code" -ne 0 ]; then
     failed=$((failed + 1)); failed_names+=("backend/tests")
     printf '  %-58s FAIL(exit=%s)\n' "backend/tests" "$code"
     printf '%s\n' "$out" | tail -25 | sed 's/^/       /'
+  elif [ "${n:-0}" -gt 0 ]; then
+    skipped=$((skipped + 1))
+    printf '  %-58s SKIP  %s 条被跳过\n' "backend/tests" "$n"
+    printf '       汇总：%s\n' "$(printf '%s\n' "$out" | grep -E '^(Ran |OK|FAILED)' | tr '\n' ' ')"
+    printf '       跳过原因多半是「周期采集正在写同一个库」；要真跑批量写套件，\n'
+    printf '       按安全顺序 stop netpulse-beat netpulse-worker 再跑，或显式 NETPULSE_ALLOW_DM_BATCH=1。\n'
+  else
+    ok=$((ok + 1))
+    printf '  %-58s OK    %s\n' "backend/tests" \
+      "$(printf '%s' "$out" | tail -3 | grep -oE 'Ran [0-9]+ tests?' | tail -1)"
   fi
 }
 

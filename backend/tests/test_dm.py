@@ -1,4 +1,5 @@
-"""达梦往返。连不上就跳过。不打印口令。"""
+"""达梦往返。连不上就跳过；**在线采集正在写同一个库时也跳过**（水位线删除会连带删掉
+真机轮次的 `task_runs` 行，判据与事故见 `tests/dm_batch_guard.py`）。不打印口令。"""
 
 import json
 import os
@@ -187,6 +188,23 @@ class DmFixture:
     会把父类里的测试一起重跑一遍。
     """
 
+    @staticmethod
+    def _latest_write_age_sec(engine) -> int | None:
+        """库里最近一行 `task_runs` 距今多少秒；**一行都没有时返回 `None`**。
+
+        判据用 `task_runs` 而不是进程状态：它同时覆盖「beat 在投」「worker 在写」
+        与「维护班车在跑」三种活着的形态，而 `systemctl is-active` 只证明进程在。
+        """
+        with Session(engine) as session:
+            latest = session.execute(
+                text("SELECT MAX(started_at) FROM task_runs")).scalar()
+        if latest is None:
+            return None
+        # 列里没有时区，存的值是 **naive UTC**（写入方一律用 `datetime.now(timezone.utc)`，
+        # 达梦 TIMESTAMP 丢掉 tz）。按本地时区减会得到 8 小时的假年龄 → 恒判「静止」。
+        moment = latest if latest.tzinfo is None else latest.astimezone(timezone.utc).replace(tzinfo=None)
+        return max(0, int((datetime.now(timezone.utc).replace(tzinfo=None) - moment).total_seconds()))
+
     @classmethod
     def setUpClass(cls):
         try:
@@ -196,6 +214,18 @@ class DmFixture:
                 conn.commit()
         except Exception as exc:
             raise unittest.SkipTest(exc.__class__.__name__) from None
+        # **★ 在线采集正在写同一个库时，本套件一律 SKIP**（判据与事故见
+        # `tests/dm_batch_guard.py`：2026-11-04 有人用 `unittest discover` 把本文件
+        # 卷进全量运行，水位线删除连带删掉约 55 行真机轮次）。
+        # 「少跑 176 条并显式 SKIP」比「全绿但删了真数据」是好得多的结果，
+        # 而且本仓库的三态口径里 **SKIP 不算通过**，糊弄不过去。
+        import dm_batch_guard as guard
+
+        age = cls._latest_write_age_sec(cls.engine)
+        allowed, reason = guard.batch_write_allowed(
+            age, os.environ.get(guard.OVERRIDE_ENV))
+        if not allowed:
+            raise unittest.SkipTest(guard.skip_reason(age or 0))
         cls.raw_key = Fernet.generate_key()
         cls.keys = load_keys(cls.raw_key.decode("ascii"))
 
@@ -4744,9 +4774,16 @@ class WriteAmplificationDmTests(DmFixture, unittest.TestCase):
                         "去重必须晚于幂等栅栏")
 
         task = inspect.getsource(celery_app.poll_switch_task)
-        self.assertEqual(task.count("event_dedupe.release(client, dedupe_claims)"), 2,
-                         "LedgerRace 与一般异常两条回滚路径都要退键——"
-                         "只在一处退，另一处就是「键占了、行没落库」")
+        # 2026-11-04 P1（死锁止血）把两条回滚路径合并成一处：`run_with_deadlock_retry`
+        # 的 `on_rollback` 里——**LedgerRace 与一般异常都从同一个出口过**，
+        # 再在 `on_final` 里 abort。所以现在是 1 处而不是 2 处。
+        # 「每条回滚路径都退键」这条判据改由行为测试钉住：
+        # `tests/test_deadlock_retry.py::PollTaskWiringTests`
+        # （死锁重试 / 用尽 / LedgerRace 三种形状各断言一次 `event_dedupe.release` 的调用序列）。
+        self.assertEqual(task.count("event_dedupe.release(client, dedupe_claims)"), 1,
+                         "去重键必须在**唯一的**回滚出口释放；出现第二处等于绕过重试形状")
+        self.assertIn("dedupe_claims.clear()", task,
+                      "放完要清空，否则第二次尝试会重新占键而第一批键永久占位")
 
     def test_runtime_flags_default_is_off(self):
         """**默认关**：部署了新代码不等于改了行为，改行为要显式改 `/etc/netpulse.env`。"""

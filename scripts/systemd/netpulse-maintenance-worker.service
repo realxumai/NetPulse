@@ -1,0 +1,45 @@
+[Unit]
+Description=NetPulse Celery 维护 worker（maintenance 队列：状态滚动/清理/告警摘要）
+# **★ 2026-11-04 新增（容量第 2 步，V7 §2.5.2 / §26.6 / §11.1）**：
+# `status_maintenance` 原来挂在 `collect` 队列上，unit 里的注释写着「低频轻任务，
+# 不值得为它单开一个 worker」——**那句被实测推翻**：按 celery 自报的 `succeeded in`，
+# prefork 落地之后（14:54 起）16 次整班全在 **55.8~150.6 秒**，而它每 600 秒来一班，
+# 于是每 10 分钟就有 1~2 个采集槽被它占住 1~2 分钟。更要紧的是派发器算的
+# `room = W − inflight` **只数 `poll_switch` 的 claim**、看不见这个占用者，
+# 所以「按容量派发」的余量里凭空少了一批槽。
+# 现在它自己一个队列、一个单槽进程：采集容量算得准，维护班车也不再看采集脸色。
+After=network-online.target docker.service netpulse-api.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+User=xumai
+Group=xumai
+LimitNOFILE=65535
+WorkingDirectory=/opt/test/NetPulse/backend
+EnvironmentFile=/etc/netpulse.env
+# 就绪门同 worker/beat：broker 连不上时本进程无事可做，让它等而不是空转重试。
+ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.0.1:6379
+# **`--concurrency=1` 是有意的，不要为了「快一点」调大**：
+# 滚动是「整桶重算再覆盖」，两台同时滚同一张表不会算错，但会把达梦的连接池
+# 与 `switch_status_history` 的行锁同时压上去；而这一班从来不在关键路径上，
+# 单槽慢一点只影响「界面晚 10 分钟出数」，不影响采集。
+# **prefork + `--max-tasks-per-child=20`**：`rollup_hours` 一次把 7 天内全部 5m 行
+# 读进内存（2026-11-04 实测 38,970 行；§26.6 的 15.5 万是上界口径），
+# 长跑不回收会让 RSS 一直停在那个峰值；
+# 每 20 班（约 3.3 小时）回收一次子进程。
+# ⚠ 单槽 + 长跑会重叠，所以**任务开头有 `netpulse:maintenance:busy` 短锁**
+# （`celery_app.maintenance_acquire`）：拿不到就跳过并写一条 `task_runs`，**不排队**。
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q maintenance --pool=prefork --concurrency=1 --prefetch-multiplier=1 --max-tasks-per-child=20 --hostname netpulse-maint@localhost --loglevel=INFO
+Restart=always
+RestartSec=5
+TimeoutStartSec=180
+# 单班上界实测 150.6 秒；温关机要等它跑完，按 2 倍给 300 秒。
+# **不要照抄采集 worker 的 420**：那一班即使被 SIGKILL 也只是「这次没滚完」，
+# 下一班重算整桶会补上；而等得越久，开机时这个服务越晚可用。
+TimeoutStopSec=300
+KillSignal=SIGTERM
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target
