@@ -3238,6 +3238,26 @@ sequenceDiagram
 - **MAC 归一化**：所有入口统一转为小写冒号分隔 `aa:bb:cc:dd:ee:ff`，入库前正则校验。连字符 `AA-BB-CC-DD-EE-FF` 和思科点分 `aabb.ccdd.eeff` 都要先转成这一格式。
 - **端口标识**：`port_ifindex`（定位用）+ `port_name`（展示用），阻断与绑定以 ifIndex 为准。
 - **时间**：达梦列类型是 `TIMESTAMP`。应用层写入 UTC。`updated_at` 由 SQLAlchemy `onupdate` 维护，不建数据库触发器。
+  - **默认值必须来自 Python**（2026-11-05 定案）：`default=utcnow, onupdate=utcnow`——
+    **传函数对象，不带括号**（带括号是类定义期常量，全表时间会冻结在进程启动时刻）。
+    **禁止 `server_default` 与 `func.now()`**：那是数据库会话时间，达梦会话是 `+08:00`，
+    与代码写的 UTC 混在同一张表里（实测同一条 `switches` 记录两列差 8 小时）。
+    模型示例见 §7.3 的 `default=utcnow`，判据由 `tests/test_utc_timestamps.py` 钉住。
+  - **DDL 兜底**：建表与增量脚本里的默认值一律写
+    `DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`，不许写 `DEFAULT CURRENT_TIMESTAMP`。
+    ORM 的 `default=` 只对 ORM / Core `INSERT` 生效，手写 SQL 与导入脚本拿不到。
+  - **跨线时间串只有一个出口**：`netpulse.db.iso()`（naive 按 UTC、aware 先转 UTC、秒精度带 `Z`）。
+    **不许再抄 `strftime` / `isoformat()`**：不带 `Z` 的串会被浏览器按本地时区解析，界面早 8 小时。
+  - **日志与库同一口径**：journald 正文 / celery / uvicorn 一律 UTC 带 `Z`（见 §7.1 下方「日志」条）。
+- **日志**：正文时间一律 **UTC 且带 `Z`**（`2026-11-05T01:58:01.123Z`），与库同口径；
+  实现是 `netpulse/logsetup.py` 改 `logging.Formatter` 的 3 个类属性（不换 formatter——
+  celery 的 `ColorFormatter`、uvicorn 的 `DefaultFormatter`/`AccessFormatter` 各自填
+  `%(levelprefix)s` / `%(request_line)s`，换掉就丢字段）。**不许连 celery 的
+  `setup_logging` 信号**：有接收者它就会跳过整碗日志配置。
+  **看日志用 `scripts/netpulse.sh logs`**——它带 `--utc`；直接 `journalctl` 的行首是
+  journald 打的**本地时间**，与正文差 8 小时，别当成两个事件。
+  `uvicorn` 的 `dictConfig` 不碰 root，所以 api 进程还显式 `configure_root()`，
+  否则业务代码的 `INFO` 一条都不出（`root.handlers=[]` + `lastResort` 只接 WARNING+）。
 - **数据库**：开发库就是达梦 DM8。ORM 只用标准 SQLAlchemy 类型，见 §17.1。空库只执行 §7.4 的 30 张 `CREATE`。§7.5 只处理已经建过、外键仍是 `ON DELETE CASCADE` 的旧库。以后换库只改这两处 SQL，不改 §7.3 的模型。
 - **审计留存**：审计与历史类表**禁止** `ON DELETE CASCADE`，设备删除走软删除。
 - **写入时机**：`device_location_history` **仅在新增/迁移/消失时写入**。

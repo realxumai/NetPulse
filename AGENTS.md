@@ -393,6 +393,18 @@
   **「所有样本都出现了 X」不等于「X 是异常」，要先问 X 是不是必然出现。**
   判设备缺陷之前先答三个问题：同样的行为在**别的设备**上出现吗？**这是规范允许的吗**？
   **计数口径本身对吗**？三条各漏一条，就会把客户端的 bug 写成设备的缺陷。
+- **★ 时间一律 UTC，且默认值不许来自数据库（2026-11-05 时区统一，方案见 `NetPulse 时区统一整改方案 2026-11-05.md`）。**
+  ① 新增时间列只用 `default=utcnow, onupdate=utcnow`——**传函数对象，不带括号**（带括号是类定义期
+  常量，全表时间冻结在进程启动那一刻，比时区错得更糟）；**禁止 `server_default` / `func.now()`**：
+  那是达梦会话的 `CURRENT_TIMESTAMP`，会话是 `+08:00`（实测同一条 `switches` 记录两列差 8 小时）。
+  ② DDL 默认值写 `DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`，不许写 `DEFAULT CURRENT_TIMESTAMP`：
+  ORM 的 `default=` 只对 ORM / Core `INSERT` 生效，手写 SQL 与导入脚本拿不到。
+  ③ 跨线时间串只有 `netpulse.db.iso()` 一个出口，**不许再抄 `strftime` / `isoformat()`**——
+  不带 `Z` 的串会被浏览器按本地时区解析。
+  ④ **单测测不出这条**：sqlite 的 `CURRENT_TIMESTAMP` 本来就是 UTC，任何「断言落库值」的用例
+  改前改后都绿。判据只能钉机制（`tests/test_utc_timestamps.py` 钉 `callable(default.arg)`）。
+  ⑤ **日志正文是 UTC，`journalctl` 行首是本地时间**——看日志用 `scripts/netpulse.sh logs`（带 `--utc`），
+  直接 `journalctl` 会看到同一行两个时区。查库也不用再换算：`task_runs.started_at` 与日志正文同口径。
 - **不得按 FDB 行数外推采集耗时。** 现场实测：821（S5700S，393 行）一轮 17.42 秒，
   852（S5720S，410 行）一轮 2.79 秒——**行数更少反而慢 6.2 倍**；
   406 与 819 同为 S6730，470 行与 39 行只差 1.5 倍。**耗时由 agent 的每包响应决定，

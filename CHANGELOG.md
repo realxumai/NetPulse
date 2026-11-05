@@ -10,6 +10,62 @@
 
 ## [未发布]
 
+### 2026-11-05 11:45:00 — 时区统一 T1–T7（写侧 / 读侧 / DDL / 入站 / 日志）
+
+**依据**：`NetPulse 时区统一整改方案 2026-11-05.md`（复核后版本，含 R-1~R-6）。
+一句话：**读侧本来就对，缝在写侧的 `models._now()` 与日志层**。实测同一条 `switches`
+记录 `last_collect_time=01:17`（代码写 UTC）而 `updated_at=09:17`（库默认值 CST），差 8 小时。
+
+1. **T1 写侧（`models.py`）**：删掉 `_now()` / `func.now()`，8 列改
+   `default=utcnow, onupdate=utcnow`——**函数对象，不带括号**。带括号是类定义期求值一次的
+   常量（对照实验：INSERT / UPDATE 相隔 1.1 秒同一时间戳），照抄会造出「全表时间冻结在
+   进程启动时刻」，比原 bug 更糟。删 `server_default` 而不是只改 `_now()`：两者并存时
+   SQLAlchemy 优先用 Python `default`，看起来生效了、库里仍留着 CST 默认值等下一个漏赋值路径。
+2. **T2 读侧（`db.iso()`）**：9 处缺 `Z` 修复（3 处 `isoformat()` + 6 处裸 datetime），
+   7 个本地 helper + 5 处 inline `strftime` 全部收口到 `db.iso`。其中
+   `task_runs.started_at` 是**可见错误**：`app.js` 的「多久以前」用 `Date.parse` 按本地解析
+   UTC 值，多报 8 小时。归一化是故意的——aware 输入先转 UTC 再丢 tzinfo，否则 `+08:00`
+   的墙上钟会被直接加 `Z`（同样错 8 小时，V7 §647 的 `duration_sec` 事故同源）。
+   **T1 与 T2 必须同批**：`topology_node_layout.updated_at` 原本靠「存 CST + 不带 Z」两个
+   错误互相抵消才显示正确，只修任一端立刻 −8h。
+3. **T3a DDL**：`001/003/016/017` 共 30 处 `DEFAULT CURRENT_TIMESTAMP` 改为
+   `DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`；新增 `019_utc_defaults.sql`（23 条
+   `ALTER`，**已在开发库执行完毕**）与 `020_utc_defaults_partition.sql`（4 条，维护窗口）。
+   **方案写的「2 个分区列」是错的，实际 4 个**——`AUDIT_LOGS` / `API_IDEMPOTENCY` 也是
+   按月分区表。实测 `ALTER ... MODIFY ... DEFAULT` **只改元数据**（影子表 2 千 / 2 万行都
+   ≈50ms），但**要排他锁**：生产上 `device_ledger` 等了 3~5 秒、`switches` 撞到 `-6407 锁超时`。
+4. **T5 入站时间**：`httpapi.parse_moment` / `time_window` 把两端归一成 aware UTC。
+   原来的洞不是「窗口偏 8 小时」（`series()` 的 `_naive()` 本来就按 UTC 解释，符合 V7），
+   而是**混用形式直接 500**：`?from_at=2026-11-05T09:00&to=2026-11-05T17:00Z` 一个 naive
+   一个 aware，`end <= start` 抛 `TypeError`。**默认值也要归一**：`clock()` 给的是 naive，
+   只归一入参时「不给 from_at、只给带 Z 的 to」照样炸。
+5. **T6 日志**：新增 `netpulse/logsetup.py`。`install_utc_time()` 改
+   `logging.Formatter` 的 3 个类属性（`converter` / `default_time_format` /
+   `default_msec_format`）——**不换 formatter**：celery 的 `ColorFormatter`、uvicorn 的
+   `DefaultFormatter`/`AccessFormatter` 各自覆盖 `format`/`formatMessage` 填
+   `%(levelprefix)s` / `%(request_line)s`，换掉就丢字段；三者都**不覆盖 `formatTime`**，
+   所以类属性全覆盖。**不许连 celery 的 `setup_logging` 信号**（有接收者它会跳过整套配置）。
+   uvicorn 的 fmt 原本**不含 `%(asctime)s`**，所以补前缀——只覆盖 `formatTime` 是空转。
+   `configure_root()` 修 TZ-06：原来 `root.handlers=[]` + `lastResort` 只接 WARNING+，
+   api 进程里 `netpulse.*` 的 **INFO 一条都不出**。
+   `scripts/netpulse.sh logs` 加 `--utc -o short-iso-precise`：journald 行首是本地时间，
+   不加就会出现「行首 11:58 / 正文 03:58Z」同一行两个时区。
+6. **T4 回填**：`test/2026-11-05-timezone/`（preflight / backfill / rollback / measure_alter /
+   verify_utc）。**未执行**——需停服务，留维护窗口。脚本自己踩过一个坑：
+   `recent_writes()` 第一版把 `since` 写成「现在」，计数恒为 0，而 0 会被读成「安静窗口」。
+
+**测试**：新增 `tests/test_utc_timestamps.py`（15 条）与 `tests/test_logging_utc.py`（10 条）。
+**刻意不写「插一行断言 `updated_at` 等于 UTC」**：sqlite 的 `CURRENT_TIMESTAMP` 本来就是
+UTC（实测 01:47 vs 本机 09:47），那种用例改前改后都绿。断言全部指向机制
+（`callable(default.arg)`、源码无 `func.now()`、`%Y-%m-%dT%H:%M:%SZ` 只在 `db.py`）。
+全量回归 993 条 OK（14 SKIP 为 dm_batch_guard 既有口径）。
+
+**复核时改掉的两处方案错误**：① 方案 §4.4 把 `port_panel_service._config_facts` 的 `at`
+列为「裸 datetime 直出」是误报——它由外层 `_iso(facts["at"])` 序列化，提前序列化反而
+在回归里炸出 `AttributeError: 'str' object has no attribute 'tzinfo'`（7 条用例）；
+② 方案 §5 #4 的期望值写错：`+08:00` 的 `2026-01-01T00:00` 转 UTC 是
+`2025-12-31T16:00:00Z`，不是原钟点。
+
 ### 2026-11-05 08:40:00 — 审计整改 B4 前端（M-01/M-01b/M-02/M-03/M-04/M-05/M-08/L-03/L-04/B0-5）
 
 **依据**：整改方案 §7（B4 前端批次，可与 B2/B3 并行）。改动全部在
