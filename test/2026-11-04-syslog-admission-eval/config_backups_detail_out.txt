@@ -1,0 +1,49 @@
+=== 覆盖 77 台 ===
+备份时间范围：2026-10-19 02:02:30.911398 ~ 2026-10-28 01:53:49.803392
+
+=== loghost 目的地址（脱敏）===
+   54 台  192.127.*.*
+  每台配置的 loghost 条数分布：{0: 26, 1: 51}
+  没配 loghost 的台数：26
+  没配 loghost 的按固件：{'V600R023C00SPC500': 1, 'V200R021C10SPC600': 2, 'V200R021C00SPC100': 2, 'V200R022C00SPC500': 4, 'V200R011C10SPC600': 1, 'V200R021C01SPC200': 15, 'V200R024C00SPC500': 1}
+  loghost 行形态（数字归一为 N）：
+     52  info-center loghost NNN.NNN.N.NN
+     50  info-center loghost source VlanifNNN
+      2  info-center loghost NNN.NNN.N.N
+      1  info-center loghost source VlanifNN
+
+=== info-center source 收敛行（取样）===
+   51  info-center source default channel N log level warning
+
+=== authentication / 准入类原文取样（上一版正则太宽）===
+  152  authentication-scheme default
+  138  authentication-scheme radius
+  136  authentication-mode aaa
+   78  authentication-mode local
+   75  authentication-mode radius
+   70  authentication-profile name default_authen_profile
+   70  authentication-profile name dotNx_authen_profile
+   70  authentication-profile name dotNxmac_authen_profile
+   70  authentication-profile name mac_authen_profile
+   70  dotNx-access-profile name dotNx_access_profile
+   69  authentication-profile name multi_authen_profile
+   69  authentication-profile name portal_authen_profile
+
+=== 各固件配置原文里 interface 行的写法 ===
+  V100R006C05              interface Vlanif1, interface Vlanif241, interface Vlanif300, interface Ethernet0/0/1
+  V200R008C00SPC500        interface Vlanif1, interface Vlanif93, interface Vlanif241, interface Vlanif627
+  V200R010C00SPC600        interface Vlanif241, interface Vlanif300, interface GigabitEthernet0/0/1, interface GigabitEthernet0/0/2
+  V200R011C10SPC600        interface Vlanif241, interface GigabitEthernet0/0/1, interface GigabitEthernet0/0/2, interface GigabitEthernet0/0/3
+  V200R019C00SPC500        interface Vlanif241, interface Vlanif300, interface MEth0/0/1, interface GigabitEthernet0/0/1
+  V200R019C10SPC500        interface Vlanif241, interface GigabitEthernet0/0/1, interface GigabitEthernet0/0/2, interface GigabitEthernet0/0/3
+  V200R020C10SPC500        interface Vlanif241, interface GigabitEthernet0/0/1, interface GigabitEthernet0/0/2, interface GigabitEthernet0/0/3
+  V200R021C00SPC100        interface Vlanif7, interface Vlanif104, interface GigabitEthernet0/0/1, interface GigabitEthernet0/0/2
+  V200R021C01SPC200        interface Vlanif1, interface Vlanif241, interface GigabitEthernet0/0/1, interface GigabitEthernet0/0/2
+  V200R021C10SPC600        interface Vlanif241, interface GigabitEthernet0/0/1, interface GigabitEthernet0/0/2, interface GigabitEthernet0/0/3
+  V200R022C00SPC500        interface Vlanif1, interface Vlanif95, interface Vlanif106, interface Vlanif121
+  V200R024C00SPC500        interface Vlanif1, interface Vlanif241, interface MEth0/0/1, interface GigabitEthernet0/0/1
+  V600R023C00SPC500        interface Vlanif1, interface Vlanif241, interface GE1/0/1, interface GE1/0/2
+
+=== collect_switch 单台耗时与间隔（近 400 条）===
+  样本=400 状态={'ok': 343, 'unreachable': 57}
+  单台耗时 n=400 中位=4.65s P90=10.89s 最大=28.52s

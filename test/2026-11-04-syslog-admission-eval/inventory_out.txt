@@ -1,0 +1,67 @@
+=== 1. 在册口径 ===
+总行=77 在册(is_active)=77 其中华为=77 人工停采=0 整机免准入=7
+
+=== 2. 固件 × 型号（在册）===
+   21 台  V200R021C01SPC200        S5735S-L24P4S-A2
+   19 台  V200R021C10SPC600        S5735S-L24P4S-A2
+    5 台  V200R019C10SPC500        S5720S-28P-LI-AC
+    4 台  V200R020C10SPC500        S5735-L24P4S-A1
+    4 台  V200R021C01SPC200        S5735S-L48P4S-A1
+    3 台  V200R019C00SPC500        S5735S-L24P4S-A
+    3 台  V200R022C00SPC500        S5735S-L24P4S-A2
+    2 台  V100R006C05              S2700-18TP-EI-AC
+    2 台  V200R021C00SPC100        S5735-L48T4S-A1
+    2 台  V200R022C00SPC500        S6730-H48X6C
+    1 台  V100R006C05              S2700-9TP-SI-AC
+    1 台  V200R008C00SPC500        S5700S-28P-LI-AC
+    1 台  V200R010C00SPC600        S5720-52P-LI-AC
+    1 台  V200R011C10SPC600        S5700S-28P-LI-AC
+    1 台  V200R021C00SPC100        S500-32ST4X
+    1 台  V200R021C01SPC200        S5735S-S24T4X-XA
+    1 台  V200R021C10SPC600        S5735-L48T4S-A1
+    1 台  V200R022C00SPC500        S12700E-4 assembly chassis
+    1 台  V200R022C00SPC500        S5731S-H24T4X-A
+    1 台  V200R022C00SPC500        S5735S-L24T4S-A1
+    1 台  V200R024C00SPC500        S5735S-S48T4X-A
+    1 台  V600R023C00SPC500        Huawei YunShan OS
+  固件种类=13
+
+=== 3. 端口角色构成（成本测算用：B 方案要逐口下发）===
+   2041  role=user
+    261  role=trusted
+     83  role=downlink
+     73  role=uplink
+     19  role=unknown
+      8  role=management
+  端口行合计=2485
+
+=== 4. user 口按固件分布（B 方案逐口开启的实际规模）===
+    785 个 user 口  固件 V200R021C01SPC200
+    501 个 user 口  固件 V200R021C10SPC600
+    169 个 user 口  固件 V200R022C00SPC500
+    130 个 user 口  固件 V200R019C10SPC500
+    106 个 user 口  固件 V200R020C10SPC500
+     69 个 user 口  固件 V200R021C00SPC100
+     69 个 user 口  固件 V200R019C00SPC500
+     50 个 user 口  固件 V200R010C00SPC600
+     50 个 user 口  固件 V200R024C00SPC500
+     41 个 user 口  固件 V100R006C05
+     26 个 user 口  固件 V200R011C10SPC600
+     25 个 user 口  固件 V200R008C00SPC500
+     20 个 user 口  固件 V600R023C00SPC500
+
+=== 5. 近 300 条 poll_switch 的单台耗时（逐设备口径，2026-11-04 prefork）===
+  样本=0  状态分布={}
+
+=== 6. 最近一轮 collect_dispatch / 采集心跳 ===
+  2026-11-04 12:00:03.322730  collect_switch         ok         {"switch_id": 2800, "poll_seq": 189, "terminal": "success", "poll_length_sec": 3.666, "phase_sec": {"pre": 0.024, "fetch
+  2026-11-04 11:59:53.327946  collect_switch         unreachable {"switch_id": 2810, "poll_seq": 189, "terminal": "unreachable", "poll_length_sec": 10.803, "phase_sec": {"pre": 0.025, "
+  2026-11-04 11:59:53.486144  collect_switch         ok         {"switch_id": 2879, "poll_seq": 189, "terminal": "success", "poll_length_sec": 5.638, "phase_sec": {"pre": 0.035, "fetch
+  2026-11-04 11:59:53.405424  collect_switch         ok         {"switch_id": 406, "poll_seq": 180, "terminal": "success", "poll_length_sec": 5.123, "phase_sec": {"pre": 0.036, "fetch"
+  2026-11-04 11:59:53.383304  collect_switch         ok         {"switch_id": 2823, "poll_seq": 189, "terminal": "success", "poll_length_sec": 4.38, "phase_sec": {"pre": 0.028, "fetch"
+  2026-11-04 11:59:53.425066  collect_switch         ok         {"switch_id": 2891, "poll_seq": 189, "terminal": "success", "poll_length_sec": 4.305, "phase_sec": {"pre": 0.031, "fetch
+  2026-11-04 11:59:53.448802  collect_switch         ok         {"switch_id": 819, "poll_seq": 189, "terminal": "success", "poll_length_sec": 4.267, "phase_sec": {"pre": 0.04, "fetch":
+  2026-11-04 11:59:53.469117  collect_switch         ok         {"switch_id": 2886, "poll_seq": 189, "terminal": "success", "poll_length_sec": 4.211, "phase_sec": {"pre": 0.033, "fetch
+
+=== 7. 有没有 SNMP 凭证可解析（barrier 分母口径）===
+  有 SNMP 档案=77  有 SSH 档案=77

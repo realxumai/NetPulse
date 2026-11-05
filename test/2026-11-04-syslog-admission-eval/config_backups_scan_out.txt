@@ -1,0 +1,50 @@
+=== 备份覆盖：77 台有 config_backups（在册 77 台）===
+  备份月份分布：2026-10:77
+
+=== 逐条命中（台数）===
+  loghost               51 台
+      switch_id: [111, 319, 320, 340, 362, 405, 406, 818, 819, 820, 821, 822] …
+  source                51 台
+  mac_notify_trap        0 台
+  mac_notify             0 台
+  trap_enable            1 台
+  target_host            0 台
+  terminal_admission    77 台
+  port_security          0 台
+
+=== loghost 目标（脱敏到前两段）===
+   54 台次  192.127.*.*
+
+=== 已启用的 trap feature-name ===
+    1 台  (裸 enable)
+
+=== 命中情况按固件 ===
+  V200R021C10SPC600        loghost=18  source=18  terminal_admission=20
+  V200R021C01SPC200        loghost=11  source=11  terminal_admission=26
+  V200R019C10SPC500        loghost=5  source=5  terminal_admission=5  trap_enable=1
+  V200R022C00SPC500        loghost=4  source=4  terminal_admission=8
+  V200R020C10SPC500        loghost=4  source=4  terminal_admission=4
+  V200R019C00SPC500        loghost=3  source=3  terminal_admission=3
+  V100R006C05              loghost=3  source=3  terminal_admission=3
+  V200R021C00SPC100        loghost=1  source=1  terminal_admission=3
+  V200R010C00SPC600        loghost=1  source=1  terminal_admission=1
+  V200R008C00SPC500        loghost=1  source=1  terminal_admission=1
+  V600R023C00SPC500        terminal_admission=1
+  V200R011C10SPC600        terminal_admission=1
+  V200R024C00SPC500        terminal_admission=1
+
+=== 配置原文里 interface 块名形态（前 5 个物理口取样）===
+
+=== 样例：带 loghost / mac 通知的行原文（脱敏，最多 12 行）===
+  [V200R010C00SPC600] info-center loghost source Vlanif241
+  [V200R010C00SPC600] info-center loghost 192.127.*.*
+  [V200R010C00SPC600] info-center loghost 192.127.*.*
+  [V200R010C00SPC600] info-center loghost 192.127.*.*
+  [V200R021C01SPC200] info-center loghost source Vlanif241
+  [V200R021C01SPC200] info-center loghost 192.127.*.*
+  [V200R020C10SPC500] info-center loghost source Vlanif241
+  [V200R020C10SPC500] info-center loghost 192.127.*.*
+  [V200R021C00SPC100] info-center loghost source Vlanif104
+  [V200R021C00SPC100] info-center loghost 192.127.*.*
+  [V200R019C10SPC500] info-center loghost source Vlanif241
+  [V200R019C10SPC500] info-center loghost 192.127.*.*
