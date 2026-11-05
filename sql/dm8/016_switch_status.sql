@@ -30,7 +30,7 @@ CREATE TABLE switch_status (
     collect_ok      TINYINT,                         -- 门控通过后，完整采集是否成功
     last_error      VARCHAR(255),
     round_no        BIGINT,
-    updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     CONSTRAINT ck_switch_status_state CHECK (state IN ('online', 'snmp_down', 'unreachable', 'unconfigured')),
     CONSTRAINT ck_switch_status_pct CHECK (
         (cpu_percent IS NULL OR (cpu_percent >= 0 AND cpu_percent <= 100))

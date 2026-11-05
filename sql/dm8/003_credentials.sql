@@ -28,8 +28,8 @@ CREATE TABLE credential_profiles (
     revision                        INTEGER DEFAULT 1,
     created_by                      VARCHAR(150),
     updated_by                      VARCHAR(150),
-    created_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at                      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
+    updated_at                      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     CONSTRAINT uq_credential_profile_name UNIQUE (name),
     CONSTRAINT ck_credential_profile_kind CHECK (kind IN ('snmp', 'ssh')),
     CONSTRAINT ck_credential_profile_snmp CHECK (

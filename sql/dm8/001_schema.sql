@@ -40,8 +40,8 @@ CREATE TABLE credential_profiles (
     revision                        INTEGER DEFAULT 1,       -- 内容变更 +1
     created_by                      VARCHAR(150),
     updated_by                      VARCHAR(150),
-    created_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at                      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
+    updated_at                      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     CONSTRAINT uq_credential_profile_name UNIQUE (name),
     CONSTRAINT ck_credential_profile_kind CHECK (kind IN ('snmp', 'ssh')),
     -- 安全级别由 auth / priv 两列推导，不另存列。USM 规定 priv 必须与 auth 同时存在，见 V7 §7.6.9.2
@@ -93,8 +93,8 @@ CREATE TABLE switches (
     collect_paused                  TINYINT DEFAULT 0,
     collect_paused_at               TIMESTAMP,
     collect_paused_note             VARCHAR(765),
-    created_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at                      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at                      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
+    updated_at                      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     CONSTRAINT ck_switches_mac_source CHECK (mac_source IN ('unknown', 'snmp', 'snmp_l2mam', 'cli'))
 );
 
@@ -105,7 +105,7 @@ CREATE TABLE users (
     password_hash  VARCHAR(255) NOT NULL,
     role           VARCHAR(20) DEFAULT 'viewer',
     is_active      TINYINT DEFAULT 1,
-    created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at     TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 
 -- 4. 端口。native_vlan 与 allowed_vlans 只由采集回写。
@@ -141,7 +141,7 @@ CREATE TABLE switch_svis (
     id           BIGINT IDENTITY(1,1) PRIMARY KEY,
     switch_id    BIGINT NOT NULL REFERENCES switches(id) ON DELETE CASCADE,
     vlan_id      INTEGER NOT NULL,
-    collected_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    collected_at TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     CONSTRAINT uq_switch_svi UNIQUE (switch_id, vlan_id)
 );
 
@@ -160,7 +160,7 @@ CREATE TABLE port_config_snapshots (
     port_role      VARCHAR(20),
     reason         VARCHAR(64),
     consumed       TINYINT DEFAULT 0,
-    created_at     TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at     TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 CREATE INDEX ix_snapshot_port_time
     ON port_config_snapshots(switch_id, port_ifindex, created_at);
@@ -179,8 +179,8 @@ CREATE TABLE whitelists (
     valid_to           TIMESTAMP,
     approval_ticket_id VARCHAR(64),
     source             VARCHAR(20) DEFAULT 'manual',
-    created_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at         TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at         TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
+    updated_at         TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 CREATE INDEX ix_wl_ticket ON whitelists(approval_ticket_id);
 
@@ -191,7 +191,7 @@ CREATE TABLE whitelist_bindings (
     switch_id     BIGINT NOT NULL REFERENCES switches(id) ON DELETE CASCADE,
     port_ifindex  INTEGER NOT NULL,
     port_name     VARCHAR(192),
-    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at    TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     CONSTRAINT uq_wl_binding UNIQUE (whitelist_id, switch_id, port_ifindex)
 );
 
@@ -214,8 +214,8 @@ CREATE TABLE device_ledger (
     status                VARCHAR(20) DEFAULT 'online',
     miss_rounds           INTEGER DEFAULT 0,
     is_authorized         TINYINT DEFAULT 0,
-    first_seen            TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    last_seen             TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    first_seen            TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
+    last_seen             TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 CREATE INDEX ix_device_ip   ON device_ledger(ip_address);
 CREATE INDEX ix_device_seen ON device_ledger(last_seen);
@@ -229,7 +229,7 @@ CREATE TABLE device_location_history (
     port_name     VARCHAR(192),
     ip_address    VARCHAR(50),
     change_type   VARCHAR(20),
-    changed_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    changed_at    TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') NOT NULL,
     PRIMARY KEY (id, changed_at)
 )
 PARTITION BY RANGE (changed_at)
@@ -254,7 +254,7 @@ CREATE TABLE detection_events (
     severity        VARCHAR(10) DEFAULT 'info',
     handled         TINYINT DEFAULT 0,
     detail          CLOB,
-    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') NOT NULL,
     PRIMARY KEY (id, created_at)
 )
 PARTITION BY RANGE (created_at)
@@ -277,7 +277,7 @@ CREATE TABLE block_policies (
     enabled                 TINYINT DEFAULT 1,
     scope_key               VARCHAR(80),
     max_consecutive_false   INTEGER DEFAULT 3,
-    created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    created_at              TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     CONSTRAINT uq_policy_scope_key UNIQUE (scope_key),
     CONSTRAINT ck_policy_scope CHECK (
         (scope_type = 'global' AND switch_id IS NULL AND port_ifindex IS NULL) OR
@@ -305,7 +305,7 @@ CREATE TABLE block_records (
     released          TINYINT DEFAULT 0,
     released_by       VARCHAR(150),
     released_at       TIMESTAMP,
-    created_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at        TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 CREATE INDEX ix_block_time ON block_records(created_at);
 CREATE INDEX ix_block_port ON block_records(switch_id, port_ifindex);
@@ -320,7 +320,7 @@ CREATE TABLE lldp_neighbors (
     remote_port_desc    VARCHAR(300),
     remote_port_id      VARCHAR(100), -- 对端 lldpRemPortId 报出的端口名
     matched_switch_id   BIGINT,
-    collected_at        TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    collected_at        TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     CONSTRAINT uq_lldp_neighbor UNIQUE (switch_id, local_port_ifindex, remote_chassis_id)
 );
 CREATE INDEX ix_lldp_switch_time ON lldp_neighbors(switch_id, collected_at);
@@ -354,7 +354,7 @@ CREATE TABLE role_permissions (
 CREATE TABLE api_clients (
     id           BIGINT IDENTITY(1,1) PRIMARY KEY,
     client_name  VARCHAR(64) NOT NULL UNIQUE,
-    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at   TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 
 -- 20. Token。身份是 client_id，没有 client_name 列。
@@ -367,7 +367,7 @@ CREATE TABLE api_tokens (
     expires_at              TIMESTAMP,
     last_used_at            TIMESTAMP,
     is_active               TINYINT DEFAULT 1,
-    created_at              TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at              TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 
 -- 21. 幂等。op_state 只给 §二十一。
@@ -380,7 +380,7 @@ CREATE TABLE api_idempotency (
     op_state              VARCHAR(20),
     response_status       INTEGER,
     response_body         CLOB,
-    created_at            TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at            TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') NOT NULL,
     expires_at            TIMESTAMP,
     PRIMARY KEY (id, created_at)
 )
@@ -400,7 +400,7 @@ CREATE TABLE audit_logs (
     target_id    VARCHAR(64),
     detail       CLOB,
     ip_source    VARCHAR(64),
-    created_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL,
+    created_at   TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') NOT NULL,
     PRIMARY KEY (id, created_at)
 )
 PARTITION BY RANGE (created_at)
@@ -418,7 +418,7 @@ CREATE TABLE config_backups (
     content     CLOB NOT NULL,
     size_bytes  INTEGER,
     checksum    VARCHAR(64),
-    created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at  TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 CREATE INDEX ix_backup_time ON config_backups(created_at);
 
@@ -429,7 +429,7 @@ CREATE TABLE alert_channels (
     channel_type  VARCHAR(20) NOT NULL,
     config_json   CLOB,
     enabled       TINYINT DEFAULT 1,
-    created_at    TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    created_at    TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 
 -- 25. 任务运行。RESTRICT。
@@ -439,7 +439,7 @@ CREATE TABLE task_runs (
     switch_id   BIGINT REFERENCES switches(id) ON DELETE RESTRICT,
     status      VARCHAR(20) DEFAULT 'running',
     message     CLOB,
-    started_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    started_at  TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     finished_at TIMESTAMP
 );
 CREATE INDEX ix_task_name_time ON task_runs(task_name, started_at);
@@ -451,7 +451,7 @@ CREATE TABLE switches_deleted_log (
     switch_name VARCHAR(300),
     operator    VARCHAR(150),
     reason      VARCHAR(765),
-    deleted_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    deleted_at  TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
 );
 
 -- 27. 设备状态：一行一台，保存**最近一次采样**。看板直接读，不聚合（V7 §26.3）。
@@ -471,7 +471,7 @@ CREATE TABLE switch_status (
     collect_ok      TINYINT,                         -- 门控通过后，完整采集是否成功
     last_error      VARCHAR(255),
     round_no        BIGINT,
-    updated_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at      TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     CONSTRAINT ck_switch_status_state CHECK (state IN ('online', 'snmp_down', 'unreachable', 'unconfigured')),
     CONSTRAINT ck_switch_status_pct CHECK (
         (cpu_percent IS NULL OR (cpu_percent >= 0 AND cpu_percent <= 100))

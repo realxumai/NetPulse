@@ -19,7 +19,7 @@ CREATE TABLE topology_node_layout (
     switch_id   BIGINT NOT NULL UNIQUE REFERENCES switches(id) ON DELETE CASCADE,
     x_in        DOUBLE NOT NULL,                     -- Visio PinX（英寸）
     y_in        DOUBLE NOT NULL,                     -- Visio PinY（英寸）
-    updated_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at  TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC'),
     updated_by  VARCHAR(450) NOT NULL                -- 用户名；450 = 150 字符 × 3（§7.3 加宽规则）
 );
 
