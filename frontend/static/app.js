@@ -320,6 +320,22 @@ createApp({
     // 否则「没探测成功」会被渲染成红色报错，而它其实是预期内的状态。
     const notice = ref("")
     const busy = ref(false)
+    // 2026-11-05 B4（M-05）：写操作统一走这里。原来各写接口没有互斥也没有
+    // loading 态，慢网下双击会发出第二个 POST（后端不是幂等就是 409）。
+    // busy 已置位时直接忽略本次点击：排队重放没有意义。
+    // 异常在这里统一落 error.value，与各写函数原来的 catch 同语义——
+    // 包进来的函数体不再需要自己的 try/catch。
+    async function withBusy(fn) {
+      if (busy.value) return
+      busy.value = true
+      try {
+        return await fn()
+      } catch (exc) {
+        error.value = (exc && exc.message) || String(exc)
+      } finally {
+        busy.value = false
+      }
+    }
     const loginForm = ref({ username: "", password: "" })
     const switches = ref([])
     const profiles = ref([])
@@ -342,6 +358,10 @@ createApp({
     // 三个筛选值都直接送后端：`released` 是**库里的释放标记**，不是「端口还关着」。
     const blockRecords = ref([])
     const blockFilter = ref({ released: "", switch_id: null })
+    // 2026-11-05 B4（M-04）：后端先按 released 过滤全库再 limit=200，
+    // 筛选结果超 200 条时静默截断；不提示的话表头计数会被读成总数。
+    // 同白名单页 whiteTruncated 的形态。
+    const blockTruncated = ref(false)
     // 拓扑（V7 §二十四，2026-10-28）。`topoData` 是后端契约**原样**：
     // 坐标（格点 x/y）与显示文本（node.label / edge.label）都由后端算好，
     // 导出 vsdx 用的是同一份。前端**不改结构、不改文本**——这里动一下，
@@ -587,16 +607,23 @@ createApp({
         const offsetMin = -new Date().getTimezoneOffset()
         const detail = (await api("/api/v1/status/switches/" + row.id
           + "?offset_min=" + offsetMin)).data
-        // 详情接口不算 24h/7d/180d 三个窗口（那是列表读侧的活，§26.7），
-        // 把点开的这一行已算好的搬过来。**前端不做可用性算术**（D15）。
-        detail.availability = row.availability
-        statusDetail.value = detail
+        // 2026-11-05 B4（M-02）：快速连点两台时，旧请求回包晚会盖掉新台的抽屉。
+        // 按 id 比对（成功后 statusDetail.value 换成 detail 对象，row 引用比对会失效）。
+        if (statusDetail.value && statusDetail.value.id === row.id) {
+          // 详情接口不算 24h/7d/180d 三个窗口（那是列表读侧的活，§26.7），
+          // 把点开的这一行已算好的搬过来。**前端不做可用性算术**（D15）。
+          detail.availability = row.availability
+          statusDetail.value = detail
+        }
       } catch (exc) {
         // 详情拿不到不算致命：列表行里已有的字段照样能看，只是少了最近事件
         // 与不可达时段分布。报错但不把已画的清空。
         error.value = exc.message
       }
-      await loadStatusSeries(row.id)
+      // 期间已切到另一台就不加载旧台的时间线（同上判据）。
+      if (statusDetail.value && statusDetail.value.id === row.id) {
+        await loadStatusSeries(row.id)
+      }
     }
 
     function closeStatusDetail() {
@@ -607,16 +634,23 @@ createApp({
 
     async function loadStatusSeries(switchId) {
       statusDetailLoading.value = true
+      // 2026-11-05 B4（M-02）：记下发起时的设备与粒度，回包时不一致就丢弃。
+      // 快速切粒度时，旧粒度的回包会把新粒度的时间线盖回去。
+      const granularity = statusGranularity.value
       try {
         // 粒度与窗口绑定（§26.7 时间线）：7 天按 5 分钟、30 天按小时、180 天按天。
-        const hours = { "5m": 168, "1h": 720, "1d": 4320 }[statusGranularity.value] || 168
+        const hours = { "5m": 168, "1h": 720, "1d": 4320 }[granularity] || 168
         const to = new Date().toISOString()
         const from = new Date(Date.now() - hours * 3600 * 1000).toISOString()
         const url = "/api/v1/status/switches/" + switchId + "/series"
-          + "?granularity=" + statusGranularity.value
+          + "?granularity=" + granularity
           + "&from_at=" + encodeURIComponent(from)
           + "&to=" + encodeURIComponent(to)
-        statusSeries.value = (await api(url)).data
+        const data = (await api(url)).data
+        if (statusDetail.value && statusDetail.value.id === switchId
+            && statusGranularity.value === granularity) {
+          statusSeries.value = data
+        }
       } finally {
         statusDetailLoading.value = false
       }
@@ -1058,8 +1092,10 @@ createApp({
     }
 
     function eventText(row) {
-      const at = row.created_at ? row.created_at.slice(0, 19).replace("T", " ") : ""
-      return at + " · " + (row.event_type || "") + (row.detail ? " · " + row.detail : "")
+      // 2026-11-05 B4（M-03）：原来 slice(0,19) 印的是 UTC 字面量，比本地钟点
+      // 早 8 小时（东八区）；统一走 fmtTime（本地时区，空值回 "—"），
+      // 与同页「最后看到」等列同一口径。
+      return fmtTime(row.created_at) + " · " + (row.event_type || "") + (row.detail ? " · " + row.detail : "")
     }
 
     async function refreshAllStatus() {
@@ -1132,7 +1168,9 @@ createApp({
     const MIN_TABLE_HEIGHT = 240
     const profileForm = ref({ name: "", version: "v2c", community: "", write_community: "", v3_user: "", auth_protocol: "", auth_key: "", priv_protocol: "", priv_key: "" })
     const sshProfileForm = ref({ name: "", ssh_port: 22, ssh_username: "", password: "" })
-    const portForm = ref({ port_ifindex: "", port_name: "", role: "unknown" })
+    // 2026-11-05 B4（L-03）：portForm / addPort 是死代码——模板里没有任何引用，
+    // 但它却是唯一会把 `port_ifindex: NaN`（空串 Number() 的结果）发到
+    // POST /switches/{id}/ports 的入口。删掉后该接口只剩批量改角色一条路。
     const portFilter = ref("all")
     const selectedPorts = ref([])
     const userRoleOpen = ref(false)
@@ -1602,13 +1640,18 @@ createApp({
       portPanelVisible.value = true
       portPanelLoading.value = true
       try {
-        portPanelData.value = await fetchPortPanel(row.id)
+        const data = await fetchPortPanel(row.id)
+        // 2026-11-05 B4（M-02）：快速连点两台时旧回包会盖掉新台的弹层（同
+        // loadPortsPanel 的判据）；期间又关掉弹层也直接丢弃。
+        if (portPanelRow.value === row) portPanelData.value = data
       } catch (exc) {
-        // 弹层里显式说读失败，而不是留一个白框：面板打不开和「这台没有端口」
-        // 是两件事，混在一起会让运维去查设备。
-        portPanelError.value = (exc && exc.message) || "端口面板读取失败"
+        if (portPanelRow.value === row) {
+          // 弹层里显式说读失败，而不是留一个白框：面板打不开和「这台没有端口」
+          // 是两件事，混在一起会让运维去查设备。
+          portPanelError.value = (exc && exc.message) || "端口面板读取失败"
+        }
       } finally {
-        portPanelLoading.value = false
+        if (portPanelRow.value === row) portPanelLoading.value = false
       }
     }
 
@@ -1667,6 +1710,17 @@ createApp({
         throw new Error(explain(body && body.message, body && body.data))
       }
       return body
+    }
+
+    // 2026-11-05 B4（M-08）：api() 只认 JSON；导出 / 上传走的是原始 fetch，
+    // 原来各自拼 Authorization，401 时不走 logout()——会话过期后点导出只会
+    // 报「导出失败（401）」而不是跳回登录页。统一在这里带 token + 处理 401。
+    async function authFetch(path, options) {
+      const headers = { ...(options && options.headers) }
+      if (token.value) headers.Authorization = "Bearer " + token.value
+      const response = await fetch(path, { ...options, headers })
+      if (response.status === 401 && token.value) logout()
+      return response
     }
 
     function go(name) {
@@ -1802,7 +1856,20 @@ createApp({
       ledgerResizeObserver.observe(card)
     }
 
-    function logout() {
+    async function logout() {
+      // 2026-11-05 B2-2：先通知服务端把 `jti` 拉黑，再清本地。
+      // **不能用 `api()`**：它的 401 分支会回调 logout()，401 时就是无限递归。
+      // 用裸 fetch，且不解析 body；请求失败也要清本地（用户至少在界面上退出）。
+      try {
+        if (token.value) {
+          await fetch('/api/v1/session', {
+            method: 'DELETE',
+            headers: { Authorization: 'Bearer ' + token.value }
+          })
+        }
+      } catch (ignored) {
+        // 断网 / 服务已停：本地状态照常清掉
+      }
       token.value = ""
       username.value = ""
       sessionStorage.removeItem("netpulse_token")
@@ -2283,6 +2350,10 @@ createApp({
       // 跨请求累计，**不要**每次请求都把 batchResult 清空——清掉的话前几段的
       // 结果就没了，用户看到的是「最后一段的样子」，会以为前几段没跑过。
       const merged = { total: 0, registered: 0, skipped: 0, failed: 0, results: [] }
+      // 2026-11-05 B4（M-01）：`i` 声明在 for 里，catch 块根本看不到它——
+      // 中途失败时这里读 `i` 直接 ReferenceError，既看不到已完成段数，
+      // error.value 又被盖掉。改用循环外的 done 计数。
+      let done = 0
       try {
         for (let i = 0; i < batches.length; i++) {
           const body = {
@@ -2304,6 +2375,7 @@ createApp({
           merged.failed += res.data.failed
           merged.results = merged.results.concat(res.data.results)
           batchResult.value = { ...merged }
+          done = i + 1
         }
         await refresh()
         // 三条数字各说各的。合成一句「登记失败」会让人以为整段都没成，
@@ -2315,7 +2387,7 @@ createApp({
         // 已经跑完的那几段要留结果，不能因为最后一段失败就显示成「什么都没登记」
         if (merged.total) {
           batchResult.value = { ...merged }
-          batchNotice.value = "已完成 " + (i + 1) + " / " + batches.length + " 段：登记 "
+          batchNotice.value = "已完成 " + done + " / " + batches.length + " 段：登记 "
             + merged.registered + "，已存在跳过 " + merged.skipped + "，未登记 "
             + merged.failed + "。剩下的段没跑，重试会跳过已登记的。"
         }
@@ -2603,6 +2675,10 @@ createApp({
       // 跨批次累计，**不要**每批都清空——清掉的话界面上只剩最后一批的样子，
       // 会让人以为前面的批次根本没跑过。
       const merged = { total: 0, probed: 0, unchanged: 0, failed: 0, firmware_filled: 0, serial_filled: 0, results: [] };
+      // 2026-11-05 B4（M-01b）：catch 里原来拼的是 `probeBatchBatchCount`（computed
+      // ref），字符串拼接会印出 "[object Object]"，而且它是「计划总批数」
+      // 不是「已完成批数」。改用循环外的 done 计数。
+      let done = 0;
       const batches = [];
       for (let i = 0; i < ids.length; i += PROBE_BATCH_CHUNK) {
         batches.push(ids.slice(i, i + PROBE_BATCH_CHUNK));
@@ -2638,6 +2714,7 @@ createApp({
           merged.serial_filled += d.serial_filled || 0;
           merged.results = merged.results.concat(d.results || []);
           probeBatchResult.value = { ...merged };
+          done = i + 1;
         }
         // 三条数字各说各的。合成一句「探测完成」会掩盖「大部分通了、几台没通」。
         probeBatchNotice.value = "探测成功 " + merged.probed + " / " + merged.total
@@ -2653,7 +2730,7 @@ createApp({
         // 已经跑完的那几批要留结果，不能因为最后一批失败就显示成「什么都没跑」
         if (merged.total) {
           probeBatchResult.value = { ...merged };
-          probeBatchNotice.value = "已完成 " + probeBatchBatchCount + " 批里的前几批：探测成功 "
+          probeBatchNotice.value = "已完成 " + done + " / " + batches.length + " 批：探测成功 "
             + merged.probed + "，失败 " + merged.failed
             + "，补上固件 " + merged.firmware_filled
             + "，补上序列号 " + merged.serial_filled
@@ -2802,7 +2879,11 @@ createApp({
         portsPanel.value = null
         return
       }
-      ports.value = (await api("/api/v1/switches/" + portSwitchId.value + "/ports")).data
+      // 2026-11-05 B4（M-02）：记下发起时的台号，回包时已换台就丢弃。
+      const switchId = portSwitchId.value
+      const data = (await api("/api/v1/switches/" + switchId + "/ports")).data
+      if (portSwitchId.value !== switchId) return
+      ports.value = data
       // 面板开着时要跟着换台/换角色：角色色条与端口表是同一份数据的两种画法，
       // 不刷新就会出现「表里已标上联、图上还是未知」。
       if (portsPanelVisible.value) await loadPortsPanel()
@@ -2974,23 +3055,6 @@ createApp({
       }
     }
 
-    async function addPort() {
-      error.value = ""
-      try {
-        await api("/api/v1/switches/" + portSwitchId.value + "/ports", {
-          method: "POST",
-          body: JSON.stringify({
-            port_ifindex: Number(portForm.value.port_ifindex),
-            port_name: portForm.value.port_name,
-            role: portForm.value.role,
-          }),
-        })
-        await loadPorts()
-      } catch (exc) {
-        error.value = exc.message
-      }
-    }
-
     function openWhiteAdd() {
       error.value = ""
       whiteForm.value = emptyWhiteForm()
@@ -2999,7 +3063,9 @@ createApp({
 
     async function addWhite() {
       error.value = ""
-      try {
+      // 2026-11-05 B4（M-05）：慢网下双击会发两个 POST，第二个撞 409。
+      // withBusy 互斥 + 按钮加 loading 态。
+      await withBusy(async () => {
         await api("/api/v1/whitelists", { method: "POST", body: JSON.stringify(whiteForm.value) })
         whiteForm.value = emptyWhiteForm()
         whiteAddVisible.value = false
@@ -3008,9 +3074,7 @@ createApp({
         // 用户会以为没成功再点一次（然后撞 409）。
         resetWhiteFilters()
         await refresh()
-      } catch (exc) {
-        error.value = exc.message
-      }
+      })
     }
 
     function openWhiteEdit(row) {
@@ -3047,16 +3111,15 @@ createApp({
         asset_code: form.asset_code,
         remark: form.remark,
       }
-      try {
+      // 2026-11-05 B4（M-05）：同 addWhite，加互斥 + loading。
+      await withBusy(async () => {
         await api("/api/v1/whitelists/" + encodeURIComponent(form.mac_address), {
           method: "PATCH",
           body: JSON.stringify(body),
         })
         whiteEditVisible.value = false
         await refresh()
-      } catch (exc) {
-        error.value = exc.message
-      }
+      })
     }
 
     async function toggleWhite(row) {
@@ -3328,19 +3391,28 @@ createApp({
       }
       topoLoading.value = true
       let loaded = false
+      // 2026-11-05 B4（M-02）：记下发起时的 root/hops，回包时不一致就丢弃。
+      // 否则快速切根后，旧子图会把新选的根盖回去。
+      const root = topoRoot.value
+      const hops = topoHops.value
       try {
-        const data = (await api("/api/v1/topology?root=" + topoRoot.value + "&hops=" + topoHops.value)).data
-        topoData.value = data
-        loaded = true
+        const data = (await api("/api/v1/topology?root=" + root + "&hops=" + hops)).data
+        if (topoRoot.value === root && topoHops.value === hops) {
+          topoData.value = data
+          loaded = true
+        }
       } catch (exc) {
-        error.value = exc.message
-        topoData.value = null
-        destroyTopology()
+        if (topoRoot.value === root && topoHops.value === hops) {
+          error.value = exc.message
+          topoData.value = null
+          destroyTopology()
+        }
       } finally {
         // **先关 loading 再画**：画布在 `v-if="topoLoading"` 的另一支上，
         // loading 还是 true 时它根本不在 DOM 里，`topoCanvas` 是 null，
         // 建 Network 会静默失败（图「加载完了但一片空白」）。
-        topoLoading.value = false
+        // 已被更新的请求接管时不碰 loading（否则会把新请求的 loading 提前关掉）。
+        if (topoRoot.value === root && topoHops.value === hops) topoLoading.value = false
       }
       if (!loaded) return
       await nextTick()
@@ -3369,8 +3441,9 @@ createApp({
       try {
         // **不能走 `api()`**：那个函数假定响应是 JSON，而这里是文件流。
         // 也**不能用 `<a href>` 直链**：导出走会话鉴权，浏览器直链不带 Bearer。
+        // 2026-11-05 B4（M-08）：改走 authFetch，401 会统一跳回登录页。
         const url = "/api/v1/topology/export.vsdx?root=" + data.root + "&hops=" + data.hops
-        const response = await fetch(url, { headers: { Authorization: "Bearer " + token.value } })
+        const response = await authFetch(url)
         if (!response.ok) {
           let message = "导出失败（" + response.status + "）"
           try {
@@ -3391,7 +3464,10 @@ createApp({
         document.body.appendChild(link)
         link.click()
         link.remove()
-        URL.revokeObjectURL(href)
+        // 2026-11-05 B4（L-04）：不能 click 后立刻 revoke——Firefox 里下载还没
+        // 开始就被断流，文件存下来是 0 字节。延迟 30 秒再收，期间足够浏览器
+        // 把流读完。
+        setTimeout(() => URL.revokeObjectURL(href), 30000)
         notice.value = "已导出 " + name + "，用 Visio 2013 及以上打开"
       } catch (exc) {
         error.value = exc.message
@@ -3415,14 +3491,21 @@ createApp({
       const file = event.target.files && event.target.files[0]
       if (!file) return
       error.value = ""
+      // 2026-11-05 B4（B0-5）：后端上限 10MB（httpapi 的 MAX_LAYOUT_BODY_BYTES）。
+      // 提前在前端拒：11MB 传上去也是 413，白等一次上传还占带宽。
+      if (file.size > 10 * 1024 * 1024) {
+        error.value = "文件太大（上限 10MB）：" + (file.size / 1024 / 1024).toFixed(1) + "MB"
+        event.target.value = ""
+        return
+      }
       topoImporting.value = true
       try {
         // 同 `exportTopology`：不能走 `api()`，它见到 options.body 就强设
         // `Content-Type: application/json`；这里发的是 zip 字节。
-        const response = await fetch("/api/v1/topology/layout", {
+        // 2026-11-05 B4（M-08）：改走 authFetch，401 统一跳回登录页。
+        const response = await authFetch("/api/v1/topology/layout", {
           method: "POST",
           headers: {
-            Authorization: "Bearer " + token.value,
             "Content-Type": "application/octet-stream",
           },
           body: file,
@@ -3476,7 +3559,10 @@ createApp({
       if (blockFilter.value.switch_id) params.set("switch_id", blockFilter.value.switch_id)
       params.set("limit", "200")
       try {
-        blockRecords.value = (await api("/api/v1/block-records?" + params.toString())).data
+        const rows = (await api("/api/v1/block-records?" + params.toString())).data
+        blockRecords.value = rows
+        // 取回条数撞到上限就是可能少数据；提示必须只在真的可能截断时出现。
+        blockTruncated.value = Array.isArray(rows) && rows.length >= 200
       } catch (exc) {
         error.value = exc.message
       }
@@ -3490,6 +3576,8 @@ createApp({
         + row.port_name + "）？\n\n服务端会从设备读当前端口配置，与阻断前的快照比对："
         + "一致才标已释放；不一致只给补偿草稿，不会自动下发恢复命令。"
       if (!window.confirm(prompt)) return
+      // 2026-11-05 B4（M-05）：补互斥：确认框期间点另一条也能并发两个 SSH 读设备。
+      if (busy.value) return
       busy.value = true
       try {
         const body = await api("/api/v1/block-records/" + row.id + "/release", { method: "POST" })
@@ -3510,16 +3598,15 @@ createApp({
         + "这只是给人看的标记：连续误判达到阈值会把端口降级成「只告警」，"
         + "策略动作不会被改，设备也不会被碰。"
       if (!window.confirm(prompt)) return
-      try {
+      // 2026-11-05 B4（M-05）：原来没有任何互斥与 loading，慢网双击会标两次。
+      await withBusy(async () => {
         const body = await api("/api/v1/block-records/" + row.id + "/false-positive", { method: "POST" })
         const data = body.data || {}
         notice.value = data.suppressed
           ? "已标误判，连续 " + data.streak + " 次，该端口已降级为只告警。"
           : "已标误判，连续 " + (data.streak || 0) + " 次。"
         await loadBlockRecords()
-      } catch (exc) {
-        error.value = exc.message
-      }
+      })
     }
 
     // 策略作用域的人话。库里存的是 `global` / `switch` / `port`，
@@ -3724,7 +3811,7 @@ createApp({
       profiles, profileKind, profileForm, sshProfileForm, snmpProfileOptions, sshProfileOptions,
       snmpVersions, authProtocols, privProtocols, derivedLevel,
       devices, events, policies, policyForm, policyPorts, onPolicySwitchChange,
-      audits, currentReplicas, switchForm, portForm, whiteForm, wizard, retire,
+      audits, currentReplicas, switchForm, whiteForm, wizard, retire,
       whiteEdit, whiteEditVisible, openWhiteEdit, saveWhiteEdit,
       // 白名单查询条件 / 排序 / 分页（2026-10-26）
       whiteQuery, whiteStatusFilter, whiteSourceFilter, whiteLocatedFilter,
@@ -3757,7 +3844,7 @@ createApp({
       probeBatchRunning, probeBatchResult, probeBatchNotice, probeBatchBatchCount, batchProbe,
       PROBE_BATCH_CHUNK, PROBE_BATCH_SECONDS,
       // 阻断记录（W1-1）
-      blockRecords, blockFilter, loadBlockRecords, releaseBlock, flagFalsePositive,
+      blockRecords, blockFilter, blockTruncated, loadBlockRecords, releaseBlock, flagFalsePositive,
       // 离线恢复卡（N1-4）与采集新鲜度横幅（N1-5）
       freshness, ageText, stallBasisText, copyRecovery, paramsFallback,
       releaseVisible, releaseResult, releaseSummary, releaseStepsText,
@@ -3793,7 +3880,7 @@ createApp({
       statusPageSize, statusCurrentPage, onStatusSortChange,
       // 探测时效与采集时间
       probeAge, fmtCollect, collectStale, eventLabel, savePolicy, disablePolicy, changePolicyAction,
-      addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addPort, addWhite, toggleWhite, preview,
+      addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addWhite, toggleWhite, preview,
       confirmReplicas,
     }
   },

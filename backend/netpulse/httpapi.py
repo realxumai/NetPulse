@@ -705,13 +705,19 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     @app.post("/api/v1/switches/{switch_id}/ports")
     async def add_port(switch_id: int, request: Request):
         body = parse_json(await request.body())
+        # 2026-11-05 B4（L-03）：`int(None)` / `int("abc")` 直接 500。
+        # 前端 addPort 死代码已删，但接口本身仍须对畸形输入回 400。
+        try:
+            port_ifindex = int(body.get("port_ifindex"))
+        except (TypeError, ValueError) as exc:
+            raise ApiError(400, "port") from exc
         with Session(engine) as session:
             user = user_from_session(session, bearer(request.headers), master_raw, clock())
             data = set_port_role(
                 session,
                 operator=user.username,
                 switch_id=switch_id,
-                port_ifindex=int(body.get("port_ifindex")),
+                port_ifindex=port_ifindex,
                 port_name=body.get("port_name") or "",
                 role=body.get("role") or "",
                 now=clock(),

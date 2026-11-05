@@ -896,7 +896,11 @@
               <template #header>备份 <span class="count">{{ backups.length }}</span></template>
               <el-empty v-if="!backups.length" description="这台还没有备份"></el-empty>
               <el-table v-else :data="backups">
-                <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
+                <el-table-column label="时间" min-width="130">
+                  <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
+                       统一走 fmtTime（本地时区，空值回「—」）。 -->
+                  <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
+                </el-table-column>
                 <el-table-column prop="size_bytes" label="字节" width="100"></el-table-column>
                 <el-table-column label="checksum" min-width="180">
                   <template #default="scope">{{ (scope.row.checksum || "").slice(0, 12) }}</template>
@@ -1074,7 +1078,9 @@
                 <el-table-column prop="current_port_ifindex" label="ifIndex" width="100"></el-table-column>
                 <el-table-column prop="current_port_name" label="端口" min-width="160" class-name="col-port-name" show-overflow-tooltip></el-table-column>
                 <el-table-column prop="whitelist_status" label="白名单" width="110"></el-table-column>
-                <el-table-column prop="last_seen" label="最后看到" min-width="160"></el-table-column>
+                <el-table-column label="最后看到" min-width="130">
+                  <template #default="scope">{{ fmtTime(scope.row.last_seen) }}</template>
+                </el-table-column>
               </el-table>
             </el-card>
           </section>
@@ -1084,7 +1090,11 @@
               <template #header>告警 <span class="count">{{ events.length }}</span></template>
               <el-empty v-if="!events.length" description="还没有告警"></el-empty>
               <el-table v-else :data="events">
-                <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
+                <el-table-column label="时间" min-width="130">
+                  <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
+                       统一走 fmtTime（本地时区，空值回「—」）。 -->
+                  <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
+                </el-table-column>
                 <el-table-column label="类型" width="160">
                   <template #default="scope">{{ eventLabel(scope.row.event_type) }}</template>
                 </el-table-column>
@@ -1102,7 +1112,11 @@
               <template #header>审计 <span class="count">{{ audits.length }}</span></template>
               <el-empty v-if="!audits.length" description="还没有审计"></el-empty>
               <el-table v-else :data="audits">
-                <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
+                <el-table-column label="时间" min-width="130">
+                  <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
+                       统一走 fmtTime（本地时区，空值回「—」）。 -->
+                  <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
+                </el-table-column>
                 <el-table-column prop="username" label="操作者" width="120"></el-table-column>
                 <el-table-column prop="action" label="动作" min-width="140"></el-table-column>
                 <el-table-column prop="target_type" label="对象" width="110"></el-table-column>
@@ -1236,6 +1250,13 @@
               <!-- 「未释放」≠「端口还关着」：这里读的是库里的 released 标记。
                    端口当前状态由执行端按 admin_status 判（block_effect），本页不猜。 -->
               <p class="hint">「未释放」只表示记录没有标记释放，不表示端口此刻还关着。端口当前状态以设备为准。</p>
+              <!-- 2026-11-05 B4（M-04）：后端先按 released 过滤全库再 limit=200，
+                   筛选结果超 200 条时静默截断。表头计数会被读成「总数」，
+                   运维可能误判「没有更多未释放记录」。同白名单页 whiteTruncated 形态。 -->
+              <el-alert v-if="blockTruncated" type="warning" :closable="false" class="page-hint">
+                已载入 {{ blockRecords.length }} 条（单次读取上限），筛选结果超过 200 条没有取回；
+                按交换机筛选缩小范围后再看完整列表。
+              </el-alert>
               <el-empty v-if="!blockRecords.length" description="还没有下发过的阻断记录（dry_run 不写库）"></el-empty>
               <el-table v-else :data="blockRecords">
                 <!-- 离线恢复卡（N1-4）。放展开行而不是新开一个页面：
@@ -1266,7 +1287,11 @@
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column prop="created_at" label="时间" min-width="170"></el-table-column>
+                <el-table-column label="时间" min-width="130">
+                  <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
+                       统一走 fmtTime（本地时区，空值回「—」）。 -->
+                  <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
+                </el-table-column>
                 <el-table-column label="交换机" min-width="180">
                   <template #default="scope">{{ scope.row.switch_name || scope.row.switch_id }}</template>
                 </el-table-column>
@@ -1278,16 +1303,17 @@
                   <template #default="scope">
                     <el-tag v-if="scope.row.released" size="small" type="success" effect="plain">已释放</el-tag>
                     <el-tag v-else size="small" type="warning" effect="plain">未释放</el-tag>
-                    <div v-if="scope.row.released_at" class="hint">{{ scope.row.released_at }}</div>
+                    <div v-if="scope.row.released_at" class="hint">{{ fmtTime(scope.row.released_at) }}</div>
                   </template>
                 </el-table-column>
                 <el-table-column prop="cmd_sent" label="下发命令" min-width="180"></el-table-column>
                 <el-table-column label="操作" width="170">
                   <template #default="scope">
-                    <el-button link @click="releaseBlock(scope.row)">解除</el-button>
+                    <el-button link :loading="busy" @click="releaseBlock(scope.row)">解除</el-button>
                     <el-button
                       v-if="!scope.row.is_false_positive"
                       link
+                      :loading="busy"
                       @click="flagFalsePositive(scope.row)"
                     >标误判</el-button>
                     <el-tag v-else size="small" type="info" effect="plain">已标误判</el-tag>
@@ -1889,7 +1915,7 @@
       </el-form>
       <template #footer>
         <el-button @click="whiteAddVisible = false">取消</el-button>
-        <el-button type="primary" @click="addWhite">加入</el-button>
+        <el-button type="primary" :loading="busy" @click="addWhite">加入</el-button>
       </template>
     </el-dialog>
 
@@ -1911,7 +1937,7 @@
       <p class="hint">交换机 IP 和端口由采集台账带出，只读。终端挪走后这里不会立刻变，要等下一次定位成功。</p>
       <template #footer>
         <el-button @click="whiteEditVisible = false">取消</el-button>
-        <el-button type="primary" @click="saveWhiteEdit">保存</el-button>
+        <el-button type="primary" :loading="busy" @click="saveWhiteEdit">保存</el-button>
       </template>
     </el-dialog>
 
