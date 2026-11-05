@@ -52,6 +52,38 @@
   **方案里写的「2 个分区列」是错的**，实际 4 个（前两张表也是按月分区）。
 - **T4 未执行**：需要停服务，留给维护窗口。
 
+## 2026-11-05 14:10 维护窗口：T3b + T4 全部执行完毕
+
+服务已停（无 uvicorn/celery 进程），达梦(5236)/Redis(6379) 在线。
+
+**T3b 已执行**：`measure_alter.py --yes` 逐表跑完，4 列全部改为
+`CURRENT_TIMESTAMP AT TIME ZONE 'UTC'`。耗时 API_IDEMPOTENCY 178ms / AUDIT_LOGS 161ms /
+DETECTION_EVENTS **84ms（103 万行）** / DEVICE_LOCATION_HISTORY 112ms —— 再次证明
+`ALTER ... MODIFY ... DEFAULT` 只改元数据。服务停着没有锁竞争，所以都是一次过。
+核验：全库 **27 个时间列默认值为 UTC 表达式，裸 `CURRENT_TIMESTAMP` 归零**。
+
+**T4 已执行，但改了做法。** 计划落笔（11:30 T3a）到实际回填（14:10）之间，老代码
+又跑了 2.5 小时，库里口径**分叉**了，原版「整表平移」会写坏数据。实测：
+
+| 列 | 实测状态 | 处理 |
+|---|---|---|
+| `switches.created_at` | 77 行全 CST（均建于 10-12，早于 T3a） | 全部 −8h |
+| `switches.updated_at` | **73 行 CST + 4 行已 UTC**（id 2811/2818/2876/3173，停机前几秒写的） | 只平移 73 行 |
+| `switch_status.updated_at` | **77 行全 UTC**（每轮采集 upsert 覆盖，T3a 后已按 UTC 落库） | **不动** |
+
+`backfill.py` 已改为**按行守卫**：`switches.updated_at` 只平移
+`datediff(ss, last_collect_time, updated_at) > 14400`（>4h）的行；`switch_status`
+移出平移范围、只备份作证据。`rollback.py` 也改为**按主键从备份表还原**（不再反向 +8h，
+那会把 4 行已 UTC 的也加错）。
+
+回填后判据：`a_switches` 8830→3、`b_switches` 20572→29461（≈8h），`switch_status`
+未动（7→7）。逐行核对：73 行平移 = 备份−8h（零偏差）、4 行 UTC 的 `updated_at` 未变、
+`created_at` 正确前移、无未来时间、`switch_status` 与备份零差异。
+`verify_utc.py` 通过（探针 `created_at` = Python UTC、与本地钟差 8h、已回滚）。
+
+**教训**：这类「改了 DDL 默认值但要等维护窗口才回填」的操作，中间只要有服务在跑，
+存量数据就会分叉。回填必须按行判据（用同表的 UTC 参照列），不能假设「整表一个口径」。
+
 ## 实测记录：`ALTER ... MODIFY ... DEFAULT` 的代价
 
 影子表（2,000 / 20,000 行）上都是 ≈ 50ms → **确实只改元数据、不重写行**。

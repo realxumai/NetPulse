@@ -30,7 +30,7 @@ def main() -> int:
             offset = common.session_offset_hours(conn)
             before = datetime.now(timezone.utc).replace(tzinfo=None)
             # 插入**不带时间列**，让库的默认值自己生效；查完立刻回滚，不留痕。
-            trans = conn.begin()
+            # 复用上面 session_offset_hours() 触发的自动事务（SQLAlchemy 2.x 不能再 begin()）。
             conn.execute(text(
                 "insert into switches (name, ip_address, vendor) values ('tz-probe', :ip, 'huawei')"),
                 {"ip": PROBE_IP})
@@ -38,7 +38,7 @@ def main() -> int:
                 "select created_at, updated_at, sysdate, "
                 "sys_extract_utc(systimestamp) from switches where ip_address = :ip"),
                 {"ip": PROBE_IP}).fetchone()
-            trans.rollback()
+            conn.rollback()
             after = datetime.now(timezone.utc).replace(tzinfo=None)
 
         created_at, updated_at, sysdate, db_utc = row
