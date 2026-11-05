@@ -79,10 +79,19 @@ FLAP_WINDOW = timedelta(minutes=30)
 FLAP_THRESHOLD = 3
 
 #: 排程侧判「轮子没在转」的宽限期（§26.8 的 C）。
-#: **必须大于一次 `status_maintenance` 占住 worker 的时长**——本机实测那一班跑 103.8 秒，
-#: 而 `--concurrency=2` 时两个槽都忙就把看门狗那一跳堵在队列里，`due` 会短暂地过期；
+#: **它盖的是「派发器那一跳被排在队列里」而不是「设备慢」**：`collect_dispatch` 与
+#: `poll_switch` 同一个队列，10 个 prefork 槽全忙时那一跳就得等，`due` 会短暂过期；
 #: 180 秒既能盖住这个，又仍**远快于** `2 × 间隔`（本机 ~1260 秒）。
+#: **★ 原来那句「必须大于一次 `status_maintenance` 占住 worker 的时长（实测 103.8 秒）」已失效**
+#: （2026-11-04，容量第 2 步）：维护班车现在跑在自己的 `maintenance` 队列与单槽 worker 上，
+#: 不再占采集槽。**值仍然留 180**——上面那条「派发器排在 poll_switch 后面」的理由与它无关，
+#: 而把它调小需要一次新的实测，不值得顺手改。
 SCHEDULE_STALL_GRACE_SEC = 180
+
+#: 连续多少跳补种失败才报「seed_failed」（2026-11-05 B1-3 / H-16）。
+#: 3 跳 × 10 秒 = 30 秒，比一次 DM8 连接超时短不了多少，不会把一次抖动误报成停摆；
+#: 又不至于像原来那样永远静默。计数键在 Redis 里带 1 小时 TTL，补种成功即清零。
+SEED_FAIL_STALL_THRESHOLD = 3
 
 
 def schedule_stall_decision(due_in_sec, inflight, grace_sec: int):
@@ -121,7 +130,9 @@ def _schedule_state() -> dict:
            "heartbeat_age_sec": None, "watchdog_sec": COLLECT_WATCHDOG_SEC,
            "grace_sec": SCHEDULE_STALL_GRACE_SEC, "stalled": None, "reason": None,
            "due_total": None, "overdue": None, "oldest_overdue_sec": None,
-           "interval_sec": None, "cadence_sec": None, "interval_source": "unknown"}
+           "interval_sec": None, "cadence_sec": None, "interval_source": "unknown",
+           # 2026-11-05 B1-3（H-16）：补种失败是「进程活着但零轮次」的独立判据。
+           "seed_fail_count": 0}
     try:
         client = redis_client()
         if client is None:
@@ -142,7 +153,16 @@ def _schedule_state() -> dict:
         "due_total": state.get("due_total"),
         "overdue": state.get("overdue"),
         "oldest_overdue_sec": state.get("oldest_overdue_sec"),
+        "seed_fail_count": state.get("seed_fail_count") or 0,
     })
+    # **2026-11-05 B1-3（H-16）**：`seed_if_empty()` 异常原来只写 log.exception。
+    # `due_total==0` 且补种失败时派发器每 10 秒重试、没有 task_runs 行、
+    # `overdue=0` 让下面的判据给 `stalled=False` —— 进程活着、界面正常、零轮次。
+    # 连续 3 跳且 due 仍为空时**显式报停摆**，不复用 `age is None` 的「不知道」语义。
+    if (out["seed_fail_count"] or 0) >= SEED_FAIL_STALL_THRESHOLD and not (out["due_total"] or 0):
+        out["stalled"] = True
+        out["reason"] = "seed_failed"
+        return out
     # **派发器心跳是第一判据**（逐设备后没有"一轮"可以等）：心跳停 = 派发器死了；
     # 心跳在、但到期台数一直不降，才是"没人投递"。
     age = out["heartbeat_age_sec"]

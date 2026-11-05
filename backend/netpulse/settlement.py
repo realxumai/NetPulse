@@ -61,6 +61,13 @@ class PortState:
     #: `None` 按 access 处理（VRP 默认），理由见 `enforce_plan._is_access_port`。
     link_type: str | None = None
     allowed_vlans: str | None = None
+    #: 2026-11-05 B3-3（H-03）：旁路列回写的运行态，`load_block_effect` 靠它
+    #: 判断 `shutdown` 是否还生效。原来 `PortState` 丢掉这两列，导致
+    #: `getattr(port, "admin_status", None)` 恒为 None → 按「仍在阻断」处理，
+    #: 端口被人工恢复后系统**永久不知情**，`block_drift` 再也发现不了。
+    #: 放在最后带默认值，不破坏现有构造点。
+    admin_status: str | None = None
+    access_vlan: int | None = None
 
 
 @dataclass

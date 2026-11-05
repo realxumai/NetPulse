@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, text
@@ -121,10 +122,37 @@ def _bucket_row(session: Session, switch_id: int, granularity: str, bucket_at: d
         )).one_or_none()
 
 
+def _existing_buckets(session: Session, switch_ids: list[int], granularity: str,
+                      first: datetime) -> dict[tuple[int, datetime], SwitchStatusHistoryModel]:
+    """一次读回窗口内**已有的**桶，供 `_write_bucket` 在内存里比对。
+
+    **★ 2B-1（2026-11-04，容量整改 P2）**：原来每台每小时都要单独问一次
+    （77 台 × 169 小时 = **13,013 次 SELECT**），按达梦单条往返 6.75 ms 算 **≈88 秒**，
+    与整班实测的 55.8~150.6 秒同量级——**这是算术推断，不是实测归因**。
+    真正的判据是改完之后 `rollup_hours` 返回的 `read_sec` / `sum_sec` 两个数
+    （本次埋点就是为了把它们读出来），验收口径见 `test/2026-11-04-next-steps-plan` §5.5。
+    改成一次读回之后，比较逻辑（「内容没变的行不动」）**一行没改**。
+    """
+    rows = session.execute(
+        select(SwitchStatusHistoryModel).where(
+            SwitchStatusHistoryModel.granularity == granularity,
+            SwitchStatusHistoryModel.switch_id.in_(switch_ids),
+            SwitchStatusHistoryModel.bucket_at >= first,
+        )).scalars().all()
+    return {(row.switch_id, row.bucket_at): row for row in rows}
+
+
 def _write_bucket(session: Session, switch_id: int, granularity: str,
-                  bucket_at: datetime, values: dict, period_sec: int) -> bool:
-    """写一个滚动桶。返回是否真的写了（内容没变的行不动，省一次 UPDATE）。"""
-    row = _bucket_row(session, switch_id, granularity, bucket_at)
+                  bucket_at: datetime, values: dict, period_sec: int, *,
+                  existing: dict[tuple[int, datetime], SwitchStatusHistoryModel] | None = None) -> bool:
+    """写一个滚动桶。返回是否真的写了（内容没变的行不动，省一次 UPDATE）。
+
+    `existing` 是 `_existing_buckets()` 批量读回的那份；传了就不再逐桶查库。
+    **不传时仍走 `_bucket_row`**——那是给窗口外的零星写入留的退路，
+    不是「两套落库路径」：两条路径比的是同一个对象、写的是同一张表。
+    """
+    row = (existing.get((switch_id, bucket_at)) if existing is not None
+           else _bucket_row(session, switch_id, granularity, bucket_at))
     if row is None:
         session.add(SwitchStatusHistoryModel(
             switch_id=switch_id, granularity=granularity, bucket_at=bucket_at,
@@ -153,6 +181,7 @@ def rollup_hours(session: Session, *, now: datetime, period_sec: int,
     first = current - horizon
     hours = [first + timedelta(hours=k)
              for k in range(int(horizon.total_seconds() // 3600) + 1)]
+    read_started = time.monotonic()
     grouped: dict[tuple[int, datetime], list] = {}
     # 每台有样本的最早小时（决定零桶从哪里开始补；见模块头第 2 条）
     earliest = {}
@@ -167,7 +196,11 @@ def rollup_hours(session: Session, *, now: datetime, period_sec: int,
         grouped.setdefault(key, []).append(row)
         if row.switch_id not in earliest or row.bucket_at < earliest[row.switch_id]:
             earliest[row.switch_id] = row.bucket_at
+    # **2B-1**：已有的 1h 桶一次读回，不再逐桶查库
+    existing = _existing_buckets(session, switch_ids, GRAN_1H, first)
+    read_sec = round(time.monotonic() - read_started, 3)
 
+    loop_started = time.monotonic()
     written = 0
     touched_hours = 0
     for switch_id in switch_ids:
@@ -181,11 +214,18 @@ def rollup_hours(session: Session, *, now: datetime, period_sec: int,
             touched_hours += 1
             rows = [row for row in grouped.get((switch_id, hour), [])]
             values = _sums_from(rows)
-            if _write_bucket(session, switch_id, GRAN_1H, hour, values, period_sec):
+            if _write_bucket(session, switch_id, GRAN_1H, hour, values, period_sec,
+                             existing=existing):
                 written += 1
     session.flush()
     return {"task": TASK_ROLLUP_1H, "written": written,
-            "hours": len(hours), "switches": len(switch_ids)}
+            "hours": len(hours), "switches": len(switch_ids),
+            # **耗时拆分（2026-11-04 P2 的判据）**：`read_sec` 是「一次读回 5m + 一次读回已有 1h」，
+            # `sum_sec` 是「内存里求和 + 比对 + 发 UPDATE」。上一轮就是靠这两个数才确认
+            # 「90 秒的大头是 13,013 次逐桶 SELECT」而不是 cleanup，**改名要同步容量脚本**。
+            "read_sec": read_sec,
+            "sum_sec": round(time.monotonic() - loop_started, 3),
+            "rows_5m": len(data_rows), "buckets_checked": touched_hours}
 
 
 def rollup_days(session: Session, *, now: datetime, period_sec: int,
@@ -199,6 +239,7 @@ def rollup_days(session: Session, *, now: datetime, period_sec: int,
     first = today - horizon
     days = [first + timedelta(days=k)
             for k in range(int(horizon.total_seconds() // 86400) + 1)]
+    read_started = time.monotonic()
     data_rows = session.execute(
         select(SwitchStatusHistoryModel).where(
             SwitchStatusHistoryModel.granularity == GRAN_1H,
@@ -212,7 +253,12 @@ def rollup_days(session: Session, *, now: datetime, period_sec: int,
         grouped.setdefault(key, []).append(row)
         if row.switch_id not in earliest or row.bucket_at < earliest[row.switch_id]:
             earliest[row.switch_id] = row.bucket_at
+    # **2B-1**：已有的 1d 桶一次读回（与 `rollup_hours` 同一个写法）
+    existing = _existing_buckets(session, switch_ids, GRAN_1D, first)
+    read_sec = round(time.monotonic() - read_started, 3)
+    loop_started = time.monotonic()
     written = 0
+    touched = 0
     for switch_id in switch_ids:
         origin = earliest.get(switch_id)
         if origin is None:
@@ -221,12 +267,20 @@ def rollup_days(session: Session, *, now: datetime, period_sec: int,
         for day in days:
             if day < start:
                 continue
+            touched += 1
             values = _sums_from(grouped.get((switch_id, day), []))
-            if _write_bucket(session, switch_id, GRAN_1D, day, values, period_sec):
+            if _write_bucket(session, switch_id, GRAN_1D, day, values, period_sec,
+                             existing=existing):
                 written += 1
     session.flush()
+    # `read_sec` / `sum_sec` 与 `rollup_hours` 同口径（键名改动要同步容量脚本）：
+    # 1h 降到地板之后，**这一路可能变成新的瓶颈**，没有拆分就只能整班重新猜。
     return {"task": TASK_ROLLUP_1D, "written": written,
-            "days": len(days), "switches": len(switch_ids)}
+            "days": len(days), "switches": len(switch_ids),
+            "rows_1h": len(data_rows), "buckets_existing": len(existing),
+            "buckets_checked": touched,
+            "read_sec": read_sec,
+            "sum_sec": round(time.monotonic() - loop_started, 3)}
 
 
 def cleanup(session: Session, *, now: datetime, batch: int = CLEAN_BATCH) -> dict:
@@ -276,12 +330,22 @@ def _message(summary: dict) -> str | None:
     return text_json[:4000] or None
 
 
-def run_maintenance(session: Session, *, now: datetime, period_sec: int) -> dict:
-    """三个任务按顺序跑一遍，各记一条 `task_runs`。给 celery 任务调用。
+#: 父任务的 `task_name`。三个子步骤各写一行，父行只记「这一班总共花了多久、有没有跳过」。
+TASK_MAINTENANCE = "status_maintenance"
 
-    `finished_at` 就用 `now`：任务本身是纯 SQL，用真实时钟算出的「耗时」
-    只反映机器负载，不反映任何有用的东西。
+
+def run_maintenance(session: Session, *, now: datetime, period_sec: int,
+                    clock=None) -> dict:
+    """三个任务按顺序跑一遍，各记一条 `task_runs`，**用真实起止**。
+
+    **★ 2026-11-04 P2 撤掉了原来那句注释**（「`finished_at` 就用 `now`：任务本身是纯 SQL，
+    用真实时钟算出的耗时只反映机器负载，不反映任何有用的东西」）。那句话在这轮被实测推翻：
+    正因为库里这四行的耗时恒为 0，排查「维护任务是不是抢走了采集槽」只能去翻 `journalctl`，
+    而**耗时恰恰就是这里唯一有用的东西**——它反映的正是这一班占了 worker 多久。
+
+    `clock` 只为离线测试存在（生产用 `datetime.now(timezone.utc)`）。
     """
+    real_clock = clock or (lambda: datetime.now(timezone.utc))
     out = {}
     steps = (
         (TASK_ROLLUP_1H, lambda: rollup_hours(session, now=now, period_sec=period_sec)),
@@ -289,12 +353,19 @@ def run_maintenance(session: Session, *, now: datetime, period_sec: int) -> dict
         (TASK_CLEANUP, lambda: cleanup(session, now=now)),
     )
     for name, step in steps:
+        step_started = time.monotonic()
+        started_at = real_clock()
         try:
             result = step()
             ok = True
         except Exception as exc:                   # noqa: BLE001
             result = {"task": name, "error": f"{type(exc).__name__}: {exc}"[:300]}
             ok = False
-        _record_task_run(session, name, now, now, ok, result)
+        finished_at = real_clock()
+        # **`duration_sec` 进 `message`**：库里那两列是时刻，读侧要自己减；
+        # 容量脚本与界面都直接吃这个数（同 `collect_switch` 的 `phase_sec` 口径）。
+        result = dict(result)
+        result["duration_sec"] = round(time.monotonic() - step_started, 3)
+        _record_task_run(session, name, started_at, finished_at, ok, result)
         out[name] = result
     return out

@@ -117,7 +117,14 @@ class AppTests(unittest.TestCase):
         self.assertNotIn("/vendor/vue.global.prod.js?v=", body)
 
     def test_collect_queue_only(self):
-        """三个队列路由：采集、阻断、状态滚动。**阻断单独一个**，免得 SSH 把采集轮拖住。"""
+        """三条队列路由：采集（`collect_dispatch` + `poll_switch`）、阻断、状态维护。
+
+        **阻断单独一个**，免得 SSH 把采集轮拖住；
+        **状态维护也单独一个**（2026-11-04，容量第 2 步）——它原来叫「低频轻任务」，
+        实测整班 55.8~150.6 秒且每 600 秒一班，占的还是采集槽。
+        「`task_routes` 与 beat 的 `options.queue` 必须同值」这条判据在
+        `tests/test_maintenance_queue.py::TaskRoutingTests`，两条不重复。
+        """
         self.assertEqual(list(celery_app.conf.task_routes),
                          ["netpulse.collect_dispatch", "netpulse.poll_switch",
                           "netpulse.enforce_round", "netpulse.status_maintenance"])
@@ -125,7 +132,7 @@ class AppTests(unittest.TestCase):
         self.assertEqual(celery_app.conf.task_routes["netpulse.poll_switch"]["queue"], "collect")
         self.assertEqual(celery_app.conf.task_routes["netpulse.enforce_round"]["queue"], "enforce")
         self.assertEqual(
-            celery_app.conf.task_routes["netpulse.status_maintenance"]["queue"], "collect")
+            celery_app.conf.task_routes["netpulse.status_maintenance"]["queue"], "maintenance")
         old = os.environ.pop("SNMP_COLLECT_ENABLED", None)
         try:
             # §26.2：滚动与清理是纯 SQL 任务，**不依赖采集开关**，开关关着也登记。

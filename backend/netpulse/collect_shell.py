@@ -13,6 +13,12 @@ from netpulse.stores import configured_period
 
 log = logging.getLogger(__name__)
 
+#: 2026-11-05 B3-1（H-01）：按在册设备对账补种的节流键与周期。
+#: 每跳（10 秒）查一次全表没必要；60 秒一次足够把「停采恢复 / 新登记」
+#: 重新拉回排程，也不至于给达梦添一个 6 次/分钟的常驻查询。
+RECONCILE_DUE_KEY = "netpulse:collect:reconcile:due"
+RECONCILE_DUE_INTERVAL_SEC = 60
+
 
 def snmp_enabled() -> bool:
     """周期采集开关。**默认关**（`SNMP_COLLECT_ENABLED=1` 才开）。
@@ -60,6 +66,28 @@ def seed_if_empty(session: Session, schedule, *, period_sec: int) -> int:
         return 0
     targets = collect_targets(session)
     return schedule.seed([switch.id for switch in targets], period_sec=period_sec)
+
+
+def reconcile_due(session: Session, schedule, *, period_sec: int) -> int:
+    """按在册设备对账：只给「在册但不在 due」的设备补种（2026-11-05 B3-1）。
+
+    **为什么 `seed_if_empty()` 不够**：它只在 `due_total == 0` 时跑。停采设备
+    到期被 `dispatch_due` 的 `not_eligible` 分支 `remove()` 之后，只要其它 76 台
+    还在 due 里，这台就永远回不来——覆盖率分母有它、排程集合没它，界面上
+    还看不出停采。新登记 / 重新激活 / vendor 修正走的是同一条路径。
+
+    `ZADD NX` 幂等、不毁已有锚点；`jitter=False` 让恢复的设备立即到期
+    （改 `jitter=True` 会让恢复动作最多晚一个 P，需在 CHANGELOG 说明）。
+    """
+    from netpulse.collect_store import collect_targets
+
+    targets = {str(int(switch.id)) for switch in collect_targets(session)}
+    present = schedule.due_members()
+    missing = sorted(targets - present, key=int)
+    if not missing:
+        return 0
+    return schedule.seed([int(sid) for sid in missing],
+                         period_sec=period_sec, jitter=False)
 
 
 def dispatch_due(*, session: Session, schedule, limit: int, period_sec: int,

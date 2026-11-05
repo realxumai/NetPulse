@@ -281,39 +281,66 @@ def _claim(redis, key: str) -> tuple[bool, str]:
         return True, "degraded"
 
 
-def _record(session: Session, now: datetime, status: str, message: dict) -> None:
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _record(session: Session, *, status: str, message: dict,
+            started_at: datetime, finished_at: datetime) -> None:
     """每个通道一条。**为什么不是只写日志**：journald 会被轮转，
-    而「这个通道上次成功是什么时候」是要查的事实（§27.6）。"""
+    而「这个通道上次成功是什么时候」是要查的事实（§27.6）。
+
+    **起止用真实时刻，不再写 `started_at = finished_at = now`**（2026-11-04，容量第 2 步）。
+    摘要这一路是有网络 I/O 的（按常量算是 `3×3 + 2×5 ≈ 19` 秒的上界：3 次尝试 ×
+    单次 3 秒 + 2 次 5 秒间隔），而它搭 `status_maintenance` 的班车跑——**原来四行
+    `task_runs` 的 `started_at == finished_at`，库里读不出任何时长**，
+    排查「维护班车占了多久」只能去翻 `journalctl`。
+    `duration_sec` 一并写进 `message`，与 `collect_switch` 的 `poll_length_sec` 同口径，
+    容量脚本直接吃这个数、不必自己减两列。
+    """
+    payload = dict(message)
+    try:
+        payload["duration_sec"] = round((finished_at - started_at).total_seconds(), 3)
+    except TypeError:                              # naive/aware 混用：宁可缺这个键
+        pass
     session.add(TaskRun(
         task_name=TASK_NAME,
         status=status,
-        message=json.dumps(message, ensure_ascii=False, default=str)[:4000],
-        started_at=now,
-        finished_at=now,
+        message=json.dumps(payload, ensure_ascii=False, default=str)[:4000],
+        started_at=started_at,
+        finished_at=finished_at,
     ))
 
 
 def run(session: Session, *, now: datetime, period_sec: int, keys,
         params_source: str | None = None, redis=None, sender=None,
-        sleep=time.sleep) -> dict:
+        sleep=time.sleep, clock=None) -> dict:
     """一次摘要。给 `celery_app.status_maintenance` 调用。
 
     返回的形状是「这次发生了什么」，供 `task_runs` 与调试用；**不是**给界面的契约。
+    `clock` 只为离线测试存在（生产用 `datetime.now(timezone.utc)`）。
     """
+    clock = clock or _utcnow
+    digest_started = clock()
     events, summary = collect_events(session, now=now, period_sec=period_sec,
                                      params_source=params_source)
     channels = alert_channels.enabled_channels(session)
     if not channels:
-        _record(session, now, "skipped", {"reason": "no_channel", "events": len(events)})
+        _record(session, status="skipped",
+                message={"reason": "no_channel", "events": len(events)},
+                started_at=digest_started, finished_at=clock())
         return {"events": len(events), "reason": "no_channel", "channels": []}
     if not events:
         # **没有事件就不发**。这条 skipped 是「算过了、确实没事件」，
         # 与「任务没跑」在 task_runs 上前者多一行（§27.8 最后一行）。
-        _record(session, now, "skipped", {"reason": "no_events", "summary": summary})
+        _record(session, status="skipped",
+                message={"reason": "no_events", "summary": summary},
+                started_at=digest_started, finished_at=clock())
         return {"events": 0, "reason": "no_events", "channels": []}
 
     out = []
     for channel in channels:
+        channel_started = clock()
         entry = {"channel_id": channel.id, "name": channel.name}
         try:
             config = alert_channels.decode_config(channel.config_json, keys)
@@ -321,7 +348,8 @@ def run(session: Session, *, now: datetime, period_sec: int, keys,
             # 一个坏通道不许拖垮好通道（§27.8）。
             entry.update(status="failed", reason="config_unreadable",
                          error=f"{type(exc).__name__}: {exc}"[:200])
-            _record(session, now, "failed", entry)
+            _record(session, status="failed", message=entry,
+                    started_at=channel_started, finished_at=clock())
             out.append(entry)
             continue
 
@@ -335,7 +363,8 @@ def run(session: Session, *, now: datetime, period_sec: int, keys,
                            else "redis" if dedupe_states == {"redis"} else "off")
         if not pending:
             entry.update(status="skipped", reason="duplicate")
-            _record(session, now, "skipped", entry)
+            _record(session, status="skipped", message=entry,
+                    started_at=channel_started, finished_at=clock())
             out.append(entry)
             continue
 
@@ -345,6 +374,7 @@ def run(session: Session, *, now: datetime, period_sec: int, keys,
                      http_status=result["status"], attempts=result["attempts"],
                      elapsed_ms=result["elapsed_ms"], events=len(pending),
                      error=result["error"])
-        _record(session, now, entry["status"], entry)
+        _record(session, status=entry["status"], message=entry,
+                started_at=channel_started, finished_at=clock())
         out.append(entry)
     return {"events": len(events), "summary": summary, "channels": out}

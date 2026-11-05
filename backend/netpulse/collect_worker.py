@@ -356,6 +356,14 @@ class CollectRuntime:
     renewer: Renewer | None = None
     # 跨进程轮次号用的 Redis 客户端。None = 没有 Redis（回落进程内计数）。
     redis: object | None = None
+    # 2026-11-05 B3-4（H-14）：待写的 2P flap 窗口。**由调用方在 commit 成功后
+    # 才真正写 Redis**，否则 `LedgerRace` / `-6403` 回滚时窗口已被污染，
+    # 下一轮会把「刚搬走」的 MAC 当成不该报的抖动。做成 runtime 字段而不是
+    # 返回值：异常从 poll_switch 中间抛出时返回值那条路走不到调用方。
+    pending_sightings: list = field(default_factory=list)
+    flap_window_sec: float = 0.0
+    flap_now: float = 0.0
+    flap_terminal_only: bool = False
 
 
 def decision_events(plan: EnforcePlan, *, hold_enqueue: bool = True) -> list[dict]:
@@ -801,8 +809,25 @@ def _replace_svis(session, switch_id: int, interfaces: list[dict], now) -> int:
     return len(want)
 
 
+#: ARP 回填一次锁多少行台账。台账行的加锁顺序**必须与
+#: `collect_store.ledger_rows_locked()` 一致（按 `mac_address`）**，
+#: 分块只是把 `IN (...)` 切短，块内与块间都按同一个升序走。
+ARP_LEDGER_LOCK_CHUNK = 500
+
+
 def _fill_arp_ips(session, switch_id: int, rows: list[dict], conflicts: list[dict], now) -> int:
-    """同一 MAC 在这张 ARP 里只有一个 IP 才回填。冲突 IP 不选边。"""
+    """同一 MAC 在这张 ARP 里只有一个 IP 才回填。冲突 IP 不选边。
+
+    **★ 加锁形状（2026-11-04，容量整改 P1）**：一次取、按 `mac_address` 排序 `FOR UPDATE`、
+    在内存里批改。改之前这里是「按 ARP 的行序逐条无锁 `SELECT` 再 `UPDATE ip_observed_at`」，
+    而 `persist_switch` 那条路径走 `ledger_rows_locked()`（**按 `mac_address` 排序加锁**）——
+    两个入口两种顺序，10 个 prefork 进程并发时就是达梦 `-6403` 死锁
+    （实测近 12 小时 32 次，每次整台回滚、连 `task_runs` 一行都不留）。
+    **不要改成按 `id` 或按 ARP 行序排**：那只是把死锁换个方向。以后要动这个顺序，
+    两处一起动（回归用例 `test_deadlock_retry.py` 钉着同一顺序）。
+
+    顺带的收益：N 次 `SELECT` 变成 `⌈N/500⌉` 次。
+    """
     if session is None:
         return 0
     blocked = {item["ip"] for item in conflicts}
@@ -811,22 +836,30 @@ def _fill_arp_ips(session, switch_id: int, rows: list[dict], conflicts: list[dic
         if row["ip"] in blocked:
             continue
         by_mac.setdefault(row["mac"], set()).add(row["ip"])
+    # 「同一 MAC 多 IP 不选边」这条规则原样保留，只是从循环里挪到候选表上
+    single = {mac: next(iter(ips)) for mac, ips in by_mac.items() if len(ips) == 1}
+    if not single:
+        return 0
+    macs = sorted(single)
     filled = 0
-    for mac, ips in by_mac.items():
-        if len(ips) != 1:
-            continue
-        ip = next(iter(ips))
-        ledger = session.scalars(
-            select(DeviceLedger).where(DeviceLedger.mac_address == mac)
-        ).one_or_none()
-        if ledger is None:
-            continue
-        if ledger.ip_address not in (None, "", ip) and ledger.current_switch_id != switch_id:
-            continue
-        ledger.ip_address = ip
-        ledger.ip_source = "snmp" if ledger.current_switch_id == switch_id else "l3_reverse"
-        ledger.ip_observed_at = now
-        filled += 1
+    for start in range(0, len(macs), ARP_LEDGER_LOCK_CHUNK):
+        chunk = macs[start:start + ARP_LEDGER_LOCK_CHUNK]
+        # 台账里不存在的 MAC 自然不在结果里（旧写法是逐条 `one_or_none()` 跳过）
+        for ledger in session.scalars(
+            select(DeviceLedger)
+            .where(DeviceLedger.mac_address.in_(chunk))
+            .order_by(DeviceLedger.mac_address)
+            .with_for_update()
+        ):
+            ip = single.get(ledger.mac_address)
+            if ip is None:
+                continue
+            if ledger.ip_address not in (None, "", ip) and ledger.current_switch_id != switch_id:
+                continue
+            ledger.ip_address = ip
+            ledger.ip_source = "snmp" if ledger.current_switch_id == switch_id else "l3_reverse"
+            ledger.ip_observed_at = now
+            filled += 1
     return filled
 
 
@@ -941,6 +974,9 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
                 enforce_suppressed=getattr(port, "enforce_suppressed", False),
                 link_type=getattr(port, "link_type", None),
                 allowed_vlans=getattr(port, "allowed_vlans", None),
+                # B3-3：阻断效果判据要跟着端口一起走，不能在半路丢掉。
+                admin_status=getattr(port, "admin_status", None),
+                access_vlan=getattr(port, "access_vlan", None),
             )
             keyed[(port.switch_id, port.port_ifindex)] = state
         plan = plan_round(
@@ -1422,6 +1458,8 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         suspect_cascade=view.suspect_cascade,
         enforce_suppressed=view.enforce_suppressed,
         link_type=view.link_type, allowed_vlans=view.allowed_vlans,
+        # B3-3：`load_block_effect` 的 `shutdown` 判据要读这两列（§5.2 第 5 条）。
+        admin_status=view.admin_status, access_vlan=view.access_vlan,
     ) for view in views]
     gate_reports: dict[int, status_probe.GateResult] = {}
 
@@ -1470,97 +1508,119 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     if on_progress is not None:
         on_progress({"switch_id": switch.id, "phase": "mac_done"})
 
-    if policies is None:
-        policies = enabled_policies(session)
-    authorized = effective_authorized_macs(session, now=moment)
-    # ---- 写放大三项改造的灰度位（2026-11-04，见 netpulse/runtime_flags.py）----
+    # ---- 取数失败不结算（2026-11-05 B1-1，S-02）----------------------------
+    # 原来下面整段无论 terminal 是什么都跑：异常被吞 → sightings=[] → barrier 记
+    # success → settle_switch 对本台**全部**台账行 miss_rounds+1 → 设备不可达时
+    # 连续几轮就把在线终端写成 offline。现有「失败不推进」用例走的是
+    # run_round(fetch=raising) 整轮路径，测不到逐设备的 poll_switch，所以一直全绿。
+    # 现在只有 terminal == "success" 才结算 / 落库 / 记 flap 窗口 / 产 plan；
+    # 失败时状态行、过期事件、task_runs、阶段计时**照常写**，台账一动不动。
+    settled = None
+    report = None
+    outcome = None
+    plan = None
+    events: list[dict] = []
+    enforce_result = None
+    deduped_settle = 0
+    deduped_decisions = 0
+    terminal_only = False
+    dedupe_on = False
     from netpulse import event_dedupe, runtime_flags
 
-    terminal_only = runtime_flags.enabled_for(runtime_flags.TERMINAL_ONLY, switch.id)
-    dedupe_on = runtime_flags.enabled_for(runtime_flags.EVENT_DEDUPE, switch.id)
-    if dedupe_claims is None:
-        dedupe_claims = []
-    # 任务 1：**预读的锁集合只取本台有终端位置的 MAC**。
-    # `ledger_rows_locked` 的另一支（`current_switch_id == 本台`）不动，所以
-    # 「原本定位在本台、这一轮只在干道/上联被看到」的行仍然会被读进来并复位
-    # `miss_rounds`（P0-1）。实测非终端口承载 96.6% 的 MAC 数（终端 700 / 非终端 20160），
-    # 这一支不收，`FOR UPDATE` 的行数就还是 275~446。
-    # **与 `persist_switch` 里那一处必须同判据**：不同步就是「一处锁 300 行、一处锁 30 行」。
-    own_sightings = [item for item in sightings if item.switch_id == switch.id]
-    terminal_macs = {item.mac for item in terminal_places(own_sightings)}
-    locked = ledger_rows_locked(session, switch.id, terminal_macs if terminal_only
-                                else {item.mac for item in sightings})
-    rows = [LedgerRow(mac=row.mac_address, miss_rounds=row.miss_rounds or 0,
-                      status=row.status or "online",
-                      current_switch_id=row.current_switch_id,
-                      current_port_ifindex=row.current_port_ifindex,
-                      current_port_name=row.current_port_name)
-            for row in locked.values()]
-    window = max(1.0, 2.0 * float(period_sec))
-    wall_now = time.time()
-    # 读窗口的 MAC 集合 = 终端 sighting ∪ 本台现有行。**少了后半截会退化成假离线**：
-    # 缺席结算靠 `recent.get(mac)` 判断「只是刚搬走」，读不到就会把在线终端推进 `miss_rounds`。
-    read_macs = set(terminal_macs) | {row.mac for row in rows}
-    recent = (recent_switch_ids(runtime.redis, read_macs, window_sec=window, now=wall_now)
-              if runtime.redis is not None else {})
+    if terminal == "success":
+        if policies is None:
+            policies = enabled_policies(session)
+        authorized = effective_authorized_macs(session, now=moment)
+        # ---- 写放大三项改造的灰度位（2026-11-04，见 netpulse/runtime_flags.py）----
+        terminal_only = runtime_flags.enabled_for(runtime_flags.TERMINAL_ONLY, switch.id)
+        dedupe_on = runtime_flags.enabled_for(runtime_flags.EVENT_DEDUPE, switch.id)
+        if dedupe_claims is None:
+            dedupe_claims = []
+        # 任务 1：**预读的锁集合只取本台有终端位置的 MAC**。
+        # `ledger_rows_locked` 的另一支（`current_switch_id == 本台`）不动，所以
+        # 「原本定位在本台、这一轮只在干道/上联被看到」的行仍然会被读进来并复位
+        # `miss_rounds`（P0-1）。实测非终端口承载 96.6% 的 MAC 数（终端 700 / 非终端 20160），
+        # 这一支不收，`FOR UPDATE` 的行数就还是 275~446。
+        # **与 `persist_switch` 里那一处必须同判据**：不同步就是「一处锁 300 行、一处锁 30 行」。
+        own_sightings = [item for item in sightings if item.switch_id == switch.id]
+        terminal_macs = {item.mac for item in terminal_places(own_sightings)}
+        locked = ledger_rows_locked(session, switch.id, terminal_macs if terminal_only
+                                    else {item.mac for item in sightings})
+        rows = [LedgerRow(mac=row.mac_address, miss_rounds=row.miss_rounds or 0,
+                          status=row.status or "online",
+                          current_switch_id=row.current_switch_id,
+                          current_port_ifindex=row.current_port_ifindex,
+                          current_port_name=row.current_port_name)
+                for row in locked.values()]
+        window = max(1.0, 2.0 * float(period_sec))
+        wall_now = time.time()
+        # 读窗口的 MAC 集合 = 终端 sighting ∪ 本台现有行。**少了后半截会退化成假离线**：
+        # 缺席结算靠 `recent.get(mac)` 判断「只是刚搬走」，读不到就会把在线终端推进 `miss_rounds`。
+        read_macs = set(terminal_macs) | {row.mac for row in rows}
+        recent = (recent_switch_ids(runtime.redis, read_macs, window_sec=window, now=wall_now)
+                  if runtime.redis is not None else {})
 
-    def _settle_one(**kw):
-        return settle_switch(
-            kw["rows"], kw["sightings"], switch.id,
-            period_sec=kw["period_sec"], whitelisted=kw["whitelisted"],
-            ports=kw["ports"], recent_switch_ids=recent, terminal_only=terminal_only)
+        def _settle_one(**kw):
+            return settle_switch(
+                kw["rows"], kw["sightings"], switch.id,
+                period_sec=kw["period_sec"], whitelisted=kw["whitelisted"],
+                ports=kw["ports"], recent_switch_ids=recent, terminal_only=terminal_only)
 
-    open_blocks = {key: value for key, value in
-                   enforce_service.load_open_blocks(session).items()
-                   if key[0] == switch.id}
-    port_index = {(port.switch_id, port.port_ifindex): port for port in port_states}
-    block_effect = enforce_service.load_block_effect(open_blocks, port_index)
-    drift_announced = enforce_service.drift_announced(session, open_blocks)
-    execute_mode = enforce_service.mode()
-    firmware = {switch.id: switch.firmware_version}
-    config_names = latest_config_block_names(session, firmware)
+        open_blocks = {key: value for key, value in
+                       enforce_service.load_open_blocks(session).items()
+                       if key[0] == switch.id}
+        port_index = {(port.switch_id, port.port_ifindex): port for port in port_states}
+        block_effect = enforce_service.load_block_effect(open_blocks, port_index)
+        drift_announced = enforce_service.drift_announced(session, open_blocks)
+        execute_mode = enforce_service.mode()
+        firmware = {switch.id: switch.firmware_version}
+        config_names = latest_config_block_names(session, firmware)
 
-    assembled = assemble_round(
-        [switch], ports=port_states, ledger=rows, authorized=authorized,
-        fetch=lambda _switch: sightings, runtime=runtime, now=moment,
-        period_sec=period_sec, policies=policies, firmware_by_switch=firmware,
-        workers=1, open_blocks=open_blocks, block_effect=block_effect,
-        drift_announced=drift_announced, config_names=config_names,
-        settle_fn=_settle_one,
-    )
-    outcome = assembled.get("outcome")
-    settled = outcome.settled if outcome is not None else None
-    report = None
-    deduped_settle = 0
+        assembled = assemble_round(
+            [switch], ports=port_states, ledger=rows, authorized=authorized,
+            fetch=lambda _switch: sightings, runtime=runtime, now=moment,
+            period_sec=period_sec, policies=policies, firmware_by_switch=firmware,
+            workers=1, open_blocks=open_blocks, block_effect=block_effect,
+            drift_announced=drift_announced, config_names=config_names,
+            settle_fn=_settle_one,
+        )
+        outcome = assembled.get("outcome")
+        settled = outcome.settled if outcome is not None else None
+        plan = assembled.get("plan")
 
-    def _settle_event_filter(events_list):
-        """任务 3：`unauthorized` 按小时去重。
+        def _settle_event_filter(events_list):
+            """任务 3：`unauthorized` 按小时去重。
 
-        **这个回调只在 `persist_switch` 判过幂等栅栏之后被调用**（位置不是随手放的：
-        栅栏不过的那一次如果占了键，这一小时就再也没有这条告警了）。
-        """
-        nonlocal deduped_settle
-        if not dedupe_on or runtime.redis is None:
-            return events_list, 0
-        kept, dropped = event_dedupe.filter_events(
-            runtime.redis, switch.id, events_list,
-            source=event_dedupe.SOURCE_SETTLE, claims=dedupe_claims)
-        deduped_settle += dropped
-        return kept, dropped
+            **这个回调只在 `persist_switch` 判过幂等栅栏之后被调用**（位置不是随手放的：
+            栅栏不过的那一次如果占了键，这一小时就再也没有这条告警了）。
+            """
+            nonlocal deduped_settle
+            if not dedupe_on or runtime.redis is None:
+                return events_list, 0
+            kept, dropped = event_dedupe.filter_events(
+                runtime.redis, switch.id, events_list,
+                source=event_dedupe.SOURCE_SETTLE, claims=dedupe_claims)
+            deduped_settle += dropped
+            return kept, dropped
 
-    _mark("settle")         # 台账行预读（FOR UPDATE）+ 跨台 flap 窗口 + 结算
-    if settled is not None and outcome is not None:
-        report = persist_switch(
-            session, switch.id, settled,
-            sightings=outcome.sightings, terminal=terminal,
-            token=job.token, now=moment, port_views=port_states,
-            authorized=authorized,
-            event_filter=_settle_event_filter if dedupe_on else None)
-        if report.get("applied"):
-            # 任务 2：窗口只记终端位置（判据 `terminal_places` 同一份，不在这里另写）。
-            remember_sightings(runtime.redis, outcome.sightings,
-                               window_sec=window, now=wall_now,
-                               terminal_only=terminal_only)
+        _mark("settle")         # 台账行预读（FOR UPDATE）+ 跨台 flap 窗口 + 结算
+        if settled is not None and outcome is not None:
+            report = persist_switch(
+                session, switch.id, settled,
+                sightings=outcome.sightings, terminal=terminal,
+                token=job.token, now=moment, port_views=port_states,
+                authorized=authorized,
+                event_filter=_settle_event_filter if dedupe_on else None)
+            if report.get("applied"):
+                # B3-4：**这里只登记、不写 Redis**。真正写窗口放在
+                # `celery_app.poll_switch_task` 的 `session.commit()` 之后——
+                # 台账与 flap 窗口必须同生死，回滚时不许留下「行没了、窗口还在」。
+                # 任务 2 的「只记终端位置」判据仍在 `remember_sightings` 里，
+                # 用同一份 `terminal_only`，不在这里另写。
+                runtime.pending_sightings = list(outcome.sightings)
+                runtime.flap_window_sec = window
+                runtime.flap_now = wall_now
+                runtime.flap_terminal_only = terminal_only
     _mark("persist")        # 台账 / 事件 / 历史 / 端口计数的单事务落库
 
     # ---- 旁路列（档位按本台 poll_seq）--------------------------------------
@@ -1635,10 +1695,8 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         extra.extend(binding_violation_events(
             outcome.sightings, load_port_bindings(session, now=moment),
             success_ids={switch.id}))
-    plan = assembled.get("plan")
-    events: list[dict] = []
-    enforce_result = None
-    deduped_decisions = 0
+    # plan / events / enforce_result / deduped_decisions 都在结算段初始化（B1-1）；
+    # 取数失败时保持 None / 空，下面只写「过期事件」，台账不增不减。
     if plan is not None:
         events = decision_events(plan, hold_enqueue=(execute_mode == "off"))
         # 任务 3 的另一半（P0-3）：决策侧那一行也要去重，否则每个未授权 MAC 每轮还是两行。

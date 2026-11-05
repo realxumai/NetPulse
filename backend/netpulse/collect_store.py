@@ -228,7 +228,10 @@ def load_inputs(session: Session, switch_ids: list[int], *, now: datetime) -> Ro
                        # 2026-10-28 实测：修复前 `load_ports` 有 `link_type='trunk'`，
                        # 到这里变成 `None`，`is_access_port` 返回 True。
                        link_type=view.link_type,
-                       allowed_vlans=view.allowed_vlans)
+                       allowed_vlans=view.allowed_vlans,
+                       # B3-3：整轮路径也要把阻断效果判据带过来（与逐设备路径同判据）。
+                       admin_status=view.admin_status,
+                       access_vlan=view.access_vlan)
              for view in load_ports(session, switch_ids)]
     return RoundInputs(ledger=ledger, ports=ports,
                        authorized=effective_authorized_macs(session, now=now),
@@ -471,9 +474,13 @@ def persist_switch(
 
     fence = session.execute(
         update(Switch)
+        # 2026-11-05 B3-2（H-02）：**单调比较**，不是 `!=`。token 现在是
+        # 「13 位毫秒 epoch + 随机后缀」（`collect_schedule.claim`），可字典序比较；
+        # 旧 token（被 reap 的慢任务）后到时 `last_poll_token < token` 为假，
+        # 直接挡在栅栏外，不会把 `miss_rounds` / `poll_seq` 推进两次。
         .where(Switch.id == switch_id,
                or_(Switch.last_poll_token.is_(None),
-                   Switch.last_poll_token != token))
+                   Switch.last_poll_token < token))
         .values(last_poll_token=token,
                 poll_seq=func.coalesce(Switch.poll_seq, 0) + 1))
     if fence.rowcount == 0:

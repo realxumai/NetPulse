@@ -13,9 +13,11 @@ import unittest
 from netpulse.collect_schedule import (
     COLLECT_WATCHDOG_SEC,
     DUE_KEY,
+    HEARTBEAT_KEY,
     INFLIGHT_EXP_KEY,
     INFLIGHT_KEY,
     URGE_KEY,
+    URGE_SEEN_KEY,
     Scheduler,
     request_urge,
 )
@@ -28,6 +30,7 @@ class FakeRedis:
         self.zsets: dict[str, dict[str, float]] = {}
         self.hashes: dict[str, dict[str, str]] = {}
         self.strings: dict[str, str] = {}
+        self.sets: dict[str, set[str]] = {}
         self.expiry: dict[str, int] = {}
         self.guard = threading.Lock()
 
@@ -110,6 +113,24 @@ class FakeRedis:
         self.expiry[key] = int(ttl)
         return True
 
+    def delete(self, key):
+        self.strings.pop(key, None)
+        self.sets.pop(key, None)
+        self.expiry.pop(key, None)
+        return 1
+
+    def sadd(self, key, member):
+        bucket = self.sets.setdefault(key, set())
+        before = len(bucket)
+        bucket.add(str(member))
+        return len(bucket) - before
+
+    def sismember(self, key, member):
+        return int(str(member) in self.sets.get(key, set()))
+
+    def ttl(self, key):
+        return self.expiry.get(key, -1)
+
     def pipeline(self):
         return _Pipe(self)
 
@@ -118,6 +139,9 @@ class FakeRedis:
         keys = list(args[:numkeys])
         argv = list(args[numkeys:])
         with self.guard:
+            # B1-2 新增：`request_urge` 的 Lua（SET NX + 条件 DEL seen）。
+            if "created and 1 or 0" in script:
+                return self._request_urge(keys, argv)
             if "return -3" in script:
                 return self._claim(keys, argv)
             if "return {0, '', 0}" in script:
@@ -127,14 +151,15 @@ class FakeRedis:
         raise AssertionError(f"未知脚本：{script[:40]!r}")
 
     def _claim(self, keys, argv):
-        due_key, urge_key, inflight_key, exp_key = keys
+        due_key, urge_key, inflight_key, exp_key, seen_key = keys
         sid, now, token, lease = str(argv[0]), float(argv[1]), str(argv[2]), float(argv[3])
         if sid in self.hashes.get(inflight_key, {}):
             return 0
         score = self.zsets.get(due_key, {}).get(sid)
         urge = self.strings.get(urge_key)
         effective = score
-        if urge is not None:
+        # 与生产 `_CLAIM_LUA` 同形：催采只对「本台未消费过」生效。
+        if urge is not None and sid not in self.sets.get(seen_key, set()):
             urge_at = float(urge)
             effective = urge_at if effective is None or urge_at < effective else effective
         if effective is None:
@@ -147,22 +172,38 @@ class FakeRedis:
         return 1
 
     def _finish(self, keys, argv):
-        due_key, urge_key, inflight_key, exp_key, heartbeat_key = keys
-        sid, token, next_at, now, hb_ttl = (
-            str(argv[0]), str(argv[1]), float(argv[2]), float(argv[3]), int(argv[4]))
+        due_key, urge_key, inflight_key, exp_key, seen_key = keys
+        sid, token, next_at, now = (
+            str(argv[0]), str(argv[1]), float(argv[2]), float(argv[3]))
         current = self.hashes.get(inflight_key, {}).get(sid)
         if not current or not current.startswith(token + "|"):
             return [0, "", 0]
         del self.hashes[inflight_key][sid]
         self.zsets.get(exp_key, {}).pop(sid, None)
         urged = 0
-        if urge_key in self.strings:
+        # 与生产 `_FINISH_LUA` 同形：GET urge + SISMEMBER seen 都为真才消费。
+        if urge_key in self.strings and sid not in self.sets.get(seen_key, set()):
+            self.sets.setdefault(seen_key, set()).add(sid)
+            urge_ttl = self.expiry.get(urge_key, -1)
+            if urge_ttl > 0:
+                self.expiry[seen_key] = urge_ttl
             urged = 1
             next_at = now
         self.zsets.setdefault(due_key, {})[sid] = next_at
-        self.strings[heartbeat_key] = str(now)
-        self.expiry[heartbeat_key] = hb_ttl
+        # ★ B3-5：**不再写 HEARTBEAT_KEY**。worker 不许替派发器续心跳。
         return [1, str(next_at), urged]
+
+    def _request_urge(self, keys, argv):
+        urge_key, seen_key = keys
+        moment, ttl = str(argv[0]), int(argv[1])
+        if urge_key in self.strings:
+            return 0
+        self.strings[urge_key] = moment
+        self.expiry[urge_key] = ttl
+        # 只有真正创建了新一轮才清已消费集合。
+        self.sets.pop(seen_key, None)
+        self.expiry.pop(seen_key, None)
+        return 1
 
     def _abort(self, keys, argv):
         due_key, inflight_key, exp_key = keys
@@ -369,6 +410,106 @@ class ReapTests(unittest.TestCase):
         self.assertNotIn(str(1), redis.hashes[INFLIGHT_KEY])
         self.assertNotIn(str(1), redis.zsets.get(INFLIGHT_EXP_KEY, {}))
         self.assertAlmostEqual(redis.zsets[DUE_KEY]["1"], 1301, places=3)
+
+
+class UrgeConsumptionTests(unittest.TestCase):
+    """2026-11-05 B1-2 / B3-5：催采按台消费 + worker 不续派发器心跳。
+
+    ★ `test_urge_reaches_every_switch` 专门钉住「不能用全局 GETDEL」：
+    `URGE_KEY` 是全局单键，第一台 finish 就删掉它，其余 76 台就收不到催采。
+    """
+
+    def _run_once(self, redis, sched, sid, clock):
+        claim = sched.claim(sid, lease_sec=300)
+        self.assertIsNotNone(claim, f"sid={sid} 本应被催采立即到期")
+        clock.wait(5)
+        return sched.finish(claim, period_sec=150)
+
+    def test_urge_applies_once_per_switch(self):
+        redis = FakeRedis()
+        clock = _Clock()
+        sched = scheduler(redis, clock)
+        redis.zadd(DUE_KEY, {"1": 5000})
+        request_urge(redis, ttl_sec=300, now=clock.wall - 10)
+        first = self._run_once(redis, sched, 1, clock)
+        self.assertTrue(first["urged"])
+        self.assertAlmostEqual(redis.zsets[DUE_KEY]["1"], clock.wall, places=3)
+        # 第二次：due 已到期仍能 claim，但**不该再被催**（否则一次点击变反复重采）。
+        second = self._run_once(redis, sched, 1, clock)
+        self.assertFalse(second["urged"])
+        self.assertGreater(redis.zsets[DUE_KEY]["1"], clock.wall,
+                           msg="没有催采加成时应排回正常锚点")
+
+    def test_claim_skips_consumed_switch_when_not_due(self):
+        redis = FakeRedis()
+        clock = _Clock()
+        sched = scheduler(redis, clock)
+        redis.zadd(DUE_KEY, {"1": 5000})
+        request_urge(redis, ttl_sec=300, now=clock.wall - 10)
+        self._run_once(redis, sched, 1, clock)
+        # 把 due 放回未来，模拟「正常锚点」；seen 里已有本台 → 催采不该再拉它。
+        redis.zadd(DUE_KEY, {"1": clock.wall + 150})
+        self.assertIsNone(sched.claim(1, lease_sec=300))
+
+    def test_urge_reaches_every_switch(self):
+        redis = FakeRedis()
+        clock = _Clock()
+        sched = scheduler(redis, clock)
+        ids = list(range(1, 78))
+        for sid in ids:
+            redis.zadd(DUE_KEY, {str(sid): 5000})
+        request_urge(redis, ttl_sec=300, now=clock.wall - 10)
+        for sid in ids:
+            claim = sched.claim(sid, lease_sec=300)
+            self.assertIsNotNone(claim, f"sid={sid} 没被催采")
+            info = sched.finish(claim, period_sec=150)
+            self.assertTrue(info["urged"], f"sid={sid} 没收到催采")
+        self.assertEqual(len(redis.sets[URGE_SEEN_KEY]), 77)
+
+    def test_second_click_does_not_reset_seen_or_extend_ttl(self):
+        redis = FakeRedis()
+        clock = _Clock()
+        sched = scheduler(redis, clock)
+        redis.zadd(DUE_KEY, {"1": 5000})
+        first = request_urge(redis, ttl_sec=300, now=clock.wall - 10)
+        self.assertFalse(first["coalesced"])
+        self._run_once(redis, sched, 1, clock)
+        self.assertIn("1", redis.sets[URGE_SEEN_KEY])
+        again = request_urge(redis, ttl_sec=300, now=clock.wall)
+        self.assertTrue(again["coalesced"])
+        self.assertIn("1", redis.sets[URGE_SEEN_KEY], "重复点击不许清空已消费集合")
+        self.assertEqual(redis.expiry[URGE_KEY], 300)
+
+    def test_new_urge_after_expiry_resets_seen(self):
+        redis = FakeRedis()
+        clock = _Clock()
+        sched = scheduler(redis, clock)
+        redis.zadd(DUE_KEY, {"1": 5000})
+        request_urge(redis, ttl_sec=300, now=clock.wall - 10)
+        self._run_once(redis, sched, 1, clock)
+        redis.delete(URGE_KEY)              # 模拟 TTL 到期
+        data = request_urge(redis, ttl_sec=300, now=clock.wall)
+        self.assertFalse(data["coalesced"])
+        self.assertNotIn(URGE_SEEN_KEY, redis.sets)
+        redis.zadd(DUE_KEY, {"1": 5000})
+        claim = sched.claim(1, lease_sec=300)
+        self.assertIsNotNone(claim)
+        self.assertTrue(sched.finish(claim, period_sec=150)["urged"])
+
+    def test_finish_does_not_refresh_dispatcher_heartbeat(self):
+        """B3-5：worker 的 finish 不许写心跳，否则派发器死了看板还会显示存活。"""
+        redis = FakeRedis()
+        clock = _Clock()
+        sched = scheduler(redis, clock)
+        sched.heartbeat()
+        stamped = redis.strings[HEARTBEAT_KEY]
+        self.assertEqual(redis.expiry[HEARTBEAT_KEY], 300)
+        redis.zadd(DUE_KEY, {"1": 900})
+        claim = sched.claim(1, lease_sec=300)
+        clock.wait(40)
+        sched.finish(claim, period_sec=150)
+        self.assertEqual(redis.strings[HEARTBEAT_KEY], stamped)
+        self.assertNotIn(URGE_SEEN_KEY, redis.expiry, "没有催采时不该动 seen 集合")
 
 
 class StateTests(unittest.TestCase):
