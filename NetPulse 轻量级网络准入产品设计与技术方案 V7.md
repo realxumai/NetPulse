@@ -103,17 +103,17 @@
 > `"<min workers>, <max workers>"`，但 `convert()` 实际是
 > `tuple(reversed(sorted(map(int, value))))`——**两个数会被排序归一化，输入顺序无关**，
 > 返回的是 `(max, min)`。**help 里的顺序与实现相反**，照抄会理解错。
-| Netdisco 与 `SNMP::Info` | Netdisco 为 BSD-3-Clause；`SNMP::Info` 为可商用的 BSD 风格许可 | 不把 Perl 进程嵌进运行时 | MAC、ARP、LLDP、ifIndex 的叶名与方法语义。**Trap：确认不存在于公开仓库（2026-10-14 核）**——`netdisco/netdisco` master 全树 1080 条路径无 trap 文件，`commits?path=bin/netdisco-trapd` 返回**空数组**（该路径从未存在），`netdisco-legacy` 的 `bin/` 下也无 trapd。**该组件只存在于已下线的 SourceForge / Google Code 时代，正式记为"不可考"，V7 不得引用它的做法。** Netdisco 1.3.3 的 README 原文可作反证：*"Netdisco gets all its data, including topology information, with SNMP polls and DNS queries. It does not use CLI access"*。**轮询口径（2026-10-22 核官方 wiki `Configuration` 页的 `schedule` 默认值）**：`discoverall: '5 7 * * *'`（设备发现/拓扑**每天一次**）、`arpwalk: min 20`（**每 20 分钟**）、`macwalk: min 50`（**每 50 分钟**）、`nbtwalk: '0 8,13,21 * * *'`、`expire: '30 23 * * *'`。**可借的是它的「同一台设备、不同数据类别、不同周期」这个结构**，不借它的绝对数值——Netdisco 是发现/资产工具（MAC 50 分钟一轮），本方案是准入产品（MAC 必须分钟级），**照抄 50 分钟会让准入失效**。另有一条同源的做法可借：`discover_min_age` / `macsuck_min_age` / `arpnip_min_age` 三个设置都是 *"Sets the minimum amount of time in seconds which must elapse between any two XXX jobs for a device"*——**「每台设备的最小采集间隔」**这个闸门形态，本方案 §4.3.9 的 `side_tiers_done` 与它是同一思路。**设备序列号（2026-10-22 核 `SNMP::Info::Entity` 一手源码）**：`entity_derived_serial()` 的判据是「**无父（`entPhysicalContainedIn` 为空/0）或 `entPhysicalClass` 为 chassis**」——并集，命中行的 `entPhysicalSerialNum` 非空即用；都取不到才回退到 `entPhysicalDescr` 正则抠 `serial#: xxx` 形态。本方案**取它的判据语义、不取 descr 正则回退**：现场华为三台的 descr 实测是 `HUAWEI S5720 Routing Switch` 形态，没有 `serial#:` 字样，这条回退在本现场永远不命中；判据还收紧为「`class=chassis(3)` **且** `contained_in=0`」的交集（比它的并集保守），见 §4.3.1。**descr 正则回退还有一条现场反证（2026-10-22）**：S2700 / V100R006 三台上 `entPhysicalDescr` 列 walk **三轮全超时**（同表另三列全通），正则连数据源都拿不到——「取判据语义、不取 descr 回退」从取舍变成了唯一可行。**另有一条供设备状态看板（§二十六）的形态（2026-10-29 补）**：它的设备页把**每一类作业最后一次成功的时间并列显示**（`Latest Discover` / `Latest Arpnip` / `Latest Macsuck`），而不是笼统给一个「这台设备状态正常」。**可借的正是这一点：新鲜度要按数据源各自算**。本方案因此把「采样过期」挂在 `observed_at`（这一轮探测）与 `last_collect_time`（完整采集成功）**两个**时间戳上，判据分别给出（§26.3），不合成一个「在线」布尔。**2026-11-02 为闲置端口巡检（§二十八）补核 Port Control 三条护栏（一手：官方 wiki `Configuration` / `Job Actions` / `Expiry`）**：它能 `portcontrol -e up\|down`、改 VLAN、改 PoE `power -e on\|off`，**但动作要权限、要理由，且有三条默认拒绝**——`portctl_uplinks`（**default false**，"Set to true to allow Netdisco to be able to disable Uplinks"，它的上联启发式包含 *"ports with multiple MAC addresses connected"*）、`portctl_nophones` / `portctl_nowaps`（话机与 AP 口**不许关、PoE 不许动**）、`portctl_by_role` / `portctl_no` / `portctl_only`（按人/按网络限制可操作面）。**另有一条正面反证，直接决定 §28.2 第 2 条**：`node_freshness` 原文是 *"how long a node is assumed to still be on a **vacant port** when it's no longer in the network device (switch) tables"*——**它明确把「MAC 从 FDB 消失」与「端口空了」当两件事**，并为此专门留宽限期。取：**MAC 数只作否决项**、**上联/话机/AP 三类默认拒绝**；不取：它的下发通道与 Perl 实现 |
+| Netdisco 与 `SNMP::Info` | Netdisco 为 BSD-3-Clause；`SNMP::Info` 为可商用的 BSD 风格许可 | 不把 Perl 进程嵌进运行时 | MAC、ARP、LLDP、ifIndex 的叶名与方法语义。**Trap：确认不存在于公开仓库（2026-10-14 核）**——`netdisco/netdisco` master 全树 1080 条路径无 trap 文件，`commits?path=bin/netdisco-trapd` 返回**空数组**（该路径从未存在），`netdisco-legacy` 的 `bin/` 下也无 trapd。**该组件只存在于已下线的 SourceForge / Google Code 时代，正式记为"不可考"，V7 不得引用它的做法。** Netdisco 1.3.3 的 README 原文可作反证：*"Netdisco gets all its data, including topology information, with SNMP polls and DNS queries. It does not use CLI access"*。**轮询口径（2026-10-22 核官方 wiki `Configuration` 页的 `schedule` 默认值）**：`discoverall: '5 7 * * *'`（设备发现/拓扑**每天一次**）、`arpwalk: min 20`（**每 20 分钟**）、`macwalk: min 50`（**每 50 分钟**）、`nbtwalk: '0 8,13,21 * * *'`、`expire: '30 23 * * *'`。**可借的是它的「同一台设备、不同数据类别、不同周期」这个结构**，不借它的绝对数值——Netdisco 是发现/资产工具（MAC 50 分钟一轮），本方案是准入产品（MAC 必须分钟级），**照抄 50 分钟会让准入失效**。另有一条同源的做法可借：`discover_min_age` / `macsuck_min_age` / `arpnip_min_age` 三个设置都是 *"Sets the minimum amount of time in seconds which must elapse between any two XXX jobs for a device"*——**「每台设备的最小采集间隔」**这个闸门形态，本方案 §4.3.9 的 `side_tiers_done` 与它是同一思路。**设备序列号（2026-10-22 核 `SNMP::Info::Entity` 一手源码）**：`entity_derived_serial()` 的判据是「**无父（`entPhysicalContainedIn` 为空/0）或 `entPhysicalClass` 为 chassis**」——并集，命中行的 `entPhysicalSerialNum` 非空即用；都取不到才回退到 `entPhysicalDescr` 正则抠 `serial#: xxx` 形态。本方案**取它的判据语义、不取 descr 正则回退**：现场华为三台的 descr 实测是 `HUAWEI S5720 Routing Switch` 形态，没有 `serial#:` 字样，这条回退在本现场永远不命中；判据还收紧为「`class=chassis(3)` **且** `contained_in=0`」的交集（比它的并集保守），见 §4.3.1。**descr 正则回退还有一条现场反证（2026-10-22）**：S2700 / V100R006 三台上 `entPhysicalDescr` 列 walk **三轮全超时**（同表另三列全通），正则连数据源都拿不到——「取判据语义、不取 descr 回退」从取舍变成了唯一可行。**另有一条供设备状态看板（§二十六）的形态（2026-10-29 补）**：它的设备页把**每一类作业最后一次成功的时间并列显示**（`Latest Discover` / `Latest Arpnip` / `Latest Macsuck`），而不是笼统给一个「这台设备状态正常」。**可借的正是这一点：新鲜度要按数据源各自算**。本方案因此把「采样过期」挂在 `observed_at`（这一轮探测）与 `last_collect_time`（完整采集成功）**两个**时间戳上，判据分别给出（§26.3），不合成一个「在线」布尔。**2026-11-02 为闲置端口巡检（§二十八）补核 Port Control 三条护栏（一手：官方 wiki `Configuration` / `Job Actions` / `Expiry`）**：它能 `portcontrol -e up\|down`、改 VLAN、改 PoE `power -e on\|off`，**但动作要权限、要理由，且有三条默认拒绝**——`portctl_uplinks`（**default false**，"Set to true to allow Netdisco to be able to disable Uplinks"，它的上联启发式包含 *"ports with multiple MAC addresses connected"*）、`portctl_nophones` / `portctl_nowaps`（话机与 AP 口**不许关、PoE 不许动**）、`portctl_by_role` / `portctl_no` / `portctl_only`（按人/按网络限制可操作面）。**另有一条正面反证，直接决定 §28.2 第 2 条**：`node_freshness` 原文是 *"how long a node is assumed to still be on a **vacant port** when it's no longer in the network device (switch) tables"*——**它明确把「MAC 从 FDB 消失」与「端口空了」当两件事**，并为此专门留宽限期。取：**MAC 数只作否决项**、**上联/话机/AP 三类默认拒绝**；不取：它的下发通道与 Perl 实现 **syslog 事件源核查（2026-11-04）：也无 syslog 接收**，trap 接收至今列在官方 wishlist 未实现（与本行 2026-10-14 那次 trap 核查同口径），见 §22.7.1 ⑧。 |
 | netdisco-mibs | 仓库供 Netdisco 以外使用；厂商 MIB 正文仍归厂商 | 只带 PoC 证明需要的 MIB 文件，保留原文版权头 | 不把整库打进镜像。**`huawei/huawei-l2mam-mib.mib` 就是解华为 FDB 索引布局的依据，见 §4.3.1** |
-| PacketFence | GPL-2.0。拷贝 `lib/pf/Switch/*.pm` 会使衍生代码承担 GPL 义务 | 不作为 Python 进程的依赖，不把 `.pm` 放进本仓库 | `_getMacAtIfIndex`、`normalizeTrap`、`_setVlan` 的行为，用 Python 重写。**Trap 相关两条必须记（2026-10-14 逐行核 `lib/pf/Switch.pm` devel，143,589 字符）**：① **它完全没有向交换机下发 Trap 发送侧配置的能力**——全文件只 `use Net::IP` 与 `Net::SNMP`，无 `Net::SSH`、无 Netmiko、无 `sendCommand`，grep `snmp-server host` 零命中；写操作只有 SNMP SET（`ifAdminStatus`、`ifLinkUpDownTrapEnable` = `1.3.6.1.2.1.31.1.1.14`）与 RADIUS。**交换机侧的 trap 目的地是管理员照 `docs/network/networkdevice/*.asciidoc` 手工粘的**。它也没有"per-switch trap 目的地址"这个概念：目的地是**全局单例**（`lib/pf/services/manager/snmptrapd.pm` 的 `getManagementIp()` 拼出 `<管理IP>:162`，端口写死），**只有凭据是 per-switch**——`generateConfig()` 逐台取值后聚合去重，v3 写成 `createUser -e <engineID> <user> <authProto> <authPwd> <privProto> <privPwd>`，v1/v2c 写成 `authCommunity`。② **它与本方案在「Trap 是不是判定依据」上完全相反**：`handleUpTrap` 收到 linkUp 后同步反复调 `_getMacAtIfIndex()` 抓 MAC（最多 `macSearchesMaxNb` 次、合计 120 秒）再判违规——Trap 就是它的采集入口本身。本方案"Trap 只唤醒、判定一律建立在表上"**明确不采用**它的这一条。它的限流做法（`trap.<switchId>.<ifIndex>` 60 秒窗口，配置项 `trap_limit`）可借，见 §3.3 |
+| PacketFence | GPL-2.0。拷贝 `lib/pf/Switch/*.pm` 会使衍生代码承担 GPL 义务 | 不作为 Python 进程的依赖，不把 `.pm` 放进本仓库 | `_getMacAtIfIndex`、`normalizeTrap`、`_setVlan` 的行为，用 Python 重写。**Trap 相关两条必须记（2026-10-14 逐行核 `lib/pf/Switch.pm` devel，143,589 字符）**：① **它完全没有向交换机下发 Trap 发送侧配置的能力**——全文件只 `use Net::IP` 与 `Net::SNMP`，无 `Net::SSH`、无 Netmiko、无 `sendCommand`，grep `snmp-server host` 零命中；写操作只有 SNMP SET（`ifAdminStatus`、`ifLinkUpDownTrapEnable` = `1.3.6.1.2.1.31.1.1.14`）与 RADIUS。**交换机侧的 trap 目的地是管理员照 `docs/network/networkdevice/*.asciidoc` 手工粘的**。它也没有"per-switch trap 目的地址"这个概念：目的地是**全局单例**（`lib/pf/services/manager/snmptrapd.pm` 的 `getManagementIp()` 拼出 `<管理IP>:162`，端口写死），**只有凭据是 per-switch**——`generateConfig()` 逐台取值后聚合去重，v3 写成 `createUser -e <engineID> <user> <authProto> <authPwd> <privProto> <privPwd>`，v1/v2c 写成 `authCommunity`。② **它与本方案在「Trap 是不是判定依据」上完全相反**：`handleUpTrap` 收到 linkUp 后同步反复调 `_getMacAtIfIndex()` 抓 MAC（最多 `macSearchesMaxNb` 次、合计 120 秒）再判违规——Trap 就是它的采集入口本身。本方案"Trap 只唤醒、判定一律建立在表上"**明确不采用**它的这一条。它的限流做法（`trap.<switchId>.<ifIndex>` 60 秒窗口，配置项 `trap_limit`）可借，见 §3.3 **syslog / trap 事件源核查（2026-11-04）**：trap 链路仍在（`packetfence-snmptrapd` + `pf::task::pfsnmp`）——MAC trap → 更新 locationlog 与 VLAN 分配，linkUp trap → **当场对该口做一次 SNMP 读**，**「trap 只当信号、SNMP 读作校验」正是我们想要的形态**；但该链路按机型驱动，**Huawei 机型文档通篇零 trap**。syslog 侧只有 IDS/ISE 类 parser，用于用户识别与安全事件，**不驱动采集**。见 §22.7.1 ⑧。 |
 | FreeNAC | 2009 年起维护模式，面向思科 VMPS | 不依赖、不拷贝 | 不采用。发现与 VLAN 改写已由 Netdisco / PacketFence 覆盖 |
 | **FreeRADIUS** | **服务器 GPL-2.0-or-later，客户端库 BSD，`libradius` LGPL-2.1**（2026-10-26 核 freeradius.org 组件说明、OIN Linux System Definition、Wikipedia 三处一致） | **不作依赖、不拷源码**，与 PacketFence / ntopng / LibreNMS 同样处理（GPL 边界） | **本行 2026-10-26 补入**——它是「802.1X / MAB 引入可行性」评估时发现的表内缺口：表内原有项目里只有 PacketFence 涉及 RADIUS，而它是 GPL-2.0、不能作依赖。**只借语义**：RADIUS Accounting 的 `Start` / `Stop` / `Interim-Update` 状态机，以及 `Calling-Station-Id`(31，MAC) / `NAS-Port-Id`(87，端口名) / `Framed-IP-Address`(8) / `Acct-Terminate-Cause`(49) 四个属性的用法，依据 RFC 2866 与 RFC 3580。**不借它的服务器、策略语言与数据库 schema**：本方案 §22.3 定案不用 RADIUS 作判决器，只需要一个 UDP 1813 的 Accounting 接收端，报文格式简单、自写即可，不进依赖树。**注意它恰恰是判决型 NAC 的 RADIUS 实现**（认证结果决定能否接入），与本方案 L1 的「只当事件源、不当判决器」方向相反，见 §二十二 |
 | ntc-templates（TextFSM） | Apache-2.0，锁定版本后依赖 | 只解析华为 VRP 的 CLI 回退文本 | 不用于华为以外的设备，也不用于海康摄像头 |
-| Oxidized | Apache-2.0，Ruby 进程 | 不嵌进运行时。§2.5 已引用它的工时算法 | 凭证预设的**分层优先级**：全局 `vars:` → model/group `vars` → 每节点 `vars_map`，后者由 source 的一列映射而来；source 文件可用 GPG 加密（`gpg: true`）。见 §7.6。**注意该优先级是 5 级不是 3 级**（`docs/Configuration.md` 原文的 *least to most important* 列表含 "model specific options in groups"，同一个模型在不同组里可以有不同 vars）。**轮询口径（2026-10-22 核 `docs/Configuration.md` 原文）**：`interval: 3600`（**配置备份每小时一次**）、`timeout: 20`（单次操作上限）、`timelimit: 300`（整趟抓取 5 分钟上限）、`threads: 30`、`use_max_threads: false`（**线程数按 interval 自动选，不超过上限**）。另有一条与本方案 §4.3.9 同向的做法：`output_store_mode: on_significant` —— *"only to store the configuration when significant changes occurred"*，**内容没变就不落一份**。**可借的是「配置类数据低频 + 没变不存」这个结构**，不借它的绝对数值（本方案的配置备份是人工触发的 SSH 只读，本就不进 beat）。**Trap：上游没有，2026-10-14 四路核验**——`docs/Inputs.md` 只列 SSH/SCP/FTP/telnet/http/tftp/exec 且零处提 snmp；`git commits --path lib/oxidized/input/snmp.rb`（及 `snmp.rb`、`snmptrap.rb`）**均返回 0 条，这三个文件在 ytti/oxidized 历史上从未存在过**；`oxidized.gemspec` 的依赖里**连 SNMP 库都没有**。**所以"V7 借 Oxidized 接 trap"是错的，不得这样写。** 它只读不写（gemspec 自述 *"software to fetch configuration from network devices and store them"*），配置设备是它照顾不到的场景 |
+| Oxidized | Apache-2.0，Ruby 进程 | 不嵌进运行时。§2.5 已引用它的工时算法 | 凭证预设的**分层优先级**：全局 `vars:` → model/group `vars` → 每节点 `vars_map`，后者由 source 的一列映射而来；source 文件可用 GPG 加密（`gpg: true`）。见 §7.6。**注意该优先级是 5 级不是 3 级**（`docs/Configuration.md` 原文的 *least to most important* 列表含 "model specific options in groups"，同一个模型在不同组里可以有不同 vars）。**轮询口径（2026-10-22 核 `docs/Configuration.md` 原文）**：`interval: 3600`（**配置备份每小时一次**）、`timeout: 20`（单次操作上限）、`timelimit: 300`（整趟抓取 5 分钟上限）、`threads: 30`、`use_max_threads: false`（**线程数按 interval 自动选，不超过上限**）。另有一条与本方案 §4.3.9 同向的做法：`output_store_mode: on_significant` —— *"only to store the configuration when significant changes occurred"*，**内容没变就不落一份**。**可借的是「配置类数据低频 + 没变不存」这个结构**，不借它的绝对数值（本方案的配置备份是人工触发的 SSH 只读，本就不进 beat）。**Trap：上游没有，2026-10-14 四路核验**——`docs/Inputs.md` 只列 SSH/SCP/FTP/telnet/http/tftp/exec 且零处提 snmp；`git commits --path lib/oxidized/input/snmp.rb`（及 `snmp.rb`、`snmptrap.rb`）**均返回 0 条，这三个文件在 ytti/oxidized 历史上从未存在过**；`oxidized.gemspec` 的依赖里**连 SNMP 库都没有**。**所以"V7 借 Oxidized 接 trap"是错的，不得这样写。** 它只读不写（gemspec 自述 *"software to fetch configuration from network devices and store them"*），配置设备是它照顾不到的场景 **★「只读不写」不等于「没有事件源」（2026-11-04 逐字读到源码）**：仓库 `extra/syslog.rb` 监听 UDP 514，按 OS 匹配配置变更行（`%SYS-5-CONFIG_I` / `UI_COMMIT:` 等）后调 `RestClient.next` **把该节点提到下一次抓取**——**开源生态里「syslog → 单台即时抓取」的同型先例**（示例件、opt-in，语义是配置备份不是准入，Apache-2.0 只借语义）。该文件注释同时印证 **514 需要 `cap_net_bind_service`**，华为侧可用 `info-center loghost <ip> port <1-65535>` 绕开特权端口。见 §22.7.1 ⑤⑧。 |
 | NetBox | Apache-2.0，Django 应用 | 不作依赖，本方案不用它的 ORM 或插件体系 | **反面参照**：核心不存设备凭证，`netbox.netbox.netbox_device` 模块没有任何用户名/口令参数，凭证要靠 `netbox-plugin-ansible` 之类的插件或外部 inventory。因此不能照它做成「设备上不带凭证」。**序列号判据是正面参照（2026-10-22 核官方文档 snmp_discovery 的 Device serial 章节）**：取序列号**只认 chassis 行**，部件（module / port）行上的 serial **一律不选**——部件的号（光模块、板卡）被选成整机号，等于把一个不存在的身份写进台账；chassis 行读不到就**留空不猜**。本方案照此实现（§4.3.1 的 `parse_entity_serial`），并把「留空」细化为「**保持原值不覆盖**」，与 model / firmware 并成同一条纪律。**现场反例（2026-10-22，S2700 / V100R006 三台）**：chassis 行 serial 恒空、整机 ESN 在唯一 module 行——按「留空」这三台会放弃真实 ESN，本方案增设**唯一非空 module 回退**（≥2 个 module 仍留空；`display elabel` 的 `[Main_Board] BarCode` 与 module 行逐字相同作证据）。**该回退 NetBox 没有，是自写扩展**，边界与风险见 §4.3.1。**2026-10-28 补**：① 机柜立面自 v2.7 起**由服务端渲染 SVG**（`/api/dcim/racks/{id}/elevation/?render=svg`），官方发布说明原文称被替换掉的 HTML+CSS 方式「cumbersome and had several shortcomings」，动机之一是让用户能拿去做自己的工具；② `FrontPortTemplate` / `RearPortTemplate` 是**设备类型上的端口模板**，实例化时展开成 Front/RearPort。端口面板（§二十五）只借「先有座位表、再叠实时状态」的语义，**首版仍用 DOM 网格**，但布局做成数据契约以便将来加 SVG 渲染器（理由见 §25.4）。**2026-11-02 为闲置端口巡检（§二十八）再补一条官方口径**：Introduction 原文写 NetBox 表示的是网络的 **desired state** 而非 operational state，因此 *"**automated import of live network state is strongly discouraged**"*，并说 NetBox 的用处是 *"populating monitoring and provisioning systems with the data they need"*；`Interface.enabled` 的定义是 *"If not selected, this interface will be treated as disabled/inoperative."*，是**人工勾选的意图标记**。**→ 取的是那条边界**：实时状态与「应该关哪些口」分属两个系统，NetBox 明确不接实时数据、也不做动作，所以**闲置判据不能指望任何 CMDB 提供**，必须由采集侧自己算（§28.4 前置 1） |
-| ntopng | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | 每台设备各自保存一份 SNMP 读/写 community 与 v3 九字段，另有 Preferences 里的默认 community 用于预填；CSV/JSON 按固定列序批量导入。批量登记的列序可参照；「逐台各存一份」不采用，见 §7.6。**Trap：无采集能力**——`ntop/ntopng` 的 issue #2903「Add the ability to collect SNMP traps」至今**未实现**，官方文档只有 SNMP 轮询。**轮询口径（2026-10-22 核）**：**ntopng 本体没有可借的「按类别分频率的 SNMP 采集」口径**——它的 SNMP 设备采集由**外部 `snmp_collector` 进程**承担（ntopng 仓库 5673 个文件里 `poll` 只命中两个无关文件，没有 Poller 源码），ntopng 自己的 pollers 是 **host / flow 层面**的，与设备侧 SNMP 表无关。**所以本条不借**，§4.3.9 的分档结构借的是 Netdisco 与 SolarWinds（见那两行） |
-| LibreNMS | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | `devices.features` 一列存设备已启用的软件特性，由 OS discovery **一次性写入**，不是每轮重算；discovery YAML 用 `sysObjectID` / `sysDescr` 匹配到 OS 模板后写入 `features`、`version`、`hardware`、`serial`。「能力探测结论落库、采集路径按该列分叉」这个做法**采用**，见 §4.3.1 的 `mac_source`（`unknown` / `snmp` / `snmp_l2mam` / `cli` 四级，探测一次写 `devices.features` 式的单列，K_i 只看派生位 `mac_via_snmp`）。不采用它的轮询框架与告警体系。**Trap 四条（2026-10-14 核 `LibreNMS/Snmptrap/` 与 `doc/Extensions/SNMP-Trap-Handler.md`）**：① **poll 与 trap 是两条独立链路，trap 不触发 poll**——`Dispatcher::handle()` 里只有 `Eventlog::log()` 与 `AlertRules`，无任何 poll/discover 调度；`lnms device:discover` 与 `lnms device:poll` 是两个独立 Job。**这条正面印证本方案 §3.3 第 2 条与 §4.5。** ② **它不管 SNMPv3 的 trap 凭据**——官方文档通篇只给 v2c 的 `authCommunity log,execute,net COMMUNITYSTRING`，`doc/Support/SNMP-Configuration-Examples.md` 的 v3 内容全是设备侧；架构上它读的是 snmptrapd 已解密完的**文本输出**（`Trap.php` 从 `"[UDP: [1.2.3.4]:162]"` 文本正则取源 IP），**engineID discovery 与 USM 解密全在 snmptrapd 进程里**。故**没有可借用的 v3 凭据管理实现**，§21.6 的 v3 接收端配置另按 net-snmp 官方写法，见 §15.10。③ **MIB 自检**（见 §3.2）。④ 告警聚合：一分钟内 N 条合并成 1 条并带计数，可借作 §3.3 的抑制。**⑤ 容量判据可借（2026-10-16 核官方 Dispatcher 文档 `Optimization / Worker Count`）**：**"Keep Consumed Worker Seconds below Maximum Worker Seconds. If the two values are close and Devices Pending is 0, the poller is well tuned."** ——**它是「已消耗工时 / 可用工时」的比值加上积压量，不是耗时的某个分位数**；而 workers 数本身是**固定值**（`LibreNMS/service.py` 的 `poller = PollerConfig(24, 300)`，`lnms config:set service_poller_workers 24`），官方文档明说"This value is not always optimal … Increase and decrease the number until you find the optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**——业界同类的容量判据也不靠分位数，而靠工时比值与积压。**⑥ 设备列表的「状态 + 持续时长」两列（2026-10-29 补，供 §二十六）**：`/devices` 页有 **Status**（三态 Up / Down / Disabled）与 **Up/Down Time**——后者是**本段状态已经持续多久**，不是可用性百分比；判活由轮询结果给，ping（fping）与 SNMP 任一恢复即回 Up，SNMP 单独失败只进 polling 告警而不改 Status。**本方案取「状态 + 持续时长」这对列形（§26.7），但判活主信号与它相反**（SNMP 为主、ICMP 为辅）——理由同 SolarWinds 行：准入产品的采集失败必须可见，不能被 ping 通掩盖。**Disabled 这一态的形态可取**：停用的设备留在列表里但灰掉、不参与统计，本方案的「人工停采」（§26.4）照此做，而不是把它从列表里删掉（删掉等于「这台设备不存在」这个假结论）。**⑦ 告警外发传输的配置面（2026-10-30 核 `LibreNMS/Alert/Transport/Api.php` 源码，供 §二十七）**：通用 HTTP 传输的配置键是 `api-method`（`GET` / `POST` / `PUT`，另有 `api-as-form` 把载荷改成表单）、`api-url`、`api-body`（走它自己的 `SimpleTemplate::parse`，可插告警数据变量）、`api-headers` / `api-options`（逐行 `key=value`，同样支持变量）、`api-auth-username` / `api-auth-password`（落到 HTTP **Basic auth**）。传输层**不做重试**——非 2xx 直接抛 `AlertTransportDeliveryException`，重试与抑制在传输类之外。本方案**只取「method + url + headers + basic auth」这四个配置面**，不取 `api-body` 的模板变量（那是它自己的模板 DSL，见 §27.1）** |
-| SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借七条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。**⑥ 节点状态的主信号是 ICMP，不是 SNMP**（2026-10-29 按同一批文档口径复核，用于设备状态看板 §二十六）：NPM 判节点 Down 的入口是 ping 失败 → **fast-poll 120 秒**；接口/卷等子对象才是 *"polled via SNMP"*；SNMP 持续轮询错误 10 分钟才转 Critical。**本方案与它方向相反**：主判据是 SNMP（准入产品的每一轮本来就必须拿到表，SNMP 通不通直接决定这一轮有没有数据），ICMP 只作**第二通道**，用途是区分「设备关机/断网」与「SNMP 不可达/凭证错」——**ICMP 只允许把状态往「更保守」的方向修，不许单独判离线**（§26.3）。不采用它的「ping 失败即 Down」：现场有交换机禁 ICMP 但 SNMP 正常，照抄会把一整类健康设备画成红的。**⑦ 节点详情（Node Details）的四件套**：状态方块 + **可用性百分比** + Response Time / Packet Loss 曲线 + 最近事件。设备状态看板的列与曲线照这个形态裁剪（§26.7），**不搬它的 8 个状态枚举**——那是 NPM 自己的对象模型，搬过来只会多出没人能解释的状态名。**⑧ 告警动作的形态（2026-10-30 核官方 `core-using-get-or-post-url-functions-sw1058.htm`，供 §二十七）**：HTTP 动作是**挂在告警动作上的一种 Action**，分 **Trigger Actions**（告警触发时）与 **Reset Actions**（告警恢复时）两处分别配置，不是「一个通知模板配一次」；字段是 URL、`GET`/`POST`、Body、**ContentType**、**Authentication（None / Basic / NTLM，2020.2 起）**，配置页上有 **Simulate（测试）按钮**——**试发一次不改变已保存的动作配置**。本方案取两条：① 「进入异常」与「回到正常」是**两类事件、分别成条**（§27.3），不做成一条「当前状态」的推送，否则接收方还得自己算差分；② **测试端点不落库**（`POST /api/v1/alert-channels/{id}/test`，§27.6），测的是库里那一份配置，请求体只允许覆盖收件地址之外的展示字段。**不取** NTLM（现场 Webhook 接收端是内网自制服务，Basic + HMAC 足够，NTLM 只会多一条要维护的握手路径）**。**2026-11-02 为闲置端口巡检（§二十八）补核 Compliance 与批量下发（一手：官方 `orion-sdk-ug` / `swisstimelines` / `l-QL-305` / `logging-and-troubleshooting`）**：① **Compliance 是设备级、不是接口级**——`Node` / `Interface Count` / `Command Response` 三类检查，**没有「按接口逐条评估」的形态**；② **没有 unused-port 现成模板**（官方搜索命中的 "shutdown" 全是日志噪声）；③ **规则命中不自动整改**——官方原文 *"When a rule is violated, Orion NCM **marks** the non-compliance"*，修复要人点 *"Run Remediation Actions"* 或排一个 Job；④ **`Save Config` 是显式动作**（与 §21.6 已定口径同向）；⑤ 官方另有一个**一次性批量任务** *"Close Unused Ports on Switches"*（Quick Job，人工发起）。**取：批量、人工发起、不自动、不保存这个形态**——与本方案 §5.6 / §21.6 完全同向；**不取**它的「设备级 Compliance」当作接口级巡检的替代。**2026-11-02 第二轮补核（今日全量抓取 NCM 文档 174 页并全文检索，一手页面见 `test/2026-11-02-idle-port-patrol/`）**，三条改变了本节口径的事实：**① 合规引擎评估的是「设备配置文本」，不是接口对象**——*"Each rule defines a search string that either must or must not be present in a configuration."*，条件表达式只有字符串/正则（.NET RegEx）、AND/OR 多行、found/not found、限定 config block，**不能引用接口 oper/admin 状态与 MAC 数**（那些属 Inventory/SWIS 的 `NCM.Interfaces.AdminStatus` / `OperStatus` / `LastChange` / `MACAddress`、`NCM.MacForwarding`，**与合规引擎不通**）。它的文档举例的违规配置行恰恰是 `Gi1/0/1  admin down  down`——**即「按配置文本里写着的 admin down 判闲置」，不是按链路实时状态**。**② 「unused ports」/「shutdown unused interfaces」/「intended state」在 174 页官方文档中 0 命中**；合规结果是**缓存在库里**（默认每天 23:55 刷新），**不是实时判定**——这条直接支持 §28.3「巡检每日一次、只出报表」的频度。**③ 判定与下发是两个解耦的 job 类型，且干跑/预览/审批是三样独立东西**：`Generate a Policy Report` 只算违规并缓存，`Execute Command Script` / `Upload Changes` 才动设备；规则级有 **`Test Rule Against Selected Config`**（拿一份已下载配置干跑，不碰设备），模板执行前可 **`Show Commands in New Window`**（渲染命令预览）；审批是**一个独立、默认关闭、可开关的系统**（开启后 *"prevents the system from executing device uploads until an NCM administrator has approved the scheduled job"*，支持 one/two-level 并走 email）；规则的 remediation script **`Automatically execute this script` 是勾选才生效**，文档专门配一句警告 *"Be sure to test the script thoroughly before you choose to execute it automatically"*；保存措辞是 per-operation 的 **"Write config to NVRAM after execute"** 勾选（与 §21.6 同）。**取：①「配置文本 ≠ 实时状态」这条限制（说明接口级闲置判据必须自采，没有现成引擎可接）；②「先算清单、后走下发」的两段式与「规则级 Test 干跑」；③ 审批做成独立可开关、默认关。** 不取：它的正则式合规规则语言（我们判据是结构化的库里列 + 设备原文）。**另记一条它的自认缺口**：RTCD 文档写了 *"Disabling logging for NCM logins ensures that changes made by NCM don't trigger RTCD, which would result in a loop"*——**防自激环它只做设备侧那一半**，我们 §3.3 第 5 条要求双向做，这一点我们不比它松。**2026-11-03 补核「采集是怎么编排的」（用户提问；一手页面 20+，逐字引用与留痕见 `test/2026-11-03-solarwinds-npm-polling/NOTES.md`）**。⚠ **版本线**：现行页面口径是 **SolarWinds Observability Self-Hosted（原 Orion Platform 线，NPM 2026.x）**，不是老 NPM 12.x；引用时不要说成"NPM 一直是这样"。**引擎/调度层（一手）**：① 角色是 MPE / APE / AWS / HA，**发 SNMP 的是 `SolarWinds Job Engine v2/v3` 与 `SolarWinds Cortex`**（requirements 页 UDP 161 行发起方列原文如此），Job Engine v3 *"creates various Job Engine Worker processes for scalability and robustness"*，另有 `Collector Service` 负责引擎到库的数据同步。② **节点↔引擎是人工显式分配**（`Manage Nodes > More Actions > Change Polling Engine`，页上给每引擎 `Assigned Objects`），官方原话 *"If you use more than one polling engine, you must balance the load so each engine performs best."*，**没有自动再平衡**；`Adaptive Scale`（2025.4，Enterprise Scale 专属）是**给单台引擎加 CPU/内存**，不是迁移节点。③ **引擎里没有"全局轮次"这一层**：状态类 120 秒、统计类 9/10/15 分钟、拓扑 120 分钟、重发现 30 分钟**各自一条 interval**；SNMP 并发线程数/重试次数**无官方可配项**（只有"可延长 timeout"的定性建议）。④ **过载不判失败而是拉长间隔**：*"When the maximum polling throughput on a single polling engine is reached, the polling intervals are automatically increased to handle the higher load."*。⑤ **官方把采集侧容量做成常驻读数**：`Polling completion … should be around 100`、*"If polling rate reaches 85%, you will be notified."*、*"Add another polling engine before you reach 100%."* + 开箱告警 `Polling rate limit exceeded`；SAM 模板另给 `Jobs Queued … should be zero at all times`、`Average Execution Delay`、`Worker Processes ≥100 表示作业挂住`。⑥ **容量用"元素数"且分版本**（整表已抽查）：NPM *"~12k elements at standard polling frequencies"* / *"Up to 48,000 elements per server (stacked NPM)"* / *"Up to 1,000,000 elements monitored per instance"*；2024.4=72,000(v2)/60,000(v3)，2025.4=100,000(v2) 且 >16 核每核 +7,500 至 150,000；agents 1000/引擎、UnDP 10,000/引擎、trap+syslog 1000 events/秒。⑦ **引擎宕机只有同池 HA，且先让服务自恢复**：*"If the same service fails within the default self-recovery period, a failover occurs"*（例：job engine 1 小时内再挂才切，61 分钟则不切）——**与我们 §11.1 的 `Restart=always` + 8 秒自恢复同向**。⑧ **★ 全站没有「全局轮次锁 / 同设备互斥 / 租约续期」的公开机制**：以官方 `sitemap.xml` 的 4243 个去重页面名按 `lock|lease|mutex|overlap|dedup` 与 `poll|engine|schedul|queue|utilization|timeout|retry` 两轮过滤，**无 polling lock / round lock / lease 类页面**，**不推测它内部怎么实现**。**设备层（一手）**：⑨ 频率是**三级**——全局 / 节点级（`Node Status Polling, Collect Statistics, and Poll for Topology Data`）/ **接口级**（*"Interface Status Polling … every 120 seconds. Collect Statistics … every 9 minutes."*），**卷级只有阈值没有独立间隔**；⑩ 全局设置页有 **`Lock Custom Values` + `Reapply`（改存量）/ `Submit`（只改新对象默认值）**这一对显式动作；⑪ 分频的官方理由 *"Topology is an intensive polling job. Topology data does not change often on devices, so you don't need to poll this information very often."* 与关键对象单独加密 *"For critical nodes, you may need to poll status information or collect statistics more frequently…"*；⑫ 自定义指标 UnDP 调度**独立**、`1 and 600` 分钟、counter 需选 `Rate or Counter` 才换算速率、**UnDP 绑引擎**（*"If you move a monitored node … you must also move the UnDP poller."*）、一个 UnDP **只能一个 OID**；⑬ **留存是三档聚合、聚合后即丢原始值**：`Detailed 7 days → Hourly 30 → Daily 365`，**自定义指标另有一张更短的表** `3/14/180`，归档时刻 `2:15 am`，**消失的接口只留 `Stale Interface Retention 7 days`**，*"The data is discarded, and only the aggregated statistics are retained."*；⑭ **重发现与轮询正交**（默认 30 分钟、下限 5 分钟，只补 *"machine type, system name, or location"* 与 *"re-indexed interfaces"*，新对象走 Scan）；⑮ **agent 不是省 poller 力气的手段**——官方原话 *"Agents use the same methods for collecting data as agentless polling"*，它解决 NAT/低速链路。**本行落列（三选一）**：**取** ⑩「改存量 vs 只改新对象默认值」这对动作的语义（治我们"改 `P` 必须重启 beat、且看不出影响面"那个坑，B1）、⑤ 采集侧容量常驻读数（完成率/执行延迟/队列积压 + 85% 预警，B2）、⑬「不同数据类型两张保留曲线」与 ⑭「重发现与轮询正交」两条**思路**（B3，**不动 180 天硬上限**；「重发现与轮询正交」只记为语义参照，不新立待拍板项）。**只借语义** ⑥ 元素数当**沟通量纲**（判据仍是 `Load(P)=ΣT_p95/P` 工时比，**不许反客为主**）、②⑦ 容量不足先加资源、先自恢复再切换。**不采用** ④ 过载自动拉长间隔（**准入的轮次参与判定**：被跳过的轮不进可用性分母、漏一轮把在线终端推向离线阈值 `ceil(MAC_AGING_SEC/P)+1`，§10.1 撤销跨轮熔断的理由同样成立）、⑨⑪ 每类数据各自独立定时器（我们一轮内所有列**取样时刻同源**，跨列比对才成立）、⑫ UnDP 那种单 OID 自定义 poller（我们的旁路列是一轮内多列）、⑮ agent 化（现场全是交换机，无 agent 场景，且它否证"上 agent 能省 poller"这个误解）。**另记三条它的缺口，避免后人误当现成能力**：`Add Pollers` 屏的标准 poller 复选清单在现行文档里找不到一手页面；agents 每引擎上限官方两页自相矛盾（1000 vs 500）；**未发现任何「降频列 + 旧值保留」的现成对应物**——§4.3.9「整轮没采的列不许清掉已有值」仍是我们自写。**2026-11-03 第二轮补核（用户提供的一手逆向留档 `solarwinds-npm-doc/`，对象是 NPM v2020.2.6 / .NET 4.8，方法为 dnSpy 反编译 + 注册表 + SQL Server 与 SQLite 取证；★ 与本行上面的现行 Self-Hosted 文档口径分版本引，不混）**。它补到的正是官方文档一律没有的**机制层**，其中一条改变了我们对『为什么我们不照抄它』的说法：**① 它没有「轮次」这个单位**——作业是 `Pollers` 表里「实体 × PollerType × 周期」的行（本机四类接口作业各 **3707 行**、`N.Status.ICMP.Native` 83 行），排程靠逐实体 `Interfaces.NextPoll`，`ScheduledTask.GetNextRunTime() = LastRunTime + Interval`**锚在上一轮结束**而非固定节拍。**所以它不需要轮次锁**：不存在「同一轮数据被算两次」这个问题，而我们的 `miss_rounds`、离线阈值 `ceil(MAC_AGING_SEC/P)+1`、可用性分母全都建立在轮次上——**这条把 §2.5.2 的轮次锁讲到了根上（是我们的模型造出的问题，由我们自己解决），也顺带解释了 ⑦ 为什么它能为每类数据各设定时器而我们不行**（它各类数据各进各的表，不参与同一轮内的跨列比对）。**② 同 PollerType + 同凭据（SettingID）的多个实体合并成一次整表 GET**（`PollersExecutionPlan.ComposeUniqueID` / `SupportGroupedPoller`）——一台 3707 个接口**一次 ifTable 整表取回**，机制级印证 §4.3「一轮一列一次 walk，不按实体发请求」。**③ `GetSubTree` 三条健壮性设计逐条对得上我们的坑**：v2c+ 用 GetBulk（MaxReps 默认 **5**）、**首包失败自动降级 GetNext 重跑整棵子树**（**我们暂无对应物**——`snmp_walk.py` 的 `method` 按表选定后不切换，bulk 表首包失败即整列 `error`；§4.3.3 与它真正同构的只有 ③ 的截断判据。2026-11-03 审计更正：原稿此处误写为「= 我们 §4.3.3 的 bulk→next 兜底」，该机制在我们的设计与代码里都不存在）；**HashSet 记已见 OID、重复即停**（防设备绕圈）；**截断判据同时看首响应前缀与末 OID 是否跳出前缀**（= 我们「只挑落在目标列的 varbind、用其中最后一个当游标、整包都没有才判到头」那条 AGENTS 硬判据的同族）。**④ 两个哨兵把「没读到」与「值为 0」分开**：`RequestDuration.NO_RESPONSE=-1 / NOT_MEASURED=-2`——继 LibreNMS / Zabbix 之后**第三个**这么做的产品，我们 §26 的「未采到 / 这轮没读 / 未启用」三种形状不许混同向。**⑤ 它的超时形状与我们相反且不取**：全局 `SNMP_TIMEOUT=2500 / RETRIES=2`（栈内缺省 2000），**每轮重试 Timeout×1.5**（2000→3000→4500），耗尽报 31040；我们是 **8 秒 × 1 次**（A4′ 实测拍板：4/1 作废 7.0%、慢台整台拿不到样本，8/1 降到 1.6%）。它「单次快、多试」适合几千个作业要快turnover，我们「单次给足、少试」适合「响应慢但能答」的设备——**我们有现场数，它那份没有**。**⑥ 告警与失效侧的三处同值/同向**：动作断路器是滑动 `3600 秒 / 120 次 / 推迟 120 秒`（**推迟而不是丢弃**，并写 Events 留痕）；`remoteJobErrorSuppressionInterval=1h` 与我们 §27 去重键 TTL **3600 秒同一个数**；`missingJobResultsEvaluationInterval=30s` + `Tolerance=1min` 是「作业到期但结果缺失」的**独立评估**，与 §23.4「最危险的失效是陈旧」、§26.3 读时派生「采样过期」同向（我们是 2×P 一把尺，它把「缺失评估」与「容忍窗口」分成两个参数，这条比我们的形态更细）。**⑦ 写库与并发形态（我们量级用不上，只记形态）**：`BatchBuilder` **200 条或 5 秒**双条件刷盘 + 8 个刷盘线程、SmartThreadPool **每插件一个 WorkingGroup + `BagsInCache=40` 背压**（生产端 `Monitor.Wait`，默认不丢弃）、`NodesData` / `NodesStatistics` **两表拆分**（30 项热统计列清单，避免整行更新竞争）、每个轮询计划一个 SQLite 队列文件。**⑧ 取数与判据侧四条能直接用的**：状态轮询**同一批里就取 `ifLastChange`(2.2.1.9)**（与华为 `hwIfInterfaceUpDownTime` 同一条捷径，给 §1.6 那条「变化时刻取 `ifLastChange` 不靠两轮比较倒推」补了第二份独立证据）；计数器 `current<prev` 时**丢弃本样本并触发一次快速补采**（`Tag="NPM.ROLLOVER"`），只有 rollover 模式才按 `current+(MAX−prev)` 计，`LastBoot` 写入要过 **60 秒容差**防时钟漂移误报重启——**我们一个接口计数器都不采（`collect_columns.py` 里没有 `ifInOctets`），所以这三条是 §28.4 前置 2 的设计前置**：加列那天不照这两条写，「流量增量≈0」会把一次设备重启读成「这个口断了」；64 位能力探测先 GET `ifHCInOctets`、超时即回退 ifTable 并记 `Counter64=false`，且**精确 OID 无守卫覆盖 32 位回退值**（回退值可被精确值盖掉——与 §25.9「库里三列有值时以库为准」同方向）。**⑨ 本轮最硬的一条（安全侧）**：接口生命周期有**四类独立事件**——Added/Deleted(16/17)、**Remapped(18，ifIndex 变了)**、Disappeared/Reappeared(23/24)，另有 `I.Rediscovery.SNMP.IfTable` 独立做清单重扫。**我们的 `port_ifindex` 是绑定与阻断的定位键（AGENTS 明令），却没有「这一行的 ifIndex 变了」的任何记录**——ifIndex 漂移正是把 `shutdown` 错落到另一个口上的那条路径（B14）。**留痕两处这份材料自己内部对不上**：① Q3 摘要写「交换机、节点不会向 NPM 推送数据」，**与它自己的 Q6 冲突**——Q6 明确有 TrapService 在 UDP/162 监听并把 trap 落进 OLM / `dbo.Traps`；准确说法是**状态与事件模型不接受推送**（通道存在、入库、可展示，不参与判定），**本行原写法「Trap 不进状态模型」比它更准，不改**；② Q3「轮询作业按插件注册分配到两套引擎」是**推断**（材料只给了「两套都在线 + 各自挂了哪些 worker」的观察），**引用标未证实**。**本轮由它新增的借鉴项 B10~B16（防绕圈 / 计数器两种变小 / 读数按病型分桶 / 列级人工守卫 / ifIndex 重映射事件 / 单 socket 多路复用 / 排程形态 tick vs 锚在上轮结束）全部只待拍板、未动一行代码**；① 这条对 §2.5.2 的来历已在**那边**补了一句互指（含固定 tick 的实测代价与收益），不只在参照表里留痕，判据与逐条出处见 `test/2026-11-03-solarwinds-npm-polling/NOTES.md` §三B。 |
+| ntopng | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | 每台设备各自保存一份 SNMP 读/写 community 与 v3 九字段，另有 Preferences 里的默认 community 用于预填；CSV/JSON 按固定列序批量导入。批量登记的列序可参照；「逐台各存一份」不采用，见 §7.6。**Trap：无采集能力**——`ntop/ntopng` 的 issue #2903「Add the ability to collect SNMP traps」至今**未实现**，官方文档只有 SNMP 轮询。**轮询口径（2026-10-22 核）**：**ntopng 本体没有可借的「按类别分频率的 SNMP 采集」口径**——它的 SNMP 设备采集由**外部 `snmp_collector` 进程**承担（ntopng 仓库 5673 个文件里 `poll` 只命中两个无关文件，没有 Poller 源码），ntopng 自己的 pollers 是 **host / flow 层面**的，与设备侧 SNMP 表无关。**所以本条不借**，§4.3.9 的分档结构借的是 Netdisco 与 SolarWinds（见那两行） **syslog 核查（2026-11-04）**：有 `syslog://` 接收接口与逐源 Lua「Syslog Checks」，但只产告警与富化流量数据，**不改端口状态**（端口状态仍来自 SNMP 轮询 / 流）；无 trap 接收。见 §22.7.1 ⑧。 |
+| LibreNMS | GPL-3.0。**不作依赖、不拷贝源码**，与 PacketFence 同样处理 | — | `devices.features` 一列存设备已启用的软件特性，由 OS discovery **一次性写入**，不是每轮重算；discovery YAML 用 `sysObjectID` / `sysDescr` 匹配到 OS 模板后写入 `features`、`version`、`hardware`、`serial`。「能力探测结论落库、采集路径按该列分叉」这个做法**采用**，见 §4.3.1 的 `mac_source`（`unknown` / `snmp` / `snmp_l2mam` / `cli` 四级，探测一次写 `devices.features` 式的单列，K_i 只看派生位 `mac_via_snmp`）。不采用它的轮询框架与告警体系。**Trap 四条（2026-10-14 核 `LibreNMS/Snmptrap/` 与 `doc/Extensions/SNMP-Trap-Handler.md`）**：① **poll 与 trap 是两条独立链路，trap 不触发 poll**——`Dispatcher::handle()` 里只有 `Eventlog::log()` 与 `AlertRules`，无任何 poll/discover 调度；`lnms device:discover` 与 `lnms device:poll` 是两个独立 Job。**这条正面印证本方案 §3.3 第 2 条与 §4.5。** ② **它不管 SNMPv3 的 trap 凭据**——官方文档通篇只给 v2c 的 `authCommunity log,execute,net COMMUNITYSTRING`，`doc/Support/SNMP-Configuration-Examples.md` 的 v3 内容全是设备侧；架构上它读的是 snmptrapd 已解密完的**文本输出**（`Trap.php` 从 `"[UDP: [1.2.3.4]:162]"` 文本正则取源 IP），**engineID discovery 与 USM 解密全在 snmptrapd 进程里**。故**没有可借用的 v3 凭据管理实现**，§21.6 的 v3 接收端配置另按 net-snmp 官方写法，见 §15.10。③ **MIB 自检**（见 §3.2）。④ 告警聚合：一分钟内 N 条合并成 1 条并带计数，可借作 §3.3 的抑制。**⑤ 容量判据可借（2026-10-16 核官方 Dispatcher 文档 `Optimization / Worker Count`）**：**"Keep Consumed Worker Seconds below Maximum Worker Seconds. If the two values are close and Devices Pending is 0, the poller is well tuned."** ——**它是「已消耗工时 / 可用工时」的比值加上积压量，不是耗时的某个分位数**；而 workers 数本身是**固定值**（`LibreNMS/service.py` 的 `poller = PollerConfig(24, 300)`，`lnms config:set service_poller_workers 24`），官方文档明说"This value is not always optimal … Increase and decrease the number until you find the optimal value."** **这一条正面支持 §2.5 保留 P95、不换成均值**——业界同类的容量判据也不靠分位数，而靠工时比值与积压。**⑥ 设备列表的「状态 + 持续时长」两列（2026-10-29 补，供 §二十六）**：`/devices` 页有 **Status**（三态 Up / Down / Disabled）与 **Up/Down Time**——后者是**本段状态已经持续多久**，不是可用性百分比；判活由轮询结果给，ping（fping）与 SNMP 任一恢复即回 Up，SNMP 单独失败只进 polling 告警而不改 Status。**本方案取「状态 + 持续时长」这对列形（§26.7），但判活主信号与它相反**（SNMP 为主、ICMP 为辅）——理由同 SolarWinds 行：准入产品的采集失败必须可见，不能被 ping 通掩盖。**Disabled 这一态的形态可取**：停用的设备留在列表里但灰掉、不参与统计，本方案的「人工停采」（§26.4）照此做，而不是把它从列表里删掉（删掉等于「这台设备不存在」这个假结论）。**⑦ 告警外发传输的配置面（2026-10-30 核 `LibreNMS/Alert/Transport/Api.php` 源码，供 §二十七）**：通用 HTTP 传输的配置键是 `api-method`（`GET` / `POST` / `PUT`，另有 `api-as-form` 把载荷改成表单）、`api-url`、`api-body`（走它自己的 `SimpleTemplate::parse`，可插告警数据变量）、`api-headers` / `api-options`（逐行 `key=value`，同样支持变量）、`api-auth-username` / `api-auth-password`（落到 HTTP **Basic auth**）。传输层**不做重试**——非 2xx 直接抛 `AlertTransportDeliveryException`，重试与抑制在传输类之外。本方案**只取「method + url + headers + basic auth」这四个配置面**，不取 `api-body` 的模板变量（那是它自己的模板 DSL，见 §27.1）** **syslog 复核到源码级（2026-11-04，本行上述结构成立）**，关键补充：**它的 syslog 只入库展示 + 定时评估告警规则，不触发重轮询**；trap 侧 `Dispatcher` 收 linkDown 直写端口 `ifOperStatus` 并现跑 `AlertRules`，**也不调 poller**，Handlers 目录里没有 newMacAddress 一类。**「能收」与「拿去驱动采集」是两件事，本行借的是前者、后者业界没有现成参照。** 见 §22.7.1 ⑧。 |
+| SolarWinds NPM / NCM | **商业产品**，按节点数许可。NPM 只读监控，**NCM 是独立付费产品**才有配置下发能力 | 不作依赖 | 2026-10-14 查 `documentation.solarwinds.com` 一手文档。**可借七条**：① **Trap 不进状态模型**——节点状态 = ICMP ping 失败后 **fast-poll 120 秒**，子对象状态 *"polled via SNMP"*，持续轮询错误 10 分钟转 Critical 且 *"When polling succeeds again, the node status resets"*；合法状态值 8 个里**没有一个来自 trap**。② **轮询默认值**：节点/接口/卷状态 **120 秒**、重发现 30 分钟、节点统计 10 分钟、接口统计 9 分钟（**状态层与本方案 60–90 秒同量级，NPM 反而更慢**；"NPM 重度依赖 trap"在状态判定上不成立）。③ **默认不保存启动配置**——NCM 的 `Write config to NVRAM after upload/execute` 是 per-operation 勾选项，默认不勾，且官方社区明确自动保存会毁掉 reboot 恢复路径（见 §21.6）。④ **防自激环**（见 §3.3 第 5 条）。⑤ 批量只提供"勾选节点 → Execute Script 敲 CLI"这一种形态，并发是**全局值** `Simultaneous Downloads/Uploads = 25` 而非 per-job。**⑥ 节点状态的主信号是 ICMP，不是 SNMP**（2026-10-29 按同一批文档口径复核，用于设备状态看板 §二十六）：NPM 判节点 Down 的入口是 ping 失败 → **fast-poll 120 秒**；接口/卷等子对象才是 *"polled via SNMP"*；SNMP 持续轮询错误 10 分钟才转 Critical。**本方案与它方向相反**：主判据是 SNMP（准入产品的每一轮本来就必须拿到表，SNMP 通不通直接决定这一轮有没有数据），ICMP 只作**第二通道**，用途是区分「设备关机/断网」与「SNMP 不可达/凭证错」——**ICMP 只允许把状态往「更保守」的方向修，不许单独判离线**（§26.3）。不采用它的「ping 失败即 Down」：现场有交换机禁 ICMP 但 SNMP 正常，照抄会把一整类健康设备画成红的。**⑦ 节点详情（Node Details）的四件套**：状态方块 + **可用性百分比** + Response Time / Packet Loss 曲线 + 最近事件。设备状态看板的列与曲线照这个形态裁剪（§26.7），**不搬它的 8 个状态枚举**——那是 NPM 自己的对象模型，搬过来只会多出没人能解释的状态名。**⑧ 告警动作的形态（2026-10-30 核官方 `core-using-get-or-post-url-functions-sw1058.htm`，供 §二十七）**：HTTP 动作是**挂在告警动作上的一种 Action**，分 **Trigger Actions**（告警触发时）与 **Reset Actions**（告警恢复时）两处分别配置，不是「一个通知模板配一次」；字段是 URL、`GET`/`POST`、Body、**ContentType**、**Authentication（None / Basic / NTLM，2020.2 起）**，配置页上有 **Simulate（测试）按钮**——**试发一次不改变已保存的动作配置**。本方案取两条：① 「进入异常」与「回到正常」是**两类事件、分别成条**（§27.3），不做成一条「当前状态」的推送，否则接收方还得自己算差分；② **测试端点不落库**（`POST /api/v1/alert-channels/{id}/test`，§27.6），测的是库里那一份配置，请求体只允许覆盖收件地址之外的展示字段。**不取** NTLM（现场 Webhook 接收端是内网自制服务，Basic + HMAC 足够，NTLM 只会多一条要维护的握手路径）**。**2026-11-02 为闲置端口巡检（§二十八）补核 Compliance 与批量下发（一手：官方 `orion-sdk-ug` / `swisstimelines` / `l-QL-305` / `logging-and-troubleshooting`）**：① **Compliance 是设备级、不是接口级**——`Node` / `Interface Count` / `Command Response` 三类检查，**没有「按接口逐条评估」的形态**；② **没有 unused-port 现成模板**（官方搜索命中的 "shutdown" 全是日志噪声）；③ **规则命中不自动整改**——官方原文 *"When a rule is violated, Orion NCM **marks** the non-compliance"*，修复要人点 *"Run Remediation Actions"* 或排一个 Job；④ **`Save Config` 是显式动作**（与 §21.6 已定口径同向）；⑤ 官方另有一个**一次性批量任务** *"Close Unused Ports on Switches"*（Quick Job，人工发起）。**取：批量、人工发起、不自动、不保存这个形态**——与本方案 §5.6 / §21.6 完全同向；**不取**它的「设备级 Compliance」当作接口级巡检的替代。**2026-11-02 第二轮补核（今日全量抓取 NCM 文档 174 页并全文检索，一手页面见 `test/2026-11-02-idle-port-patrol/`）**，三条改变了本节口径的事实：**① 合规引擎评估的是「设备配置文本」，不是接口对象**——*"Each rule defines a search string that either must or must not be present in a configuration."*，条件表达式只有字符串/正则（.NET RegEx）、AND/OR 多行、found/not found、限定 config block，**不能引用接口 oper/admin 状态与 MAC 数**（那些属 Inventory/SWIS 的 `NCM.Interfaces.AdminStatus` / `OperStatus` / `LastChange` / `MACAddress`、`NCM.MacForwarding`，**与合规引擎不通**）。它的文档举例的违规配置行恰恰是 `Gi1/0/1  admin down  down`——**即「按配置文本里写着的 admin down 判闲置」，不是按链路实时状态**。**② 「unused ports」/「shutdown unused interfaces」/「intended state」在 174 页官方文档中 0 命中**；合规结果是**缓存在库里**（默认每天 23:55 刷新），**不是实时判定**——这条直接支持 §28.3「巡检每日一次、只出报表」的频度。**③ 判定与下发是两个解耦的 job 类型，且干跑/预览/审批是三样独立东西**：`Generate a Policy Report` 只算违规并缓存，`Execute Command Script` / `Upload Changes` 才动设备；规则级有 **`Test Rule Against Selected Config`**（拿一份已下载配置干跑，不碰设备），模板执行前可 **`Show Commands in New Window`**（渲染命令预览）；审批是**一个独立、默认关闭、可开关的系统**（开启后 *"prevents the system from executing device uploads until an NCM administrator has approved the scheduled job"*，支持 one/two-level 并走 email）；规则的 remediation script **`Automatically execute this script` 是勾选才生效**，文档专门配一句警告 *"Be sure to test the script thoroughly before you choose to execute it automatically"*；保存措辞是 per-operation 的 **"Write config to NVRAM after execute"** 勾选（与 §21.6 同）。**取：①「配置文本 ≠ 实时状态」这条限制（说明接口级闲置判据必须自采，没有现成引擎可接）；②「先算清单、后走下发」的两段式与「规则级 Test 干跑」；③ 审批做成独立可开关、默认关。** 不取：它的正则式合规规则语言（我们判据是结构化的库里列 + 设备原文）。**另记一条它的自认缺口**：RTCD 文档写了 *"Disabling logging for NCM logins ensures that changes made by NCM don't trigger RTCD, which would result in a loop"*——**防自激环它只做设备侧那一半**，我们 §3.3 第 5 条要求双向做，这一点我们不比它松。**2026-11-03 补核「采集是怎么编排的」（用户提问；一手页面 20+，逐字引用与留痕见 `test/2026-11-03-solarwinds-npm-polling/NOTES.md`）**。⚠ **版本线**：现行页面口径是 **SolarWinds Observability Self-Hosted（原 Orion Platform 线，NPM 2026.x）**，不是老 NPM 12.x；引用时不要说成"NPM 一直是这样"。**引擎/调度层（一手）**：① 角色是 MPE / APE / AWS / HA，**发 SNMP 的是 `SolarWinds Job Engine v2/v3` 与 `SolarWinds Cortex`**（requirements 页 UDP 161 行发起方列原文如此），Job Engine v3 *"creates various Job Engine Worker processes for scalability and robustness"*，另有 `Collector Service` 负责引擎到库的数据同步。② **节点↔引擎是人工显式分配**（`Manage Nodes > More Actions > Change Polling Engine`，页上给每引擎 `Assigned Objects`），官方原话 *"If you use more than one polling engine, you must balance the load so each engine performs best."*，**没有自动再平衡**；`Adaptive Scale`（2025.4，Enterprise Scale 专属）是**给单台引擎加 CPU/内存**，不是迁移节点。③ **引擎里没有"全局轮次"这一层**：状态类 120 秒、统计类 9/10/15 分钟、拓扑 120 分钟、重发现 30 分钟**各自一条 interval**；SNMP 并发线程数/重试次数**无官方可配项**（只有"可延长 timeout"的定性建议）。④ **过载不判失败而是拉长间隔**：*"When the maximum polling throughput on a single polling engine is reached, the polling intervals are automatically increased to handle the higher load."*。⑤ **官方把采集侧容量做成常驻读数**：`Polling completion … should be around 100`、*"If polling rate reaches 85%, you will be notified."*、*"Add another polling engine before you reach 100%."* + 开箱告警 `Polling rate limit exceeded`；SAM 模板另给 `Jobs Queued … should be zero at all times`、`Average Execution Delay`、`Worker Processes ≥100 表示作业挂住`。⑥ **容量用"元素数"且分版本**（整表已抽查）：NPM *"~12k elements at standard polling frequencies"* / *"Up to 48,000 elements per server (stacked NPM)"* / *"Up to 1,000,000 elements monitored per instance"*；2024.4=72,000(v2)/60,000(v3)，2025.4=100,000(v2) 且 >16 核每核 +7,500 至 150,000；agents 1000/引擎、UnDP 10,000/引擎、trap+syslog 1000 events/秒。⑦ **引擎宕机只有同池 HA，且先让服务自恢复**：*"If the same service fails within the default self-recovery period, a failover occurs"*（例：job engine 1 小时内再挂才切，61 分钟则不切）——**与我们 §11.1 的 `Restart=always` + 8 秒自恢复同向**。⑧ **★ 全站没有「全局轮次锁 / 同设备互斥 / 租约续期」的公开机制**：以官方 `sitemap.xml` 的 4243 个去重页面名按 `lock|lease|mutex|overlap|dedup` 与 `poll|engine|schedul|queue|utilization|timeout|retry` 两轮过滤，**无 polling lock / round lock / lease 类页面**，**不推测它内部怎么实现**。**设备层（一手）**：⑨ 频率是**三级**——全局 / 节点级（`Node Status Polling, Collect Statistics, and Poll for Topology Data`）/ **接口级**（*"Interface Status Polling … every 120 seconds. Collect Statistics … every 9 minutes."*），**卷级只有阈值没有独立间隔**；⑩ 全局设置页有 **`Lock Custom Values` + `Reapply`（改存量）/ `Submit`（只改新对象默认值）**这一对显式动作；⑪ 分频的官方理由 *"Topology is an intensive polling job. Topology data does not change often on devices, so you don't need to poll this information very often."* 与关键对象单独加密 *"For critical nodes, you may need to poll status information or collect statistics more frequently…"*；⑫ 自定义指标 UnDP 调度**独立**、`1 and 600` 分钟、counter 需选 `Rate or Counter` 才换算速率、**UnDP 绑引擎**（*"If you move a monitored node … you must also move the UnDP poller."*）、一个 UnDP **只能一个 OID**；⑬ **留存是三档聚合、聚合后即丢原始值**：`Detailed 7 days → Hourly 30 → Daily 365`，**自定义指标另有一张更短的表** `3/14/180`，归档时刻 `2:15 am`，**消失的接口只留 `Stale Interface Retention 7 days`**，*"The data is discarded, and only the aggregated statistics are retained."*；⑭ **重发现与轮询正交**（默认 30 分钟、下限 5 分钟，只补 *"machine type, system name, or location"* 与 *"re-indexed interfaces"*，新对象走 Scan）；⑮ **agent 不是省 poller 力气的手段**——官方原话 *"Agents use the same methods for collecting data as agentless polling"*，它解决 NAT/低速链路。**本行落列（三选一）**：**取** ⑩「改存量 vs 只改新对象默认值」这对动作的语义（治我们"改 `P` 必须重启 beat、且看不出影响面"那个坑，B1）、⑤ 采集侧容量常驻读数（完成率/执行延迟/队列积压 + 85% 预警，B2）、⑬「不同数据类型两张保留曲线」与 ⑭「重发现与轮询正交」两条**思路**（B3，**不动 180 天硬上限**；「重发现与轮询正交」只记为语义参照，不新立待拍板项）。**只借语义** ⑥ 元素数当**沟通量纲**（判据仍是 `Load(P)=ΣT_p95/P` 工时比，**不许反客为主**）、②⑦ 容量不足先加资源、先自恢复再切换。**不采用** ④ 过载自动拉长间隔（**准入的轮次参与判定**：被跳过的轮不进可用性分母、漏一轮把在线终端推向离线阈值 `ceil(MAC_AGING_SEC/P)+1`，§10.1 撤销跨轮熔断的理由同样成立）、⑨⑪ 每类数据各自独立定时器（我们一轮内所有列**取样时刻同源**，跨列比对才成立）、⑫ UnDP 那种单 OID 自定义 poller（我们的旁路列是一轮内多列）、⑮ agent 化（现场全是交换机，无 agent 场景，且它否证"上 agent 能省 poller"这个误解）。**另记三条它的缺口，避免后人误当现成能力**：`Add Pollers` 屏的标准 poller 复选清单在现行文档里找不到一手页面；agents 每引擎上限官方两页自相矛盾（1000 vs 500）；**未发现任何「降频列 + 旧值保留」的现成对应物**——§4.3.9「整轮没采的列不许清掉已有值」仍是我们自写。**2026-11-03 第二轮补核（用户提供的一手逆向留档 `solarwinds-npm-doc/`，对象是 NPM v2020.2.6 / .NET 4.8，方法为 dnSpy 反编译 + 注册表 + SQL Server 与 SQLite 取证；★ 与本行上面的现行 Self-Hosted 文档口径分版本引，不混）**。它补到的正是官方文档一律没有的**机制层**，其中一条改变了我们对『为什么我们不照抄它』的说法：**① 它没有「轮次」这个单位**——作业是 `Pollers` 表里「实体 × PollerType × 周期」的行（本机四类接口作业各 **3707 行**、`N.Status.ICMP.Native` 83 行），排程靠逐实体 `Interfaces.NextPoll`，`ScheduledTask.GetNextRunTime() = LastRunTime + Interval`**锚在上一轮结束**而非固定节拍。**所以它不需要轮次锁**：不存在「同一轮数据被算两次」这个问题，而我们的 `miss_rounds`、离线阈值 `ceil(MAC_AGING_SEC/P)+1`、可用性分母全都建立在轮次上——**这条把 §2.5.2 的轮次锁讲到了根上（是我们的模型造出的问题，由我们自己解决），也顺带解释了 ⑦ 为什么它能为每类数据各设定时器而我们不行**（它各类数据各进各的表，不参与同一轮内的跨列比对）。**② 同 PollerType + 同凭据（SettingID）的多个实体合并成一次整表 GET**（`PollersExecutionPlan.ComposeUniqueID` / `SupportGroupedPoller`）——一台 3707 个接口**一次 ifTable 整表取回**，机制级印证 §4.3「一轮一列一次 walk，不按实体发请求」。**③ `GetSubTree` 三条健壮性设计逐条对得上我们的坑**：v2c+ 用 GetBulk（MaxReps 默认 **5**）、**首包失败自动降级 GetNext 重跑整棵子树**（**我们暂无对应物**——`snmp_walk.py` 的 `method` 按表选定后不切换，bulk 表首包失败即整列 `error`；§4.3.3 与它真正同构的只有 ③ 的截断判据。2026-11-03 审计更正：原稿此处误写为「= 我们 §4.3.3 的 bulk→next 兜底」，该机制在我们的设计与代码里都不存在）；**HashSet 记已见 OID、重复即停**（防设备绕圈）；**截断判据同时看首响应前缀与末 OID 是否跳出前缀**（= 我们「只挑落在目标列的 varbind、用其中最后一个当游标、整包都没有才判到头」那条 AGENTS 硬判据的同族）。**④ 两个哨兵把「没读到」与「值为 0」分开**：`RequestDuration.NO_RESPONSE=-1 / NOT_MEASURED=-2`——继 LibreNMS / Zabbix 之后**第三个**这么做的产品，我们 §26 的「未采到 / 这轮没读 / 未启用」三种形状不许混同向。**⑤ 它的超时形状与我们相反且不取**：全局 `SNMP_TIMEOUT=2500 / RETRIES=2`（栈内缺省 2000），**每轮重试 Timeout×1.5**（2000→3000→4500），耗尽报 31040；我们是 **8 秒 × 1 次**（A4′ 实测拍板：4/1 作废 7.0%、慢台整台拿不到样本，8/1 降到 1.6%）。它「单次快、多试」适合几千个作业要快turnover，我们「单次给足、少试」适合「响应慢但能答」的设备——**我们有现场数，它那份没有**。**⑥ 告警与失效侧的三处同值/同向**：动作断路器是滑动 `3600 秒 / 120 次 / 推迟 120 秒`（**推迟而不是丢弃**，并写 Events 留痕）；`remoteJobErrorSuppressionInterval=1h` 与我们 §27 去重键 TTL **3600 秒同一个数**；`missingJobResultsEvaluationInterval=30s` + `Tolerance=1min` 是「作业到期但结果缺失」的**独立评估**，与 §23.4「最危险的失效是陈旧」、§26.3 读时派生「采样过期」同向（我们是 2×P 一把尺，它把「缺失评估」与「容忍窗口」分成两个参数，这条比我们的形态更细）。**⑦ 写库与并发形态（我们量级用不上，只记形态）**：`BatchBuilder` **200 条或 5 秒**双条件刷盘 + 8 个刷盘线程、SmartThreadPool **每插件一个 WorkingGroup + `BagsInCache=40` 背压**（生产端 `Monitor.Wait`，默认不丢弃）、`NodesData` / `NodesStatistics` **两表拆分**（30 项热统计列清单，避免整行更新竞争）、每个轮询计划一个 SQLite 队列文件。**⑧ 取数与判据侧四条能直接用的**：状态轮询**同一批里就取 `ifLastChange`(2.2.1.9)**（与华为 `hwIfInterfaceUpDownTime` 同一条捷径，给 §1.6 那条「变化时刻取 `ifLastChange` 不靠两轮比较倒推」补了第二份独立证据）；计数器 `current<prev` 时**丢弃本样本并触发一次快速补采**（`Tag="NPM.ROLLOVER"`），只有 rollover 模式才按 `current+(MAX−prev)` 计，`LastBoot` 写入要过 **60 秒容差**防时钟漂移误报重启——**我们一个接口计数器都不采（`collect_columns.py` 里没有 `ifInOctets`），所以这三条是 §28.4 前置 2 的设计前置**：加列那天不照这两条写，「流量增量≈0」会把一次设备重启读成「这个口断了」；64 位能力探测先 GET `ifHCInOctets`、超时即回退 ifTable 并记 `Counter64=false`，且**精确 OID 无守卫覆盖 32 位回退值**（回退值可被精确值盖掉——与 §25.9「库里三列有值时以库为准」同方向）。**⑨ 本轮最硬的一条（安全侧）**：接口生命周期有**四类独立事件**——Added/Deleted(16/17)、**Remapped(18，ifIndex 变了)**、Disappeared/Reappeared(23/24)，另有 `I.Rediscovery.SNMP.IfTable` 独立做清单重扫。**我们的 `port_ifindex` 是绑定与阻断的定位键（AGENTS 明令），却没有「这一行的 ifIndex 变了」的任何记录**——ifIndex 漂移正是把 `shutdown` 错落到另一个口上的那条路径（B14）。**留痕两处这份材料自己内部对不上**：① Q3 摘要写「交换机、节点不会向 NPM 推送数据」，**与它自己的 Q6 冲突**——Q6 明确有 TrapService 在 UDP/162 监听并把 trap 落进 OLM / `dbo.Traps`；准确说法是**状态与事件模型不接受推送**（通道存在、入库、可展示，不参与判定），**本行原写法「Trap 不进状态模型」比它更准，不改**；② Q3「轮询作业按插件注册分配到两套引擎」是**推断**（材料只给了「两套都在线 + 各自挂了哪些 worker」的观察），**引用标未证实**。**本轮由它新增的借鉴项 B10~B16（防绕圈 / 计数器两种变小 / 读数按病型分桶 / 列级人工守卫 / ifIndex 重映射事件 / 单 socket 多路复用 / 排程形态 tick vs 锚在上轮结束）全部只待拍板、未动一行代码**；① 这条对 §2.5.2 的来历已在**那边**补了一句互指（含固定 tick 的实测代价与收益），不只在参照表里留痕，判据与逐条出处见 `test/2026-11-03-solarwinds-npm-polling/NOTES.md` §三B。 **syslog / trap 事件源核查（2026-11-04）**：官方 Platform 文档确认能收（Log Viewer），但**用途是展示与告警素材，没有任何官方页说 trap / syslog 触发重轮询**；现行官方文档里 "fast poll" 只剩**计数器 rollover 后 20 秒重采样**一条——**「失败后 120 秒内密集重试」必须标注为 Orion 2020.2.6 逆向材料**（第 4 类证据，不许写成官方口径）。见 §22.7.1 ⑧。 |
 | 华为 eSight / iMaster NCE-Campus | 商业网管，**只读公开文档、不拷代码、不作依赖**（与 PacketFence / ntopng 同口径） | **不作为依赖** | **2026-11-02 核查结论：官方文档里未找到「闲置端口自动 shutdown」这类功能**（诚实留痕，不编）。eSight 有**手工**的 Bulk Port Shutdown（运维任务，管理员勾选端口执行）与「端口 UP/Down 状态报表（含时长）」；iMaster NCE-Campus 有 **Interface UpDown 监控 MIB**（`hwIfInterfaceUpDownTime`，读「该接口本次 up 状态已持续多久」）与状态/流量报表，**未见「闲置判定 → 自动关闭」的产品功能**。**→ 两条结论**：① **VRP 的 `shutdown` 是管理策略开关，不是闲置检测器**——没有可依赖的内建机制，判据必须自采自建；② `hwIfInterfaceUpDownTime` 是**一条可借的取数捷径**（设备自己记着「这个口 up 多久了」），但它只回答「现在这次 up 持续多久」，**回答不了「down 了多久」**，所以 §28.4 前置 1（端口链路历史）仍然必须做。**该 OID 的原文与真机取值本轮未核**（只读到摘要），落地前须按 §十五 补一次真机 GET。　**2026-11-02 第二轮补核（更贴近本节的四条，一手页面已解码核对）**：① **设备侧官方对「闲置」的定义只有物理层，没有任何时间或 MAC 阈值**：*"当接口闲置（即没有连接电缆或光纤）时，请使用 shutdown 命令关闭该接口"*（[配置开启或关闭接口](https://support.huawei.com/enterprise/zh/doc/EDOC1100460594/d058312a)）。**这是「关」的操作建议，不是「闲置多久该关」的检测器**——§28.2 第 2 条（判据不许建在 MAC 上）由此更硬：华为自己的文案都不给 MAC 判据。 ② **最接近本产品形态的是 NCE-Campus「终端防私接」**（[配置终端防私接](https://support.huawei.com/hedex/api/pages/EDOC1100568926/FZQ0507J/01/resources/zh-cn_topic_0000002312108642.html)），**但它查的是私接不是闲置**。三条可借：**① 动作里确有「端口阻断：将接入设备的端口 Shutdown」，而阻断与取消阻断都是管理员在「私接终端列表」里勾选执行的**（文档未写自动定时阻断，也**未写是否 `save`**——未核实）；**② 护栏是白名单式**：*"系统会自动将设备的上行口、堆叠口、mlag peer link口、三层口加入禁止检测接口，**若后续设备新增了以上接口，需要手动加入**"*，两级都开检测时还会自动加入汇聚设备的下行级联口，**而这份排除一旦丢失只发 `ALM-299979` 告警、不自动修**；**③ 有一条防脱管约束**：*"上报设备可能不是接入设备，因此无法通过上报设备进行端口阻断，防止端口阻断时导致下层设备脱管"*——**与 §5.1 的 `downlink` 按朝向判定、上联永不阻断是同一条工程结论**。**限制**：仅部分 V600 款型支持，且依赖接口上 `arp snooping` 在位——**现场 77 台里能用的很少，不能当现成能力**。 ③ **NCE-Campus「网络巡检」是只读的**：SSH 逐台（单台超时 16 分钟）、导出 PDF 报告，巡检项含「接口协商模式 / 接口配置 / 接口状态」，**文档里没有整改动作**（[通过 iMaster NCE-Campus 实现网络巡检](https://info.support.huawei.com/hedex/api/pages/EDOC1100413637/FZN1022J/01/resources/zh-cn_topic_0000001231386127.html)）。**→ 「巡检出报告」与「整改下发」在华为自家产品里也是两件事**，与 §28.3 的两段式同向。 ④ **eSight 未找到闲置端口检测/批量关闭的官方文档**（限定 `support.huawei.com` 检索无结果，属「未找到」不是「证明不存在」）。 |
 | CIS Benchmark（Cisco 系列） | **非开源、需 Workbench 登录下载 PDF**（性质是配置基线标准，不是产品） | **不采用**：只作方向性佐证，**不作为判据出处** | **2026-11-02 为闲置端口巡检（§二十八）核查**。已核实：确有 Cisco 基准，官网页面版本号 IOS 17.x 2.0.0 / IOS XE 17.x 2.2.1 / NX-OS 1.2.0 / IOS XR 7.x / Firewall 4.1.0（<https://www.cisecurity.org/benchmark/cisco>）。**未核实：「未使用端口应 shutdown」的条目号、Level，以及有没有「闲置多久算未使用」的时间判据**——PDF 下载实际指向 `workbench.cisecurity.org/cis/api/v1/file/<id>/download`，**需登录**，本次返回 Not Found，取不到正文。**已核实的负向事实：CIS 全部基准目录页（1.8 MB 全文检索）对 "Huawei" 0 次命中，没有华为交换机基准**（<https://www.cisecurity.org/cis-benchmarks/>）。**→ 本方案 §28.3 的闲置判据（链路历史 + 流量 + 否决项）是自写的，出处落在 Netdisco `node_freshness` 与华为设备侧文案上，不落在 CIS 上。** 2026-10-20 那版评估里出现过的条目号（2.2.1 / 2.1.1 / 2.1.2）**本轮撤回为未核实** |
 | **Zabbix**（server + 官方 HUAWEI VRP 模板） | **AGPL-3.0**。**2026-10-29 未逐字核 LICENSE 文件，按 AGPL 更严口径处理**：不作依赖、不拷源码、不读取其模板原文进仓库，与 PacketFence / LibreNMS / ntopng 同样按 GPL 边界执行 | — | **只借语义三条**：① 主机接口的**三态可用性** `Available` / `Not available` / `Unknown`——`Unknown` 是「**还没采过**」，与「采过但失败」严格分开；本方案的空值口径照此（§26.3 的「未采样」是独立状态，不是 0%）。② `nodata()` 触发器：**「这条数据多久没来了」独立于「值是多少」**，与 §23.4「最危险的失效是陈旧」同向；本方案把它落成**读时派生**的「采样过期」覆盖层，不写库（§26.3）。③ 官方华为 VRP 模板用 `hwEntityCpuUsage` / `hwEntityMemUsage` 两个**叶名**取负载——本方案**只取叶名作检索线索，数字 OID 一律按 `vendor/mibs` 原文核**（§15.11；仓库当前缺 `HUAWEI-ENTITY-EXTENT-MIB` 原文，核之前开关默认关）。**不取**它的轮询体系、触发器语言与数据库结构。**本行 2026-10-29 补入**——「设备状态看板」这一需求下 §1.6 原本的缺口（表内此前没有任何「主机可用性 + 无数据判定」的参照）。**④ 媒介类型（media type）的投递语义（2026-10-30 核官方媒介类型文档，供 §二十七）**：webhook 媒介 = 一段接收端脚本 + 一张参数键值表；**Attempts 默认 3、上限 100**，**Attempt interval 0–3600 秒**；并发会话 One / Unlimited / Custom，超出排队**不丢弃**；**测试对话框里改的参数不落库**。本方案取三条：① **次数有限、间隔固定**（本方案尝试 3 次、间隔 5 秒，见 §27.5），不做指数退避——接收端多半是内网自制服务，退避只会把「它挂了」的信号拖到下一个 10 分钟窗口；② **并发只做 1**（通道串行、通道之间也串行），10 分钟窗口的摘要事件量天然很小，排队不丢由「窗口内重算」保证；③ **测试不改已保存配置**。**不取**它的 JS 脚本媒介（本方案没有在库里执行用户脚本的沙箱，也不会为告警外发引入一个）** |
@@ -163,6 +163,26 @@
 **`paramiko` 锁 3.5.1 而非最新版的理由（V7 实测后回写）**：现场 S5720-52P-LI-AC（VRP V200R010C00SPC600）的 SSH 服务端只提供 `diffie-hellman-group-exchange-sha1` 与 `diffie-hellman-group14-sha1`。paramiko 4.x / 5.x 的 KEX 表里没有这两个，与设备**交集为空**，调算法列表无效，CLI 回退、配置备份、`isolate_vlan`、§二十一 全部不可用。3.5.1 保留了这两项，且 netmiko 4.8.0 的依赖声明是 `paramiko>=3.5.1`（`>=4.0` 只挂在 `par4` extra 上），降级合法。已实测：`netmiko 4.8.0 + paramiko 3.5.1` 连上该真机，`display version` 正常返回，会话协商为 `aes128-ctr` / `hmac-sha2-256`。安全交代见 §十六。
 
 `redis` 停在 6.4.0，是因为 Celery 5.6.3 带上的 kombu 5.6 要求 `redis>=4.5.2,<6.5`。PyPI 包名是 `pysnmp`，不是 `pysnmp-lextudio`，也不是 `pysnmplib`。传递依赖的 wheel 在 `vendor/wheels`，当前是 Windows 上的 CPython 3.14。离线安装：`python -m pip install --no-index --find-links=vendor/wheels -r backend/requirements.txt`。`ntc-templates==9.3.0` 里的模板文件是 `huawei_vrp_display_mac-address.textfsm`。PyPI 没有 `sqlalchemy-dm`，连接用 `dmPython`，建表用 `sql/dm8/001_schema.sql`，不靠 ORM 建表。前端只锁定 Vue 3，包是 `vendor/npm/vue-3.5.43.tgz`，不提交 `node_modules`。PacketFence 与 FreeNAC 的源码仍然不进仓库。
+
+> **★ 华为命令参考原文不落盘（2026-11-04 评估定案，留档 `test/2026-11-04-cmdref-download-eval/`）**：
+> 用户提出「把已登记交换机对应固件版本的华为命令文档从官网下载回来、分类落盘项目目录」。结论是
+> **不做整本原文落盘**，三条理由：① **合规硬阻断**——HedEx 文档自带版权页逐字写着「非经本公司书面许可，
+> 任何单位和个人不得擅自摘抄、复制本文档内容的部分或全部，并不得以任何形式传播」，站点法律声明另禁止
+> 「使用任何自动或手动的流程、抓取设备、程序、算法或方法访问、获取、拷贝或监控」以及「以镜像法载入其他
+> 服务器上、存储于信息检索系统」；② **没有可靠的整本通路**——匿名直连
+> `support.huawei.com/enterprise/.../doc/...` 只拿到 386 字节的 `C3VK` cookie 挑战，`/download` 与 `/pdf`
+> 同样被挡，官方「文档批量下载」需账号且**每批 ≤20 篇**，而 HedEx 静态页 `toc.xml` / `map.xml` 均返回 0 字节、
+> 没有公开整本目录，逐页沿 `DC.Relation` 递归等于成千上万次自动请求（**明确否决写逐页爬虫**）；
+> ③ **13 个精确固件串不是 13 本官网文档**——华为按「产品族 + 大版本（V200R0xxCxx）」发布，需先做映射，
+> 且 §22.7.1 已核 `V200R008C00SPC500`（1 台）官网无该版本在线文档、`V100R006C05`（3 台）该版命令参考
+> 无相关命令页，`V600R023C00SPC500`（1 台 YunShan OS）属另一体系，**取不到就留白、不拿相邻版本顶替**。
+> **本表口径不变**：第三方公开文档只读、不拷原文进仓库；MIB 是唯一例外（保留原文版权头 + 来源表 +
+> `MANIFEST.sha256` + CI 闸 + CHANGELOG 三问）。真正需要的是「**索引 + 命令×固件可用性矩阵**」而非整本手册
+> （`SHUTDOWN_TESTED_FIRMWARES` / `CLI_GATE_FIRMWARES` 本就是这种判据，§5.6.1 的键还是精确固件串）。
+> 若确需离线原文，须先取得华为书面授权 / 确认客户合同授权，用官方批量下载或客户侧 HedEx Lite 离线包，
+> 按 `vendor/mibs/` 纪律落 `vendor/docs/huawei/`，目录按「产品族 / 大版本 / 文档类型」分类并登记
+> URL、EDOC、版本、取得日期与 sha256。**离线副本只是时点快照，下发判据仍以真机实测为准。**
+> 本轮只读评估：未连设备、未连数据库、未把任何华为文档正文写入项目目录、未改产品代码。
 
 ---
 
@@ -873,10 +893,26 @@ worker 已从 `--pool=threads --concurrency=19` 改成 `--pool=prefork --concurr
 界面上与「这台没采到」长得一样。**归到 §4.3 的写放大一并处理**（按 `switch_id`
 排序加锁，或对 `-6403` 重试一次），不要留成偶发。
 
+> **★ 2026-11-04 已处理（P1 止血），实现与原句有一处不同**：加锁的键是
+> **`mac_address`** 不是 `switch_id`——判据是「两个入口必须同一顺序」，而
+> `collect_store.ledger_rows_locked()` 本来就按 `mac_address` 排序 `FOR UPDATE`，
+> `_fill_arp_ips()` 原来按 **ARP 表行序逐条无锁 SELECT 再 UPDATE**，这两条顺序不同才构成死锁；
+> 把它改成按 `id` 或 `switch_id` 排序等于**把死锁换个方向**。现在 `_fill_arp_ips`
+> 也改成「一次按 `mac_address` 排序 `FOR UPDATE` 取（每块 ≤ 500 个 MAC）+ 内存批改」，
+> 加上 `poll_switch_task` 对 `-6403` **最多 2 次尝试**（只认错误码，不认文案）、
+> 每次回滚都放掉去重键、每次尝试各自停自己的续租线程，
+> **两次都失败写一行 `task_runs(status='deadlock')`** 让它不再静默。
+> 判据与反向用例见 `backend/tests/test_deadlock_retry.py`。
+
 **为什么必须相等**：派发器按 `room = W − inflight` 认领（`collect_shell.dispatch_due`）。
 `W` **大于**实际进程数时，多出来的任务在 broker 里排队，而 `claim` 已经在
 `inflight` 里记了租约——到期被 `reap` 之后**同一台会被重复派发**；
 `W` **小于**进程数则是进程空转、容量白买。
+**另一条同样容易看漏**：`room` 的减数**只有 `poll_switch` 的 claim**，`collect` 队列上跑的
+**别的任务在这个算式里是隐形的**。这就是 `status_maintenance`（实测整班 55.8~150.6 秒、
+每 600 秒一班）留在 `collect` 队列时的实际代价——不是「慢一点」，而是
+**按容量派发时凭空少算 1~2 个槽**。2026-11-04 已把它移到 `maintenance` 队列与独立单槽
+worker（§26.6 / §11.1）。**今后再往 `collect` 队列加任务，必须先回答「它要不要进 `room` 的账」。**
 
 当前值 **10**（本机 12 核，留 2 核给达梦 / uvicorn / enforce）。**这不是容量建议值**，
 它随核数变，换机器要跟着改。**`--concurrency` 在 unit 文件里、`W` 在
@@ -1147,6 +1183,15 @@ linkUp/linkDown 在 STP 收敛、核心上联口震荡时会成片产生，若�
 
 ### 4.1 为什么不能只靠 SNMP Trap
 1. 标准 MIB-II **无"新 MAC 出现"事件**；要拿到需先开 port-security，而其违约动作是 err-disable（等于交换机自己 `shutdown`），与本产品策略引擎竞争。
+   > **更正（2026-11-04，依据本地 MIB 原文 + 华为官网逐版本核对，见 §22.7 增量复核）：port-security 不是唯一路径。**
+   > 标准 BRIDGE-MIB 确实只有 `newRoot` / `topologyChange` 两条 notification（`vendor/mibs/huawei/BRIDGE-MIB:137`，
+   > RFC 1493 / 4188 一手文本一致；华为 MIB 参考把它们重导为 `MSTP/1/NEWRT`、`MSTP/1/TOPOC`），
+   > **但华为私有 `HUAWEI-SWITCH-L2MAM-EXT-MIB:280` 的 `hwMacTrapAlarm`（`1.3.6.1.4.1.2011.5.25.315.3.1`）
+   > 就是"MAC 被学到或老化"的 notification，OBJECTS 只有一列 `hwMacTrapMacInfo`（`:266`，`OCTET STRING`，
+   > 描述 "The information of mac-trap."），**不需要 port-security、也就不与本产品策略引擎抢 err-disable**。**
+   > **这条更正不改变产品结论**：B 信号仍不采用，理由换成三条实测成本——该命令是**接口视图**、缺省未使能、
+   > 覆盖式（现场 2041 个 `user` 口逐口下发），现场 77 台**当前零启用**，且 `hwMacTrapMacInfo` 的字节布局**无公开定义**。
+   > **结论的口径从"设备给不出"改成"设备给得出但不划算"——后者才是可以拿去拍板的说法。**
 2. Trap 走 UDP，**不可靠、会丢包**；Listener 重启窗口内事件永久丢失。
 
 ### 4.2 通道一：linkUp/linkDown Trap（近实时弱信号）
@@ -2131,6 +2176,18 @@ ntopng 那边（§1.6）有 CSV/JSON 按固定列序导入，**本节的批量�
 （`due_at` / `due_in_sec` / `inflight` / `urge` / `heartbeat_age_sec`），不再是某一轮的进度。
 **不写 `COLLECT_REPLICAS`、不下发阻断。**
 
+> **★ 2026-11-05 补（审计整改 B1-2）：「一次」靠按台消费，不靠删全局键。**
+> 原实现只写全局 `urge`、从不消费，`finish` 后看到 URGE 仍在就把本台 due 又写成
+> now，TTL 内按设备耗时反复重采（受 `W` 并发闸门约束、300 秒自愈，但与 B1-1 耦合
+> 会把误离线窗口压缩）。修复后：**全局键不动**（第一台就 `GETDEL` 会让其余 76 台
+> 收不到催采），另设 `netpulse:collect:urge:seen`（SET，与 urge 同寿命）：
+> `request_urge` 只有 `SET NX` 真的创建了新一轮才清 seen；`_CLAIM_LUA` 对
+> seen 里的台不再用 urge 提前；`_FINISH_LUA` `SADD` 本台后才把 due 设成 now。
+> 重复点击仍是 `nx=True` 合并（不叠加轮次），与 2026-11-03 的定案一致。
+> **同一批还改了心跳语义（B3-5）**：`_FINISH_LUA` 不再代写派发器心跳键，
+> `HEARTBEAT_TTL_SEC` 30 → 300——原来 worker 的 `finish` 会把心跳 age 重置为 0，
+> 派发器死了也能「看起来活着」，只能靠 `overdue_not_dispatched` 兑底。
+
 - **单入口的直接收益**：旧实现有两条并行路径（Web 进程手工轮 + worker beat 轮），
   2026-10-30 就因为 beat 侧漏传锁真重叠过一次。现在 API 侧不跑轮、不拿轮次锁，
   轮次锁降级为保险（§2.5.2）。**「点一下立即采」的语义没丢**：催采会在当前轮结束后就开。
@@ -2144,6 +2201,7 @@ ntopng 那边（§1.6）有 CSV/JSON 按固定列序导入，**本节的批量�
   - **量级判据**：MAC 段 `Σ=307.1s`、最长 19.76s；旁路列 `Σ=1215.4s`、最长 60.0s（触到整台超时）。**旁路列的 `ΣT` 是 MAC 的近 4 倍**，所以整轮墙钟由它主导，不是由 MAC 主导。**这一条与 §2.1 的「发现延迟由 MAC 决定」不冲突**：MAC 结算仍然是 `P` 的函数，旁路列只影响端口 / ARP / LLDP 的刷新速度。
   - **不要把 3 分 52 秒当成 SLA 达成。** 当时 `W` 是回落值 8；随后人工确认写入 `COLLECT_REPLICAS=19` 并复测：**192.5 秒**（比 `W=8` 只快 1.21 倍），且 `ΣT` 反而上涨（MAC 307.1→404.5、旁路 1215.4→2245.3）——**加 `W` 已经到设备侧天花板，不是到 `P=90` 的路**（定案见 §2.5）。离线判据在 `backend/tests/test_collect_concurrency.py`（15 项），它只证明「不是串行」与「不变量没被破坏」，不证明 SLA。
 - **⚠ 整轮持有一个 Session，中途不提交**（读目标、结算、回写端口侧列、写轮次全在同一个事务里）。2026-10-20 实测：轮次运行的 9 分 51 秒里并发跑完整单测，444 项从 **7.2 秒拖到 435.9 秒**，轮次一结束立刻恢复；**只观察到相关性，锁等待与版本链两种解释都未做对照实验**。因此：① **手工轮运行期间不要在同一库上跑批量写操作**（含单测）；② 拆「读 → 取数 → 落库」三段的改法归入 3-1，不要只把 `commit()` 插到中间——`settle` 用的是同一批 `ledger` / `port_views`，提交会让它们过期，逐属性重载比长事务更糟。**3-1 的并发只缩短墙钟，没有拆事务**；事务拆分仍待办，长事务的副作用也仍未定位。
+- **★ ③ 批量写套件现在会被闸门拦住（2026-11-04 19:15，事故之后加的）**：上一条①原来只是**纪律**，没有代码兜底，结果当天就违反了一次——`unittest discover -s tests -t tests` 会把 `tests/test_dm.py` 一起卷进去，而它每个用例 `tearDown` 那句 `TaskRun.id > 水位线 → DELETE` 的水位线是「`setUp` 时的 `MAX(id)`，之后新增的行都算本用例写的」。**这个假设只在静止的库里成立**：采集每 10 秒就在写 `task_runs`，于是那三分钟里真机的行被当成测试的行删掉了。实测损失 **约 55 行**（正常 24~35 行/分钟，事故窗口 UTC 10:56 / 10:57 / 10:58 = CST 18:56 / 18:57 / 18:58 只有 20 / 5 / 4；`journalctl` 里 `poll_switch` 同期照常 `succeeded in 4~8s`，所以**丢的只是历史行、采集没停**——这正是它危险的地方：界面与可用性数字看不出任何异常，因为那两个读的是桶，不是 `task_runs`）。现在 `DmFixture.setUpClass` 先读 `MAX(task_runs.started_at)`，**最近 300 秒内有写入就整批 `SkipTest`**（判据与原因文案在 `tests/dm_batch_guard.py`，`tests/test_dm_batch_guard.py` 钉住「真的调了闸门」而不是「源码里有那个词」），出路两条且都印在原因里：按安全顺序停 beat 与 worker，或显式 `NETPULSE_ALLOW_DM_BATCH=1`。`scripts/run-regression.sh` 同步改成**认 `OK (skipped=N)` 这个数字并报 SKIP**——以前非 `-v` 时 unittest 的跳过只在汇总行出现，整批没跑会被印成 OK。
 
 #### 4.3.9 旁路列按档位降频（2026-10-22 新增，W2-1）
 
@@ -2260,6 +2318,14 @@ ntopng 那边（§1.6）有 CSV/JSON 按固定列序导入，**本节的批量�
 `miss_rounds` 在 `device_ledger` 上，一行 MAC 一个计数。结算必须等本轮成功结果收齐，**禁止**每台交换机返回时就把「本表没有的 MAC」加一。那样做，其他交换机的成功采集会把仍在线的终端打成离线。
 
 一次全网调度使用一个 `round_id`。本轮结束后，只根据**本轮采集成功的交换机**结算：
+
+> **★ 2026-11-05 补（审计整改 B1-1）：逐设备路径同样不许结算。** 2026-11-03 改逐设备
+> 独立轮询后，`poll_switch` 的逐台路径曾在**取数失败时仍走结算**——空表喂给结算器，
+> 对本台全部台账行 `miss_rounds+1`，几轮后把在线终端判成 `offline`；与 V5-P0-4 治的
+> 整轮版本同型。现在的接线判据：**取数失败只写 `switch_status` / `task_runs`，
+> 不调 `assemble_round`、不结算、不写事件、不写 flap 窗口**；幂等栅栏的
+> `last_poll_token` 比较从「不等于」改为**单调小于**（B3-2：跨 token 双结算也拦）。
+> 回归钉在 `test_poll_switch_failure.py`：连续 5 次失败，`miss_rounds` 不变、无 `disappear`。
 
 1. MAC 只出现在一台交换机的**终端口**：`miss_rounds = 0`，`status = online`，更新 `current_switch_id` 与端口。位置变化时写 `device_location_history`（`appear` / `move`）。
 2. 同一轮出现在两台及以上交换机的**终端口**：记 `mac_flap`，`miss_rounds = 0`，**不改** `current_port_*`，**不投递** `enforce`。
@@ -3172,14 +3238,14 @@ sequenceDiagram
 - **MAC 归一化**：所有入口统一转为小写冒号分隔 `aa:bb:cc:dd:ee:ff`，入库前正则校验。连字符 `AA-BB-CC-DD-EE-FF` 和思科点分 `aabb.ccdd.eeff` 都要先转成这一格式。
 - **端口标识**：`port_ifindex`（定位用）+ `port_name`（展示用），阻断与绑定以 ifIndex 为准。
 - **时间**：达梦列类型是 `TIMESTAMP`。应用层写入 UTC。`updated_at` 由 SQLAlchemy `onupdate` 维护，不建数据库触发器。
-- **数据库**：开发库就是达梦 DM8。ORM 只用标准 SQLAlchemy 类型，见 §17.1。空库只执行 §7.4 的 28 张 `CREATE`。§7.5 只处理已经建过、外键仍是 `ON DELETE CASCADE` 的旧库。以后换库只改这两处 SQL，不改 §7.3 的模型。
+- **数据库**：开发库就是达梦 DM8。ORM 只用标准 SQLAlchemy 类型，见 §17.1。空库只执行 §7.4 的 30 张 `CREATE`。§7.5 只处理已经建过、外键仍是 `ON DELETE CASCADE` 的旧库。以后换库只改这两处 SQL，不改 §7.3 的模型。
 - **审计留存**：审计与历史类表**禁止** `ON DELETE CASCADE`，设备删除走软删除。
 - **写入时机**：`device_location_history` **仅在新增/迁移/消失时写入**。
 - **模型与 DDL 一致**：`backend/netpulse/models.py` 已按 §7.3 补上 `CredentialProfile` 与 `switches` 的 5 个新列，两个外键均带 `ondelete="RESTRICT"`，两条 `CHECK` 与 §7.4 一致。`switch_ports` 顺带补齐了 `Index('ix_port_role')` 与 `ondelete='CASCADE'`。空库与 `dm8-NetPulse` 上的实际表结构已核对相符。
 - **凭证只有一个真相**：`credential_profiles` 是 SNMP / SSH 凭证的真相来源，`switches` 只存引用。`switches` 上原有的 `*_encrypted` 列降级为**解析快照**，由服务端在登记、改绑或显式 resolve 时写入，不接受请求体直填。优先级语义见 §7.6。
 - **软删除**：不提供 `DELETE FROM switches`。`is_active = false` 后，采集、Trap 触发、阻断都跳过该设备。凭证档案同理，只停用不删除。
 
-### 7.2 表清单（28 张）
+### 7.2 表清单（30 张）
 
 **凭证与核心资产**：`credential_profiles`、`switches`、`switch_ports`、`switch_svis`、`port_config_snapshots`
 **白名单与台账**：`whitelists`、`whitelist_bindings`、`device_ledger`、`device_location_history`
@@ -3187,12 +3253,14 @@ sequenceDiagram
 **拓扑**：`lldp_neighbors`
 **权限与鉴权**：`users`、`roles`、`permissions`、`user_roles`、`role_permissions`、`api_clients`、`api_tokens`、`api_idempotency`
 **运维与审计**：`audit_logs`、`config_backups`、`alert_channels`、`task_runs`、`switches_deleted_log`
-**状态看板**：`switch_status`、`switch_status_history`
+**状态看板**：`switch_status`、`switch_status_history`、`status_rollup_state`
 **拓扑版面**：`topology_node_layout`
 
-> 初稿写 23 张，并把未给 DDL 的表退回 V4，会丢掉 V5 才有的 `miss_rounds`。该做法已撤销。空库只执行 §7.4，29 张表都在那里 `CREATE`。`api_clients` 用来给幂等键一个稳定主体。`switch_svis` 用来定义「这个 VLAN 的网关是哪台 L3」（V6-P1-12）。`credential_profiles` 是 SNMP / SSH 凭证预设的真相来源（§7.6），`switches` 只引用它。
+> 初稿写 23 张，并把未给 DDL 的表退回 V4，会丢掉 V5 才有的 `miss_rounds`。该做法已撤销。空库只执行 §7.4，30 张表都在那里 `CREATE`。`api_clients` 用来给幂等键一个稳定主体。`switch_svis` 用来定义「这个 VLAN 的网关是哪台 L3」（V6-P1-12）。`credential_profiles` 是 SNMP / SSH 凭证预设的真相来源（§7.6），`switches` 只引用它。
 >
 > **第 29 张是拓扑版面校准基线（2026-10-30，§24.7）。** `topology_node_layout` 一行一台，存人工在 Visio 里整理过导出文件后回写的**英寸坐标**（`x_in` / `y_in`，Visio 原生单位）。**为什么进表而不是 `.runtime` / Redis**：仓库口径是「运行参数不进表、业务事实进表」（`COLLECT_REPLICAS` 走 Redis、`FileReplicaStore` 走 JSON），而校准是人工确认过的业务事实（同 `switches.is_top`），要跨副本一致、要审计追溯（`updated_by` + `audit_logs.action='topology.layout'`）。**为什么不按 (root, hops) 存**：坐标是每台交换机在画布上的位置，与从哪台推、推几跳无关；按图存会把同一台的坐标存 N 份，换根后互相矛盾。增量脚本 `sql/dm8/017_topology_node_layout.sql`。
+>
+> **第 30 张是状态滚动回填标记（2026-11-04 拍板，容量第 2 步）。** `status_rollup_state` 一行 = 一台 × 一个粒度（`1h` / `1d`），存 `backfilled_at` / `last_success_at`。**为什么独立成表**：桶存不存在**分不开「没数据」与「没回填」**——与 §26.5「覆盖率按请求窗口算、不存列」同一条纪律，**不能从结果反推过程是否发生过**；靠「有没有 1h 桶」推断，会让「完全没采到」的设备每次全量回填 7 天。放 `switches` 会把每 10 分钟的维护写压到最热的表上，且语义不搭。**它只决定「下一窗从哪起算」**，桶本身仍是可用性的唯一真相，`last_success_at` 不参与任何百分比计算。增量脚本 `sql/dm8/019_status_rollup_state.sql` **随容量第 2 步落地**（先埋点量真实耗时，再建表，最后改滚动窗口）。§28.3 原计划的 `port_remediation` 因此顺延为第 31 张（仍未建）。
 >
 > **第 27、28 张是设备状态看板（2026-10-29，§二十六）。** `switch_status` 存每台的**最近一次采样**（一行一台，看板直接读，不聚合）；`switch_status_history` 存**桶聚合历史**（5m / 1h / 1d 同结构，`granularity` 区分），半年为限（§26.6）。**为什么不复用 `task_runs`**：它一轮一行、`switch_id` 留空，按台拆开等于把每轮 JSON 重新展开；**为什么不复用 `switches.status`**：那一列没有写入方（§2.5）；**为什么不存「每轮每台一行」的原始表**：`P=90` 秒时一天 960 轮 × 77 台 ≈ 7.4 万行/天、半年 1350 万行，而看板只用到桶——原始样本进 5 分钟桶后即丢。
 >
@@ -4123,6 +4191,19 @@ CREATE TABLE topology_node_layout (
     updated_by  VARCHAR(450) NOT NULL     -- 150 字符 × 3（§17.2 加宽）
 );
 
+-- 30. 状态滚动回填标记（2026-11-04 拍板，§7.2 / 容量第 2 步）。一行 = 一台 × 一个粒度。
+-- 只回答「这台这个粒度回填到哪了」，不参与可用性计算；桶本身才是真相。
+-- backfilled_at 非空 = 首次回填做过；last_success_at 决定下一窗从哪起算。
+CREATE TABLE status_rollup_state (
+    id              BIGINT IDENTITY(1,1) PRIMARY KEY,
+    switch_id       BIGINT NOT NULL REFERENCES switches(id) ON DELETE CASCADE,
+    granularity     VARCHAR(4) NOT NULL,          -- 1h / 1d
+    backfilled_at   TIMESTAMP,                    -- NULL = 还没做过首次回填
+    last_success_at TIMESTAMP,                    -- 上一次滚动成功覆盖到的时间点
+    CONSTRAINT uq_srs_switch_gran UNIQUE (switch_id, granularity),
+    CONSTRAINT ck_srs_granularity CHECK (granularity IN ('1h', '1d'))
+);
+
 -- 界面默认账号。登录用户名 admin，口令原文 admin。库存 pbkdf2，不存明文。
 -- users.role 仍不参与鉴权，这里保持列默认 viewer。已有同名用户时不覆盖口令。
 INSERT INTO users (username, password_hash, is_active)
@@ -4135,7 +4216,7 @@ WHERE NOT EXISTS (SELECT 1 FROM users WHERE username = 'admin');
 
 ### 7.5 旧库外键修正（V5-P0-1 修订）
 
-空库不要执行本节。`switches_deleted_log`、`is_active` 和全部 28 张表的 `CREATE` 只在 §7.4。
+空库不要执行本节。`switches_deleted_log`、`is_active` 和全部 30 张表的 `CREATE` 只在 §7.4。
 
 **状态看板的增量脚本是 `sql/dm8/016_switch_status.sql`**：给已建过 26 张表的库补两张新表，并给 `switches` 加 `collect_paused` / `collect_paused_at` / `collect_paused_note` 三列。**加列不回填**——存量设备一律按「未停采」处理（列默认 0，`NULL` 与 0 同义）。**脚本里不建索引以外的任何东西、不发任何网络请求**：跑完只是能建表，第一份状态数据要等下一轮采集（§26.2）。
 
@@ -4411,6 +4492,7 @@ LibreNMS 存 `authlevel` 列，ntopng 的 CSV 导入模板里也有 `LEVEL` 字�
 - **高危操作**：`policy:write`、`credential:write`、`ops:trunk-vlan` 需 scope 授权并二次确认。`credential:write` 具体指凭证档案的建、改、停用、resolve，以及交换机对档案的绑定与改绑，见 §7.6.8。`ops:trunk-vlan` 的 dry-run 只读设备，apply 才改配置，见 §二十一。
 - **Token 的签发路径（2026-10-20 落地，计划 2-4）**：`POST /api/v1/api-clients` 建调用方（`client_name` 唯一，重名 `409`）；`POST /api/v1/api-clients/{id}/tokens` 签发（`scopes` **必填**、只能取清单内的值，空值与清单外都 `400`；`expires_days` 默认 30、范围 1–365）。**明文 `token` 与 `hmac_secret` 只在签发响应里出现一次**：库里分别存 SHA-256 与 Fernet 密文，`GET /api/v1/api-clients` 只回 `token_count`，审计只记 `client_id` / `scopes` / `expires_at`。scope 清单：`whitelist:write`（开通/停用白名单）、`device:read`（按 MAC 查台账）、`block:write`（解除阻断，接口未实现）、`ops:trunk-vlan`（§二十一）、`policy:write` / `credential:write`（高风险写）。**缺 scope 返回 `403 scope`**，在**验签之后、业务之前**判：先确认「你是谁」，再说「你能干什么」。
 - **未做（明确缺口，不要当成已实现）**：Token 的轮换与撤销还没有接口（只能改库），界面也不提供签发入口——2-4 只做「录入路径」；会话用户的 `roles` / `permissions` 仍未灌，所以 `credential:write` 对**会话用户**不生效（§7.6.8、缺口 C6）。
+  - **2026-11-05 更正：本条「nonce 在 Redis 里保留 10 分钟」已实现**（审计整改 B2-1）：`main.py` 注入的 `RedisNonce`（`SET NX EX 600`）替换了原来的 `MemoryNonce`——后者只在进程内去重，api 重启后 5 分钟窗口内的旧请求可重放。Redis 不可用时按 §2.4 处理（转 503，**不回退 MemoryNonce**，那会重新打开重放窗口）。「会话撤销」也已落地（§8.7，`DELETE /api/v1/session` + jti 黑名单）；仍属未做的只剩 Token 轮换与 RBAC。
 
 ### 8.2 幂等
 
@@ -4505,13 +4587,27 @@ POST /api/v1/external/ports/unblock
 
 ### 8.7 人机界面（一期）
 
-一期页面用会话 Token，不用外部 HMAC。任一启用用户可以登录。登录后从右上角用户名打开「修改密码」或「退出登录」。修改密码要填写当前口令、新口令和确认口令，审计不记录口令原文。空库执行 `sql/dm8/001_schema.sql` 时写入默认界面用户 `admin`，口令是 `admin`，库中只存 `pbkdf2` 哈希；已有同名用户时不覆盖。`users.role` 仍不参与鉴权，角色表还没有灌入。
+一期页面用会话 Token，不用外部 HMAC。任一启用用户可以登录。登录后从右上角用户名打开「修改密码」或「退出登录」。修改密码要填写当前口令、新口令和确认口令，审计不记录口令原文。
+
+> **★ 2026-11-05 改（审计整改 B0-2 / B0-6 / B2-2）：建表脚本不再内置默认口令。**
+> 原方案「空库执行 001_schema.sql 时写入默认界面用户 `admin`，口令是 `admin`」已废除
+> （实测哈希可离线验证，且无失败锁定，能碰到 Web 端口即全部权限）。新建库改走
+> `scripts/netpulse.sh init-admin`：随机口令只在终端打印一次，不落盘；已初始化的库
+> 必须改密或由 DBA 直接更新 `users.password_hash`。同批落地：登录失败限速
+>（同 IP+用户名 5 次 / 5 分钟，写 Redis，读失败不阻断但记 warning）、登录成功 / 失败
+> 审计（不含口令与 token）、用户不存在时也跑同轮数 PBKDF2（防用户名枚举）、
+> 会话 token 升为 `s1.<user>.<exp>.<jti>.<sig>`（jti 纳入 HMAC，`DELETE /api/v1/session`
+> 把 jti 拉黑到过期为止，**旧 4 段 token 一律失效**——部署须在维护窗口重启 api）。
+> 撤销查询 fail-closed：Redis 不可用时拒绝会话而不是放行。
+
+`users.role` 仍不参与鉴权，角色表还没有灌入。
 
 **「页面不提供阻断」这句话 2026-10-22 起只在「触发」这一层成立**：界面**不提供**手动阻断某个 MAC / 某个端口（阻断只由采集轮的判定产生），也**不提供**隔离 VLAN、trunk 追加或拓扑；但**解除阻断与阻断记录是有的**（W1-1）——那两条是投产后的运维动作，没有它们 `apply` 之后就只能查库。
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| POST | `/api/v1/session` | 登录，返回会话 Token |
+| POST | `/api/v1/session` | 登录，返回会话 Token。连续 5 次失败后限速 5 分钟（429 `login_throttled`），成功/失败均写审计 |
+| DELETE | `/api/v1/session` | 退出登录：把当前会话的 `jti` 拉黑到它本来的过期时刻，前端清本地存储前先调它（2026-11-05 B2-2 新增） |
 | PUT | `/api/v1/session/password` | 已登录用户修改自己的口令。必须提交当前口令。当前口令错误返回 `400`，不使会话失效 |
 | GET、POST | `/api/v1/credential-profiles` | 凭证档案列表与新建。`kind` 必填，只接受 `huawei`。响应不含任何凭证明文或密文 |
 | GET、PUT | `/api/v1/credential-profiles/{id}` | 档案详情与修改。修改不自动改已绑定的交换机（§7.6.4）。**PUT 是部分更新**：只传要改的键；`credential_resolved_at` 不接受请求体写入 |
@@ -4686,17 +4782,21 @@ LLDP（30 分钟）与配置备份（1 小时）已经在 `P/1800` 与 `P/3600` 
 
 ### 11.1 单机部署（systemd，开发/验收形态，2026-10-30）
 
-上表是**目标生产形态**（容器、api 多副本、worker-collect 按 `COLLECT_REPLICAS` 分份）。**开发机与验收环境是单机 systemd**，三个 unit 落在 `scripts/systemd/`，装到 `/etc/systemd/system/`：
+上表是**目标生产形态**（容器、api 多副本、worker-collect 按 `COLLECT_REPLICAS` 分份）。**开发机与验收环境是单机 systemd**，unit 落在 `scripts/systemd/`，装到 `/etc/systemd/system/`：
+
+**数量已经不再是「三个」**（2026-11-04 复核）：`netpulse-enforce-worker` 早就建了但一直漏记在本表之外（本机 `inactive`，因为 `ENFORCE_DISPATCH=inline`），`netpulse-maintenance-worker` 是 2026-11-04 容量第 2 步新增的。**下表就是当前装机该有的全集**，`scripts/netpulse.sh` 的 `SERVICES` 数组必须与它一致——少列一个 unit 的装机步骤等于「那个队列没人消费」，而现象只是「某类任务从不出现」，与「服务没装」一样难查。
 
 | unit | 命令 | 关键参数 |
 |---|---|---|
 | `netpulse-api` | `.venv/bin/python -m netpulse.main` | `NETPULSE_PORT=8080`；`TimeoutStopSec=180`（请求处理余量；原「手工轮在工作线程里」的用法 2026-11-03 已删除） |
-| `netpulse-worker` | `celery -A netpulse.celery_app worker -Q collect --pool=prefork --concurrency=10 --prefetch-multiplier=1 --max-tasks-per-child=100` | **`--pool` 必须是 `prefork`（2026-11-04，容量第 1 步）**：SNMP 走表是纯 Python CPU（ASN.1 编解码 + `SnmpEngine()` 构造），`threads` 下全被 GIL 锁在单核——实测 6 台并发加速比只有 **1.28×**，19 并发单台约 62 秒、撞 `COLLECT_TIMEOUT_SEC=60`，旁路列整块被丢。换 prefork 后 10 台并发 **7.16×**（串行 45.3s → 墙钟 6.32s）。**`--concurrency` 是进程数、必须与 `W`（§2.5）相等**：派发器按 `room = W − inflight` 认领，`W` 大于实际进程数会让多出的任务在 broker 里排队、`inflight` 租约到点被 `reap` → 重复派发。**`--prefetch-multiplier=1`（2026-11-03）**：beat 每 10 秒投一次看门狗，默认预取会让跑长任务的子进程囤住后续消息、另一个空转，投递延迟被拉到任务时长。**`--max-tasks-per-child=100`**：prefork 子进程长跑会攒内存与句柄，每 100 个任务回收一次（发生在任务之间，不影响在跑的那台）。**换 prefork 必须同时有 `worker_process_init` 清 Redis 客户端**（`host_lock.reset_clients()`）——否则 10 个子进程共用 fork 前那一批 socket，协议错乱只在并发起来后才出现 |
+| `netpulse-worker` | `celery -A netpulse.celery_app worker -Q collect --pool=prefork --concurrency=10 --prefetch-multiplier=1 --max-tasks-per-child=100` | **`--pool` 必须是 `prefork`（2026-11-04，容量第 1 步）**：SNMP 走表是纯 Python CPU（ASN.1 编解码 + `SnmpEngine()` 构造），`threads` 下全被 GIL 锁在单核——实测 6 台并发加速比只有 **1.28×**，19 并发单台约 62 秒、撞 `COLLECT_TIMEOUT_SEC=60`，旁路列整块被丢。换 prefork 后 10 台并发 **7.16×**（串行 45.3s → 墙钟 6.32s）。**`--concurrency` 是进程数、必须与 `W`（§2.5）相等**：派发器按 `room = W − inflight` 认领，`W` 大于实际进程数会让多出的任务在 broker 里排队、`inflight` 租约到点被 `reap` → 重复派发。**`--prefetch-multiplier=1`（2026-11-03）**：beat 每 10 秒投一次看门狗，默认预取会让跑长任务的子进程囤住后续消息、另一个空转，投递延迟被拉到任务时长。**`--max-tasks-per-child=100`**：prefork 子进程长跑会攒内存与句柄，每 100 个任务回收一次（发生在任务之间，不影响在跑的那台）。**换 prefork 必须同时有 `worker_process_init` 清 Redis 客户端**（`host_lock.reset_clients()`）——否则 10 个子进程共用 fork 前那一批 socket，协议错乱只在并发起来后才出现。**★ `netpulse.status_maintenance` 已从本队列移出（2026-11-04，容量第 2 步）**，见下面 `netpulse-maintenance-worker` 那行 |
+| `netpulse-enforce-worker` | `celery -A netpulse.celery_app worker -Q enforce --concurrency=2 --hostname netpulse-enforce@localhost` | SSH 任务不能被采集进程挤占，所以**阻断单独一个 unit**（§5.6.1）。本机 `inactive` 是**正常状态**：`ENFORCE_DISPATCH=inline` 时投递在采集进程内同步完成，不走这条队列。**别把「装了但没起」当成缺陷**，也别为此把它 enable——那会多开一路 SSH 连接 |
+| `netpulse-maintenance-worker` | `celery -A netpulse.celery_app worker -Q maintenance --pool=prefork --concurrency=1 --prefetch-multiplier=1 --max-tasks-per-child=20` | **2026-11-04 新增（容量第 2 步）**。原来 `status_maintenance` 挂在 `collect` 队列，unit 注释写的是「低频轻任务，不值得为它单开一个 worker」——**那句被实测推翻**：按 celery 自报的 `succeeded in`，prefork 落地后（14:54 起）16 次整班全在 **55.8~150.6 秒**，每 600 秒一班，于是每 10 分钟有一个采集槽被它占住 1~2 分钟；而派发器的 `room = W − inflight` **只数 `poll_switch` 的 claim**，看不见这个占用者。**`--concurrency=1` 是有意的**：滚动幂等、不在关键路径上，多开槽只会同时把达梦连接池与 `switch_status_history` 的行锁压上去。`--max-tasks-per-child=20` 是因为 `rollup_hours` 一次把 7 天内全部 `5m` 行读进内存（**实测 38,970 行**，2026-11-04；§26.6 那个 15.5 万是「全天在线」的上界口径，两者别互填），长跑不回收 RSS 就停在那个峰值。**`TimeoutStopSec=300`**（单班上界 150.6 秒的 2 倍；**不要照抄采集的 420**——这一班被 KILL 只是「这次没滚完」，下一班重算整桶会补上）。**任务开头有 `netpulse:maintenance:busy` 短锁**（TTL 1800 秒 > 单班上界）：拿不到就跳过并写一行 `task_runs`，**不排队**；Redis 读不到时**照跑**并在 `message.guard` 里写 `degraded`。上线用 `scripts/deploy-maintenance-worker.sh`：**必须先自检 `task_routes` 与 beat 的 `options.queue` 同值、再重启 beat**（`beat_schedule()` 在 import 时求值一次，只装 unit 不重启 beat 就是「新 worker 在听 maintenance、beat 仍投 collect」，两边都不报错） |
 | `netpulse-beat` | `celery -A netpulse.celery_app beat` | 单实例；`--schedule` / `--pidfile` 落 `backend/.runtime/`。**2026-11-03 起只当看门狗**（固定 10 秒投 `collect_tick`，节奏由 Redis `due` 键定） |
 
 三条纪律：
 
-- **环境变量只在 `/etc/netpulse.env` 一份**（三个 unit 共用 `EnvironmentFile`），**不散在 unit 文件里**：改运行参数不该需要改 unit、也不该被 `git checkout` 覆盖。`ENFORCE_MODE=off` 与 `SNMP_COLLECT_ENABLED` 都写在那里面。
+- **环境变量只在 `/etc/netpulse.env` 一份**（各 unit 共用 `EnvironmentFile`），**不散在 unit 文件里**：改运行参数不该需要改 unit、也不该被 `git checkout` 覆盖。`ENFORCE_MODE=off` 与 `SNMP_COLLECT_ENABLED` 都写在那里面。
 - **日志走 journald，不再写 `.runtime/server.*.log`**：那份文件没有轮转，一个 24h 观察窗口能到几百 MB；journald 自带轮转与限容（本机 `Storage=persistent`）。查日志用 `journalctl -u netpulse-api -f`。
 - **★ 改 `P` **不再**需要重启 beat（2026-11-03，锚定排程）**：`beat_schedule()` 里
   `collect-huawei` 的间隔是**固定常量** `COLLECT_WATCHDOG_SEC=10`，`P` 由
@@ -6090,6 +6190,27 @@ System will reboot! Continue?[Y/N]:
 
 **背景**：「接收交换机 syslog 以更快感知端口设备接入/离开」的可行性评估见 §22.7（留档 `test/2026-10-30-syslog-eval/`）。现网 77 台分 13 种固件，**下列事实一条都没在真机核实**；实测前不得写成确定值。
 
+> **★ 2026-11-04 增量复核后的状态（判据见 §22.7.1，留档 `test/2026-11-04-syslog-admission-eval/`）**：
+> 这九条里有**五条已被"库内设备原文 + 官网逐版本核对"关闭或改写**，剩下的都挂在"是否仍要做 syslog"这个前提下。
+>
+> | 原条目 | 状态 | 依据 |
+> |---|---|---|
+> | 1 逐台三读 `info-center` | **已由库里原文回答**（不连设备） | 51/77 已配 loghost、**只有 3 个目的地**、51 台 `info-center source default channel 2 log level warning`、0 台 `undo info-center enable`；**通道 2 = 日志主机**由 EDOC1100407960 / EDOC1100409148 / EDOC1100559988 三份表格互证 |
+> | 3 日志里接口名短/全名 | **配置原文一侧已有形态，日志侧仍未证** | `config_backups` 里 `interface` 块名：V100R006 是 `Ethernet0/0/1`、VRP 主力 `GigabitEthernet0/0/1`、YunShan `GE1/0/1`；**日志文本用哪种必须抓包**（这条也正是 Trap 路线没有的问题——varbind 给 ifIndex） |
+> | 4 MAC 通知命令形态 | **已闭合到"一支"** | EDOC1100407954 款型表把 S5735S-L/S-X、S5735-L、S5720S-LI、S500 归入共用族（盖住 66/77 台），该族命令参考只有 `mac-address trap notification { aging \| learn \| all }`、**无 `mac-address notification` 页**；后者属 CE 新平台族（EDOC1100411508）。`V200R008`（1 台）官网无该版本文档、`V100R006`（3 台）该版无此命令页——**这两类仍需真机 `?` 核** |
+> | 5 发 syslog 还是只发 Trap | **按官方口径是 Trap**，但**"能不能到 loghost"仍要抓包** | 告警开关原文"通过 SNMP 将生成的告警上送给网管"（EDOC1100064951）；`hwMacTrapAlarm` 是 `NOTIFICATION-TYPE`（`vendor/mibs/huawei/HUAWEI-SWITCH-L2MAM-EXT-MIB:280`）；`MACCHANGE_TRAPINFO` 不在任何《日志参考》的 L2IFPPI 清单里 |
+> | 8 日志量 | **改写为"先问对端"** | 目的地已有 3 个且通道 2 限 warning；**抬级别会同时放大别人的日志流**，所以这条不再是我们单机能测的事（§22.7.1 ④） |
+> | 2 端口 up/down 是否真外发 | **仍开放** | 推论"warning 级能过现有过滤"未在对端验证；仍要一台实验机 + 插拔 + 抓包 |
+> | 6 `[OCTET]` 字段布局 | **仍开放**（且归属改到 Trap 侧） | `hwMacTrapMacInfo` 是 `OCTET STRING`，无公开布局 |
+> | 7 三类高风险固件 | **部分改写** | `V600R023`（407）按 CE 族另一支命令处理且**它没有 access 口**；`V100R006`、`V200R008` 见上 |
+> | 9 写类动作纪律 | **不变**（本轮**一条命令都没发**，只读库） | §15.9 |
+>
+> **本轮收敛出的四条真必测（其余全部挂在"是否仍要做 syslog"之下）**：① 那 3 个 loghost 目的地是谁的、
+> 通道 2 限 warning 是否刻意为之（**问运维，不改配置**）；② 一台实验机 `info-center loghost` + 插拔 + 抓包
+> （确认 IFNET 是否外发、级别、端口名写法）；③ 若走 Trap：`linkUp/linkDown` 与 `hwMacTrapAlarm` 的实际发出与载荷；
+> ④ `P=90 / 60` 的容量实测（单台耗时中位 4.65 秒之后，"降 `P`"是比事件源便宜得多的那一半收益）。
+
+
 1. **逐台三读**（只读）：`display info-center` / `display info-center loghost` / `display info-center source`。确认现场**是否已有日志服务器**、loghost 数量与端口、缺省输出级别。这是第一道闸——已有采集平台时，NetPulse 只能作为"额外一个 loghost"，不许抢占别人的日志流（可配多个 loghost，上限按该版本 `?` 核实）。
 2. **端口 up/down 日志是否真的外发**：`ENFORCE_MODE=off` 下挑一台实验机（**按 `switches.id` 精确定位，不用 `ssh_profile_id`**，连上先比 sysname）临时 `info-center loghost <netpulse-ip>`，插拔一个空口，抓报文确认模块名（文档里三种写法：`IFNET/4/IF_STATE`、`IFNET/4/PHY_UPDOWN`、`IFNET/5/LINK_UPDOWN`，**实际哪一种按固件**）、时间戳形态、是否带中文。
 3. **日志里的接口名是短名还是全名**：与 §5.6 第 ⑥ 条同一个陷阱（2815 要全名、407 要短名）。名字对不上**不报错**，只表现为"这条事件定位不到口"。
@@ -6867,7 +6988,7 @@ MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1
 终端主机名（`device_ledger.hostname` 至今 **0/930**）同样有可能从 DHCP snooping 绑定表补上。
 **这两条在实测前不得写进任何设计。**
 
-### 22.7 syslog 事件源评估（2026-10-30，**未拍板**）
+### 22.7 syslog 事件源评估（2026-10-30，**未拍板**；**2026-11-04 增量复核后判据见 §22.7.1**）
 
 **起因**：「交换机自己的 syslog 里有没有『端口有设备接入 / 离开』的事件，能不能比轮询更快？」
 评估全文与一手材料留档在 `test/2026-10-30-syslog-eval/`（可随时清理，判据以本节为准）。
@@ -6911,6 +7032,130 @@ MAB（华为的 `dot1x mac-bypass` / `mac-authen`）是"客户端不支持 802.1
 4. **接收形态**：复用宿主机 rsyslog 管道还是进程内 UDP 监听；514 是否与现有日志采集平台冲突。
 
 **§1.6 参照核查**：本轮只核了表内**唯一有 syslog 能力**的 LibreNMS——它的 syslog 不是自己实现，由外部 `syslog-ng` / `rsyslog` 监听 514，再按固定分隔模板 `$HOST||$FACILITY||$PRIORITY||$LEVEL||$TAG||$TS||$MSG||$PROGRAM` 逐条管道给 `syslog.php`（GPL-3.0，只读文档）。**可借的只有"外部接收 + 固定分隔后交给应用"这个结构**，不借它的"全量入库"（那正是要避免的日志洪流）。表内其余项目在本仓库已有留档里都只有 Trap / 轮询，没有 syslog 事件源。**本轮没有逐项核这些上游现在有没有新增 syslog 能力**——若拍板落地，须补核并写进 §1.6 表。
+
+#### 22.7.1 2026-11-04 增量复核（**结论：syslog 不做；先量"降 `P`"**）
+
+留档 `test/2026-11-04-syslog-admission-eval/`（只读查库 + 官网逐版本核对，**未连设备、未下发任何命令**）。
+上面那节的**三条主要前提今天已经反转**，判据以下述为准，上面那节保留是为了记"当时为什么那么判断"。
+
+**① 「单台轮是动判据地盘的改动、目前没有任何入口构造单台轮」——已过时。**
+2026-11-03 起采集是**逐设备排程**（§2.5.2）：每台在 `netpulse:collect:due` 有自己的 due，派发器每 10 秒投一次
+`collect_dispatch`。"唤醒一台" = **把它的 `due` 分数改到过去**，走的就是天天在跑的正常路径，
+不碰 barrier、不碰 `miss_rounds` 结算。上面要求的"唤醒要**替代**该台下一轮名额、不是叠加"**已免费成立**：
+`Scheduler.finish()` 写的是 `next_at = claim.started_wall + max(P, 本轮耗时)`，一次唤醒把锚点前移、本轮名额就用掉。
+**但连续唤醒仍会抬高该台总次数**（每台最小间隔 `m` ⇒ 每小时多 `3600/m` 次），所以 §3.3 第 2 条
+"距最近一次 MAC 采集不足 60 秒直接丢掉"**必须真的接上，不能只写在文档里**。
+现状缺口：`collect_urge` 只有**全局**催采一个键，**没有 per-switch 催采入口**——这是任何事件源唯一的代码增量。
+
+**② 「现场很可能已有日志服务器」——已由库里 `config_backups` 原文证实，且比预想更硬。**
+77/77 台都有人工触发的 `display current-configuration` 原文（备份时间 2026-10-19 02:02:30 ~ 10-28 01:53:49，
+**是一次性批量备份、不是持续刷新**，读它只能当"当时的配置形态"，不能当"此刻"）：
+
+| 命中 | 台数 | 原文（IP 脱敏） |
+|---|---|---|
+| 已配 `info-center loghost` | **51 / 77** | `info-center loghost <ip>`（共 54 行，**只有 3 个不同目的地**；49 台 1 条、818 有 2 条、111 有 3 条） |
+| 已配源接口 | 51 | `info-center loghost source Vlanif<NNN>` |
+| **日志主机通道被显式收到 warning** | **51** | `info-center source default channel 2 log level warning`（51 台一字不差） |
+| 全局关信息中心 | 0 | 无 `undo info-center enable` |
+| 已开 MAC 变化通知（两支任一） | **0** | 无 |
+| 已配 `snmp-agent target-host` | **0** | 只有 1 台一条裸 `snmp-agent trap enable feature-name` |
+
+⇒ **日志流已经属于别人**，NetPulse 只能是第 2~9 个 loghost（华为文档：一台最多 8 个日志主机，
+V100R006 / V200R013 / V200R024C00 三套命令参考逐字一致）。**上面"待拍板"第 3 项（谁来配 loghost）
+的性质随之改变：问题不再是"要不要给 77 台开一条新输出"，而是"要不要挤进一条已经在跑的流"。**
+
+**③ 「两支命令的适用系列都不覆盖本现场主力」——不成立，且解开后的方向是坏的。**
+
+- 现场用的是 **`mac-address trap notification { aging | learn | all }`**（关键字是 `learn`）。
+  依据《案例适用的产品和版本说明》EDOC1100407954：**S5735S-L1/L2、S5735S-S-X、S5735-L1/L2、S5720S-LI、S500**
+  归入「S300/S500/S2700/S5700/S6700/S7700 共用一套」这一族，版本含 V200R021C01、V200R021C10、V200R022C00、
+  V200R024C00——**盖住现场 77 台里的 66 台**；该族命令参考（EDOC1100213108，V200R024C00 的 EDOC1100407960 逐字）
+  里有 `mac-address trap notification`，**同目录没有 `mac-address notification` 那一页**。
+  `mac-address notification { aging | learning | all }` 属 **CloudEngine 新平台族**（S6780-H / S6750-H /
+  S6730-H-V2 / S5755-H / S5732-H-V2，EDOC1100411508），与本现场无关。
+  逐口/缺省/周期三条成本照旧：**接口视图、缺省未使能、覆盖式命令、VSI 内表项不告警**，
+  系统视图 `mac-address trap notification interval` **缺省 10 秒**（10~600）。
+  仍取不到文档的：`V200R008C00SPC500`（1 台，官网无该版本在线文档）、`V100R006C05`（3 台 S2700，
+  该版命令参考**无此命令页**——负向证据，仍需真机 `?` 核）。
+- **该事件的官方口径是"告警/Trap"，不是日志**：`snmp-agent trap enable feature-name l2ifppi
+  trap-name hwmactrapalarm` 原文"方可产生告警，并**通过 SNMP 将生成的告警上送给网管**"（EDOC1100064951 / V200R013）；
+  `L2IFPPI/5/MACCHANGE_TRAPINFO` 在多版《日志参考》的 L2IFPPI 清单里**查不到**，只有论坛帖。
+  本地 MIB 一手对得上：`hwMacTrapAlarm NOTIFICATION-TYPE`（见 §4.1 更正框）。
+  > **不许引用错位**：SNMP 章那句"SNMP 协议仅支持向网管发送 Trap 告警信息，不支持发送 Log 日志信息"
+  > （EDOC1100276706 V200R022C00 / V200R024C00 / V200R024C10 三版同句）**说的是通道 5 `snmpagent` 这个输出方向**，
+  > **不能外推成"MAC 变化事件不会发 syslog"**。撑起后一句的是"它是 NOTIFICATION-TYPE"这一条。
+
+**④ 现场那道级别闸足以单独否掉 B 走 syslog。** 通道号语义已由**三份**华为文档互证（本节此前没写）：
+**通道 2 = `loghost` = 日志主机**（EDOC1100407960《info-center channel》表 1、EDOC1100409148
+《info-center monitor channel》参数表"输出方向为 syslog 服务器"、EDOC1100559988 V600R025C10 配置指南表 6-4
+"可以接收 Log 信息、Trap 信息，不可以接收 Debug 信息"；**通道 4 才是 logbuffer**）。
+按"日志 ID 中间那位就是 severity"这一常规（`IFNET/4/IF_STATE` 的 4 = warning，`L2IFPPI/5/…` 的 5 = informational）推：
+**端口 up/down 能过这道 warning 过滤（⇒ A 信号很可能已经在往那 3 台日志服务器流），
+MAC 学习/老化事件则被挡住**——要收 B 就得把 `info-center source default channel 2` 的级别抬到 informational，
+而那行是**全局缺省行**，抬它等于**把全网 51 台送往现有日志平台的日志量一起放大**。
+**这是动别人的采集面，不是动自己的。**
+
+**⑤ 顺带纠掉三条抄错的写法**（原样留在上面那节会误导后人）：
+`IFNET/5/LINK_UPDOWN` 与 `IFNET/4/PHY_UPDOWN` **不是华为的日志名**（前者是 H3C 写法），
+华为是 `IFNET/4/IF_STATE` + `IFNET/4/LINK_STATE`（V200R011C10 EDOC1000178147、V200R021C00/C01、
+V200R023C00、V200R024C10 EDOC1100459413 四版逐字相同）；逐模块收敛的正确语法是
+`info-center source { default | module-name } channel { channel-number | channel-name }
+[ log { state { on | off } | level severity } | trap { … } | debug { … } ]`，
+上面写的 `info-center source IFNET loghost level …` 是 **H3C 形态**。
+另：`info-center loghost` 可指定 `port <1-65535>`——**这一条顺带解掉"514 是特权端口"那个部署包袱**
+（Oxidized 那段 `setcap cap_net_bind_service` 注释就是为此而写）。
+
+**⑥ 与 Trap 对照之后，syslog 没有独有收益。** 两个信号都能表达成"某台的 due 提前"，差别只在设备侧写什么、接收端信什么：
+A 信号 Trap 的 varbind **直接给 `ifIndex`**，**不碰 §5.6 第 ⑥ 条那个短名/全名坑**（现场原文 `interface` 块名
+V100R006 是 `Ethernet0/0/1`、VRP 主力是 `GigabitEthernet0/0/1`、YunShan 是 `GE1/0/1`——日志文本里到底哪种必须实测），
+而 §21.6 走 **INFORM 有应答与重传**、UDP syslog 无确认可伪造；Trap 的命令形态**已在 `.27` 真机核过**，
+`info-center loghost` 一条都没核过；现场 0 台配 target-host（SNMP 上报方向是空的），51 台已配 loghost（要挤）。
+**⇒ A 用 Trap 严格优于 syslog；B 只有 Trap 形态、没有 syslog 形态。**
+
+**⑦ 真正该先做的是"降 `P`"——这是 2026-11-04 之后才出现的选项。**
+prefork + 引擎复用之后，库里近 400 条 `collect_switch` 实测**单台耗时中位 4.65 秒 / P90 10.89 / 最大 28.52**，
+基线槽位需求 `ΣT/P = 77 × 4.65 / 150 ≈ 2.4`（**`W=10` 的约 24%**）。于是：
+
+| 手段 | 最坏发现延迟 | 槽位（中位口径 / P90 口径） | 动设备配置 |
+|---|---|---|---|
+| 现状 `P=150` | 150 秒 | 2.4 / 5.6 | 否 |
+| **`P=90`** | **90 秒** | **4.0 / 4.9** | **否** |
+| `P=60` | 60 秒 | 6.0 / 7.3 | 否（但已贴容量上界，须实测） |
+| Trap 唤醒（§4.2 + §21.6） | 事件 + ≤10 秒派发 + 4.65 秒采集 ≈ **15~30 秒** | 视洪峰，受 §3.3 第 2 条夹住 | 是（已设计、已真机核过命令） |
+| syslog 唤醒 | 同上 15~30 秒 | 同上 | 是（未真机核过，且要挤别人的流） |
+
+**降 `P` 不改判定、不碰设备、不新增组件，却把最坏延迟直接砍到 90 或 60 秒。**
+代价要认：§4.3.9 的旁路列分档是按**轮数**定的（T1 描述 5 轮、T2 ARP 10 轮…），`P` 一变这些档的**绝对周期同步缩短**，
+`interval_state` / 停摆阈值 / 覆盖率分母都按实测间隔现读，改完要一起复核。
+
+**⑧ §1.6 补核（还上面留的那笔债，全部核完）**：
+
+| 项目 | 收 syslog / trap | **收到之后用来做什么** |
+|---|---|---|
+| **LibreNMS** | 都有（外部守护管道） | syslog → **入库展示 + 定时评估告警规则，不触发轮询**；trap → 直写端口 `ifOperStatus` + 现跑规则，**也不触发轮询** |
+| **Oxidized** | **有 syslog 示例件** | `extra/syslog.rb` 监听 514，匹配 `%SYS-5-CONFIG_I` / `UI_COMMIT:` 等配置变更行后调 `RestClient.next` **把该节点提到下一次抓取**——**"syslog → 单台即时抓取"的同型先例**（语义是配置备份，opt-in 示例件） |
+| **PacketFence** | trap 有；syslog 有 parsers | MAC trap → 更新 locationlog + VLAN 分配；linkUp trap → **当场对该口 SNMP 读**（"trap 当信号、SNMP 读作校验"）；但**Huawei 机型文档通篇零 trap** |
+| Netdisco | **都不能** | trap 接收至今在官方 wishlist 未实现（与 2026-10-14 那次核查一致） |
+| **ntopng** | syslog 有、trap 无 | Lua Syslog Checks → 告警/富化，**不改端口状态** |
+| FreeNAC | 无 trap；syslog 只解析自家日志 | 官网已成域名停放页 |
+| NetBox / Celery+Redis / ntc-templates | 无设备侧事件源 | — |
+| PySNMP 7.1.30 | 只有 `ntfrcv` 协议原语 | "收到之后做什么"全由调用方写（与 §3.2 已记录一致） |
+| SolarWinds（商业参照） | 都收 | **Log Viewer 展示与告警素材**；**无任何官方页说 trap/syslog 触发重轮询**；现行官方 "fast poll" 只剩计数器 rollover 后 20 秒重采样（"失败后 120 秒密集重试"属 2020.2.6 **逆向材料**，引用须带版本与方法） |
+
+**业界口径**：syslog「入库展示」是普遍形态；拿事件驱动采集侧只有三型——LibreNMS 的 trap→直写端口状态、
+PacketFence 的 trap→逐口 SNMP 兜底、Oxidized 的 syslog→单节点即时抓取。**没有成熟项目用 syslog 触发一次完整周期采集。**
+
+**修正后的推荐与待拍板（取代上面那四项）**
+
+1. **判定侧不变**（§22.2）。**syslog 这条写路径不做。**
+2. **先排期做 `P=90 / 60` 的容量实测**（纯读 + 改 `backend/.runtime/collect_replicas.json`，需人工确认；
+   **建议 `W` 与 `P` 一起看**，别只改一个数）。
+3. `P` 降到底仍不满足需求，再按 §4.2 + §21.6 做 **Trap/INFORM**（只 A 信号；B 仍不采用）。
+   代码增量只有一处：**per-switch 催采**。
+4. **唯一能让 syslog 重新有价值的条件**：现有日志平台所有者愿意把 IFNET 流**转发一份**给 NetPulse——
+   那是"借数据"，不给设备新增 loghost、不动级别过滤。代价与合规另议。
+5. 待拍板三项：② 的排期 / ③ 是否进三期 / 是否向运维询问那 **3 个 loghost 目的地是谁的、
+   通道 2 限 warning 是否刻意为之**（**只问，不改配置**）。
 
 ---
 
@@ -7788,6 +8033,11 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 - **重算整桶，不做增量加法**：任务重跑、补跑、并发都不会重复计数，这条比「写入时原子累加」简单得多，也更容易验证。
 - **滚动任务不搭采集轮也不依赖它**：采集停摆时，已经采到的数据仍要滚上去；反之采集恢复后，空的 1h 桶会由下一次滚动补出来（`samples = 0`），覆盖率据此下降——**这正是我们想要看到的**。**零桶只对「有过至少一个 5m 样本」的设备补**：从未采样过的设备写 0 行等于把「从未启用」伪装成「采了 0 次」（2026-10-29 P2 实现时定案）。人工停采期间的 0 桶是事实（那段时间确实没采），不回填、不抹平。
 - **滚动与清理合在一个 `netpulse.status_maintenance` 任务里，beat 每 10 分钟一班**（2026-10-29 P2 落地定案）：三个操作都是重算/删除整段、跑多遍无害，`1d` 滚动与清理搭同一班车，不单列 beat 条目；task_name 仍按 `status_rollup_1h` / `status_rollup_1d` / `status_cleanup` 分记 `task_runs`，便于排查「数据为什么没滚上去」。回填窗口：小时 7 天、天 31 天——更早的缺口没有数据，补 0 行没有信息量。
+- **★ 三班改动（2026-11-04，容量第 2 步）**——都发生在这一班车自己身上，**判定与桶的内容一行没改**：
+  1. **换队列**：`netpulse.status_maintenance` 从 `collect` 移到 `maintenance`，由 `netpulse-maintenance-worker`（`--concurrency=1`）消费。理由与实测数字见 §11.1 那行；关键点是派发器的 `room = W − inflight` **只数 `poll_switch` 的 claim**，同队列的长任务在容量算式里是**隐形的**，所以「按容量派发」会长期少算 1~2 个槽。`task_routes` 与 beat 的 `options.queue` **必须同时改**（beat 投消息时带的队列优先于路由表，只改一处两边都不报错）。
+  2. **`rollup_hours` / `rollup_days` 各减一次 N+1**：原有的「每台 × 每个桶」逐桶 `SELECT` 已有行（77 台 × 169 小时 = **13,013 次**，按达梦单条往返 6.75 ms 算 ≈88 秒，**这是算术推断**）改成 `_existing_buckets()` **一次读回窗口内已有的桶**、在内存里比对。「内容没变的行不动」这条比较逻辑**一行没改**，判据是 `tests/test_maintenance_queue.py` 里那两条「问库次数不随桶数增长」与「`_bucket_row()` 零调用」。
+  3. **耗时进库**：`run_maintenance` 与 `alert_digest._record()` 不再把 `now` 同时当 `started_at` / `finished_at`，`message` 里带 `duration_sec`，`rollup_*` 另带 `read_sec` / `sum_sec` / `rows_5m` / `buckets_checked` 四个数。**原注释那句「任务本身是纯 SQL，用真实时钟算出的耗时不反映任何有用的东西」被实测推翻并撤销**——耗时恰恰是这里唯一有用的东西：它反映这一班占了 worker 多久，而当时排查只能去翻 `journalctl`。同时新增一行父记录 `task_name='status_maintenance'`（整班时长、`guard` 状态、各步耗时），并给单槽加 **`netpulse:maintenance:busy` 短锁**（TTL 1800 秒 > 单班上界）：拿不到就跳过**并写一行 `task_runs`**（跳过不许静默），**Redis 读不到时照跑**并显式记 `guard=degraded`。
+     > 增量滚动（用标记表把回填窗口收成「只有当前桶 + 有变动的桶」）**本步没做**，条件是 2B-1 之后整班仍 > 20 秒；届时才建第 30 张表 `status_rollup_state`（§7.2）。
 
 **清理**（`status_cleanup`，随 `status_maintenance` 每班跑，删到期的就删）：
 
@@ -7797,6 +8047,15 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 - **清理失败要可见**：连续两天清理失败（`task_runs.status != 'ok'`）就在看板横幅提示「历史清理失败，保留策略未生效」——否则数据会一直涨，直到库满。
 
 **容量估算**（77 台）：`5m` 77 × 288 × 7 ≈ 15.5 万行；`1h` 77 × 24 × 30 ≈ 5.5 万；`1d` 77 × 180 ≈ 1.4 万。合计约 22 万行、两个索引，达梦无压力。**不建原始轮次表**：`P=90` 秒下一天 7.4 万行、半年 1350 万行，而页面只用到桶。
+
+> **★ 这条估算在 2026-11-04 有了实测对照，两个数不能互填**：库里 `5m` 实际只有
+> **38,970 行**（全表，最早 10-29 07:45 UTC），按台 **中位 ≈506 行 / 6 天**，
+> 也就是**每 288 个 5 分钟桶里只有约 84 个有行**。原因是这张表只在**该桶里有样本落地时**才建行——
+> 机器没开、beat/worker 没跑、整台停采的那几天一个桶都不会有（实测 10-31 与 11-01 **两天全 0 行**）。
+> **15.5 万那个数因此是「全网全天在线」的上界**，用来判断「达梦压不压得住」没问题；
+> **但用来估一次读回多少行就会高估 4 倍**——`rollup_hours` 实测 `read_sec` 1.9~2.8 秒，
+> 它读的是**库里真实存在的那 3.9 万行**，不是名义上的 15.5 万。**引用这两个数时必须说明是哪一个口径**
+> （设计上限 / 当前实测），别把实测值当上限填进保留期表，也别拿上限去解释实测耗时。
 
 ### 26.7 接口与界面
 
@@ -7994,7 +8253,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 
 > 本节服务的缺口只有一个：**设备状态看板能把问题画出来，但没人盯着屏幕时它不会主动说话**。§23.5 要求「静默失效必须有主动出口」，§26.8 的横幅是给人看的那一半，本节是给系统看的那一半。
 >
-> **C 阶段只做接口与投递，不做界面**：通道的增删改查走 API，前端留到下一阶段。理由是通道配置里含口令与签名密钥，先让接口与审计钉死，再谈谁在页面上点。
+> **C 阶段只做接口与投递，不做界面**：通道的增删改查走 API，前端留到下一阶段。理由是通道配置里含口令与签名密钥，先让接口与审计钉死，再谈谁在页面上点。**2026-11-04 拍板：这条边界保持**——**有生产端点之前不排前端页面（C4）**。当前 `alert_channels` 仍是 0 行，先解决「有判据没出口」；页面等「出口真的有人接」再谈，否则只是给一条没人收的通道加一个配置界面。
 
 ### 27.0 决策表
 
@@ -8025,7 +8284,9 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 
 ### 27.2 数据从哪来：搭 `status_maintenance` 的班车
 
-`celery_app.beat_schedule()` 里 `status-maintenance` 已经是 **600 秒**；本节在 `status_rollup.run_maintenance()` 之外**由 `celery_app.status_maintenance` 任务再调一次** `alert_digest.run()`，**不新增 beat 条目、不新增队列、不新增 worker**。
+`celery_app.beat_schedule()` 里 `status-maintenance` 已经是 **600 秒**；本节在 `status_rollup.run_maintenance()` 之外**由 `celery_app.status_maintenance` 任务再调一次** `alert_digest.run()`，**不新增 beat 条目、不新增任务、不给摘要自己开队列或 worker**。
+
+> **★ 2026-11-04 更正这句话后半段的适用范围**（容量第 2 步，§26.6）：原文写的是「不新增队列、不新增 worker」，指的是「不为**摘要**另起一路」。同日维护班车整体从 `collect` 队列搬到了新的 `maintenance` 队列与新 unit `netpulse-maintenance-worker`——**摘要仍然只是搭那班车**（同一个任务、同一个 beat 条目），但**它现在坐的车不在采集队列里了**。摘要的耗时也第一次落进 `task_runs`（`alert_digest` 行的 `started_at` / `finished_at` 改为真实起止 + `duration_sec`），因为它这一段是**有网络 I/O 的**（按常量算上界 3×3 + 2×5 ≈ 19 秒），原先库里恒等导致这一段多久谁也不知道。
 
 - **为什么不是新条目**：多一条 beat 就多一处「改了没重启 beat」的失效点（§11.1：`SNMP_COLLECT_ENABLED` 仍是 import 时读，切换开关要重启 beat；`P` 自 2026-11-03 锚定排程起每轮现读，已不需要重启）。
 - **窗口不跟着 beat 周期走**：窗口恒为 `DIGEST_WINDOW_SEC = 600`。若有人把 beat 改快，相邻两次窗口会重叠，重叠部分靠 §27.4 的事件指纹去重；改慢则窗口之间出现缺口，**缺口不会被摘要补上**——这一点写在这里，不假装它不存在。
@@ -8129,7 +8390,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 - **两条载荷的签名都对原始 body 字节验过**（`hmac.compare_digest` 全过），且头名在接收端是 `X-netpulse-signature`（§27.5 的 `capitalize()` 坑）。
 - **★ 第一次演练没打到停摆**，原因值得记：worker 停 8.5 分钟期间 beat 把 4 个 `collect_tick` 排进了 `collect` 队列，
   重启后 worker 先跑轮次、维护任务在 `concurrency=2` 的另一个槽里读到的是**已被刷新的 `observed_at`** → `stale=false`。
-  **要验停摆，必须先停 beat 再停 worker**（不投新轮次），或直接向 `collect` 队列投一次 `status_maintenance`。
+  **要验停摆，必须先停 beat 再停 worker**（不投新轮次），或直接向 **`maintenance`** 队列投一次 `status_maintenance`（2026-11-04 起它不在 `collect` 队列了，见 §26.6 / §11.1）。
   这也顺带证明了「摘要读的是**当前**新鲜度，不是窗口内的历史」——它不会把已经恢复的停摆再报一遍。
 - 演练收尾：通道行与接收端进程都删掉/停掉，**不留在共享开发库里**（`alert_channels` 没有 DELETE 端点，是按 `name` 直删的；审计行保留，它记的是「有人建过一条指向本机的通道」）。
 
@@ -8166,7 +8427,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 - **§26.3 / §26.4**：事件口径直接读 `switch_status.state` / `state_since`，**不重新派生状态**；停采设备（`collect_paused`）不进摘要的异常事件，但**会进 `collect_stalled`**（停采是人工决定，停摆是故障）。
 - **§10.1**：`last_error` 的双通道文案原样进 `entered_bad` 的载荷。
 - **§7.4 第 24 张**：`alert_channels`，无新增表；`config_json` 的语义由「明文配置」收紧为「Fernet 密文」，见 §27.5。
-- **§11.1**：摘要跑在 `netpulse-worker`（`collect` 队列）与 `netpulse-beat`（投递周期）上，不需要新 unit。
+- **§11.1**：摘要跑在维护班车上（`netpulse-maintenance-worker`，`maintenance` 队列）与 `netpulse-beat`（投递周期）上，**不为摘要新增 unit**。**2026-11-04 更正**：原文写的是「摘要跑在 `netpulse-worker`（`collect` 队列），不需要新 unit」——前半段随维护班车换队列而失效（见 §26.6 第 1 条），后半段仍成立：新增的那个 unit 是为**维护班车**开的，不是为摘要开的。
 - ~~仍然不发通知（webhook 另议）~~ → 本节就是那个「另议」的结论；§26.10 的那条留作历史记录。
 
 ---
@@ -8225,7 +8486,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 
 **动作两段式**：`GET /api/v1/port-audit`（只读清单，带每条的判据依据与「是否已逐口确认角色」标记）→ 人工在界面勾选 → `POST /api/v1/port-audit/apply`（只接受 `port_ids[]` + 幂等票据，**不接受请求体里的端口状态**，同 §5.6.2 那条「不接受调用方自报」的纪律）。
 
-**记录落点**：**新建第 30 张表 `port_remediation`**，**不复用 `block_records`**——闲置整改不是准入事件，混进去会污染「阻断记录」的语义与「同端口只保留一条未释放成功记录」那条约束。逆操作复用 `enforce_draft` 的补偿草稿（`undo shutdown`，固件在实测清单内才可照抄）。
+**记录落点**：**新建第 31 张表 `port_remediation`**（第 30 张已是 `status_rollup_state`，2026-11-04 拍板；本表仍未建），**不复用 `block_records`**——闲置整改不是准入事件，混进去会污染「阻断记录」的语义与「同端口只保留一条未释放成功记录」那条约束。逆操作复用 `enforce_draft` 的补偿草稿（`undo shutdown`，固件在实测清单内才可照抄）。
 
 **审计形态照 §5.2.1 的先例**：人工逐条勾选写**逐口审计**（这是「人工确认过」的唯一可机检凭据），批量提交只写一条汇总审计——**两者必须能在 `audit_logs` 里分开**。
 
