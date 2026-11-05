@@ -9,8 +9,9 @@ from cryptography.fernet import Fernet
 from netpulse.crypto import load_keys
 from netpulse.db import make_engine
 from netpulse.dm_dialect import DMDialect  # noqa: F401
+from netpulse.host_lock import redis_client
 from netpulse.httpapi import create_app
-from netpulse.stores import MemoryNonce, default_replica_store
+from netpulse.stores import RedisNonce, default_replica_store
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -31,7 +32,13 @@ def load_master() -> bytes:
         return path.read_text(encoding="ascii").strip().encode("ascii")
     path.parent.mkdir(parents=True, exist_ok=True)
     key = Fernet.generate_key()
-    path.write_text(key.decode("ascii"), encoding="ascii")
+    # 2026-11-05 B0-1：Path.write_text 按 umask 落成 0664/0644，而这把密钥
+    # 同时用于 Fernet 加密与会话签名。用 O_CREAT|O_TRUNC 显式给 0600，
+    # 文件已存在时也再 chmod 一次（首次生成之外，重建/复制也可能放宽权限）。
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as handle:
+        handle.write(key.decode("ascii"))
+    os.chmod(path, 0o600)
     return key
 
 
@@ -39,7 +46,11 @@ def build():
     master = load_master()
     app = create_app(
         engine=make_engine(load_password()),
-        nonce=MemoryNonce(),
+        # 2026-11-05 B2-1（H-09，违反 V7 §8.1）：`MemoryNonce` 只在进程内去重，
+        # api 重启后 5 分钟窗口内的旧请求可以重放。换 `RedisNonce`（SET NX EX 600）。
+        # **不要加「Redis 挂了就回退 MemoryNonce」**：那会重新打开重放窗口；
+        # `httpapi` 的 StoreDown 处理器会把它转成 503「nonce store」。
+        nonce=RedisNonce(redis_client(), ttl_sec=600),
         replicas=default_replica_store(),
         master_keys=load_keys(master.decode("ascii")),
         master_raw=master,

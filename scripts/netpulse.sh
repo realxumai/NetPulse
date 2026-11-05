@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
 # NetPulse 单机服务的启动 / 停止 / 重启 / 状态（Linux 版，对应 netpulse.ps1）。
 #
-# **★ 2026-11-02 起本脚本委托给 systemd 三个 unit**（netpulse-api / netpulse-worker /
-# netpulse-beat，V7 §11.1）。原先它只 `nohup python -m netpulse.main` 起一个 Web 进程，
+# **★ 2026-11-02 起本脚本委托给 systemd 的 unit 列表**（V7 §11.1；当时是
+# netpulse-api / netpulse-worker / netpulse-beat 三个，2026-11-04 加了
+# netpulse-enforce-worker 与 netpulse-maintenance-worker，见下面 `SERVICES`）。
+# 原先它只 `nohup python -m netpulse.main` 起一个 Web 进程，
 # 于是出现「以为重启了、跑的却还是旧采集」：改代码或改 `P` 之后 `restart` 只换掉 API 进程，
 # worker 仍是旧代码、beat 仍是旧周期（`beat_schedule()` 在模块导入时求值一次）。
-# 现在 start/stop/restart 一律覆盖三个服务，**不再有半启动这条路**。
+# 现在 start/stop/restart 一律覆盖 `SERVICES` 里的全部服务，**不再有半启动这条路**。
 #
-# 需要 sudo：三个 unit 是系统级服务（V7 §11.1 定的部署形态）。本机已配 NOPASSWD，
+# 需要 sudo：这些 unit 是系统级服务（V7 §11.1 定的部署形态）。本机已配 NOPASSWD，
 # 没配的话脚本会把 sudo 的提示原样透给你。
 #
-# 只管 NetPulse 三个服务，不管达梦、不管 Redis 容器（它们各自的 restart policy 负责），
+# 只管 NetPulse 自己的服务，不管达梦、不管 Redis 容器（它们各自的 restart policy 负责），
 # 但启动前会把两者当作前置条件探测一次（--no-check 跳过）。
 #
 # 用法：
@@ -18,8 +20,9 @@
 #   ./scripts/netpulse.sh start
 #   ./scripts/netpulse.sh restart
 #   ./scripts/netpulse.sh logs [--service netpulse-beat]
-#   ./scripts/netpulse.sh enable            # 开机自启三个服务
+#   ./scripts/netpulse.sh enable            # 开机自启 SERVICES 里的全部服务
 #   ./scripts/netpulse.sh foreground [--port 8090]   # 临时实例，**不含采集**，见该分支的警告
+#   ./scripts/netpulse.sh init-admin                # 新建库首次管理员（随机口令只打印一次）
 # 行尾必须是 LF（与仓库其他文件一致），改动后不要引入 CRLF。
 set -u
 IFS=$'\n\t'
@@ -77,6 +80,19 @@ units_installed() {
         [ -f "$SERVICE_DIR/$s.service" ] || return 1
     done
     return 0
+}
+
+init_admin() {
+    # 2026-11-05 B0-2：建表脚本不再写死 admin/admin。
+    # 随机口令只在终端出现一次，**绝不**写进 /etc/netpulse.env 或任何文件。
+    if [ ! -x "$PYTHON" ]; then
+        echo "找不到 Python：$PYTHON" >&2; exit 1
+    fi
+    local user="${NETPULSE_ADMIN_USER:-admin}"
+    echo "新建库首次管理员：$user（已存在则不改动）"
+    echo "口令随机生成，只显示这一次；请立即保存，之后只能走改密接口重置。"
+    (cd "$BACKEND" && PYTHONPATH="$BACKEND" NETPULSE_ADMIN_USER="$user" \
+        "$PYTHON" -m netpulse.ensure_user)
 }
 
 install_hint() {
@@ -279,6 +295,7 @@ case "$ACT" in
         echo "已设为开机自启：${SERVICES[*]}"
         ;;
     logs) show_logs ;;
+    init-admin) init_admin ;;
     foreground)
         echo "!! 这是**临时实例**：只起 Web 进程，**不启 worker 与 beat**，"
         echo "!! 所以这一条命令**不会让周期采集跑起来**（周期采集走 systemd 三个 unit）。"

@@ -4,7 +4,9 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
@@ -16,6 +18,15 @@ from netpulse.models import ApiClient, ApiToken, User
 from netpulse.sign import sign
 
 WINDOW_SEC = 300
+
+#: 2026-11-05 B2-2：会话撤销黑名单。`jti` 随 token 一起签名，服务端按它撤销。
+REVOKED_KEY = "netpulse:session:revoked:{jti}"
+_LOG = logging.getLogger(__name__)
+
+#: 2026-11-05 B0-6：用户不存在 / 已停用时也跑一次**同轮数**的 PBKDF2，
+#: 避免「查不到用户」比「口令错」快约 50ms 被用来枚举用户名。
+#: 固定 200000 轮、与 hash_password 默认值一致；这个哈希不对应任何真实口令。
+DUMMY_HASH = "pbkdf2_sha256$200000$0000000000000000$" + "0" * 64
 
 
 def epoch(now: datetime) -> int:
@@ -79,28 +90,79 @@ def require_scope(scopes, scope: str) -> None:
 
 
 def issue_session(username: str, master: bytes, now: datetime, ttl_sec: int = 3600) -> str:
+    """签发 5 段 token：`s1.<user>.<exp>.<jti>.<sig>`（2026-11-05 B2-2）。
+
+    `jti` 纳入 HMAC，服务端才能按它撤销单个会话。**旧 4 段 token 一律不兼容**：
+    部署本改动必须在维护窗口重启 api 并通知全员重新登录。
+    """
     exp = epoch(now) + ttl_sec
+    jti = secrets.token_urlsafe(16)
     user_b64 = base64.urlsafe_b64encode(username.encode("utf-8")).decode("ascii").rstrip("=")
-    sig = hmac.new(master, f"{username}|{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
-    return f"s1.{user_b64}.{exp}.{sig}"
+    sig = hmac.new(master, f"{username}|{exp}|{jti}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"s1.{user_b64}.{exp}.{jti}.{sig}"
 
 
-def read_session(token: str, master: bytes, now: datetime) -> str:
+def _revoked(jti: str) -> bool:
+    """查撤销黑名单。
+
+    **读失败要 fail-closed**（拒绝会话）：否则攻击者只要让 Redis 不可用就能
+    绕过撤销。没有 Redis 客户端的离线单测环境仍按「无撤销能力」放行，
+    生产部署里 `redis_client()` 不会返回 None。
+    """
+    from netpulse.host_lock import redis_client
+
+    client = redis_client()
+    if client is None:
+        return False
+    try:
+        return bool(client.get(REVOKED_KEY.format(jti=jti)))
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("session revocation lookup failed: %s", exc.__class__.__name__)
+        return True
+
+
+def session_parts(token: str, master: bytes, now: datetime) -> tuple[str, int, str]:
+    """校验签名、过期与撤销，返回 `(username, exp, jti)`。"""
     parts = token.split(".")
-    if len(parts) != 4 or parts[0] != "s1":
+    if len(parts) != 5 or parts[0] != "s1":
         raise ApiError(401, "session")
     pad = "=" * (-len(parts[1]) % 4)
     try:
         username = base64.urlsafe_b64decode(parts[1] + pad).decode("utf-8")
         exp = int(parts[2])
+        jti = parts[3]
     except (ValueError, UnicodeDecodeError) as exc:
         raise ApiError(401, "session") from exc
-    expected = hmac.new(master, f"{username}|{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
-    if not hmac.compare_digest(expected, parts[3]):
+    if not jti:
+        raise ApiError(401, "session")
+    expected = hmac.new(master, f"{username}|{exp}|{jti}".encode("utf-8"),
+                        hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(expected, parts[4]):
         raise ApiError(401, "session")
     if epoch(now) > exp:
         raise ApiError(401, "session expired")
-    return username
+    if _revoked(jti):
+        raise ApiError(401, "session revoked")
+    return username, exp, jti
+
+
+def read_session(token: str, master: bytes, now: datetime) -> str:
+    """保持原签名：70 条老路由逐条调它，不能靠改签名来接线撤销。"""
+    return session_parts(token, master, now)[0]
+
+
+def revoke_session(jti: str, exp: int, now: datetime, *, client=None) -> None:
+    """把 `jti` 拉黑到它本来的过期时刻为止。**写失败必须拒绝**（V7 §2.4）。"""
+    from netpulse.host_lock import redis_client
+
+    target = client if client is not None else redis_client()
+    if target is None:
+        raise ApiError(503, "session_store_unavailable")
+    ttl = max(1, exp - epoch(now))
+    try:
+        target.set(REVOKED_KEY.format(jti=jti), "1", ex=ttl)
+    except Exception as exc:  # noqa: BLE001
+        raise ApiError(503, "session_store_unavailable") from exc
 
 
 def _header(headers: dict, name: str) -> str | None:
@@ -135,7 +197,10 @@ def verify_hmac(secret: bytes, method: str, path: str, headers: dict, body: byte
 
 def login(session: Session, username: str, password: str, master: bytes, now: datetime) -> str:
     user = session.scalars(select(User).where(User.username == username)).one_or_none()
-    if user is None or not user.is_active or not verify_password(password, user.password_hash):
+    if user is None or not user.is_active:
+        verify_password(password, DUMMY_HASH)
+        raise ApiError(401, "login")
+    if not verify_password(password, user.password_hash):
         raise ApiError(401, "login")
     return issue_session(username, master, now)
 

@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 
 from netpulse.errors import ApiError
 
@@ -23,6 +24,38 @@ from netpulse.errors import ApiError
 # 都要等满 SNMP 超时。放太大只会让一次点击挂到分钟级，而枚举出来的绝大多数地址
 # 本来就没有设备。要扫更大的段就分成多次提交。
 SCAN_LIMIT = 128
+
+
+def validate_managed_ip(value: str) -> str:
+    """登记交换机管理 IP 的公共判据（2026-11-05 B2-3，H-07）。
+
+    拒绝 loopback / link-local（含 169.254.169.254）/ multicast / reserved /
+    unspecified 与非法格式。**不禁止私网**：本项目纳管的 77 台交换机全是内网
+    地址，交换机登记要走「可选白名单网段」而不是「禁止私网」——与 webhook
+    的判据刻意不同，别复用成一个函数。
+
+    `NETPULSE_MANAGED_CIDRS`（逗号分隔）可选：配了才要求地址落在白名单网段内；
+    未配置时保持现状，避免因缺配置把现网 77 台全挡掉。
+    """
+    try:
+        addr = ipaddress.ip_address(str(value).strip())
+    except (ValueError, AttributeError) as exc:
+        raise ApiError(400, "ip_address") from exc
+    if (addr.is_loopback or addr.is_link_local or addr.is_multicast
+            or addr.is_reserved or addr.is_unspecified):
+        raise ApiError(400, "ip_address")
+    cidrs = [part.strip() for part in
+             os.environ.get("NETPULSE_MANAGED_CIDRS", "").split(",") if part.strip()]
+    if cidrs:
+        for cidr in cidrs:
+            try:
+                if addr in ipaddress.ip_network(cidr, strict=False):
+                    break
+            except ValueError:
+                continue
+        else:
+            raise ApiError(400, "ip_address_not_managed")
+    return str(addr)
 
 
 def _bounds(token: str) -> tuple[int, int]:
@@ -88,5 +121,8 @@ def expand_ip_range(text: str, limit: int = SCAN_LIMIT) -> list[str]:
     ordered: dict[str, None] = {}
     for start, end in segments:
         for value in range(start, end + 1):
-            ordered.setdefault(str(ipaddress.IPv4Address(value)), None)
+            # B2-3：CIDR 展开出来的**每一个**地址都过同一判据。
+            # 只校验用户手写的那一段是不够的——`10.0.0.0/8` 里含 loopback 之外的
+            # 保留段，批量探测会拿它们当设备去连。
+            ordered.setdefault(validate_managed_ip(str(ipaddress.IPv4Address(value))), None)
     return list(ordered)

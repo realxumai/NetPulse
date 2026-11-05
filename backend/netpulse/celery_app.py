@@ -675,6 +675,14 @@ def enforce_round_task(payloads):
     from netpulse.models import Switch
 
     items = list(payloads or [])
+    # 2026-11-05 B2-4（S-05b，纵深防御）：调用方 `collect_worker._dispatch_enforce`
+    # 已经保证只有 `mode == "apply"` 且 `ENFORCE_DISPATCH=celery` 才投递；
+    # 这里补的是**信任边界**——队列消息本身不携带模式判据，能往队列里写东西的人
+    # 不该仅凭一条伪造消息就让 worker 去连设备。伪造任务根本不经过调用方的门控，
+    # 所以这不是「绕过 off」，而是「另一条入口没关」。
+    if enforce_service.mode() != "apply":
+        return {"sent": 0, "failed": 0, "skipped": len(items), "results": [],
+                "reason": "enforce_mode_not_apply"}
     decisions = [enforce_service.decision_from_payload(item) for item in items]
     switch_ids = {decision.switch_id for decision in decisions
                   if decision.switch_id is not None}

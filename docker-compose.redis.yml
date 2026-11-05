@@ -13,5 +13,11 @@ services:
     # 运行参数要留在文件里才能复现。选 `unless-stopped` 而不是 `always`：人工 `docker stop`
     # 之后不要在下次开机又把它拉回来（停采是决定，不该被自愈推翻）。
     restart: unless-stopped
+    # 2026-11-05 B0-3：只绑 loopback。原来 "6379:6379" 会发布到宿主全部接口，
+    # 而这个 Redis 同时存 per-host 锁、due 排程、inflight、告警键与 enforce 队列——
+    # 未授权写可以直接制造停摆或投递伪造任务。
+    # **暂不启用 requirepass**：它会一次性牵动 CELERY_BROKER_URL、
+    # NETPULSE_REDIS_URL 与 5 个 systemd unit；只改一半会造成
+    # 「三个服务全 active、采集零轮次」。要开必须与所有连接串在同一窗口同步改。
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"

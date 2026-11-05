@@ -517,9 +517,10 @@ INTERVAL (NUMTOYMINTERVAL(1, 'MONTH'))
 );
 CREATE INDEX ix_ssh_switch_gran_time ON switch_status_history(switch_id, granularity, bucket_at);
 
--- 界面默认账号。登录用户名 admin，口令原文 admin。库存 pbkdf2，不存明文。
--- users.role 仍不参与鉴权，这里保持列默认 viewer。已有同名用户时不覆盖口令。
-INSERT INTO users (username, password_hash, is_active)
-SELECT 'admin', 'pbkdf2_sha256$200000$674d03171415ece0$cbcdafcbc720c417ed9b9e881f880282beb391a8e53e86e09eeea2ea1220ec78', 1
-FROM DUAL
-WHERE NOT EXISTS (SELECT 1 FROM users WHERE username = 'admin');
+-- 2026-11-05 B0-2：**建表脚本不再内置任何默认口令**。
+-- 原来这里写死 admin / admin 的 PBKDF2 哈希。它已在 Git 历史里，删掉这一行并不能
+-- 抹除历史——**已初始化的实例必须改密**：用现有账号登录走
+-- PUT /api/v1/session/password，或由 DBA 用 hash_password() 生成新哈希直接更新
+-- users.password_hash。**不要用 DELETE FROM users**（会丢审计关联）。
+-- 新建库：执行 scripts/netpulse.sh init-admin，随机口令只在终端打印一次、不落盘、不写
+-- /etc/netpulse.env。users.role 仍不参与鉴权，保持列默认 viewer。

@@ -680,6 +680,11 @@ def create_switch(
     require_chars("name", name)
     if not ip_address or len(ip_address) > 50:
         raise ApiError(400, "ip_address")
+    # 2026-11-05 B2-3（H-07）：登记一台交换机 = 让服务端主动去连这个地址。
+    # 不校验就等于把 SNMP/SSH 客户端变成 SSRF 探针。与批量登记共用同一判据。
+    from netpulse.iprange import validate_managed_ip
+
+    ip_address = validate_managed_ip(ip_address)
     # SNMP 是一期唯一采集主路径，不绑定等于登记一台注定采集失败的设备。见 §7.6.6
     if snmp_profile_id is None:
         raise ApiError(400, "snmp_profile_id")

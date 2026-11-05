@@ -2,6 +2,9 @@
 阻断判定/执行与解除阻断已接线，但默认 `ENFORCE_MODE=off`——不设这个变量就不连任何设备（V7 §5.6.1）。"""
 
 
+import hashlib
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
@@ -14,6 +17,8 @@ from netpulse.auth import (
     parse_optional_json,
     principal_from_token,
     require_scope,
+    revoke_session,
+    session_parts,
     user_from_session,
     verify_hmac,
 )
@@ -40,6 +45,7 @@ from netpulse.status_service import (
 )
 from netpulse.task_runs import recent_runs
 from netpulse.services import (
+    _audit,
     confirm_replicas,
     confirm_period,
     change_own_password,
@@ -89,8 +95,106 @@ from netpulse.port_panel_service import build_port_panel
 from netpulse.stores import configured_period
 
 
+#: 登录失败限速（2026-11-05 B0-6）。同一 IP+用户名 5 次 / 5 分钟。
+#: 只防在线爆破，不替代 RBAC；口令本身是 PBKDF2 200k 轮，单次试错约 50ms。
+LOGIN_FAIL_MAX = 5
+LOGIN_FAIL_WINDOW_SEC = 300
+
+#: 请求体上限（B0-5）。.vsdx 版面上传单独放宽，静态资源与 JSON 走通用上限。
+#: **Content-Length 早拒拦不住 chunked 无长度的大 body**；完整流式计数列 B6。
+MAX_BODY_BYTES = 1 * 1024 * 1024
+MAX_LAYOUT_BODY_BYTES = 10 * 1024 * 1024
+
+_LOG = logging.getLogger(__name__)
+
+
+def login_fail_key(ip: str | None, username: str) -> str:
+    """把 IP+用户名哈希进键名，避免用户输入直接当 Redis key 的一部分。"""
+    digest = hashlib.sha256(f"{ip or 'unknown'}|{username}".encode("utf-8")).hexdigest()[:32]
+    return f"netpulse:login:fail:{digest}"
+
+
+def check_login_throttle(redis_client_, key: str) -> None:
+    """读失败计数，达上限抛 429。
+
+    Redis 故障时**不阻断登录**（可用性优先，界面仍要能进），但记 warning：
+    这时限速会失效，属于已知折中，不是静默放行。
+    """
+    if redis_client_ is None:
+        return
+    try:
+        if int(redis_client_.get(key) or 0) >= LOGIN_FAIL_MAX:
+            raise ApiError(429, "login_throttled")
+    except ApiError:
+        raise
+    except Exception as exc:  # noqa: BLE001 —— 读降级
+        _LOG.warning("login throttle read failed: %s", exc.__class__.__name__)
+
+
+def note_login_failure(redis_client_, key: str) -> None:
+    if redis_client_ is None:
+        return
+    try:
+        pipe = redis_client_.pipeline()
+        pipe.incr(key)
+        pipe.expire(key, LOGIN_FAIL_WINDOW_SEC)
+        pipe.execute()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("login throttle write failed: %s", exc.__class__.__name__)
+
+
+def clear_login_failures(redis_client_, key: str) -> None:
+    if redis_client_ is None:
+        return
+    try:
+        redis_client_.delete(key)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def audit_login(session, username: str, action: str, ip, now) -> None:
+    """登录审计绝不因审计写失败而改变登录结果（401 不能被 500 盖掉）。
+
+    只记用户名 / IP / 结果，**绝不记口令或 token**。
+    """
+    try:
+        _audit(session, username, action, "session", "-",
+               {"ip": ip or "unknown"}, now, ip)
+        session.commit()
+    except Exception as exc:  # noqa: BLE001
+        _LOG.warning("login audit failed: %s", exc.__class__.__name__)
+        try:
+            session.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def apply_security_headers(response, path: str):
+    """安全头 + 静态缓存策略的**唯一落点**（早返回的 413 也要带上）。"""
+    if path.startswith("/vendor/"):
+        response.headers["Cache-Control"] = "public, max-age=604800, immutable"
+    elif path == "/" or path in ("/index.html", "/app.js", "/app.css"):
+        response.headers["Cache-Control"] = "no-cache"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    # `'unsafe-eval'` 不是疏漏：vendor/vue.global.prod.js 是**完整版**构建，
+    # 运行时用 Function(...)() 编译 index.html 里的 text/x-template 模板；
+    # 禁掉它整站会白屏。要去掉得换 CSP 兼容构建并预编译模板，与
+    # 「不引前端构建链」的离线约束冲突，现态保留并显式记录。
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; frame-ancestors 'none'; "
+        "script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; font-src 'self' data:; connect-src 'self'; "
+        "object-src 'none'; base-uri 'self'; form-action 'self'"
+    )
+    return response
+
+
 def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock=utcnow, static_dir=None):
-    app = FastAPI()
+    # 2026-11-05 B0-5：关掉 HTTP 文档端点。app.openapi() 仍可调用（契约测试要用），
+    # 只是不再通过 /docs /redoc /openapi.json 对外暴露接口全貌。
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     app.state.engine = engine
     app.state.nonce = nonce
     app.state.replicas = replicas
@@ -105,6 +209,29 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     from netpulse.host_lock import redis_client
 
     _redis = redis_client()
+    app.state.redis = _redis
+
+    @app.middleware("http")
+    async def _security_policy(request: Request, call_next):
+        """统一安全头 + 请求体限长 + 静态缓存策略（2026-11-05 B0-5）。
+
+        **为什么在 `create_app` 顶层**：原来的 `_static_cache_policy` 只注册在
+        `if static_dir` 分支里，API-only 部署与契约测试构造的 app 完全没有中间件，
+        安全头会静默消失。安全基线不能依赖「有没有传静态目录」。
+        """
+        path = request.url.path
+        cap = MAX_LAYOUT_BODY_BYTES if path == "/api/v1/topology/layout" else MAX_BODY_BYTES
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > cap:
+            return apply_security_headers(
+                JSONResponse({"code": 413, "message": "body_too_large"}, status_code=413), path)
+        return apply_security_headers(await call_next(request), path)
+
+    # 2026-11-05 B2-5：新端点的统一鉴权 router。当前为空，include 不产生路由；
+    # 放在 `app.mount("/", ...)` 之前，将来加端点才不会被静态挂载吞掉。
+    from netpulse.httpapi_protected import protected
+
+    app.include_router(protected)
 
     def _request_urge(session, user, request) -> dict:
         """置催采标志（两个按钮共用）。判据与审计在 `collect_urge.urge`。"""
@@ -134,10 +261,46 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     @app.post("/api/v1/session")
     async def open_session(request: Request):
         body = parse_json(await request.body())
+        username = body.get("username") or ""
+        # 反代场景**不**读 X-Forwarded-For：那个头可被伪造，会直接绕过限速。
+        # 等 B5 上 HTTPS 反代时，和 trusted proxy 白名单一起处理。
+        client_ip = request.client.host if request.client else None
+        key = login_fail_key(client_ip, username)
+        check_login_throttle(_redis, key)
         with Session(engine) as session:
-            token = login(session, body.get("username") or "", body.get("password") or "", master_raw, clock())
-            session.commit()
+            now = clock()
+            try:
+                token = login(session, username, body.get("password") or "", master_raw, now)
+            except ApiError:
+                note_login_failure(_redis, key)
+                audit_login(session, username, "login.failure", client_ip, now)
+                raise
+            clear_login_failures(_redis, key)
+            audit_login(session, username, "login.success", client_ip, now)
         return {"token": token}
+
+    @app.delete("/api/v1/session")
+    async def close_session(request: Request):
+        """2026-11-05 B2-2：真正撤销会话，不只是前端清 localStorage。
+
+        先把 `jti` 拉黑再到库里写审计；撤销写失败（`ApiError 503`）时**不**记
+        「已登出」，免得审计里出现一条假的止血记录。
+        """
+        raw = bearer(request.headers)
+        username, exp, jti = session_parts(raw, master_raw, clock())
+        client_ip = request.client.host if request.client else None
+        revoke_session(jti, exp, clock())
+        # 审计写失败不能把「已撤销」变成一次 500（那样调用方会以为撤销没生效，
+        # 反复重试；而撤销本身已经成功了）。整个 with 都要包在 try 里：
+        # `Session(engine)` 构造失败发生在进 audit_login 之前。
+        try:
+            with Session(engine) as session:
+                _audit(session, username, "logout", "session", "-",
+                       {"ip": client_ip or "unknown"}, clock(), client_ip)
+                session.commit()
+        except Exception as exc:  # noqa: BLE001
+            _LOG.warning("logout audit failed: %s", exc.__class__.__name__)
+        return {"code": 0, "message": "ok"}
 
     @app.put("/api/v1/session/password")
     async def change_password(request: Request):
@@ -1437,16 +1600,8 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         # no-cache 不是「不缓存」，是「每次都要问一次」；ETag 还在，正常回源返回 304，
         # 代价只有一次条件请求。vendor/ 下的 vue / element-plus 是锁定版本、永远不变，
         # 让它们长缓存才是划算的。
-        @app.middleware("http")
-        async def _static_cache_policy(request: Request, call_next):
-            response = await call_next(request)
-            path = request.url.path
-            if path.startswith("/vendor/"):
-                response.headers["Cache-Control"] = "public, max-age=604800, immutable"
-            elif path == "/" or path in ("/index.html", "/app.js", "/app.css"):
-                response.headers["Cache-Control"] = "no-cache"
-            return response
-
+        # 缓存策略已上移到 create_app 顶层的 `_security_policy`：
+        # 老的 `_static_cache_policy` 只在 static_dir 存在时注册，API-only 部署会漏。
         app.mount("/", StaticFiles(directory=str(static_dir), html=True), name="ui")
 
     return app

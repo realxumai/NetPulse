@@ -12,7 +12,9 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import os
 from datetime import datetime
 from urllib.parse import urlsplit
 
@@ -40,6 +42,38 @@ RESERVED_HEADERS = ("content-type", "content-length", "user-agent", "x-netpulse-
 # 请求体里允许出现的键。多出来的键一律 400（`immutable_field` / `unknown_field`），
 # 理由同 `PUT` 那条：静默忽略等于让调用方以为改成功了。
 CONFIG_FIELDS = ("url", "method", "headers", "auth", "secret")
+
+
+def _check_webhook_target(parts) -> None:
+    """webhook 目标主机判据（2026-11-05 B2-3，H-07）。
+
+    **与交换机登记的判据刻意不同**：纳管的 77 台全是内网地址，所以交换机侧
+    不禁止私网；webhook 是「服务端把事件 POST 到一个 URL」，默认禁止任何
+    loopback / link-local（含 169.254.169.254 元数据服务）/ 私网 / 保留段，
+    避免登录者借配置通道去打本机 Redis 或云元数据。
+
+    现场告警平台若确实在内网，用 `NETPULSE_WEBHOOK_ALLOW_CIDRS`（逗号分隔）
+    显式放行；默认不认任何内网地址。**域名不做静态解析**：DNS rebinding
+    属残余风险，需靠出网防火墙 / 代理白名单兜底（见 CHANGELOG）。
+    """
+    host = parts.hostname
+    if not host:
+        raise ApiError(400, "url")
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return  # 域名：静态判断不了解析结果
+    cidrs = [part.strip() for part in
+             os.environ.get("NETPULSE_WEBHOOK_ALLOW_CIDRS", "").split(",") if part.strip()]
+    for cidr in cidrs:
+        try:
+            if addr in ipaddress.ip_network(cidr, strict=False):
+                return
+        except ValueError:
+            continue
+    if (addr.is_loopback or addr.is_link_local or addr.is_multicast
+            or addr.is_reserved or addr.is_unspecified or addr.is_private):
+        raise ApiError(400, "url_target")
 
 
 def _text(value, field: str, *, limit: int, required: bool = True) -> str | None:
@@ -73,6 +107,7 @@ def normalize_config(body: dict) -> dict:
         # `https://user:pw@host/` 会被 urlopen 当成 Basic 凭据发出去，
         # 而列表接口按 `netloc` 回显主机——口令就会随手出现在页面上。
         raise ApiError(400, "url_userinfo")
+    _check_webhook_target(parts)  # 2026-11-05 B2-3：SSRF 目标校验
 
     method = (_text(body.get("method"), "method", limit=10, required=False) or "POST").upper()
     if method not in ALLOWED_METHODS:

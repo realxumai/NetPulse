@@ -1,6 +1,11 @@
-"""创建第一个界面用户。口令只从环境变量读，不打印。"""
+"""创建第一个界面用户（2026-11-05 B0-2：建表脚本不再内置 admin/admin）。
+
+口令优先从 `NETPULSE_ADMIN_PASSWORD` 读；没给就用 `secrets` 现生成一个，
+**只在终端打印一次、不落盘、不写 /etc/netpulse.env**。已存在同名用户时不覆盖。
+"""
 
 import os
+import secrets
 
 from sqlalchemy.orm import Session
 
@@ -35,8 +40,17 @@ def ensure(username: str, password: str) -> str:
 
 
 def main():
-    state = ensure(os.environ.get("NETPULSE_ADMIN_USER") or "", os.environ.get("NETPULSE_ADMIN_PASSWORD") or "")
+    username = os.environ.get("NETPULSE_ADMIN_USER") or "admin"
+    password = os.environ.get("NETPULSE_ADMIN_PASSWORD") or ""
+    generated = not password
+    if generated:
+        password = secrets.token_urlsafe(18)
+    state = ensure(username, password)
     print(state)
+    if generated and state == "created":
+        print(f"首次管理员口令（只显示这一次，请立即保存）：{password}")
+    elif generated:
+        print("用户已存在，未生成新口令（如需重置请走 PUT /api/v1/session/password）。")
 
 
 if __name__ == "__main__":
