@@ -1,0 +1,17 @@
+{
+  "at": "2026-11-05T09:57:05+00:00",
+  "label": "A臂末",
+  "target_host": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.11\n  Domain        : -\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : inform\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------",
+  "sys_info_version": "SNMP version running in the system: \n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable",
+  "statistics_hits": [
+    "141692 GetRequest-PDU accepted and processed",
+    "0 Trap-PDU accepted and processed",
+    "0 Inform-PDU sent",
+    "0 Inform ACK PDUs successfully processed"
+  ],
+  "inform_hits": [
+    "Global status: current notification count 0",
+    "Status: retries 0, pending 0, sent 0, dropped 0, failed 0, confirmed 0"
+  ],
+  "ge0_0_2": "GigabitEthernet0/0/2        up    up           0%     0%          2          0"
+}

@@ -1,0 +1,102 @@
+{
+  "at": "2026-11-05T08:03:28+00:00",
+  "reads": [
+    {
+      "cmd": "display snmp-agent target-host",
+      "chars": 0,
+      "text": ""
+    },
+    {
+      "cmd": "display snmp-agent statistics",
+      "chars": 934,
+      "text": "411929 Messages delivered to the SNMP entity \n  160 Messages which were for an unsupported version \n  0 Messages which used a SNMP community name not known \n  0 Messages which represented an illegal operation for the community supplied \n  18 ASN.1 or BER errors in the process of decoding \n  411533 Messages passed from the SNMP entity \n  0 SNMP PDUs which had badValue error-status \n  0 SNMP PDUs which had genErr error-status \n  0 SNMP PDUs which had noSuchName error-status \n  0 SNMP PDUs which had tooBig error-status \n  730008 MIB objects retrieved successfully \n  0 MIB objects altered successfully \n  140466 GetRequest-PDU accepted and processed\n  11447 GetNextRequest-PDU accepted and processed\n  223030 GetResponse-PDU accepted and processed\n  0 SetRequest-PDU accepted and processed\n  0 Trap-PDU accepted and processed\n  0 Inform-PDU sent\n  0 Inform ACK PDUs failed to be processed\n  0 Inform ACK PDUs successfully processed"
+    },
+    {
+      "cmd": "display snmp-agent inform",
+      "chars": 98,
+      "text": "Global config: resend-times 3, timeout 15s, pending 39\nGlobal status: current notification count 0"
+    },
+    {
+      "cmd": "display interface brief",
+      "chars": 4771,
+      "text": "PHY: Physical\n*down: administratively down\n#down: LBDT down\n-down: link flap down\n(l): loopback\n(s): spoofing\n(E): E-Trunk down\n(b): BFD down\n(e): ETHOAM down\n(dl): DLDP down\n(lb): LBDT block\n(o): Observe-port forwarding down\nInUti/OutUti: input utility/output utility\nInterface                   PHY   Protocol  InUti OutUti   inErrors  outErrors\nGigabitEthernet0/0/1        up    up        0.02%  0.12%          0          0\nGigabitEthernet0/0/2        up    up           0%     0%          2          0\nGigabitEthernet0/0/3        up    up           0%  0.01%          0          0\nGigabitEthernet0/0/4        down  down         0%     0%          0          0\nGigabitEthernet0/0/5        down  down         0%     0%          0          0\nGigabitEthernet0/0/6        down  down         0%     0%          0          0\nGigabitEthernet0/0/7        down  down         0%     0%          0          0\nGigabitEthernet0/0/8        down  down         0%     0%          0          0\nGigabitEthernet0/0/9        down  down         0%     0%          0          0\nGigabitEthernet0/0/10       down  down         0%     0%          0          0\nGigabitEthernet0/0/11       down  down         0%     0%          0          0\nGigabitEthernet0/0/12       down  down         0%     0%          0          0\nGigabitEthernet0/0/13       down  down         0%     0%          0          0\nGigabitEthernet0/0/14       down  down         0%     0%          0          0\nGigabitEthernet0/0/15       down  down         0%     0%          0          0\nGigabitEthernet0/0/16       down  down         0%     0%          0          0\nGigabitEthernet0/0/17       down  down         0%     0%          0          0\nGigabitEthernet0/0/18       down  down         0%     0%          0          0\nGigabitEthernet0/0/19       down  down         0%     0%          0          0\nGigabitEthernet0/0/20       down  down         0%     0%          0          0\nGigabitEthernet0/0/21       down  down         0%     0%          0          0\nGigabitEthernet0/0/22       down  down         0%     0%          0          0\nGigabitEthernet0/0/23       down  down         0%     0%          0          0\nGigabitEthernet0/0/24       down  down         0%     0%          0          0\nGigabitEthernet0/0/25       down  down         0%     0%          0          0\nGigabitEthernet0/0/26       down  down         0%     0%          0          0\nGigabitEthernet0/0/27       down  down         0%     0%          0          0\nGigabitEthernet0/0/28       down  down         0%     0%          0          0\nGigabitEthernet0/0/29       down  down         0%     0%          0          0\nGigabitEthernet0/0/30       down  down         0%     0%          0          0\nGigabitEthernet0/0/31       down  down         0%     0%          0          0\nGigabitEthernet0/0/32       down  down         0%     0%          0          0\nGigabitEthernet0/0/33       down  down         0%     0%          0          0\nGigabitEthernet0/0/34       down  down         0%     0%          0          0\nGigabitEthernet0/0/35       down  down         0%     0%          0          0\nGigabitEthernet0/0/36       down  down         0%     0%          0          0\nGigabitEthernet0/0/37       down  down         0%     0%          0          0\nGigabitEthernet0/0/38       down  down         0%     0%          0          0\nGigabitEthernet0/0/39       down  down         0%     0%          0          0\nGigabitEthernet0/0/40       down  down         0%     0%          0          0\nGigabitEthernet0/0/41       down  down         0%     0%          0          0\nGigabitEthernet0/0/42       down  down         0%     0%          0          0\nGigabitEthernet0/0/43       down  down         0%     0%          0          0\nGigabitEthernet0/0/44       down  down         0%     0%          0          0\nGigabitEthernet0/0/45       down  down         0%     0%          0          0\nGigabitEthernet0/0/46       down  down         0%     0%          0          0\nGigabitEthernet0/0/47       down  down         0%     0%          0          0\nGigabitEthernet0/0/48       up    up        0.02%     0%          0          0\nMEth0/0/1                   down  down         0%     0%          0          0\nNULL0                       up    up(s)        0%     0%          0          0\nVlanif1                     down  down         --     --          0          0\nVlanif241                   up    up           --     --          0          0\nXGigabitEthernet0/0/1       down  down         0%     0%          0          0\nXGigabitEthernet0/0/2       down  down         0%     0%          0          0\nXGigabitEthernet0/0/3       down  down         0%     0%          0          0\nXGigabitEthernet0/0/4       down  down         0%     0%          0          0"
+    },
+    {
+      "cmd": "display vlan brief",
+      "chars": 47,
+      "text": "^\nError: Wrong parameter found at '^' position."
+    },
+    {
+      "cmd": "display lldp neighbor",
+      "chars": 1570,
+      "text": "GigabitEthernet0/0/1 has 1 neighbor(s):\n\nNeighbor index :1\nChassis type   :Locally assigned \nChassis ID     :LAPTOP-TP \nPort ID type   :MAC address \nPort ID        :002b-67cf-2452\nExpired time   :3297s\n\n\nAuto-negotiation supported    :Yes \nAuto-negotiation enabled      :Yes\nOperMau   :speed(Unknown)/duplex(Unknown)\n\nMED Device information             \nDevice class   :EndPoint Class I\n\nGigabitEthernet0/0/48 has 1 neighbor(s):\n\nNeighbor index :1\nChassis type   :MAC address \nChassis ID     :c4b8-b454-6770 \nPort ID type   :Interface name \nPort ID        :GigabitEthernet0/0/8\nPort description    :xumai-use-for-test\nSystem name         :241.26|4#3F_ICN\nSystem description  :S5720-52P-LI-AC\nHuawei Versatile Routing Platform Software\nVRP (R) software, Version 5.170 (S5720 V200R010C00SPC600)\nCopyright (C) 2000-2016 HUAWEI TECH CO., LTD\nSystem capabilities supported   :bridge router \nSystem capabilities enabled     :bridge router \nManagement address type  :ipv4\nManagement address value :192.127.177.251\nOID  :0.6.15.43.6.1.4.1.2011.5.25.41.1.2.1.1.1.  \nExpired time   :97s\n\nPort VLAN ID(PVID)  :1\nVLAN name of VLAN  1:VLAN 0001\n\nAuto-negotiation supported    :Yes \nAuto-negotiation enabled      :Yes\nOperMau   :speed(1000)/duplex(Full)\n\nPower port class            :PD \nPSE power supported         :No \nPSE power enabled           :No \nPSE pairs control ability   :No \nPower pairs                 :Unknown \nPort power classification   :Unknown\n\nLink aggregation supported:Yes \nLink aggregation enabled :No \nAggregation port ID      :0\n\nMaximum frame Size       :9216"
+    },
+    {
+      "cmd": "display current-configuration | include snmp-agent",
+      "chars": 613,
+      "text": "snmp-agent\nsnmp-agent local-engineid 8000DDED033CC786DE2240\nsnmp-agent sys-info version v3\nsnmp-agent group v3 nms01 privacy read-view HWview\nsnmp-agent mib-view included HWview internet\nsnmp-agent mib-view included HWview lldpRemEntry\nsnmp-agent usm-user v3 u1\nsnmp-agent usm-user v3 u1 group nms01\nsnmp-agent usm-user v3 u1 authentication-mode sha cipher %^%#1QQ`7/;#U08K^f+Y$Ps:d+ib-T3\"4LT;KXJux#;Q%^%#\nsnmp-agent usm-user v3 u1 privacy-mode aes128 cipher %^%#eKylD>(|w2#fq^/K#G/6FYaJA0=p/GZ<%S&4(@7Y%^%#\nsnmp-agent protocol source-status all-interface\nundo snmp-agent protocol source-status ipv6 all-interface"
+    }
+  ],
+  "port_reads": [
+    {
+      "cmd": "display interface GigabitEthernet0/0/2",
+      "port": "GigabitEthernet0/0/2",
+      "text": "GigabitEthernet0/0/2 current state : UP\nLine protocol current state : UP \nDescription:\nSwitch Port, Link-type : access(configured), \nPVID :  321, TPID : 8100(Hex), The Maximum Frame Length is 10232\nIP Sending Frames' Format is PKTFMT_ETHNT_2, Hardware address is 3cc7-86de-2240\nLast physical up time   : 2026-11-05 08:01:07\nLast physical down time : 2026-10-29 08:16:32\nCurrent system time: 2026-11-05 08:05:29\nPort Mode: COMMON COPPER\nSpeed : 100,    Loopback: NONE\nDuplex: FULL,   Negotiation: ENABLE\nMdi   : AUTO,   Flow-control: DISABLE\nLast 300 seconds input rate 2352 bits/sec, 2 packets/sec\nLast 300 seconds output rate 2312 bits/sec, 2 packets/sec\nInput peak rate 41432 bits/sec, Record time: 2026-11-05 08:01:10\nOutput peak rate 170736 bits/sec, Record time: 2026-10-29 02:50:15\n\nInput:  9758 packets, 1584664 bytes\n  Unicast:                        886,  Multicast:                        3625\n  Broadcast:                     5245,  Jumbo:                               0\n  Discard:                          0,  Pause:                               0\n  Frames:                           0\n\n  Total Error:                      2\n  CRC:                              1,  Giants:                              0\n  Runts:                            0,  DropEvents:                          0\n  Alignments:                       0,  Symbols:                             1\n  Ignoreds:                         0\n\nOutput:  119934 packets, 16213707 bytes\n  Unicast:                        981,  Multicast:                       82498\n  Broadcast:                    36455,  Jumbo:                               0\n  Discard:                          0,  Pause:                               0\n\n  Total Error:                      0\n  Collisions:                       0,  Late Collisions:                     0\n  Deferreds:                        0  \n  \n    Input bandwidth utilization threshold : 80.00%\n    Output bandwidth utilization threshold: 80.00%\n    Input bandwidth utilization  :    0%\n    Output bandwidth utilization :    0%",
+      "chars": 2036
+    },
+    {
+      "cmd": "display mac-address interface GigabitEthernet0/0/2",
+      "port": "GigabitEthernet0/0/2",
+      "text": "^\nError: Wrong parameter found at '^' position.",
+      "chars": 47
+    },
+    {
+      "cmd": "display lldp neighbor interface GigabitEthernet0/0/2",
+      "port": "GigabitEthernet0/0/2",
+      "text": "GigabitEthernet0/0/2 has 0 neighbor(s)",
+      "chars": 38
+    },
+    {
+      "cmd": "display current-configuration interface GigabitEthernet0/0/2",
+      "port": "GigabitEthernet0/0/2",
+      "text": "#\ninterface GigabitEthernet0/0/2\n port link-type access\n port default vlan 321\n#\nreturn",
+      "chars": 87
+    },
+    {
+      "cmd": "display interface GigabitEthernet0/0/3",
+      "port": "GigabitEthernet0/0/3",
+      "text": "GigabitEthernet0/0/3 current state : UP\nLine protocol current state : UP \nDescription:\nSwitch Port, Link-type : access(configured), \nPVID :  321, TPID : 8100(Hex), The Maximum Frame Length is 10232\nIP Sending Frames' Format is PKTFMT_ETHNT_2, Hardware address is 3cc7-86de-2240\nLast physical up time   : 2026-11-05 08:00:59\nLast physical down time : 2026-11-05 08:00:55\nCurrent system time: 2026-11-05 08:05:31\nPort Mode: COMMON COPPER\nSpeed : 100,    Loopback: NONE\nDuplex: FULL,   Negotiation: ENABLE\nMdi   : AUTO,   Flow-control: DISABLE\nLast 300 seconds input rate 1552 bits/sec, 1 packets/sec\nLast 300 seconds output rate 11264 bits/sec, 2 packets/sec\nInput peak rate 120416 bits/sec, Record time: 2026-10-27 20:15:45\nOutput peak rate 3049536 bits/sec, Record time: 2026-10-27 20:15:45\n\nInput:  746292 packets, 83800567 bytes\n  Unicast:                     623543,  Multicast:                           0\n  Broadcast:                   122749,  Jumbo:                               0\n  Discard:                          0,  Pause:                               0\n  Frames:                           0\n\n  Total Error:                      0\n  CRC:                              0,  Giants:                              0\n  Runts:                            0,  DropEvents:                          0\n  Alignments:                       0,  Symbols:                             0\n  Ignoreds:                         0\n\nOutput:  647384 packets, 98562352 bytes\n  Unicast:                     209338,  Multicast:                      324257\n  Broadcast:                   113789,  Jumbo:                               0\n  Discard:                          0,  Pause:                               0\n\n  Total Error:                      0\n  Collisions:                       0,  Late Collisions:                     0\n  Deferreds:                        0  \n  \n    Input bandwidth utilization threshold : 80.00%\n    Output bandwidth utilization threshold: 80.00%\n    Input bandwidth utilization  :    0%\n    Output bandwidth utilization : 0.01%",
+      "chars": 2042
+    },
+    {
+      "cmd": "display mac-address interface GigabitEthernet0/0/3",
+      "port": "GigabitEthernet0/0/3",
+      "text": "^\nError: Wrong parameter found at '^' position.",
+      "chars": 47
+    },
+    {
+      "cmd": "display lldp neighbor interface GigabitEthernet0/0/3",
+      "port": "GigabitEthernet0/0/3",
+      "text": "GigabitEthernet0/0/3 has 0 neighbor(s)",
+      "chars": 38
+    },
+    {
+      "cmd": "display current-configuration interface GigabitEthernet0/0/3",
+      "port": "GigabitEthernet0/0/3",
+      "text": "#\ninterface GigabitEthernet0/0/3\n port link-type access\n port default vlan 321\n#\nreturn",
+      "chars": 87
+    }
+  ],
+  "pings": [
+    {
+      "cmd": "ping 192.168.168.168",
+      "text": "PING 192.168.168.168: 56  data bytes, press CTRL_C to break\n    Request time out\n    Request time out\n    Request time out\n    Request time out\n    Request time out\n\n  --- 192.168.168.168 ping statistics ---\n    5 packet(s) transmitted\n    0 packet(s) received\n    100.00% packet loss"
+    },
+    {
+      "cmd": "ping 192.127.32.20",
+      "text": "PING 192.127.32.20: 56  data bytes, press CTRL_C to break\n    Request time out\n    Request time out\n    Request time out\n    Request time out\n    Request time out\n\n  --- 192.127.32.20 ping statistics ---\n    5 packet(s) transmitted\n    0 packet(s) received\n    100.00% packet loss"
+    }
+  ],
+  "config_sha256": "507335f56762c43823655d017a1fcfde25e5977a585206c31735bb74417e6bdc",
+  "baseline_ok": false
+}

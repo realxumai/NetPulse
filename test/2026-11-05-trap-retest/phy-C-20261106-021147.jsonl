@@ -1,0 +1,19 @@
+{"at": "2026-11-06T02:11:51+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 29, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:12:37+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 29, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:13:24+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 29, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:14:08+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 29, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:14:52+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 29, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:15:32+00:00", "phy": ["down", "down"], "flip": true, "event": "phy_flip"}
+{"at": "2026-11-06T02:15:37+00:00", "phy": ["down", "down"], "flip": false, "trap_pdu_accepted": 30, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:16:17+00:00", "phy": ["up", "up"], "flip": true, "event": "phy_flip"}
+{"at": "2026-11-06T02:16:22+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 32, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:16:46+00:00", "phy": ["down", "down"], "flip": true, "event": "phy_flip"}
+{"at": "2026-11-06T02:17:07+00:00", "phy": ["up", "up"], "flip": true, "event": "phy_flip"}
+{"at": "2026-11-06T02:17:07+00:00", "phy": ["up", "up"], "flip": true, "trap_pdu_accepted": 35, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:17:52+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 35, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:18:36+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 35, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:19:22+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 37, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:20:06+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 37, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:20:51+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 37, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:21:36+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 37, "inform_pdu_sent": 0, "pending_queue": 0}
+{"at": "2026-11-06T02:22:20+00:00", "phy": ["up", "up"], "flip": false, "trap_pdu_accepted": 37, "inform_pdu_sent": 0, "pending_queue": 0}

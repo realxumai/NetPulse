@@ -1,0 +1,29 @@
+{
+  "collected_at": "2026-11-05T07:30:42+00:00",
+  "reads": [
+    {
+      "cmd": "display snmp-agent usm-user",
+      "text": "User name: u1 \n       Engine ID: 8000DDED033CC786DE2240 active\n       Authentication Protocol: sha \n       Privacy Protocol: aes128 \n       Group name: nms01"
+    },
+    {
+      "cmd": "display snmp-agent usm-user v3 u1",
+      "text": "^\nError:Too many parameters found at '^' position."
+    },
+    {
+      "cmd": "display snmp-agent group v3",
+      "text": ""
+    },
+    {
+      "cmd": "display snmp-agent local-engineid",
+      "text": "SNMP local EngineID: 8000DDED033CC786DE2240"
+    },
+    {
+      "cmd": "display snmp-agent target-host",
+      "text": ""
+    }
+  ],
+  "config_sha256": "310fe78faa05a8768bc89368b882d99d54600ef2cae01a11d13cfb24a610609b",
+  "config_lines": 235,
+  "october_baseline_prefix": "3963c554",
+  "baseline_changed_vs_october": true
+}

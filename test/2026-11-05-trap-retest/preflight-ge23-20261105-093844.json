@@ -1,0 +1,67 @@
+{
+  "at": "2026-11-05T09:38:24+00:00",
+  "ledger": {
+    "GigabitEthernet0/0/2": {
+      "ifindex": 8,
+      "role": "user",
+      "oper": "up",
+      "admin": "up",
+      "link_type": "access",
+      "mac_count": 0,
+      "suspect_cascade": false
+    },
+    "GigabitEthernet0/0/3": {
+      "ifindex": 9,
+      "role": "user",
+      "oper": "up",
+      "admin": "up",
+      "link_type": "access",
+      "mac_count": 0,
+      "suspect_cascade": false
+    }
+  },
+  "checks": {
+    "interface_brief": {
+      "GigabitEthernet0/0/2": [
+        "GigabitEthernet0/0/2        up    up           0%     0%          2          0"
+      ],
+      "GigabitEthernet0/0/3": [
+        "GigabitEthernet0/0/3        up    up           0%     0%          0          0"
+      ]
+    },
+    "mac_on_port": {
+      "GigabitEthernet0/0/2": [],
+      "GigabitEthernet0/0/3": []
+    },
+    "vlan_241": {
+      "lines": 13,
+      "target_ports_in_mgmt_vlan": []
+    },
+    "ping_hypervisor": "PING 192.127.32.11: 56  data bytes, press CTRL_C to break\n    Reply from 192.127.32.11: bytes=56 Sequence=1 ttl=63 time=1 ms\n    Reply from 192.127.32.11: bytes=56 Sequence=2 ttl=63 time=1 ms\n    Reply from 192.127.32.11: bytes=56 Sequence=3 ttl=63 time=1 ms\n\n  --- 192.127.32.11 ping statistics ---\n    3 packet(s) transmitted\n    3 packet(s) received\n    0.00% packet loss\n    round-trip min/avg/max = 1/1/1 ms"
+  },
+  "start": {
+    "display snmp-agent target-host": [],
+    "display snmp-agent statistics": [
+      "0 SNMP PDUs which had badValue error-status",
+      "0 SNMP PDUs which had genErr error-status",
+      "0 SNMP PDUs which had noSuchName error-status",
+      "0 SNMP PDUs which had tooBig error-status",
+      "141398 GetRequest-PDU accepted and processed",
+      "11448 GetNextRequest-PDU accepted and processed",
+      "224642 GetResponse-PDU accepted and processed",
+      "0 SetRequest-PDU accepted and processed",
+      "0 Trap-PDU accepted and processed",
+      "0 Inform-PDU sent",
+      "0 Inform ACK PDUs failed to be processed",
+      "0 Inform ACK PDUs successfully processed"
+    ],
+    "display snmp-agent inform": [
+      "Global status: current notification count 0"
+    ],
+    "display snmp-agent sys-info version": [
+      "Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable"
+    ],
+    "config_sha256": "507335f56762c43823655d017a1fcfde25e5977a585206c31735bb74417e6bdc",
+    "baseline_matches_1530": false
+  }
+}

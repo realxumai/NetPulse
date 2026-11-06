@@ -1,0 +1,43 @@
+{
+  "at": "2026-11-05T09:48:11+00:00",
+  "arm": "inform",
+  "action": "apply",
+  "cmd": "snmp-agent target-host inform address udp-domain 192.127.32.11 params securityname u1 v3 privacy",
+  "steps": [
+    {
+      "cmd": "snmp-agent target-host inform address udp-domain 192.127.32.11 params securityname u1 v3 privacy",
+      "echo": "",
+      "feedback": "CliFeedback(text='', errors=(), error_lines=(), infos=(), already_shutdown_ports=(), entered_system_view=False, returned_to_user_view=False)"
+    }
+  ],
+  "sysname": "sysname test",
+  "before": {
+    "sha": "9df01350d3085ac3dec94061e39d71354843923e4f95be5fca186c6bd4b3705a",
+    "target_host": ""
+  },
+  "readback": {
+    "target_host": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.11\n  Domain        : -\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : inform\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------",
+    "pdu_lines": [
+      "0 SNMP PDUs which had badValue error-status",
+      "0 SNMP PDUs which had genErr error-status",
+      "0 SNMP PDUs which had noSuchName error-status",
+      "0 SNMP PDUs which had tooBig error-status",
+      "141615 GetRequest-PDU accepted and processed",
+      "11552 GetNextRequest-PDU accepted and processed",
+      "225200 GetResponse-PDU accepted and processed",
+      "0 SetRequest-PDU accepted and processed",
+      "0 Trap-PDU accepted and processed",
+      "0 Inform-PDU sent",
+      "0 Inform ACK PDUs failed to be processed",
+      "0 Inform ACK PDUs successfully processed"
+    ],
+    "inform": "Global config: resend-times 3, timeout 15s, pending 39\nGlobal status: current notification count 0\nTarget-host ID: VPN instance/IP-Address/Domain/Security name\n-/192.127.32.11/-/u1:\n    Config: resend-times 3, timeout 15s\n    Status: retries 0, pending 0, sent 0, dropped 0, failed 0, confirmed 0"
+  },
+  "readback_ok": true,
+  "after": {
+    "sha": "47a49717416f8414f5fca18b36f24283ab0a6589d99017727a5daa5ddcef49c5"
+  },
+  "config_target_host_lines": [
+    "snmp-agent target-host inform address udp-domain 192.127.32.11 params securityname u1 v3 privacy"
+  ]
+}
