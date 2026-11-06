@@ -60,6 +60,7 @@
           <a :class="{ on: page === 'whitelists' }" href="#whitelists">白名单</a>
           <a :class="{ on: page === 'devices' }" href="#devices">终端台账</a>
           <a :class="{ on: page === 'events' }" href="#events">告警</a>
+          <a :class="{ on: page === 'trap' }" href="#trap">trap 事件</a>
           <a :class="{ on: page === 'policies' }" href="#policies">策略</a>
           <a :class="{ on: page === 'blocks' }" href="#blocks">阻断记录</a>
           <a :class="{ on: page === 'audits' }" href="#audits">审计</a>
@@ -80,6 +81,7 @@
             <el-menu-item index="whitelists">白名单</el-menu-item>
             <el-menu-item index="devices">终端台账</el-menu-item>
             <el-menu-item index="events">告警</el-menu-item>
+            <el-menu-item index="trap">trap 事件</el-menu-item>
             <el-menu-item index="policies">策略</el-menu-item>
             <el-menu-item index="blocks">阻断记录</el-menu-item>
           </el-sub-menu>
@@ -1104,6 +1106,128 @@
                 <el-table-column prop="port_role" label="角色" width="110"></el-table-column>
                 <el-table-column prop="detail" label="详情" min-width="180"></el-table-column>
               </el-table>
+            </el-card>
+          </section>
+
+          <!-- trap 事件页（第 30 张表 trap_events，2026-11-06）。
+               这一页存在的理由：在此之前 trap 只进 Redis 的 500 条环形缓冲，
+               重启即空、不能按时间区间查，「昨天那个口 up 过没有」无处可答。 -->
+          <section v-show="page === 'trap'" class="stack">
+            <el-card shadow="never">
+              <template #header>trap 事件 <span class="count">{{ trapTotal }}</span></template>
+
+              <!-- 健康条：**一条都没有不等于设备没发**。四种形状必须分开说，
+                   否则这一页会重演 §15.10.1.4 那四轮误判（V7 §3.2 的硬要求）。 -->
+              <el-alert v-if="!trapPublished" type="warning" :closable="false" class="page-hint">
+                接收端<strong>从未上报</strong>计数（Redis 里没有快照）：可能是 listener 没启动、
+                没连上 Redis，或者刚起来还没到第一次上报。<strong>这不等于「设备没发 trap」</strong>，
+                先去确认 <code>netpulse-trap-listener</code> 是否在跑。
+              </el-alert>
+              <el-alert v-else-if="!trapPublished.reconcile.ok" type="error" :closable="false" class="page-hint">
+                计数对账不平：{{ (trapPublished.reconcile.gaps || []).join("；") }}。
+                有包没被任何结局认领——按故障处理，不要当误差抹过去。
+              </el-alert>
+              <el-alert v-else-if="trapStale" type="warning" :closable="false" class="page-hint">
+                计数快照停在 {{ fmtTime(trapPublished.published_at) }}，已超过 60 秒没更新。
+                「停在那一刻」不等于「此刻没有事件」——先确认 listener 进程还在。
+              </el-alert>
+              <el-alert v-else-if="trapPublished.packets_seen === 0" type="info" :closable="false" class="page-hint">
+                接收端在跑，但<strong>一个包都没收到</strong>。查设备侧 trap destination 与本机 UDP 端口，
+                原因不在这一页的列表里。
+              </el-alert>
+              <el-alert v-else-if="!trapPublished.decoded_ok" type="error" :closable="false" class="page-hint">
+                收到 {{ trapPublished.packets_seen }} 个包，但<strong>一个都没解开</strong>。
+                这是凭据 / engineID 的问题，不是「设备没发」——看下面的「未解开」与 usmStats
+                是「未知用户」还是「解密失败」。
+              </el-alert>
+
+              <el-alert v-if="trapAutoFailed" type="warning" :closable="false" class="page-hint">
+                自动刷新已连续失败 {{ trapAutoFailed }} 次，下面列表可能不是最新的。
+              </el-alert>
+
+              <div v-if="trapPublished" class="table-tools">
+                <el-tag type="info">收到 {{ trapPublished.packets_seen }} 包</el-tag>
+                <el-tag :type="trapPublished.decoded_ok ? 'success' : 'info'">解开 {{ trapPublished.decoded_ok }}</el-tag>
+                <el-tag :type="trapPublished.rejected ? 'warning' : 'info'">未解开 {{ trapPublished.rejected }}</el-tag>
+                <el-tag type="success">链路事件 {{ trapAcceptedCount }}</el-tag>
+                <el-tag v-if="trapSuppressedCount" type="warning">被抑制 {{ trapSuppressedCount }}</el-tag>
+                <el-tag v-if="trapIgnoredCount" type="info">非链路已忽略 {{ trapIgnoredCount }}</el-tag>
+                <span v-if="trapPublished.published_at" class="hint">快照 {{ fmtTime(trapPublished.published_at) }}</span>
+              </div>
+
+              <div class="table-tools">
+                <el-select v-model="trapFilter.switch_id" style="width: 240px" clearable
+                           placeholder="全部交换机" @change="onTrapFilterChange">
+                  <el-option v-for="item in activeSwitches" :key="item.id"
+                             :label="item.name" :value="item.id"></el-option>
+                </el-select>
+                <el-select v-model="trapFilter.event_type" style="width: 150px" @change="onTrapFilterChange">
+                  <el-option label="全部事件" value=""></el-option>
+                  <el-option label="链路 up" value="link_up"></el-option>
+                  <el-option label="链路 down" value="link_down"></el-option>
+                  <el-option label="其他" value="other"></el-option>
+                </el-select>
+                <el-select v-model="trapFilter.hours" style="width: 130px" @change="onTrapFilterChange">
+                  <el-option label="最近 1 小时" :value="1"></el-option>
+                  <el-option label="最近 24 小时" :value="24"></el-option>
+                  <el-option label="最近 7 天" :value="168"></el-option>
+                  <el-option label="全部时间" :value="0"></el-option>
+                </el-select>
+                <el-checkbox v-model="trapFilter.include_suppressed" @change="onTrapFilterChange">
+                  显示被抑制
+                </el-checkbox>
+                <el-button @click="loadTrapEvents">刷新</el-button>
+              </div>
+              <p class="hint">
+                「被抑制」是我们主动丢掉的：上行口、10 秒去抖、近 60 秒刚采过、自激保护。
+                默认不显示，但都计数。非链路事件（VTY 登录/登出等）不落库，只在上面的「已忽略」里计。
+              </p>
+
+              <el-empty v-if="!trapEvents.length" :description="trapEmptyText"></el-empty>
+              <template v-else>
+                <el-table :data="trapEvents">
+                  <el-table-column label="时间" min-width="150">
+                    <template #default="scope">{{ fmtTime(scope.row.received_at) }}</template>
+                  </el-table-column>
+                  <el-table-column label="交换机" min-width="180" show-overflow-tooltip>
+                    <template #default="scope">
+                      <span v-if="scope.row.switch_name">{{ scope.row.switch_name }}</span>
+                      <template v-else>
+                        <span class="mono">{{ scope.row.source_ip }}</span>
+                        <span class="hint">（不在册）</span>
+                      </template>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="端口" min-width="150" show-overflow-tooltip>
+                    <template #default="scope">
+                      <span v-if="scope.row.port_name">{{ scope.row.port_name }}</span>
+                      <span v-else class="hint">—</span>
+                      <span v-if="scope.row.port_ifindex" class="hint">（{{ scope.row.port_ifindex }}）</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="事件" width="110">
+                    <template #default="scope">
+                      <el-tag :type="trapTone(scope.row)" size="small">{{ trapEventLabel(scope.row) }}</el-tag>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="端口状态" width="110">
+                    <template #default="scope">{{ trapPortState(scope.row) }}</template>
+                  </el-table-column>
+                  <el-table-column label="结局" width="140">
+                    <template #default="scope">{{ trapOutcomeLabel(scope.row.outcome) }}</template>
+                  </el-table-column>
+                  <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip></el-table-column>
+                  <el-table-column prop="security_name" label="凭据" width="90" show-overflow-tooltip></el-table-column>
+                </el-table>
+                <div class="table-tools" style="justify-content: flex-end">
+                  <el-pagination background
+                                 layout="total, prev, pager, next"
+                                 :total="trapTotal"
+                                 :page-size="trapPageSize"
+                                 v-model:current-page="trapPage"
+                                 @current-change="loadTrapEvents"></el-pagination>
+                </div>
+              </template>
             </el-card>
           </section>
 

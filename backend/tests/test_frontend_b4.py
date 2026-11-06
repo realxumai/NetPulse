@@ -48,7 +48,10 @@ class EventTimeFormatTests(unittest.TestCase):
     def test_template_time_columns_use_fmt_time(self):
         # 四张表（备份 / 告警 / 审计 / 阻断记录）的 created_at + last_seen
         # + released_at = 6；第 7 处是停采提示的 paused_at（本就存在）。
-        self.assertEqual(INDEX_HTML.count("{{ fmtTime(scope.row."), 7)
+        # 第 8 处是 trap 事件页的 received_at（2026-11-06）：**这是第一个
+        # 不是 `created_at` 的时间列**——它的语义是「报文到达本机」，
+        # 与行写入时间最多差 1 秒（缓冲批量写），所以两列都留着、都走 fmtTime。
+        self.assertEqual(INDEX_HTML.count("{{ fmtTime(scope.row."), 8)
         self.assertNotIn('prop="created_at" label="时间"', INDEX_HTML)
 
 

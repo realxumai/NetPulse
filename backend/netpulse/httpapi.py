@@ -3,6 +3,7 @@
 
 
 import hashlib
+import json
 import logging
 from datetime import datetime as _dt
 from datetime import timedelta as _td
@@ -11,6 +12,7 @@ from datetime import timezone
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from netpulse.auth import (
@@ -33,7 +35,7 @@ from netpulse.alert_channels import (
 )
 from netpulse.block_records import list_block_records
 from netpulse.collect_health import freshness
-from netpulse.db import utcnow
+from netpulse.db import iso, utcnow
 from netpulse.enforce_service import mode as enforce_mode
 from netpulse.errors import ApiError, StoreDown
 from netpulse.false_positive import mark_false_positive
@@ -224,6 +226,71 @@ def time_window(from_at, to, *, now, default_hours: int = 24):
     if end <= start:
         raise ApiError(400, "time")
     return start, end
+
+
+def switch_name_map(session, ids) -> dict:
+    """`switch_id` → 设备名。只查用得到的那些，不做全表扫描。
+
+    `trap_events.switch_id` 允许指向已删除设备（审计证据不级联删），
+    查不到就是 `None`——界面退回显示 `source_ip`，**不许因此把这一行藏掉**。
+    """
+    ids = {value for value in ids if value}
+    if not ids:
+        return {}
+    from netpulse.models import Switch
+
+    return {row.id: row.name for row in session.execute(
+        select(Switch).where(Switch.id.in_(ids))).scalars()}
+
+
+def trap_event_json(row, names) -> dict:
+    """一行 trap 事件 → 契约。时间走 `iso()`（带 Z），前端不做时区换算。"""
+    return {
+        "id": row.id,
+        "received_at": iso(row.received_at),
+        "source_ip": row.source_ip,
+        "switch_id": row.switch_id,
+        "switch_name": names.get(row.switch_id) if row.switch_id else None,
+        "trap_oid": row.trap_oid,
+        "event_type": row.event_type,
+        "port_ifindex": row.port_ifindex,
+        "port_name": row.port_name,
+        "admin_status": row.admin_status,
+        "oper_status": row.oper_status,
+        "outcome": row.outcome,
+        "reason": row.reason,
+        "security_name": row.security_name,
+        "engine_id": row.engine_id,
+        "msg_id": row.msg_id,
+        "sys_uptime_ticks": row.sys_uptime_ticks,
+    }
+
+
+def last_trap_ingest(session):
+    """最近一行 `task_runs(task_name='trap_ingest')`。
+
+    **它是「库这一侧」的证据**，与 Redis 快照互补：快照回答「此刻累计多少」，
+    这一行回答「上一分钟有没有活着」。两个都读不到才是真的没跑过。
+    """
+    from netpulse.models import TaskRun
+
+    row = session.execute(
+        select(TaskRun).where(TaskRun.task_name == "trap_ingest")
+        .order_by(TaskRun.id.desc()).limit(1)).scalars().first()
+    if row is None:
+        return None
+    summary = None
+    try:
+        summary = json.loads(row.message) if row.message else None
+    except (ValueError, TypeError):
+        summary = None  # 坏 JSON 不许让接口 500
+    return {
+        "id": row.id,
+        "status": row.status,
+        "started_at": iso(row.started_at),
+        "finished_at": iso(row.finished_at),
+        "summary": summary,
+    }
 
 
 def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock=utcnow, static_dir=None):

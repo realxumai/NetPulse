@@ -44,6 +44,11 @@ EXPECTED_DEFAULT_COLUMNS = {
     ("switch_status", "updated_at"),
     ("alert_channels", "created_at"),
     ("topology_node_layout", "updated_at"),
+    # 第 30 张表（2026-11-06）。两列都由 Python 写 UTC：
+    # `received_at` 是报文到达时刻（不是写入时刻），`created_at` 与它分开——
+    # 缓冲批量写会让两者差最多 1 秒，合成一列就再也分不出「延迟」与「时钟」。
+    ("trap_events", "received_at"),
+    ("trap_events", "created_at"),
 }
 
 

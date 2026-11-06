@@ -2263,7 +2263,8 @@ class MigrationScriptTests(unittest.TestCase):
         engine_id = self.read("007_snmp_engine_id.sql")
         self.assertIn("VARCHAR(128)", engine_id)
         self.assertNotIn("UPDATE", engine_id.upper(),
-                         "007 只加列不回填：回填要逐台连设备读 SNMP")
+                         "007 只加列不回填：回填要逐台开 SSH 读 display snmp-agent local-engineid"
+                         "（SNMP 侧 snmpEngineID.0 华为不实现，GET 回 No Such Instance，见 V7 §7.6.9.7）")
         self.assertIn("SELECT COUNT(*)", engine_id, "脚本自带的核查 SELECT 要留着")
 
         link_type = self.read("008_link_type_no_default.sql")

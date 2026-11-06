@@ -36,6 +36,14 @@ ENV_FILE=/etc/netpulse.env
 
 # 这些服务是一个整体：少一个就是「半启动」，所以不允许分开列。
 # **新增 unit 时只改这一行**（`status`/`start`/`stop`/`restart`/`enable` 都遍历它）。
+#
+# **★ 2026-11-06 唯一例外：`netpulse-trap-listener` 故意不进这个数组**（计划拍板 3）。
+# 理由是它的开关是 `TRAP_LISTENER_ENABLED`（代码缺省关、只认显式 `=1`）——
+# 放进数组就变成「装完即启，看到未开启就退出，`Restart=always` 每 5 秒重启一次」，
+# 而 `status` 会显示一串 `activating`，看起来像服务坏了。
+# 它要单独管：先在 `/etc/netpulse.env` 里显式写 `TRAP_LISTENER_ENABLED=1`，
+# 再 `sudo systemctl enable --now netpulse-trap-listener`。
+# 数组加不加由人工另行拍板——**别顺手加**，加了就等于替运维做了这个决定。
 SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-maintenance-worker netpulse-beat)
 
 while [ $# -gt 0 ]; do

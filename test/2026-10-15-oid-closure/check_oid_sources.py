@@ -59,6 +59,19 @@ KNOWN_UNDOCUMENTED = {
                                             "三台真机读数与 `display cpu-usage` 一致（见 V7 §15.11.1）。",
     "1.3.6.1.4.1.56813.5.25.31.1.1.1.1.7": "56813 子树的实体内存使用率列。**没有公开 MIB**；"
                                             "同上，与 `hwEntityMemUsage` 同构。",
+    # 2026-11-06 新增（trap 接收，V7 §3.3）。三条**都是标准通知 OID**，
+    # 而本工具的反查索引只索引 OBJECT-TYPE / OBJECT-IDENTITY，不索引
+    # NOTIFICATION-TYPE 那种 `::= { snmpTraps N }` 的相对定义，所以查不到——
+    # 这是**工具的口径**，不是「没有原文」。
+    # **不许把它们归到「厂商私有」**：按标准/私有二分去判白名单会切错。
+    "1.3.6.1.6.3.1.1.5.3": "IF-MIB 的 linkDown（`::= { snmpTraps 3 }`）。原文在 "
+                           "vendor/mibs/huawei/IF-MIB:1272（`linkDown NOTIFICATION-TYPE`），"
+                           "但本工具的索引**没有**收录 NOTIFICATION-TYPE 这种相对定义，"
+                           "所以绝对号 1.3.6.1.6.3.1.1.5.3 只能由 snmpTraps 子树推出来。",
+    "1.3.6.1.6.3.1.1.5.4": "IF-MIB 的 linkUp（`::= { snmpTraps 4 }`），与 linkDown 同一处定义块。"
+                           "本工具的索引**没有**收录这类相对定义，绝对号由 snmpTraps 子树推出。",
+    "1.3.6.1.6.3.1.1.4.1.0": "SNMPv2-MIB（RFC 3418）的 snmpTrapOID.0。**该 MIB 没有落盘**，"
+                             "编号取自标准定义；产品里只用它取「这条通知是什么」，不参与判定。",
 }
 
 # 「可核」的含义要限死：**能在目录里的某份 MIB 原文里逐字找到定义**。

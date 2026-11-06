@@ -362,6 +362,22 @@ createApp({
     // 筛选结果超 200 条时静默截断；不提示的话表头计数会被读成总数。
     // 同白名单页 whiteTruncated 的形态。
     const blockTruncated = ref(false)
+    // —— trap 事件页（V7 §3.2 / §3.4，第 30 张表 trap_events，2026-11-06）——
+    // 列表走服务端分页：`trapTotal` 是**过滤后的全集条数**，不是这一页的条数。
+    // 健康条与列表是两条接口（/trap/stats 读 Redis 快照，/trap/events 读库），
+    // 因为「有没有收到包」与「落了哪些行」本来就是两个事实。
+    const trapEvents = ref([])
+    const trapTotal = ref(0)
+    const trapStats = ref(null)
+    const trapPage = ref(1)
+    const trapPageSize = 15
+    const trapFilter = ref({ switch_id: null, event_type: "", hours: 24, include_suppressed: false })
+    //: 静默刷新连续失败次数。**必须显示出来**（AGENTS：回落要看得见）——
+    //: 静默吞掉会让「列表停在 14:32」与「此刻就是这样」长得一样。
+    const trapAutoFailed = ref(0)
+    let trapAutoTimer = null
+    let trapAutoBusy = false
+    const TRAP_AUTO_REFRESH_MS = 30000
     // 拓扑（V7 §二十四，2026-10-28）。`topoData` 是后端契约**原样**：
     // 坐标（格点 x/y）与显示文本（node.label / edge.label）都由后端算好，
     // 导出 vsdx 用的是同一份。前端**不改结构、不改文本**——这里动一下，
@@ -582,6 +598,8 @@ createApp({
     function onVisibilityChange() {
       if (typeof document === "undefined" || document.visibilityState === "hidden") return
       statusAutoTick()
+      // trap 页也补一次：切回前台看到的第一眼不能是旧数据（它自己判页面与页码）。
+      trapAutoTick()
     }
 
     // 标题栏那句小字。**失败时不许只显示「最近 14:32」**——那读起来像「刷新过了」，
@@ -1551,6 +1569,9 @@ createApp({
       whitelists: { group: "准入", title: "白名单", lead: "" },
       devices: { group: "准入", title: "终端台账", lead: "台账来自采集结算。交换机还没接入时，这里是空的。离线阈值和 miss_rounds 不在这个页面修改。" },
       events: { group: "准入", title: "告警", lead: "采集和判定都记在这里。enforce_held 表示动作已经判出，命令没有下发。" },
+      // trap 事件页（V7 §3.2 / §3.4，2026-11-06）。导语只说「这页是什么」，
+      // 「空列表怎么读」放在页内健康条——那必须对着具体读数说，放页头会被当套话。
+      trap: { group: "准入", title: "trap 事件", lead: "交换机发来的 trap，落库后的原样记录。这一页只读：不连设备、不催采集。列表为空时先看顶部健康条——「接收端没上报」「一个包没收到」「收到了没解开」是三件不同的事。" },
       policies: { group: "准入", title: "策略", lead: "同一范围同时只能有一条启用策略。保存和停用都不连接交换机。动作升级用改动作，不要停用再新建——那会换掉 scope_key，审计上分不清是升级还是换了策略。" },
       blocks: { group: "准入", title: "阻断记录", lead: "只有真正下发过的记录才在这里，dry_run 不写库。解除由服务端读设备后比对快照：配置一致才标释放，不一致只给补偿草稿，不发恢复命令。三个布尔分开看——mark_released 是「配置已一致」，released 是「库里真改了」，sendable 是「草稿能不能照抄」。" },
       audits: { group: "系统", title: "审计", lead: "记录谁在什么时候改了登记、白名单和副本数。口令原文不会出现在这里。" },
@@ -1967,6 +1988,13 @@ createApp({
           policies.value = (await api("/api/v1/policies")).data
           // 策略表要把 switch_id 显示成人能读的名称，台账已经在这一页拉过时为同一份。
           if (!switches.value.length) switches.value = (await api("/api/v1/switches")).data
+        }
+        // trap 事件页：设备下拉要能选到在册设备，所以这一页也要交换机清单
+        //（与拓扑页同形态：没加载过才拉，不重复请求）。
+        if (page.value === "trap") {
+          if (!switches.value.length) switches.value = (await api("/api/v1/switches")).data
+          await loadTrapStats()
+          await loadTrapEvents()
         }
         if (page.value === "blocks") await loadBlockRecords()
         if (page.value === "topology") {
@@ -3550,6 +3578,154 @@ createApp({
 
     // ---- 阻断记录（W1-1）----
 
+    // —— trap 事件页（V7 §3.2 / §3.4）——
+
+    //: 与后端 `trap_events.SUPPRESSED_OUTCOMES` 同一组。**改一处必须改另一处**，
+    //: 否则页面上的「被抑制 N」会与列表里实际能勾出来的条数对不上。
+    const TRAP_SUPPRESSED = [
+      "self_loop_dropped", "suppressed_uplink", "suppressed_recent_collect",
+      "suppressed_debounce", "suppressed_queue_full",
+    ]
+
+    const trapPublished = computed(() => (trapStats.value && trapStats.value.published) || null)
+
+    function trapCountOf(name) {
+      const counts = (trapPublished.value && trapPublished.value.counts) || {}
+      return counts[name] || 0
+    }
+
+    const trapAcceptedCount = computed(() => trapCountOf("accepted"))
+    const trapIgnoredCount = computed(() => trapCountOf("ignored_type"))
+    const trapSuppressedCount = computed(
+      () => TRAP_SUPPRESSED.reduce((sum, name) => sum + trapCountOf(name), 0))
+
+    // 快照超过 60 秒没更新 = 陈旧。60 秒 = listener 的 10 秒上报 × 6：
+    // 漏 6 次才算陈旧，偶发一次抖动不报。「停在那儿」与「此刻没有」必须分开。
+    const trapStale = computed(() => {
+      const published = trapPublished.value
+      if (!published || !published.published_at) return false
+      const at = Date.parse(published.published_at)
+      if (!Number.isFinite(at)) return false
+      return Date.now() - at > 60000
+    })
+
+    // **空列表的四种读法**，一句都不许省——这一页最怕的就是把「没收到」
+    // 写成「设备没发」，那正是 §15.10.1.4 那四轮误判的形状。
+    const trapEmptyText = computed(() => {
+      const published = trapPublished.value
+      if (!published) return "接收端从未上报计数，无法判断设备有没有发 trap"
+      if (published.packets_seen === 0) return "接收端在跑，但一个包都没收到（查设备侧 trap destination）"
+      if (!published.decoded_ok) return "收到 " + published.packets_seen + " 个包但都没解开（凭据 / engineID）"
+      if (published.counts && published.counts.ignored_type > 0) {
+        return "这个窗口内只有非链路事件（VTY 登录等），它们按 §3.3 不进列表"
+      }
+      return "这个筛选条件下没有事件"
+    })
+
+    function trapEventLabel(row) {
+      if (!row || !row.event_type) return "未识别"
+      if (row.event_type === "link_up") return "链路 up"
+      if (row.event_type === "link_down") return "链路 down"
+      return "其他"
+    }
+
+    function trapTone(row) {
+      if (!row || row.outcome !== "accepted") return "info"
+      if (row.event_type === "link_down") return "danger"
+      if (row.event_type === "link_up") return "success"
+      return "info"
+    }
+
+    // `admin=2` 是我们自己 shutdown，`admin=1 + oper=2` 才是断链。
+    // 只显示「down」会把这两件事合并——那是阻断之后最容易看错的一处。
+    function trapPortState(row) {
+      const admin = row && row.admin_status
+      const oper = row && row.oper_status
+      if (admin == null && oper == null) return "—"
+      const name = (value) => (value == null ? "?" : (value === 1 ? "up" : (value === 2 ? "down" : String(value))))
+      if (admin === 2) return "admin down（阻断）"
+      return name(admin) + " / " + name(oper)
+    }
+
+    const TRAP_OUTCOME_TEXT = {
+      accepted: "已接收",
+      suppressed_debounce: "去抖合并",
+      suppressed_uplink: "上行口丢弃",
+      suppressed_recent_collect: "近 60 秒已采",
+      self_loop_dropped: "自激保护",
+      suppressed_queue_full: "队列满丢弃",
+      undecoded: "未解开",
+      ifindex_mismatch: "ifIndex 不一致",
+      misconfigured_mibs: "MIB 未装载",
+    }
+
+    function trapOutcomeLabel(outcome) {
+      return TRAP_OUTCOME_TEXT[outcome] || outcome || "—"
+    }
+
+    async function loadTrapStats() {
+      const params = new URLSearchParams()
+      params.set("hours", String(trapFilter.value.hours || 24))
+      try {
+        trapStats.value = (await api("/api/v1/trap/stats?" + params.toString())).data
+        return true
+      } catch (exc) {
+        error.value = exc.message
+        return false
+      }
+    }
+
+    async function loadTrapEvents() {
+      error.value = ""
+      const params = new URLSearchParams()
+      params.set("limit", String(trapPageSize))
+      params.set("offset", String((trapPage.value - 1) * trapPageSize))
+      if (trapFilter.value.switch_id) params.set("switch_id", String(trapFilter.value.switch_id))
+      if (trapFilter.value.event_type) params.set("event_type", trapFilter.value.event_type)
+      if (trapFilter.value.include_suppressed) params.set("include_suppressed", "true")
+      // `hours=0` = 全部时间，此时**不送 since**（送 1970 与不送等价，但少一个参数少一次误解）。
+      if (trapFilter.value.hours > 0) {
+        params.set("since", new Date(Date.now() - trapFilter.value.hours * 3600 * 1000).toISOString())
+      }
+      try {
+        const data = (await api("/api/v1/trap/events?" + params.toString())).data || {}
+        trapEvents.value = data.items || []
+        trapTotal.value = data.total || 0
+        // 筛完之后页数变少，当前页会落在空白上（与台账 / 白名单同一个坑）。
+        const pages = Math.max(1, Math.ceil(trapTotal.value / trapPageSize))
+        if (trapPage.value > pages) {
+          trapPage.value = pages
+          return await loadTrapEvents()
+        }
+        return true
+      } catch (exc) {
+        error.value = exc.message
+        return false
+      }
+    }
+
+    function onTrapFilterChange() {
+      trapPage.value = 1
+      loadTrapStats()
+      loadTrapEvents()
+    }
+
+    async function trapAutoTick() {
+      const hidden = typeof document !== "undefined" && document.visibilityState === "hidden"
+      // 只刷第一页：翻页看历史时自动刷新会把列表换掉，正在看的几条会跳走。
+      if (page.value !== "trap" || hidden || trapAutoBusy || trapPage.value !== 1) return
+      trapAutoBusy = true
+      try {
+        const okStats = await loadTrapStats()
+        const okEvents = await loadTrapEvents()
+        // 连续失败要显示（AGENTS：回落要看得见），静默吞掉会让「停在 14:32」
+        // 与「此刻就是这样」在界面上长得一模一样。
+        trapAutoFailed.value = okStats && okEvents ? 0 : trapAutoFailed.value + 1
+      } finally {
+        trapAutoBusy = false
+      }
+    }
+
     async function loadBlockRecords() {
       error.value = ""
       const params = new URLSearchParams()
@@ -3778,6 +3954,9 @@ createApp({
       // 定时器漏在 unMounted 外面就会在别的页面上继续偷偷拉接口。
       document.addEventListener("visibilitychange", onVisibilityChange)
       statusAutoTimer = setInterval(statusAutoTick, STATUS_AUTO_REFRESH_MS)
+      // trap 事件页的 30 秒静默刷新。**同一个理由**：`received_at` 是服务端算好的
+      // 时刻，页面开着不动再久也不会自己变旧，只有重拉才会多出新事件。
+      trapAutoTimer = setInterval(trapAutoTick, TRAP_AUTO_REFRESH_MS)
       refresh()
       // 台账卡片要等 refresh 把数据填进来才在 DOM 里成型，
       // 所以观察器得在 refresh 之后再挂一次。
@@ -3795,6 +3974,10 @@ createApp({
       if (statusAutoTimer) {
         clearInterval(statusAutoTimer)
         statusAutoTimer = null
+      }
+      if (trapAutoTimer) {
+        clearInterval(trapAutoTimer)
+        trapAutoTimer = null
       }
       if (ledgerResizeObserver) ledgerResizeObserver.disconnect()
     })
@@ -3845,6 +4028,11 @@ createApp({
       PROBE_BATCH_CHUNK, PROBE_BATCH_SECONDS,
       // 阻断记录（W1-1）
       blockRecords, blockFilter, blockTruncated, loadBlockRecords, releaseBlock, flagFalsePositive,
+      // trap 事件页
+      trapEvents, trapTotal, trapStats, trapPage, trapPageSize, trapFilter, trapAutoFailed,
+      trapPublished, trapAcceptedCount, trapIgnoredCount, trapSuppressedCount, trapStale,
+      trapEmptyText, trapEventLabel, trapTone, trapPortState, trapOutcomeLabel,
+      loadTrapEvents, loadTrapStats, onTrapFilterChange,
       // 离线恢复卡（N1-4）与采集新鲜度横幅（N1-5）
       freshness, ageText, stallBasisText, copyRecovery, paramsFallback,
       releaseVisible, releaseResult, releaseSummary, releaseStepsText,

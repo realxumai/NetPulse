@@ -1,0 +1,49 @@
+[Unit]
+Description=NetPulse trap 接收端（SNMPv3 Trap/INFORM → 计数 + 近期事件；不驱动采集）
+# **为什么独立一个 unit 而不是塞进 worker**：Celery 的任务模型是「任务-结果-重试」，
+# 而这里是一个**长驻 socket**——把它做成 celery 任务就成了「一个永不返回的任务」，
+# 心跳、并发、重启全部失去意义（计划 §3.1）。
+#
+# **为什么不是 enforce worker**：enforce 跑 SSH 且要独享一个进程（V7 §2.5）；
+# 接收端是高频轻活，混在一起会让 SSH 那条被 UDP 流量挤占。
+After=network-online.target docker.service netpulse-api.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+User=xumai
+Group=xumai
+
+# UDP/162 < 1024，`User=xumai` 默认绑不上。**这是给 unit 的能力授予，不是给解释器
+# `setcap`**——后者是 V7 里 ICMP 那条禁令（对二进制动手会让每次升级后静默失效）。
+# 两者不是一回事，别照抄到别处，也别把这条当成"可以随便给解释器加 cap"的先例。
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+
+LimitNOFILE=65535
+WorkingDirectory=/opt/test/NetPulse/backend
+EnvironmentFile=/etc/netpulse.env
+
+# **防火墙这一条是 2026-11-06 用两轮「0 条」换来的**：`firewalld` 的 `public` zone 默认
+# 只放行 ssh / mdns / dhcpv6-client，**UDP 4162（或 162）不在其中**，包在 netfilter 就被丢，
+# 表现为「tcpdump 看得到、应用 socket 收不到、usmStats* 一个都不涨」——和「设备没发」完全同形。
+# 部署时用 `scripts/open-trap-firewall.sh <port>` 放行；**`--add-port` 不带 `--permanent`
+# 只在本次开机有效，重启即失效**，这个坑已经踩过一次。
+
+# 就绪门只等达梦 5236：**Redis 不参与**。接收端拿不到 Redis 的行为是
+# 「照接收、照计数，近期列表与自激防护降级」（计划 §3.3 的口径），
+# 用 Redis 当就绪门会让「Redis 抖一下 = 整条 trap 接收停摆」，
+# 而本期自激的代价只是多几条自己产生的通知。
+ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.0.1:5236
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m netpulse.trap_listener
+
+Restart=always
+RestartSec=5
+TimeoutStartSec=180
+# 停机走 SIGTERM：`asyncio.run()` 收到后 transport 关闭、最后一个 flush 不保证跑完
+# （计数在 Redis 里已有副本，`task_runs` 少一行由下一分钟补），所以给 30 秒足够。
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

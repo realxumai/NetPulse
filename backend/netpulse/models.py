@@ -144,6 +144,26 @@ class Switch(Base):
     # 保持原值不动——与 model / firmware「不用 None 覆盖」同一条纪律。
     # 真机实测与参照实现见 V7 §4.3.1、§1.6。
     serial_number = Column(String(64))
+    # SNMPv3 引擎 ID（十六进制串，实测 20 字节 / 40 字符）。见 V7 §7.6.9.7、§21.6.2。
+    # 迁移 `sql/dm8/007`：**只加列，不回填**（回填要逐台 SSH，塞不进 .sql）。
+    #
+    # 为什么轮询侧不存、接收侧必须存：PySNMP 做客户端时每次查询都能现场做
+    # engineID discovery；而 trap-listener 是常驻进程，usmUser 必须先于收包
+    # 存在。v3 **TRAP** 的权威引擎是**发送方**，接收端要为每台设备各配一条
+    # 绑定其 engineID 的 usmUser——而 USM 密钥本地化（RFC 3414 A.2）依赖
+    # engineID，传错则口令再对也验签失败，且**设备侧一切正常、只是静默收不到**。
+    #
+    # 取值来源**只有一个**：SSH 读 `display snmp-agent local-engineid`。
+    # **不能走 SNMP**——`snmpEngineID.0`（1.3.6.1.6.3.10.2.1.1.1.0）华为 VRP
+    # 不实现，而 1.3.6.1.2.1.1.5.0 是 sysName，照抄会把设备名写进本列且不报错。
+    #
+    # 明文存，不加密：engineID 不是密钥，只是 agent 的身份标识，公开可读；
+    # 它不进 credential_profiles，也不进任何 *_encrypted 列。
+    # 认不出时保持原值不动，**不用 NULL 覆盖**——与 model / firmware 同一条纪律。
+    #
+    # 空值门禁按路线分支（§21.6.5 步骤 3）：TRAP 路线为空即 `refused`
+    # （权威引擎是发送方，必须逐台绑）；INFORM 路线为空不构成 `refused`。
+    snmp_engine_id = Column(String(128))
     # 旁路列**已尝试过**的档位，逗号分隔（如 `T0,T1,T2,T3,T4`）。见 V7 §4.3.8。
     #
     # 它记的是「试过了」而不是「成功了」：试过但没走完的档位仍按自己的 N 轮
@@ -601,3 +621,45 @@ class TopologyNodeLayout(Base):
     y_in = Column(Float, nullable=False)
     updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
     updated_by = Column(String(150), nullable=False)
+
+
+class TrapEvent(Base):
+    """收到的一条 trap（V7 §3.2 / §3.4，第 30 张表，2026-11-06）。
+
+    在此之前 trap 只进 Redis 的 `netpulse:trap:recent`（LPUSH + LTRIM 500 条）
+    与每分钟一行 `task_runs`——**前者是环形缓冲、后者只有计数**，
+    「昨天那个口 up 过没有」没有任何地方能回答。本表是那个问题的持久答案。
+
+    **`switch_id` 故意不加外键**（与其余表不同）：事件是审计证据，级联删会丢掉
+    「当时它发过什么」；`SET NULL` 更糟，抹掉 id 之后连是哪台都对不上，
+    而 IP 可能已被复用。允许指向已删除设备，查询 join 不到就退回 `source_ip`。
+
+    `outcome` 决定这一行是不是「链路事件」以外的形状：
+    `accepted` / `suppressed_*` / `undecoded` / `ifindex_mismatch` 都会落，
+    `ignored_type`（VTY 登录那种）**不落行只计数**（§3.3 第 0 条）。
+    """
+
+    __tablename__ = "trap_events"
+    #: 达梦是 `BIGINT IDENTITY`；sqlite 只有 `INTEGER PRIMARY KEY` 才自增，
+    #: 所以单测那条链上换成 INTEGER（`with_variant` 只影响 sqlite 方言）。
+    #: 不这么写的话 `TrapEvent.__table__.create(sqlite)` 出来的 BIGINT 主键
+    #: 会报 `NOT NULL constraint failed`——**只在单测里发生，现场不会**，
+    #: 而那种红会让人误以为是业务代码的问题。
+    id = Column(BigInteger().with_variant(Integer, "sqlite"),
+                primary_key=True, autoincrement=True)
+    received_at = Column(DateTime(timezone=True), nullable=False, default=utcnow)
+    source_ip = Column(String(50), nullable=False)
+    switch_id = Column(Integer)
+    trap_oid = Column(String(128))
+    event_type = Column(String(20))
+    port_ifindex = Column(Integer)
+    port_name = Column(String(192))
+    admin_status = Column(Integer)
+    oper_status = Column(Integer)
+    outcome = Column(String(30), nullable=False)
+    reason = Column(String(255))
+    security_name = Column(String(64))
+    engine_id = Column(String(128))
+    msg_id = Column(BigInteger)
+    sys_uptime_ticks = Column(BigInteger)
+    created_at = Column(DateTime(timezone=True), default=utcnow)

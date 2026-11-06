@@ -1,0 +1,350 @@
+"""trap 事件的持久化（第 30 张表，V7 §3.2 / §3.4）。
+
+## 为什么要有这一层
+
+接收端原本只写两个地方：Redis 的 `netpulse:trap:recent`（LPUSH + LTRIM 500 条）
+与每分钟一行 `task_runs`。前者是**环形缓冲**——重启就空、不能按时间区间查、
+按口查还得全量拉回来自己筛；后者**只有计数没有事件**。
+所以「昨天 14:32 那个口 up 过没有」这个问题，在 2026-11-06 之前**没有任何地方能回答**。
+
+界面要回答它，而界面的判据必须是持久事实。本模块就是那条落库路径。
+
+## 三条硬约束
+
+**① 批量写，不是一包一 INSERT。** 一次插拔实测三条通知、批量下发时每秒十几到几十条；
+§4.3.8 记过「一轮 7.2 秒被写库拖到 435.9 秒」。所以走内存缓冲 + 1 秒 / 50 条 flush，
+**库慢不阻塞收包**——flush 失败把这一批放回缓冲，接收端照收不误。
+
+**② 哪些结局进表是有判据的**，见 `should_persist()`。`ignored_type`（VTY 登录那种）
+**不落行只留计数**（V7 §3.3 第 0 条）：落进来之后，一次登录就能把「最近事件」冲掉。
+
+**③ 字段一律先截断再写。** 达梦对超长字符串是**整条命令报错**，而这条路径是批量写——
+一条超长会把同批的 49 条一起弄丢。`_clip()` 就是这个护栏，别为了「保持原样」去掉它。
+
+## 失败时的代价，写清楚
+
+库不可用时事件进缓冲、缓冲满（`BUFFER_LIMIT`）后**丢新的并计数**。
+这是故意选的：保留先到的、丢弃后到的，与「缓冲满就拒收」同向。
+读数在 `stats()` 里能看到 `dropped` / `failed`，**不要让它变成看不见的静默丢包**。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from collections import deque
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import delete, func, insert, select
+
+from netpulse import trap_throttle as tt
+from netpulse.db import utcnow
+from netpulse.models import TrapEvent
+
+log = logging.getLogger(__name__)
+
+#: 攒多久刷一次。**1 秒**：页面上「刚插的线」最多晚 1 秒出现，
+#: 而每秒一次 executemany 对达梦是噪声级负载（正常一天几十条）。
+FLUSH_INTERVAL_SEC = 1.0
+
+#: 一次 executemany 最多多少行。50 是折中：再多单条语句的失败面变大，
+#: 再少会让「一次插拔 3 条」也各发一次往返。
+BATCH_LIMIT = 50
+
+#: 缓冲上限。**满了丢新的**，见模块头「失败时的代价」。
+BUFFER_LIMIT = 2000
+
+#: 保留天数。事件是审计证据，但不是无限账本；接在维护任务上删（`purge_before`）。
+RETENTION_DAYS = 90
+
+#: 默认**不进列表**的结局（界面上「显示被抑制的事件」勾上才出现）。
+#:
+#: 它们都是「我们主动丢掉的」，与 `undecoded` / `ifindex_mismatch` 那种
+#: 「收到了但读不懂」必须分开：后者是故障证据，默认就要看见。
+SUPPRESSED_OUTCOMES = (
+    tt.SELF_LOOP,
+    tt.SUPPRESSED_UPLINK,
+    tt.SUPPRESSED_RECENT_COLLECT,
+    tt.SUPPRESSED_DEBOUNCE,
+    tt.SUPPRESSED_QUEUE_FULL,
+)
+
+
+def should_persist(outcome: str) -> bool:
+    """这个结局要不要落一行。
+
+    **只排除 `ignored_type`**：那是非链路事件（VTY 登录/登出、MSTP 转发），
+    一次登录就产生两三条，落进来会把「最近事件」变成「谁登过交换机」。
+    它仍然计数（`trap_stats` 的 `ignored_type`），页面上以「另有 N 条已忽略」出现。
+
+    其余全部落：`accepted` 是正题；`suppressed_*` 证明「收到了但被规则挡了」；
+    `undecoded` / `ifindex_mismatch` / `misconfigured_mibs` 是**故障证据**——
+    少了这一类，「收到了没解开」在界面上就与「设备没发」同形，正是 §3.2 要消灭的形状。
+    """
+    return outcome != tt.IGNORED_TYPE
+
+
+def event_type_of(trap_oid: str | None) -> str | None:
+    """`snmpTrapOID.0` → `link_up` / `link_down` / `other`。空值给 None（未解开）。"""
+    if not trap_oid:
+        return None
+    return tt.WHITELIST.get(trap_oid, "other")
+
+
+def _clip(value, length: int):
+    """按列长截断。达梦超长是整条报错，而这里是批量写（见模块头第 ③ 条）。"""
+    if value is None:
+        return None
+    text = value if isinstance(value, str) else str(value)
+    return text[:length]
+
+
+def _naive_utc(value: datetime | None) -> datetime:
+    """库里的 TIMESTAMP 不带时区，写之前一律转 naive UTC（`db.utcnow()` 同口径）。"""
+    if value is None:
+        return utcnow()
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def build_row(
+    *,
+    received_at: datetime | None,
+    source_ip: str,
+    outcome: str,
+    normalized=None,
+    switch_id: int | None = None,
+    detail: str = "",
+    security_name: str | None = None,
+    engine_id: str | None = None,
+    msg_id: int | None = None,
+) -> dict | None:
+    """把一条判定结果摊成一行。**不落库、不碰库**，所以判据全部测得到。
+
+    `normalized` 可以是 None（`undecoded` 时连归一都没成功），
+    所有字段用 `getattr` 取——**不许为了省一次判空就让调用方传假对象**。
+    """
+    if not should_persist(outcome):
+        return None
+
+    trap_oid = getattr(normalized, "trap_oid", None)
+    if isinstance(trap_oid, str):
+        trap_oid = _clip(trap_oid, 128)
+    else:
+        trap_oid = None
+
+    reason = detail or getattr(normalized, "detail", "") or getattr(normalized, "reason", "")
+
+    return {
+        "received_at": _naive_utc(received_at),
+        "source_ip": _clip(source_ip, 50),
+        "switch_id": switch_id,
+        "trap_oid": trap_oid,
+        "event_type": event_type_of(trap_oid),
+        "port_ifindex": getattr(normalized, "ifindex", None),
+        "port_name": _clip(getattr(normalized, "if_descr", None), 192),
+        "admin_status": getattr(normalized, "if_admin_status", None),
+        "oper_status": getattr(normalized, "if_oper_status", None),
+        "outcome": _clip(outcome, 30),
+        "reason": _clip(reason, 255),
+        "security_name": _clip(security_name, 64),
+        "engine_id": _clip(engine_id, 128),
+        "msg_id": msg_id,
+        "sys_uptime_ticks": getattr(normalized, "sys_uptime", None),
+        "created_at": utcnow(),
+    }
+
+
+class EventBuffer:
+    """内存缓冲。**单实例**（listener 进程内），与 `TrapCounters` 同形态。
+
+    线程安全：回调在事件循环线程、flush 在线程池里的另一个线程，
+    两个线程都会碰 `deque`，所以加锁。锁里只做 `append` / `popleft`，不碰库。
+    """
+
+    def __init__(self, limit: int = BUFFER_LIMIT):
+        self.limit = limit
+        self._guard = threading.Lock()
+        self._items: deque[dict] = deque()
+        self._written = 0
+        self._dropped = 0
+        self._failed_batches = 0
+        self.last_flush_at: datetime | None = None
+        self.last_error: str | None = None
+
+    # —— 写入侧 ——
+
+    def add(self, row: dict | None) -> bool:
+        """入队。`None` 直接忽略（调用方不必先判 `should_persist`）。"""
+        if row is None:
+            return False
+        with self._guard:
+            if len(self._items) >= self.limit:
+                self._dropped += 1
+                return False
+            self._items.append(row)
+            return True
+
+    def drain(self, batch: int = BATCH_LIMIT) -> list[dict]:
+        with self._guard:
+            out = []
+            while self._items and len(out) < batch:
+                out.append(self._items.popleft())
+            return out
+
+    def requeue(self, rows: list[dict]) -> None:
+        """写失败的这一批放回**队首**：先失败的先重试，晚到的排后面。"""
+        if not rows:
+            return
+        with self._guard:
+            self._items.extendleft(reversed(rows))
+            while len(self._items) > self.limit:
+                self._items.pop()
+                self._dropped += 1
+
+    def mark_written(self, count: int) -> None:
+        with self._guard:
+            self._written += count
+            self.last_flush_at = utcnow()
+            self.last_error = None
+
+    def mark_failed(self, exc: BaseException) -> None:
+        with self._guard:
+            self._failed_batches += 1
+            self.last_error = f"{type(exc).__name__}: {exc}"[:255]
+
+    # —— 读数 ——
+
+    def pending(self) -> int:
+        with self._guard:
+            return len(self._items)
+
+    def stats(self) -> dict:
+        with self._guard:
+            return {
+                "pending": len(self._items),
+                "written": self._written,
+                "dropped": self._dropped,
+                "failed_batches": self._failed_batches,
+                "limit": self.limit,
+                "last_flush_at": self.last_flush_at,
+                "last_error": self.last_error,
+            }
+
+
+def flush_once(buffer: EventBuffer, session_factory, batch: int = BATCH_LIMIT) -> int:
+    """把最多 `batch` 行写进库。返回写入行数；失败返回 0 **且不抛**。
+
+    **必须吞异常**：这条路径在 listener 的后台任务里，一次写库失败就把整个
+    asyncio 任务掀掉的话，接收端会一起停——那是「库慢」升级成「收不到 trap」。
+    """
+    rows = buffer.drain(batch)
+    if not rows:
+        return 0
+
+    # **`session_factory()` 必须在 try 里面**：连接池耗尽、库不可达、密码错，
+    # 这三种都是工厂自己就抛，而它在 try 外面时这一秒的后台任务会直接死掉——
+    # 「库慢」于是升级成「接收端停了」。单测
+    # `test_flush_failure_keeps_the_rows_and_does_not_raise` 钉的就是这一点。
+    session = None
+    try:
+        session = session_factory()
+        session.execute(insert(TrapEvent), rows)
+        session.commit()
+        buffer.mark_written(len(rows))
+        return len(rows)
+    except Exception as exc:  # noqa: BLE001 —— 见 docstring：不许掀掉接收端
+        log.exception("写 trap_events 失败（这一批 %d 条放回缓冲）", len(rows))
+        if session is not None:
+            try:
+                session.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+        buffer.requeue(rows)
+        buffer.mark_failed(exc)
+        return 0
+    finally:
+        if session is not None:
+            try:
+                session.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+# —— 查询（只读，给接口用） ——
+
+
+def _filters(
+    stmt,
+    *,
+    source_ip: str | None = None,
+    switch_id: int | None = None,
+    port_ifindex: int | None = None,
+    event_type: str | None = None,
+    outcome: str | None = None,
+    include_suppressed: bool = False,
+    since: datetime | None = None,
+    until: datetime | None = None,
+):
+    if source_ip:
+        stmt = stmt.where(TrapEvent.source_ip == source_ip)
+    if switch_id is not None:
+        stmt = stmt.where(TrapEvent.switch_id == switch_id)
+    if port_ifindex is not None:
+        stmt = stmt.where(TrapEvent.port_ifindex == port_ifindex)
+    if event_type:
+        stmt = stmt.where(TrapEvent.event_type == event_type)
+    if outcome:
+        stmt = stmt.where(TrapEvent.outcome == outcome)
+    elif not include_suppressed:
+        stmt = stmt.where(TrapEvent.outcome.not_in(SUPPRESSED_OUTCOMES))
+    if since is not None:
+        stmt = stmt.where(TrapEvent.received_at >= _naive_utc(since))
+    if until is not None:
+        stmt = stmt.where(TrapEvent.received_at <= _naive_utc(until))
+    return stmt
+
+
+def query(
+    session,
+    *,
+    limit: int = 15,
+    offset: int = 0,
+    **filters,
+) -> tuple[list[TrapEvent], int]:
+    """分页查。**先对全集计数再切页**（与台账 2026-10-27 同一个坑：先切页再算总数会算错）。
+
+    排序是 `received_at desc, id desc`——同一毫秒内的两条靠 id 兜底，
+    否则翻页时会出现「第 2 页又看到第 1 页的那条」。
+    """
+    stmt = _filters(select(TrapEvent), **filters)
+    total = session.scalar(select(func.count()).select_from(stmt.subquery()))
+    rows = list(session.scalars(
+        stmt.order_by(TrapEvent.received_at.desc(), TrapEvent.id.desc())
+        .limit(max(1, min(int(limit), 500)))
+        .offset(max(0, int(offset)))
+    ).all())
+    return rows, int(total or 0)
+
+
+def count_by_outcome(session, *, since: datetime | None = None) -> dict:
+    """窗口内按结局分组计数。页面的「另有 N 条已忽略 / 被抑制」用它。
+
+    与 `trap_stats` 的进程内计数**不是一回事**：那个是本次进程启动以来的实时值，
+    这个是库里的历史值。两者都摆出来，差得离谱就说明有窗口没落库。
+    """
+    stmt = select(TrapEvent.outcome, func.count()).group_by(TrapEvent.outcome)
+    if since is not None:
+        stmt = stmt.where(TrapEvent.received_at >= _naive_utc(since))
+    return {outcome: int(count) for outcome, count in session.execute(stmt).all()}
+
+
+def purge_before(session, cutoff: datetime) -> int:
+    """删掉 `cutoff` 之前的行，返回删除条数。由维护任务调用（保留 90 天）。"""
+    result = session.execute(delete(TrapEvent).where(TrapEvent.received_at < _naive_utc(cutoff)))
+    return int(result.rowcount or 0)
+
+
+def retention_cutoff(now: datetime | None = None) -> datetime:
+    return (now or utcnow()) - timedelta(days=RETENTION_DAYS)

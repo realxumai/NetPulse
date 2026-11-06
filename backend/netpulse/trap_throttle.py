@@ -1,0 +1,215 @@
+"""trap 的批量抑制与自激防护——**判据全在这里，全是纯函数**。
+
+## 本期只有「记录 + 计数」
+
+拍板 4（2026-11-06）：trap **不驱动采集**、不进判定、不改 due、不加 `miss_rounds`。
+所以下面四条抑制**本期全都失去了作用对象**：
+
+| 抑制 | 本期 | 为什么仍然实现 |
+|---|---|---|
+| ① 按端口 10s 去抖 | 只用于**计数与日志** | 它决定「一次插拔算一条还是三条」，将来接采集时是量的闸门 |
+| ② 距最近一次 MAC 采集 <60s 丢弃 | 只用于**计数** | 它的语义是「刚采过就别再采」，不推动作时无从生效 |
+| ③ `role='uplink'` 丢弃 | **连对象都没有** | 要等 `switch_ports.role` 被用起来才有意义 |
+| ④ 采集队列有界 | **连对象都没有** | 它管的是采集队列容量，本期不投递任务 |
+
+**界面与日志不许写「四条抑制已生效」**，只能写「判据已就位，当前不驱动采集」。
+这是 `enforce_dispatch_decision()` 那条经验的第二个实例：**判据抽成函数才测得到**，
+否则「本期不生效的四条规则」会烂在注释里，接采集那一轮才发现语义是错的。
+
+## 判定顺序（有语义，不是随便排的）
+
+`ignored_type` → `self_loop_dropped` → `suppressed_uplink` → `suppressed_recent_collect`
+→ `suppressed_debounce` → `suppressed_queue_full` → `accepted`
+
+**自激判定必须排在去抖之前**：我们自己 `shutdown` 端口产生的 linkDown 会占掉
+`(source_ip, ifindex)` 那个去抖槽，把紧接着的真实事件挡成 `suppressed_debounce`——
+两条都丢，而日志上看起来「去抖正常工作」。先按来源归因，再谈合并。
+
+## 自激环的判据只能取 Redis 那一层
+
+listener 是第三个进程，**看不见采集/下发进程里的 `MemoryHostLock`**。
+所以 `locked_switch_ids()` 只读 Redis 的 `netpulse:hostlock:*` 键
+（前缀见 `host_lock.LOCK_KEY_PREFIX`，**不是**文档里写的 `netpulse:lock:host:*`）。
+拿不到 Redis 时按拍板：**照接收、照计数，并标 `self_loop_guard=degraded`**——
+本期重复的代价只是近期列表多几条，漏掉的代价是事件永久丢。
+**将来接采集那一轮必须改成 fail-close**（拿不到锁名单就不许触发采集），
+这句跟着 `SelfLoopGuard.degraded` 走，别只留在文档里。
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass
+
+log = logging.getLogger(__name__)
+
+#: 本期白名单。**按 OID，不按「厂商私有/标准」判。**
+#:
+#: 11-06 实测 9 条 trap 里只有 4 条是这两个（其余 2 条 MSTP 端口状态、
+#: 3 条 VTY 登录/登出）。登录事件若进近期列表，500 条环形列表会被刷满，
+#: 「近期事件」就成了「谁登过交换机」。
+LINK_DOWN = "1.3.6.1.6.3.1.1.5.3"
+LINK_UP = "1.3.6.1.6.3.1.1.5.4"
+WHITELIST = {LINK_DOWN: "link_down", LINK_UP: "link_up"}
+
+ACCEPTED = "accepted"
+IGNORED_TYPE = "ignored_type"
+SELF_LOOP = "self_loop_dropped"
+SUPPRESSED_UPLINK = "suppressed_uplink"
+SUPPRESSED_RECENT_COLLECT = "suppressed_recent_collect"
+SUPPRESSED_DEBOUNCE = "suppressed_debounce"
+SUPPRESSED_QUEUE_FULL = "suppressed_queue_full"
+#: 归一失败。**不是抑制**：它是「收到了但读不懂」，必须与「设备没发」分开（§3.2 的对账）。
+#:
+#: 为什么拆三桶而不是一个 `undecoded`：三者的处置完全不同——
+#: 缺 `snmpTrapOID.0` 是设备发了非标准通知；`ifindex_mismatch` 是**我们取错了位置**
+#: （照 `ifIndex.1` 实现的形状）；`misconfigured_mibs` 是接收端 MIB 没装好。
+#: 合成一个桶，第四轮误判那种「读不懂被当成没发」就又会发生。
+UNDECODED = "undecoded"
+IFINDEX_MISMATCH = "ifindex_mismatch"
+MISCONFIGURED_MIBS = "misconfigured_mibs"
+#: 设备侧抑制：**未实现，不许编命令**（V7 §21.6.6 明写「待实测确认影响范围」）。
+DEVICE_SIDE_SUPPRESSION = "not_implemented"
+
+#: 去抖窗口。一次插拔实测 `linkDown` → `linkUp` 相隔 **24~44 秒**，
+#: 而 `linkUp` → `hwMstpiPortStateForwarding` 只隔 **263 毫秒**。
+#: 10 秒的作用是合并「同一次状态变化引发的连发」，**不是**合并一次完整插拔
+#: （那要 60 秒以上，会把两次真实插拔并成一条）。
+DEBOUNCE_SEC = 10
+#: 「刚采过」的窗口：该台 MAC 采集结束不到 60 秒就不再为一件事重采。
+RECENT_COLLECT_SEC = 60
+
+
+def classify_trap(trap_oid: str) -> str | None:
+    """白名单判定。返回 `link_down` / `link_up`，其余 `None`。
+
+    这是**第 0 条**，先于一切抑制：不在白名单里的事件不该占去抖槽，
+    也不该被算成「被抑制」——它们压根不是本期的事。
+    """
+    return WHITELIST.get((trap_oid or "").strip())
+
+
+def debounce_key(source_ip: str, ifindex: int) -> str:
+    """去抖键：**`(source_ip, ifindex)`**，不是 `(type, ifindex)`。
+
+    按 `(type, ifindex)` 会让「一次插拔三条记录」（linkDown/linkUp/MSTP 各一条）；
+    按 `(source_ip, ifindex)` 则把同一次 up 合并成一条。实测后两条相距 263ms，
+    而 linkDown→linkUp 相隔 24~44 秒，所以 10 秒窗口内合并的是「同一次变化」。
+    """
+    return f"{source_ip}|{int(ifindex)}"
+
+
+def held_by_us(source_ip: str, locked_switch_ids, ip_by_switch) -> bool:
+    """这条通知是不是**我们自己**刚刚的动作产生的。
+
+    判据：源 IP 对应的那台设备，此刻正持有 per-host 锁（采集或下发正在进行）。
+
+    **为什么必须留给消息自带字段之外的第二条路**：`ifAdminStatus=2`（shutdown）
+    能认出「配置性 down」，但**锁释放后设备迟到的那条**（`shutdown` 到通知发出
+    可能隔几秒）就归不了因。所以两条判据都要：字段认「是不是 shutdown 形态」，
+    锁认「是不是我们干的」。
+
+    纯函数：`locked_switch_ids` 是已取到的集合，`ip_by_switch` 是 id→ip 映射。
+    取集合的动作在 `locked_switch_ids()`，这样本函数可以离线测。
+    """
+    if not source_ip:
+        return False
+    for switch_id in locked_switch_ids:
+        if ip_by_switch.get(switch_id) == source_ip:
+            return True
+    return False
+
+
+def locked_switch_ids(client) -> tuple[set[int], bool]:
+    """从 Redis 读「此刻被锁住」的 switch_id 集合。返回 `(ids, degraded)`。
+
+    `degraded=True` 表示**拿不到**（Redis 不可用或键前缀变了），调用方必须
+    把它下发出去——`self_loop_guard=degraded` 与 `self_loop_guard=ok` 在
+    观测上是两件事，混成一件会让「防护没生效」看起来和「一切正常」一样。
+
+    **只读 Redis 那一层**：listener 看不见别的进程里的 `MemoryHostLock`，
+    所以 `NETPULSE_HOST_LOCK=memory` 时这里必然为空——那不是 bug，
+    是「单进程模式下没有跨进程锁可读」，**此时按 degraded 记**，别记成 ok。
+    """
+    if client is None:
+        return set(), True
+    try:
+        from netpulse.host_lock import LOCK_KEY_PREFIX
+
+        ids: set[int] = set()
+        for key in client.scan_iter(match=f"{LOCK_KEY_PREFIX}:*", count=200):
+            name = key.decode() if isinstance(key, bytes) else str(key)
+            tail = name.rsplit(":", 1)[-1]
+            try:
+                ids.add(int(tail))
+            except ValueError:
+                # 前缀下混进别的键：跳过但**不静默整体降级**——后面还会拿到别的。
+                continue
+        return ids, False
+    except Exception as exc:  # noqa: BLE001 —— 读不到不等于要中断接收
+        log.warning("读取 per-host 锁名单失败，自激防护降级：%s", exc)
+        return set(), True
+
+
+@dataclass(frozen=True)
+class Decision:
+    """一条 trap 的处置结论。`reason` 就是计数键，**逐项可数、可对账**。"""
+
+    accepted: bool
+    reason: str
+    detail: str = ""
+
+    @property
+    def counted_as(self) -> str:
+        return self.reason
+
+
+def decide(
+    *,
+    trap_oid: str,
+    source_ip: str,
+    ifindex: int | None,
+    now: float,
+    last_seen_at: float | None = None,
+    last_collect_at: float | None = None,
+    port_role: str | None = None,
+    locked_switch_ids=(),
+    ip_by_switch=None,
+    queue_depth: int = 0,
+    queue_limit: int | None = None,
+) -> Decision:
+    """**唯一的一条判定函数**：给状态，回答「收下还是按什么理由丢掉」。
+
+    所有状态都由调用方传入（`now` 也是），所以本函数没有时钟、没有 IO、
+    没有 Redis——单测可以精确构造每一种形状，包括「同一秒两条」。
+    """
+    trap_type = classify_trap(trap_oid)
+    if trap_type is None:
+        return Decision(False, IGNORED_TYPE, trap_oid or "缺少 snmpTrapOID.0")
+
+    if locked_switch_ids and held_by_us(source_ip, locked_switch_ids, ip_by_switch or {}):
+        # 先归因再合并：自己的动作不占去抖槽。
+        return Decision(False, SELF_LOOP, f"{source_ip} 正被本进程组的锁持有")
+
+    if (port_role or "").strip().lower() == "uplink":
+        # 上联口抖动会成片产生，且它下面挂着别人的设备——本期虽然不驱动采集，
+        # 这条一旦接采集就是「一次上联抖动 = 几十台重采」的入口。
+        return Decision(False, SUPPRESSED_UPLINK)
+
+    if last_collect_at is not None and now - last_collect_at < RECENT_COLLECT_SEC:
+        # **丢弃，不推迟**：推迟会把「刚采过」变成「再采一次」，
+        # 与「不推迟周期轮询」的纪律相反。
+        return Decision(False, SUPPRESSED_RECENT_COLLECT,
+                        f"距上次采集 {now - last_collect_at:.1f}s")
+
+    if last_seen_at is not None and now - last_seen_at < DEBOUNCE_SEC:
+        return Decision(False, SUPPRESSED_DEBOUNCE,
+                        f"同端口 {now - last_seen_at:.1f}s 内已有事件")
+
+    if queue_limit is not None and queue_depth >= queue_limit:
+        # 有界队列宁可丢最新的一条，也不许无界增长：
+        # 「事件多到处理不过来」的正确形状是**计数上升**，不是内存上涨。
+        return Decision(False, SUPPRESSED_QUEUE_FULL,
+                        f"{queue_depth}/{queue_limit}")
+
+    return Decision(True, ACCEPTED, trap_type)
