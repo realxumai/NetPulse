@@ -10,6 +10,263 @@
 
 ## [未发布]
 
+### 2026-11-06 17:12 — trap 接收链端到端验收完成（真实插拔两行进库），顺带修掉 `/trap/stats` 的 500
+
+**验收**：用户 16:55 对 `.27` 的 `GE0/0/2` 做了一次真实拔下 / 插回，两条事件都落进 `trap_events`：
+
+| id | 收到时刻 | `event_type` | ifIndex | 端口 | admin | oper |
+|---|---|---|---|---|---|---|
+| 4 | 16:55:46.432 | `link_down` | 8 | `GigabitEthernet0/0/2` | 1 | **2** |
+| 5 | 16:56:00.008 | `link_up` | 8 | `GigabitEthernet0/0/2` | 1 | **1** |
+
+三处互证，缺一条都不算验收：① Redis 快照 `packets_seen=3 / decoded_ok=3 / accepted=2 /
+ignored_type=1`、`reconcile.ok=true`（那次 `ignored_type` 是同段登录类通知，按 §3.3 第 0 条只计数不落行，
+**行为符合设计**）；② 行的 `engine_id=0x8000dded033cc786de2240` 与设备 `local-engineid` 一致
+⇒ USM 真解开了，不是靠源 IP 猜的，`security_name=u1`；`sys_uptime_ticks` 两条差 1363
+⇒ 同一台先后发，不是重放；③ `trap_events.query()` 与两个端点函数在真库上跑通
+（`total=2`、按 `event_type=link_down` 过滤得 1 条）。
+**至此 B1.6 的「接收链通不通」已结案，剩下的只有「`inform` 还是 `trap`」这个选择本身。**
+
+**修掉的 bug**：`/api/v1/trap/stats` 一调就 **500** —— 代码写的是
+`trap_stats.DEVICE_SIDE_SUPPRESSION`，而该常量在 **`trap_throttle`**。
+它躲过三层检查：路径基线只问「挂没挂鉴权」、真接口**未登录先返 401**（鉴权在处理器之前，
+401 把 500 挡住了）、`test_trap_events` 当时只测到 `should_persist` / `query` 那一层。
+修法：`httpapi_protected.py` 改从 `trap_throttle` 取；新增 `TrapEndpointShapeTests`
+（3 条，**直接调处理器函数**，把 `AttributeError` 变成红测），`test_trap_events` 现 34 条全绿。
+**这条经验要留住：路由挂上了 ≠ 处理器跑得通；401 与 500 在浏览器里长得一样。**
+
+**运维动作**：`netpulse-api` 已重启两次（15:21 的新代码 + 本次修 bug）。重启前
+`/api/v1/trap/events` 返 **404 而不是 401**——这是「静态文件改了立刻生效、后端必须重启」的又一次实例，
+**验收新接口前先看 `systemctl show netpulse-api -p ActiveEnterTimestamp`**。
+
+**仍未做**：listener 的 unit 没装上（`/etc/systemd/system/netpulse-trap-listener.service` 不存在，
+本轮把模板 `install` 到 `/etc/systemd/system` 被沙箱拒绝）；现在 4162 上跑的是手工前台进程，
+**装 unit 前必须先停它**，否则 unit 抢端口会进重启循环。
+
+### 2026-11-06 17:00 — trap 收不到的根因定到 `firewalld public zone`（**不是设备、不是宿主机转发**）
+
+**一句话**：`ens33` 挂在 `public` zone，该 zone 只放行 `51820/udp` + `ssh`/`mdns`/`dhcpv6-client`，
+**没有 `4162/udp`**；包在 netfilter 就被丢，从来进不了 USM 层。放行后同一分钟、同一发送方
+**0 → 10 个真包**（源 `192.127.241.27:58924`，258 字节），真 listener 起来后
+`packets_seen=6 / decoded_ok=6 / rejected=0`、`ignored_type=6`、两条对账 `ok: True`。
+
+**连带纠正三条旧结论**：
+
+1. **11-05 上午那 9 个包从来没到过应用层** —— `tcpdump` 走 `AF_PACKET`，在 netfilter **之前**，
+   抓得到不等于收到了。当时 `trap_rx.py` 0 条被记成「未定因」，其实同一个因。
+2. **「从 docker 容器发到 4162 收到了 ⇒ 入站没问题」是错的**：容器流量从 `br-*` 进，
+   那在 `docker` zone（trusted），**不经过 `public` 的规则**。对照必须走 `ens33`。
+3. **「重启后不通」的机理是 `--add-port` 不带 `--permanent`**：`/etc/firewalld/zones/` 里
+   从来没有过 4162，运行时那条在 11-05 17:20 重启时被丢掉。
+
+**改了什么**：`scripts/open-trap-firewall.sh`（新增，幂等，自动识别承载物理网卡的 zone，
+运行时 + 永久两步都做）；`scripts/systemd/netpulse.env` 的 `TRAP_LISTEN_PORT` 162 → **4162**
+（宿主机转发落点是 4162），并写死「**转发目标端口 = `TRAP_LISTEN_PORT` = 放行端口，三处必须一致**」；
+unit 里加防火墙注释；V7 新增 §21.6.9；`test/2026-11-06-trap-arms/NOTES.md` 补 §9 定因全链。
+
+**仍需现场一次**：链路事件（`link_up`/`link_down`）未验收——上面 6 条是 `hwUserLogin` 类，
+按 §3.3 第 0 条只计数不落行，`trap_events` 仍 0 行。
+
+### 2026-11-06 16:15 — B1.6 第一轮：设备侧已证「生成 + 发送」，到达侧 0 包（未完成，阻塞在观测路径）
+
+**判据先纠正**：`display snmp-agent statistics` 里 `Trap-PDU accepted and processed` **是入向**
+（本轮我们一条没发，它在 26 分钟里自己从 42 → 48 → 59 → 65）；出向只有 `Inform-PDU sent`，
+**trap 臂没有出向计数**。所以两臂判据不对称：`trap` 用 `display trapbuffer` 证「生成」、
+用 `Inform-PDU sent` Δ=0 做负对照；`inform` 再加 `Inform ACK ok` 证「对端收到了」。
+已回写 V7 §21.6.8（含 `trapbuffer` 原文样例与三次插拔时间线）。
+
+**设备侧拿到的一手读数**：`local-engineid=8000DDED033CC786DE2240`（**已回填 `.27`，engineID 1/77**）、
+`notify-view HWview` 在、`snmp-agent trap enable` 在、两次真实拔插（`07:53:14→35`、`07:58:05→26`，各 21 秒）、
+`trapbuffer` 有 `IFNET/1/IF_LINKUP … Interface 8`、`ping 192.127.32.11` 0% 丢包、`Inform-PDU sent 0→25`。
+
+**没拿到的**：4162 上 **0 个数据报**（三个窗口）。`tcpdump -i any` 本轮被拒
+（`You don't have permission to perform this capture`）、`bind(162)` 报 `PermissionError`，
+所以自写 `udp_recorder.py`（绑 4162、原始 hex 落盘、窗口内做本机正向对照）替代它。
+**断点只剩两处，都不在设备侧**：宿主机 `192.127.32.11` 的 `UDP/162→VM:4162` 转发、本机容器入站。
+**按纪律：在第二项排除之前，不许把「0 包」写成「设备/路径不通」**。
+
+**新增**（`test/2026-11-06-trap-arms/`）：`state_snapshot.py`（只读快照）、`backfill_engine_id.py`
+（engineID 回填，默认预演、拒绝 `80004FB8…` 前缀）、`udp_recorder.py`（用户态载荷记录器，可多端口）、
+`capture_window.sh`、`NOTES.md`。设备配置已恢复为开工形态（`Type: trap` 一行，其余未动）。
+
+### 2026-11-06 15:22:13 — 第 30 张表 `trap_events` + `/trap/events` / `/trap/stats` 两个端点 + 前端「trap 事件」页
+
+用户提出「方便在 web 端看到最近收到了什么 trap 事件」。**这不是 §9 里 B1–B5 的任何一项**
+（B5 只有下发界面与 `/trap/stats`），是新增项；先做它的理由是它正好是 B1.6 对照臂的观测工具——
+在此之前判读 `inform`/`trap` 哪条通，只能靠 tcpdump 手数包。
+
+**先说清楚它修的是什么**：B2 交付后，trap 只写两个地方——Redis `netpulse:trap:recent`
+（LPUSH + LTRIM 500 条，是**环形缓冲**）与每分钟一行 `task_runs`（**只有计数没有事件**）。
+于是「昨天 14:32 那个口 up 过没有」没有任何地方能回答。页面要回答它，判据必须是持久事实。
+
+- **新增 `sql/dm8/021_trap_events.sql`（第 30 张表）**——**已在开发库执行**（0.41 秒：建表 + 2 索引，
+  `user_tables` 校验 = 1）。字段按「一条 trap 能回答什么」取：`received_at`（UTC，到达本机的时间）/
+  `source_ip` / `switch_id` / `trap_oid` / `event_type` / `port_ifindex` / `port_name` /
+  `admin_status` / `oper_status` / `outcome` / `reason` / `security_name` / `engine_id` /
+  `msg_id` / `sys_uptime_ticks`。索引 `received_at` 与 `(source_ip, port_ifindex, received_at)`。
+  **`switch_id` 故意不加外键**：事件是审计证据，级联删会丢掉「当时它发过什么」；
+  `SET NULL` 更糟（抹掉 id 后连是哪台都对不上，而 IP 可能已被复用）。
+- **新增 `backend/netpulse/trap_events.py`**：`should_persist()`（**只排除 `ignored_type`**）+
+  `build_row()`（纯函数）+ `EventBuffer`（内存缓冲）+ `flush_once()`（批量 executemany）+
+  `query()` / `count_by_outcome()` / `purge_before()`。
+  **批量写是硬约束**：1 秒或 50 条 flush，库慢不阻塞收包（§4.3.8 记过 7.2 秒被写库拖到 435.9 秒）。
+  缓冲满丢新的并计数（`dropped`）；`session_factory()` **在 try 里面**——连接池耗尽时工厂自己就抛，
+  写在外面会让「库慢」升级成「接收端停了」（单测抓到过这个真 bug）。
+- **`trap_listener.py` 接线**：`handle_varbinds()` 的**每个结局**都摊一行入缓冲
+  （`accepted` 正题 / `suppressed_*` 是被我们挡的 / `undecoded` 是故障证据），
+  `ignored_type` 由 `should_persist()` 挡掉、**只计数不落行**（V7 §3.3 第 0 条）。
+  observer 顺带抓 `securityName` 与 `msgID`（前者回答「哪组凭据收的」，后者判丢包空洞）。
+  `run()` 里每秒 `flush_events()`（`asyncio.to_thread`，上一次没写完就跳过）。
+- **`trap_stats.py` 补 `published_at`**：快照原先**没有时刻**，于是「进程停了」与
+  「进程在跑但一包没收到」读出来是同一份旧数字。这是 §26.3「陈旧与正常不许同形」的同一条纪律。
+  `read_published()` 的 `mget` 末尾追加该键；旧快照（没有这个键）返回 `None`，
+  **不许折成 0 或「刚刚」**。
+- **新增两个端点，挂在 `httpapi_protected.protected` 上**（B2-5 纪律：新端点不许再手写 `user_from_session`）：
+  `GET /api/v1/trap/events`（分页 + 按设备/端口/类型/时间过滤 + `include_suppressed`；
+  `total` 是**过滤后全集**，不是这一页）、`GET /api/v1/trap/stats`（Redis 快照 + 库内结局分布 +
+  最近一行 `trap_ingest`）。`test_asgi_smoke` 的路径基线 ratchet 一开始就红了，正好说明这条纪律有效。
+- **前端「trap 事件」页**（导航「准入」组，quick-nav 同步加）：健康条按**五种形状**分开——
+  从未上报 / 对账不平 / 快照陈旧（>60 秒）/ 一包没收到 / 收到了没解开。
+  **一条都没有不等于设备没发**，这句话在 `trapEmptyText` 里按读数分别成句。
+  列表 15 行/页、服务端分页、30 秒静默刷新（只刷第一页、后台不拉、失败连续计数要显示）、
+  端口状态区分 `admin down（阻断）` 与 `admin up/oper down`。
+- **新增测试 `backend/tests/test_trap_events.py`（31 条）**：落库判据 / 字段摊平（含超长截断、aware→naive）/
+  缓冲（满丢新、requeue 回队首）/ flush 成功与失败 / 查询三条口径 / 清理 / listener 接线三条纪律。
+  **trap 相关共 104 条全过**；`MigrationScriptTests` 5 条全过；前端静态校验 9 OK / 3 SKIP / 0 FAIL。
+- **端到端实跑**（`test/2026-11-06-trap-events/verify_ingest.py`，真 UDP 回环、不连设备）：
+  两个包 → `packets_seen=2 / decoded_ok=2 / accepted=1 / ignored_type=1`、对账平、
+  **落库 1 行**（`link_down` / `ifIndex=8` / `Gi0/0/2` / `admin=1` / `oper=2` / `security_name=u1`），
+  非白名单那条**只计数不落行**。
+- **达梦上验过批量落库**：`flush_once` 写 3 行 **0.05 秒**、IDENTITY 自增正常、`query(limit=2)` 回
+  「2 行 / total 3」、`count_by_outcome` 正确；试跑数据已删（表清零）。
+
+**没有做的（别读大）**：`purge_before()` 还没接进维护任务，90 天保留目前只是一条可调用的函数；
+`trap_events` 与 `trap_stats` 都还没在**真机上**跑过（engineID 仍 77/77 为 NULL，listener 服务未安装）。
+
+**顺手修了三条「只跑局部单测看不到、全量回归才红」的既有红**（都是 B2 留下的，不是本轮引入）：
+
+- `trap_listener._remember()` 自己拼 `%Y-%m-%dT…Z` 时间串，违反「时间串只有一个出口」
+  （`test_utc_timestamps.IsoContractTests`）→ 改走 `db.iso()`。
+  **注意该测试连注释里的格式串也会抓到**，所以说明文字里不能出现那个字面量。
+- `test/2026-10-15-oid-closure/check_oid_sources.py` 的 `KNOWN_UNDOCUMENTED` 补三条标准通知 OID
+  （`linkDown` / `linkUp` / `snmpTrapOID.0`）。理由不是「没有原文」——IF-MIB 原文在
+  `vendor/mibs/huawei/IF-MIB:1272`，而是**本工具的索引只索引 OBJECT-TYPE，不索引
+  NOTIFICATION-TYPE 的 `::= { snmpTraps N }` 相对定义**。同时写明**不许把它们归成「厂商私有」**。
+- `test_utc_timestamps.EXPECTED_DEFAULT_COLUMNS` 加 `trap_events` 两列；
+  `test_frontend_b4` 的 `fmtTime` 计数 7 → 8（trap 页的 `received_at`）。
+
+### 2026-11-06 14:38:29 — B2 完成：trap 接收侧四个模块 + 67 条新单测 + unit/开关，并对账公式按实现更正
+
+用户「开始做 B2」。计划 §9 的 B2 = `trap_usm` / `trap_throttle` / `trap_listener` + unit + 开关。
+实际落了**四个**模块（多了 `trap_stats`，因为计分与对账无法塞进 listener 又不破坏可测性）。
+
+- **新增 `backend/netpulse/trap_usm.py`**：USM 双注册。判据抽成 `plan_registrations()`（纯函数）——
+  本地一条 + 每台设备 engineID 一条，**77 台共用凭据时本地那条只注册一次**；跳过原因逐条可数
+  （`not_v3` / `missing_user` / `missing_auth_key` / `missing_engine_id` / `bad_engine_id` /
+  `unsupported_auth_protocol` / `unsupported_priv_protocol` / `duplicate_engine_id`）。
+  `register_all()` 单条失败只记 `failed`，**不中断其余**（中断的代价是全部收不到）。
+  **不含 timeline 预热/保活**（12:20 的结论已被 13:5x 真机重放推翻，注释与单测双重钉住）。
+- **新增 `backend/netpulse/trap_throttle.py`**：`decide()` 一条判定函数，七种结局
+  （`accepted` / `ignored_type` / `self_loop_dropped` / `suppressed_uplink` /
+  `suppressed_recent_collect` / `suppressed_debounce` / `suppressed_queue_full`）。
+  **自激判定排在去抖之前**：否则我们自己 `shutdown` 产生的 linkDown 会占掉去抖槽，
+  把紧随其后的真实事件也挡成 `suppressed_debounce`（两条都丢，而日志显示「去抖正常」）。
+  `held_by_us()` 只读 Redis `netpulse:hostlock:*`（**不是**文档里的 `netpulse:lock:host:*`），
+  拿不到时 `degraded=True` 并必须下发。
+- **新增 `backend/netpulse/trap_stats.py`**：`TrapCounters` + `reconcile()` + Redis 近期列表/计数副本 +
+  每分钟一行 `task_runs(task_name='trap_ingest')`。`usm_counters()` 导出六个 `usmStats*`。
+- **新增 `backend/netpulse/trap_listener.py`**：`normalize()`（纯函数）+ `TrapListener` + `main()`。
+  `ifIndex` **取列实例后缀并断言后缀==值**（`…2.2.1.1.8=8`，不是 `ifIndex.1`），不一致记 `ifindex_mismatch`；
+  `admin`/`oper` 必存（`admin=2` 是我们自己的 shutdown）；未翻译 OID 记 `misconfigured_mibs`。
+  源 IP 走 `observer.register_observer("rfc3412.prepareDataElements:unconfirmed")`——
+  回调签名里没有传输地址，`Cache` 只有 `pop_*`，而 `ntfrcv.py` 自己就是用同一模式存 community 的。
+  `CountingUdpTransport` 覆盖 `datagram_received` 数入口包（唯一能数到 USM 之前的位置）。
+  两条时间轴分开：快照 10 秒写 Redis、`task_runs` 60 秒一行。
+- **新增 3 个测试文件共 67 条**（全部离线、不连设备）：`test_trap_usm_plan.py`(17) /
+  `test_trap_throttle.py`(28) / `test_trap_listener.py`(22，含一条真 UDP 端到端)。
+  连同上一轮的 `test_trap_usm.py` 与 `test_trap_receive_path.py`，**trap 相关 73 条全过**
+  （再加 `test_dm.MigrationScriptTests` 5 条共 78 条一次跑完、13.7 秒）。每条抑制都配了反向用例。
+- **新增 `scripts/systemd/netpulse-trap-listener.service`**：`AmbientCapabilities=CAP_NET_BIND_SERVICE`
+  （给 unit 的能力，**不是**给解释器 `setcap`）、就绪门只等 5236（Redis 不参与，拿不到就降级）、
+  `Restart=always`。`netpulse.env` 加 `TRAP_LISTENER_ENABLED=0` / `TRAP_LISTEN_PORT=162`。
+  **不进 `netpulse.sh` 的 `SERVICES` 数组**（拍板 3），脚本里写了为什么。
+- **对账公式按实现更正（V7 §3.2 与计划 §3.4 各一处）**：原单条公式
+  `packets_seen = accepted + ΣusmStats拒绝 + rejected_protocol_error + ignored_type`
+  **漏了所有 `suppressed_*`**，第一次去抖命中就不平——而那不是故障。改成两条：
+  ① `packets_seen = decoded_ok + rejected`；② `decoded_ok = accepted + …全部结局`。
+  `rejected` 是**差值不是捕获值**：`ProtocolError` 在 `rfc3412` 内部就被吞了，外部拿不到分桶。
+- **实跑验证（非模拟）**：非特权端口起真进程 → 外部发 2 条 INFORM →
+  `packets_seen=2 / decoded_ok=1 / accepted=1 / rejected=1`、两条对账都平、
+  近期列表字段逐个正确、`task_runs` 自动落一行 `trap_ingest(status=ok)`；试跑数据（1 行 `task_runs`、
+  14 个 Redis 键）已清理。
+- **实查读数（重要）**：注册摘要 `local=2 / device=0 / missing_engine_id=77`。
+  `snmp_engine_id` 全为 NULL ⇒ **当前上线一台也收不到 TRAP**（INFORM 可收，走本地那条）；
+  `local=2` 说明 77 台用**两组**不同凭据，按「一份档案」假设写会漏一组。
+- 自检：`dedup_check.py --max-diff-blocks 34` 退出码 **0**。
+
+### 2026-11-06 14:10:37 — 执行 `007` + 补 `snmp_engine_id` 字段；B2-0 定因被真机原包推翻并改写 V7/计划；新增接收路径单测
+
+用户「按你推荐的先做 1、2、4 项」⇒ 执行上一轮列的 1（`007` + `models.py`）、2（B2-0 固化单测）、4（文档四处一致性）。
+**第 2 项在写单测之前先跑了探针，结果推翻了 12:20 的定因**，所以这一轮同时是一次规格纠错。
+
+- **`007` 已执行**（开发库，非重跑）：`ALTER TABLE switches ADD COLUMN snmp_engine_id VARCHAR(128)` 用时 **10.00 秒**；
+  核查 `total=77 / null_cnt=77`、列数 **40 → 41**。执行前确认库静止（`task_runs` 最近一行距今 **28807 秒**、
+  `netpulse-collect-{worker,beat}` 均 `inactive`），未与周期采集并发。
+- **`models.py`** 补 `Switch.snmp_engine_id`（`String(128)`、nullable），注释写明四条：轮询侧为什么不需要、
+  取值**只能走 SSH `display snmp-agent local-engineid`**（`snmpEngineID.0` 华为不实现、`1.3.6.1.2.1.1.5.0` 是 sysName）、
+  明文存不加密（不是密钥）、空值门禁按路线分支。ORM 读回 `id=3172` 正常（`engine_id=None`、`firmware=V200R024C00SPC500`）。
+- **★ 推翻 12:20 的定因（B2-0）**：把 `/tmp/capture-C.pcap`（**还在**，2849 字节）里 `.27` 的 **9 个真机 trap 原字节**
+  重放给**全新启动、未做任何预热**的 listener → **9/9 收下，六项 `usmStats` 全 0**，varbind 与
+  `trap-decoded-C-20261106.ndjson` 逐字一致。**只**注册本地 engineID 时 → **0 条 + `usmStatsUnknownUserNames=9`**。
+  读漏的一层：`processIncomingMsg` 的 **3.2.6 在 3.2.7 之前**，对合法 v3 报文**无条件**用报文自带 `boots/time`
+  写 `__timeline` ⇒ 3.2.7 的 `raise ProtocolError(...)` **对合法报文不可达**。⇒ **不做预热、不做保活**。
+  台架 11-06 的 0 条因此**仍未定因**，但已排除 USM 凭据与 timeline，候选缩到**进程/端口/窗口**。
+- **新增 `backend/tests/test_trap_receive_path.py`**（真 UDP 回环、不连设备、不读库，3 条 5.9 秒全绿）：
+  ① 未预热也能收下第一条（且六项计数全 0）；② 只注册本地 ⇒ 0 条 + `UnknownUserNames=1`（把「双注册可简化成一条」的退化挡住）；
+  ③ `ifIndex=8` 落在 `…2.2.1.1.8`、**不是 `.1`**（钉住 §4.2 的更正）。
+  与 `test_dm.MigrationScriptTests`、`test_trap_usm` 一起跑 **11 条全过**。
+- **V7 三处改写**：§21.6.2 的「timeline 预热 + <300 秒保活」整段→**「不需要预热/保活」**并给出两臂实测表；
+  §3.2 的观测缺口段去掉「`ProtocolError` 是主流形态」这个错误前提（**入口计数仍然要，理由换成「socket 到 secmod 之间不留痕」**）；
+  §15.10.1.4 那句「定因是 USM timeline 缺失」→ **「定因未明，已排除凭据与 timeline」**。
+- **`PLAN.md` 10 处**：顶部加**第五轮修订**索引；§2.2 / §2.3 / §3.2 / §3.6 / §3.4 / §4.2 / §5「2 前」/ §9 第 1 条 / §10 B2-0 行
+  逐处改写；`trap_usm.py` 的职责从「三件」收回「双注册」；B2-0 从「待写夹具」改为**已完成**。
+- **`test/2026-11-05-trap-retest/NOTES.md`**：新增 §6.4.2（两臂实测表 + 「6.4.1 错在哪」），并给文末「V7 回写状态」加撤回框。
+- **第 4 项复核（判据实测）**：`拒绝 apply 并报错` = **0**、`apply 一律 refused` = **0**、`算法取值必须落在` 重复 = **1**；
+  `007_snmp_engine_id.sql:60` 已按路线分支；§15.10.1.4 的 6192 有撤销框、§21.6.5 步骤 6（7120）也有。
+  全仓非 `test/` 命中只剩 `.workbuddy/memory/` 的历史记录（不影响判据）。
+- **自检**：`dedup_check.py --max-diff-blocks 30` **退出码 0（全部判据通过）**；`PLAN.md` 605 行、表格行无未闭合。
+- **本轮未连设备、未写业务数据**（唯一写库操作是 `007` 的那条 DDL）。
+
+### 2026-11-06 13:32:04 — 开工评估：普查 77/77 台缺 `notify-view`（收益面为 0），按用户拍板把本期收敛到 `.27`；顺手修掉 4 处文档不一致
+
+- **13:32:04** **起因**：用户问「现在评估这个计划中哪些可以动工了」。评估时顺手跑了计划 §8 第 4 条那件「成本极低」的只读普查（`config_backups` 每台取最新一份，**读库不连设备**），结论**改写了 §21.6 的价值判断**：**77/77 台全部缺 `notify-view`**（任意位置 0 命中），而 77/77 都有 group 行与 `usm-user v3` 行 ⇒ 只缺这一个参数；有全局 `snmp-agent trap enable` 的仅 1 台，是 `switches.id=850`（`192.127.241.34` / R019），**不是 `.27`**（其备份停在 10-28，早于 11-06 人工补）；`target-host` 全库 0 台（备份代早于下发，属预期）。**时效限制一并写死**：75 台最新备份停在 10-19、2 台 10-28，是三周前快照 ⇒ 准确表述是「**截至最后一份备份，全网 0 台具备出站资格**」，不许写成「此刻」。
+- **13:32:04** **由此反转一条测试权重**：`prerequisites()` 一上线，76/77 台会 `refused missing_notify_view` ⇒ **`refused` 是主路径、`planned` 是 `.27` 那个特例**，与计划 §6 原来的「正常路径 planned / 异常路径 refused」正好相反，已在该条更正。并如实记一条**未验证**：`.27` 的恢复是 `notify-view` 与全局 `trap enable` **同时**加（§8 第 3 条未分离）⇒「只补 group 一行就够」**从未在任何设备上验证过**，给 76 台开补偿草稿这件事本身还缺一条已验证路径。
+- **13:32:04** **用户拍板（本轮新增 §1 第 5 条）**：「计划中交换机配置下发这项功能就是为了给其它交换机补 trap 配置而提前做的，现在只需要先在 `.27` 实现即可，后续再把 trap 配置下发给其他交换机」⇒ 本期成功判据是 `.27` 端到端闭环，**不是全网可下发**；B3 估算从 3–4 天收窄到 **2.5–3.5 天**（批量侧场景与压测随下一阶段走）。
+- **13:32:04** **连带改一条语义（§4.2 末）**：既然批量下发是这条链路的目的，`refused` 就**不能是死路**——`response_body` 必须逐台写清「缺哪一项、当前值、要补成什么」，`config_pack` 注册表**预留第二个包位**（候选 id `snmp-group-notify-view`），**但本期不实现、不给它的写命令**（拍板 1 +「下发范围窄于修复范围时宁可 refused」）。
+- **13:32:04** **B1 剩余清单新增四处（§2.3 末，全部文档级、不占拍板位）**：① `sql/dm8/007_snmp_engine_id.sql:60` 仍写「本列为空时拒绝 apply 并报错」——上一轮「归零」只覆盖 V7，**这份待执行脚本漏了**；② V7 §15.10.1.4 的 `6193` 与 §21.6.5 步骤 6 引用块 `7104` **都没有 11-06 撤销框**，而 `6237` 已撤销同一结论，`7104` 在八步里面会被照抄；③ §21.6.5 **步骤 1** 只查「usm-user 存在且组别存在」，没查 `notify-view` 与 feature `Current`，与 §4.2（V7:1259）成两套口径；④ `.27` 库里 `firmware_version = V200R024C00SPC500`，§21.6.2 标注写 R022 ⇒ B3 的 `tested_firmwares` 照抄会把自己唯一能测的那台判 `refused`。
+- **13:32:04** **只读实查另确认**：`switches` **40 列、无 `snmp_engine_id`**（游标元数据核得）⇒ `007` 确实未执行，B1 的代码部分是真实工作量。**本轮未写库、未连设备。**
+- **13:33:37** **顺手把上面那四处文档不一致修掉了**（它们只有对错、没有取舍，不占拍板位）：① `sql/dm8/007_snmp_engine_id.sql:60` 的旧门禁改成**按路线分支**（INFORM 不因空值 refused / TRAP refused / 两条共用 `engine_id_mismatch`），`grep 拒绝 apply 并报错` 在代码与文档里**归零**（只剩 `test/` 留档与本文件）；② V7 §15.10.1.4 的 `6193` 段**直接加撤销框**（「④ 与换设备的判断恢复原强度」整段结论作废，方法与留档保留）；③ §21.6.5 **步骤 6 引用块**（原 `7104`）的「卡点确定在设备的事件生成侧」也加撤销框——**这处最要紧，它在八步里，是会被照抄的那一页**；④ §21.6.5 **步骤 1** 从「查对象在不在」扩成**三项参数判据**（`notify-view` 覆盖 trap OID / `usm-user` 属于该组 / feature 的 **`Current`** 列非 `Default`）并写明 `refused` 只给指路与不可照抄的草稿、本包不许补 `notify-view` 与全局 `trap enable`。**自检**：`dedup_check.py --max-diff-blocks 26` **退出码 0**（6 个差异块全为本次编辑）。**产品代码仍零改动。**
+
+### 2026-11-06 12:35:33 — 把 9 个真机 trap 的结论回写进 V7（8 处）：接收端 timeline 补进 §21.6.2、`ifIndex.1` 错句更正、`usmStats` 全 0 的观测缺口、本期收窄为「只记录」
+
+- **12:35:33** **起因**：用户要求「按你推荐的修改计划」执行。上一轮只改了 `PLAN.md`/`NOTES.md`，规格没动；本条把实测事实写进 V7，并把计划 §10 回写清单里的三处文档矛盾一起清掉。**产品代码仍零改动**。
+- **12:35:33** **§21.6.2 新增「接收端还必须维护 per-engine timeline」**（原规格完全没写这一环，按它实现出来仍是 0 条）：判据在 `service.py` 是「`msgAuthoritativeEngineId` 等不等于自己」而**不是 PDU 类型**——不等于就走非权威分支、要求该 engineID 在 `__timeline` 里，否则 `ProtocolError("Peer SNMP engine info missing")`，且**这个 raise 在 `usmStats` 计数之前**。TRAP 形态必中（9 个包 `0xA7`，`msgAuthoritativeEngineID` 逐字等于设备 `local-engineid`）；**INFORM 形态理论上不需要（RFC 3414 §3.2 确认类 PDU 的权威引擎是接收方），但这是推算不是实测**，设备若把自己的 engineID 塞进 INFORM 就退回非权威分支 ⇒ **B1.6 必须打日志确认到底是哪一个，不许按 PDU 类型假设**。落地要求：预热用 `sysUpTime.0`（**不能用 `snmpEngineID.0`，华为不实现**）+ 保活 < 300 秒（`__expire_timeline_info` 300 秒删条目）、**listener 启动即预热**、**常驻定时任务与 `collect` 分开计数**（77 台 ≈ 0.32 请求/秒）。另记一条好处与一条风险：预热走 GET 拿的是**此刻**的 engineID，对 engineID 变更天然免疫；而双注册的 `usmUser` 按库里旧值建，**列一过期那条就废**（`.27` 实测 `…D87450`→`…DE2240`）。
+- **12:35:33** **§4.2 更正「从 `ifIndex.1` 取 ifIndex」**：真机 varbind 是 `1.3.6.1.2.1.2.2.1.1.8 = 8`，`ifIndex` 是**列**、实例后缀是**端口自己的 ifIndex**；`ifIndex.1` 只对 1 号口存在，照原句实现 8 号口要么取不到要么永远读成 1，**且不报错**。归一字段从 `{trapType, trapIfIndex}` 扩到 `{trap_type, trap_ifindex, source_ip, received_at, admin, oper, ifname}`——**`admin`/`oper` 不是可选项**：`admin=1+oper=2` 是物理断链、`admin=2+oper=2` 是**有人把它关了（包括我们自己）**，两者 `snmpTrapOID` 完全一样。同时补 `msgID` 缺号（81/84/86/87/88/89/90/92/93，**缺 82/83/85/91**）这条丢包硬证据 ⇒ **trap 只提供「事件时刻」，不提供「当前状态」**。
+- **12:35:33** **§3.2 补观测缺口**：timeline 缺失时**六个 `usmStats` 全 0**，与「设备没发」同形。新增 socket 层 `packets_seen` / `decoded_ok` / `rejected.protocol_error`，给对账公式 `packets_seen == decoded_ok + Σ rejected`，并要求 `packets_seen>0 ∧ decoded_ok=0` 显示成「链路已通、接收端未解开」，**不许写「设备没发」**。
+- **12:35:33** **§3.3 按拍板 4 收窄并补两处**：① 新增第 0 条 **OID 白名单先于抑制**（只认 `linkDown`/`linkUp`，依据是 9 条实测分布里 5 条非端口事件，**噪声第一来源是 VTY 登录**，不能按「标准/私有」二分）；② 去抖键写死 `(source_ip, port_ifindex)`，并给出一次插拔**三条**通知（linkDown→linkUp→MSTP，后两条 263ms）；③ 防自激环从一种扩到三种——**新增「阻断动作自激」**：我们自己 `shutdown` 也产生 `linkDown`，判据只能用消息自带的 `ifAdminStatus`（`held_by_us()` 在锁释放后归不了因）；④ 明确**本期只记录 + 计数、生产调用点为空**，第 3、4 条连作用对象都没有，**界面不许写「六条抑制已生效」**。
+- **12:35:33** **清掉计划 §2.3 列的三处文档矛盾**：`拒绝 apply 并报错` 从 **2 处归零**（§7.6.9.7 与 §21.6.2 统一指向 §21.6.5 步骤 3 的分路线门禁，另补一条两条路线共用的 `engine_id_mismatch`）；`算法取值必须落在 §7.6.9 的交集里` 的**重复段删掉一遍**（保留带 `.27` 实测细节的那一遍）；`§21.6 的 apply 一律 refused` 这条**总闸解除**——语法已被 `inform`(10-14) 与 `trap`(11-06) 双向实测覆盖、`agent-engine` 两条路线都有不配也成功的实例，`refused` 收回到只有门禁项；**仍未验的改写为两条行为**（`inform` 收不收链路事件、`notify-view` 是前置状态且不进指纹）。另在 §15.10.1.3 的 10-14 回环记录里给 `1.3.6.1.2.1.2.2.1.1 = 7` 加一句限定（那条 `.1` 是我造包时把 ifIndex 填成 1 造成的），免得后人拿它当取法依据。
+- **12:35:33** **§4.2 第一条命令归属也一并更正**（本轮第 8 处）：`snmp-agent trap enable feature-name ifnet …` 在 VRP 上**开不出链路事件**——2026-10-16 实测 `IFNET` 列表里没有 linkUp/linkDown，接口链路事件在 `RUMNG`（`FMRuMngRuPortLinkUp/Down` 的 Default 与 Current 都是 `on`）。11-06 那些包是「全局 `snmp-agent trap enable` + v3 group 补 `notify-view`」之后才发出来的 ⇒ **§21.6 的下发判据不能是「有没有 `trap enable`」，必须是两样前置都查实**；**本产品不下发全局 `trap enable`**（它把 ARP/STP/登录一起打开，实测 9 条里 5 条因此产生）。这一条与 §15.10.1.2、§21.6.5 步骤 5 的既有结论对齐，改前 §4.2 与它们互相矛盾。
+- **12:35:33** **自检**：`test/2026-11-03-v7-dedup/dedup_check.py --max-diff-blocks 18` **退出码 0**（12 个差异块、行数 8687→8809；`HEAD 有而工作区没有`的 6 行逐条核对全部是本次被替换的旧原文）。`grep -c '拒绝 apply 并报错'` = **0**、`grep -c '的 apply 一律 \`refused\`'` = **0**、`grep -c '算法取值必须落在 §7.6.9 的交集里'` = **1**。
+
+### 2026-11-06 12:24:07 — ★ 9 个真机 trap 全部解密成功；接收端「0 条」定因到 USM timeline 缺失；trap 计划按这轮事实再改 9 处（产品代码零改动）
+
+- **12:24:07** **起因**：用户要求核实「上午抓到的 trap 报文能否解析内容」。答案分两层：**报文本身是 SNMPv3 authPriv（`msgFlags=0x03`、用户 `u1`、SHA + AES-128、engineID `8000DDED033CC786DE2240`），无口令只能看到 `msgID/engineID/boots/time/user` 与密文长度；有口令则全部可解。**用开发库 `.27` 的 `snmp_auth_key_encrypted`/`snmp_priv_key_encrypted`（`master.key` Fernet 解出）做 RFC 3414 本地化，**HMAC-SHA-96 与包中 12 字节逐字相等**；再按 RFC 3826 `IV = boots(4)‖engineTime(4)‖salt(8)` 解 AES-128-CFB，**9/9 条 varbind 全部还原**。
+- **12:24:07** **★ 定因（这条是本条的核心）**：台架 `trap_rx.py` 对同一批包**收到 0 条**，卡点**不是** `msgFlags`（设备的 `0x03` 合规）、**不是**口令（HMAC 9/9）、**也不是**时间窗或解密（`usmStatsNotInTimeWindows` / `usmStatsDecryptionErrors` 实测均为 0），而是 **USM 的 per-engine timeline 从未建立**：`pysnmp/proto/secmod/rfc3414/service.py` 对「非权威引擎」要求 `msgAuthoritativeEngineId in self.__timeline`，否则 `raise error.ProtocolError("Peer SNMP engine info missing")` **直接丢包，且这个 raise 发生在 3.2.7a/3.2.7b 的 `usmStats*` 计数之前** ⇒ **六个 `usmStats` 全 0，不能反推「没收到」**。回环 PoC 能过是因为收发两端同一个栈、发的时候 timeline 已存在；真机 trap 是对方主动发，接收端从未与它通信过 ⇒ 必丢。
+- **12:24:07** **判据（离线复现，不占插拔窗口，`/tmp/trap_probe.py`）**：用开发库口令按 RFC 3414/3826 **现场构造**一条 linkDown（同 engineID、同 `ifIndex=8 / admin=1 / oper=2 / Gi0/0/2`，时间取当前以排除「时间窗过期」干扰）。① timeline 为空 ⇒ 收到 **0 条 + 六项 `usmStats` 全 0**；② 给该 engineID 注入 `boots/time`（等价于先做一次 v3 GET 发现）⇒ **收到 1 条，varbind 逐字正确**。⇒ **解法**：`trap_usm.py` 除双注册外必须 **预热 timeline + < 300 秒保活**（`__expire_timeline_info()` 在最后一次收到该引擎报文 300 秒后删条目，设备安静 5 分钟后下一条又会丢；保活间隔不能与采集周期 `P` 绑）。
+- **12:24:07** **解出来的事件（9 条，明文留档 `test/2026-11-05-trap-retest/trap-decoded-C-20261106.ndjson`）**：linkDown ×2、linkUp ×2、`hwMstpiPortStateForwarding` ×2、`hwUserLogin` ×2、`hwUserLogout` ×1。时间线是两次真实插拔（`linkDown` → `linkUp` → MSTP 进转发，后两条相距 263ms），中间夹着 `admin@192.127.32.11` 的 VTY0/VTY1 登录与 VTY1 登出。**`msgID` = 81/84/86/87/88/89/90/92/93，缺 82/83/85/91，至少 4 个序号没到**（原因未分离），⇒ **不能假设「每次端口翻转都收得到」**，trap 只能写「瞬时事件加速器」。
+- **12:24:07** **计划修订（`test/2026-11-05-trap-plan/PLAN.md`，逐处标「⚠ 12:20」）**：① §0 的 B2-0 与 §8 第 1 条**从「未定因」改为「已定因」**，删除「三个候选逐个点名」与「必须 pcap + 日志同窗」的现场判据；② §3.2 **`trap_usm.py` 职责加 timeline 预热与保活**（原计划只有双注册，缺这一环，按原规格实现出来仍然 0 条）；③ §3.3 **「`ifIndex.1` 取端口」是错句**——真机是 `ifIndex.<自身>`（`…2.2.1.1.8 = 8`），照原句实现**取不到 8 号口**；同时补 `if_descr` / `if_admin_status` / `if_oper_status` 三个字段（用来区分物理断链与配置 shutdown，**本产品自己阻断也会产生 linkDown**）、补 `snmpTrapOID` 白名单、**把去抖键写死成 `(source_ip, ifindex)` 并保留第一条**（一次插拔来三条：linkDown → linkUp → MSTP，后两条相距 263ms）；④ §3.4 与 §6 第 1 条 **推翻「导出六个 `usmStats` 就分得开」**，必须再加 socket 层 `packets_seen` 与 `rejected_protocol_error`，并给对账公式；⑤ §4.2 步骤 5 澄清「`IFNET` 里没有 linkUp/linkDown」不等于「不存在这类通知」（实际收到的是标准 IF-MIB `1.3.6.1.6.3.1.1.5.3/.4`）；⑥ §8 第 5 条**噪声归因更正**——10:18:58/10:19:03 那两个包是 **VTY 登录/登出**，不是 ARP/STP；⑦ §7 补 `msgID` 空洞这条硬证据。**B2-0 由 0.3 天降到 0.1 天、不再占插拔窗口、也不再需要与 B1.6 同轮**（原「合并省钱」的前提随定因而失效）。
+- **12:24:07** **纪律与范围**：**产品代码零改动**、**未回写 V7**（回写清单新增第 7 项：§21.6.2 要写「接收端必须维护 per-engine timeline（预热 + <300 秒保活）」，这是原设计完全没写的一环）。**一手抓包 `/tmp/capture-C.pcap` 已被临时目录清理**，解码明文已固化进仓库，证据不再只活在 `/tmp`。**本轮自己的错**：造包时把 `msgAuthenticationParameters` 填成 `0xAA` 占位符再算 HMAC（RFC 要求**置零**），得到 `WrongDigests=1`；且差点把「实验 A 0 条」当定因证据——那次 HMAC 本身就是错的，被 timeline 检查挡在前面才「看起来对」，**修掉 HMAC 重跑后结论才成立**。
+
 ### 2026-11-06 11:33:10 — ★ 四轮「`.27` 不发 trap」的真阻塞定到具体一行：v3 group 缺 `notify-view`；A/B 两臂的归因作废重开；trap 计划按新事实整节修订（产品代码零改动）
 
 - **11:33:10** **起因是用户提出自己去宿主机抓包**，要我先把 trap 发送指到 `192.127.32.11`。我只发了 `snmp-agent target-host trap … v3 privacy` **一条**（读回五项一致、Trap 行联动 `enable`、基线 `9df01350…`→`7190760f…`）；**真正让它开始发的是人工补的两行**：`snmp-agent group v3 nms01 privacy read-view HWview` → **追加 `notify-view HWview`**，以及全局 `snmp-agent trap enable`。当前基线 `a28db48d…`（`test/2026-11-05-trap-retest/baseline-config-20261106-usertrap-redacted.txt`，cipher 段已替换）。

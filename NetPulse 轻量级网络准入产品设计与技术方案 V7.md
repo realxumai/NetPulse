@@ -1155,15 +1155,122 @@ UDP 162，由锁定版本的 PySNMP 接收并解码。不自写 BER 解析。容
 
 **TrapOID 未被翻译即接收端坏了。** 借 LibreNMS 的自检做法：它的 `Dispatcher` 检测到 trap 文本里出现 `iso.3.6.1.6.3.1.1.4.1.0`（即 `snmpTrapOID.0` 未被解析成符号名），直接报 *"Misconfigured MIBS or MIBDIRS for snmptrapd"* 并放弃处理。NetPulse 照此办——**收到未翻译的原始 OID 是接收端的锅，不是设备没发**，排查先查自己。
 
+**★ 2026-11-06 复核（同日 12:20 的定因已被推翻，但这一节的结论不变）：`usmStats` 六项分不开的，是「报文在进 secmod 之前就被丢掉」这一类。**
+真机 9 包重放实测：**双注册、未预热 ⇒ 9/9 收下、六项全 0**；**只注册本地 engineID ⇒ 0 条、`usmStatsUnknownUserNames=9`**（§21.6.2）。
+⇒ 凭据类拒绝**有**计数器；**不留痕的是 socket 到 secmod 之间**（解码失败、非 v3 被 mpmod 丢、端口根本没收到）。
+所以可观测面仍必须两层，并与解码结果对账：
+
+| 计数 | 取在哪一层 | 为什么非有不可 |
+|---|---|---|
+| `packets_seen` | UDP socket 收到就加（**解码之前**） | 「链路通没通」的唯一直接证据 |
+| `decoded_ok` | `NotificationReceiver` 回调真正触发 | 「我们解开了」 |
+| `rejected` | **差值**：`packets_seen - decoded_ok` | 「收到了、但没解开」——这一条**不需要捕获异常** |
+| `usm.*` | 六个 `usmStats*` 的当前值（累计） | 只用来分辨**哪一类** USM 拒绝，**不参与对账** |
+
+**★ 2026-11-06 实现时更正两处（`trap_stats.py` 已按此落地）。**
+
+① **`rejected.protocol_error` 抓不到，改成差值。** 原表写「自己捕获 `ProtocolError`」，在 `pysnmp==7.1.30` 上不成立：
+接收路径在 `proto/mpmod/rfc3412.py` 内部 `except error.StatusInformation` / `except error.ProtocolError` 就地吞掉，
+而传输层回调是 `loop.call_soon(cb, …)` 调的，外部没有可挂的钩子。
+⇒ 用 `rejected = packets_seen - decoded_ok`，**语义相同（收到但没解开）且精确**。
+
+② **对账是两条，不是一条。** 单条公式漏掉「被抑制的包」，第一次去抖命中就会不平，
+而那**不是故障、是正常抑制**——按单条公式判，会把「系统正常工作」报成「观测漏计」：
+
+1. `packets_seen == decoded_ok + rejected` —— 查传输层到解码层；
+2. `decoded_ok == accepted + ignored_type + Σsuppressed_* + self_loop_dropped
+   + undecoded + ifindex_mismatch + misconfigured_mibs` —— 查解码后有没有包没人认领。
+   第 2 条**必须相等**：解开了却没人认领，说明有一条路径既没记 `accepted` 也没记 `suppressed_*`，
+   它丢的包在界面上完全不可见。
+
+不平即接收端存在**未计数的丢弃路径**，按自身故障报，不按设备故障报。
+**实测佐证**（2026-11-06 两进程）：发 2 条 INFORM ⇒ `packets_seen=2 / decoded_ok=1 / accepted=1 / rejected=1`，两条都平；
+只看 `accepted` 会读成「设备只发了 1 条」。
+**界面口径**：服务端下发**原始计数**、前端不做算术（同 D15），并排写「收到 N 包 / 解开 M 条」——
+`packets_seen > 0 且 decoded_ok = 0` 必须写成「**链路已通、接收端未解开**」，
+**不许写成「设备没发」**（与 §二十六「未采到 / 这轮没读 / 未启用」不许混同是同一条纪律）。
+
+**★ 2026-11-06 补：事件必须落库，界面才能回答「最近收到了什么」（第 30 张表 `trap_events`）。**
+在此之前 trap 只写两个地方——Redis 的 `netpulse:trap:recent`（LPUSH + LTRIM 500 条，**是环形缓冲不是账本**）
+与每分钟一行 `task_runs(task_name='trap_ingest')`（**只有计数没有事件**）。
+于是「昨天 14:32 那个口 up 过没有」没有任何地方能回答：Redis 清一次就没了，`task_runs` 里只有数字。
+界面的判据必须是**持久事实**，不是缓存内容。
+
+- **表**：`sql/dm8/021_trap_events.sql`，字段按「一条 trap 能回答什么」取：
+  `received_at`（UTC，**到达本机**的时刻，不是设备发出时刻）/ `source_ip` / `switch_id`（可空）/
+  `trap_oid` / `event_type`（`link_up` / `link_down` / `other` / NULL=未解开）/ `port_ifindex` /
+  `port_name`（ifDescr）/ `admin_status` / `oper_status` / `outcome` / `reason` /
+  `security_name` / `engine_id` / `msg_id` / `sys_uptime_ticks`。
+  索引 `received_at` 与 `(source_ip, port_ifindex, received_at)`。
+- **`switch_id` 故意不加外键**（与其余表不同，三条理由）：① 事件是审计证据，级联删会丢掉
+  「当时它发过什么」；② `SET NULL` 更糟——抹掉 id 后连是哪台都对不上，而 IP 可能已被复用给别的设备；
+  ③ 外键会在每条 trap 插入时多做一次检查，而这条路径是按秒批量写的。
+  允许指向已删除设备，查询 join 不到就退回显示 `source_ip`。
+- **落库判据**（`trap_events.should_persist()`）：**只排除 `ignored_type`**（依 §3.3 第 0 条，
+  否则一次 VTY 登录就把列表刷满）；`accepted` / `suppressed_*` / `undecoded` / `ifindex_mismatch` /
+  `misconfigured_mibs` **全落**。后三类是**故障证据**，比事件本身更值得留——少了它们，
+  「收到了没解开」在界面上就与「设备没发」同形。
+- **写入是批量，不是一包一 INSERT**：内存缓冲 + **1 秒或 50 条** flush（`asyncio.to_thread`），
+  库慢不阻塞收包（§4.3.8 记过「7.2 秒被写库拖到 435.9 秒」）。缓冲上限 2000，
+  **满了丢新的并计数**（`dropped` 可见）。`session_factory()` **必须在 try 里**——
+  连接池耗尽时工厂自己就抛，写在外面会让「库慢」升级成「接收端停了」。
+- **两个端点**：`GET /api/v1/trap/events`（分页 + 按设备/端口/类型/时间过滤 + `include_suppressed`；
+  **`total` 是过滤后全集，不是这一页**）、`GET /api/v1/trap/stats`（Redis 快照 + 库内结局分布 +
+  最近一行 `trap_ingest`）。两者都挂在 `httpapi_protected.protected` 上（B2-5：新端点不许手写鉴权）。
+- **`published_at` 是必需的，不是锦上添花**：计数快照原先**没有时刻**，于是「进程停了」与
+  「进程在跑但一包没收到」读出来是同一份旧数字——而两者处置相反。读不到该键（旧进程）返回
+  `None`，**不许折成 0 或「刚刚」**。这是 §26.3「陈旧与正常不许同形」的同一条纪律。
+- **界面的五种形状**（`trap` 页顶部健康条，一条都不许省）：从未上报 / 对账不平 / 快照陈旧（>60 秒，
+  = 10 秒上报 × 6 次漏报）/ 一个包没收到 / 收到了没解开。**列表为空时必须按读数分别成句**，
+  不许只说「没有事件」。
+- **保留 90 天**：`purge_before()` 已实现，**尚未接进维护任务**——现在它只是一个可调用的函数，
+  没有定时任务在删。接的时候与 §26.6 的 `status_cleanup` 放一起，不要另起 beat 条目。
+
 ### 3.3 Trap 洪峰抑制
 linkUp/linkDown 在 STP 收敛、核心上联口震荡时会成片产生，若每个 Trap 都触发一次全表采集将形成任务风暴。抑制策略：
 
-1. **按端口去抖**：同一 `(switch_id, port_ifindex)` 在 10s 窗口内的多个 Trap 合并为一次采集；
+**0. 先过滤、再抑制（2026-11-06 新增，顺序不能反）。** 白名单按 **OID**，**不按「标准 / 厂商私有」判**。
+本期只认 `{1.3.6.1.6.3.1.1.5.3 linkDown, 1.3.6.1.6.3.1.1.5.4 linkUp}`（判据取 `snmpTrapOID.0`），
+其余记 `ignored_type` **计数**、**不进近期列表**——否则 500 条环形列表会被登录事件刷满，
+「近期事件」那个界面就成了「谁登过交换机」。
+依据是 2026-11-06 实测的 9 条真机 trap 分布：`linkDown` 2 / `linkUp` 2 / MSTP Forwarding 2 /
+**VTY 登录 2 / VTY 登出 1**。**噪声的第一来源是管理面登录**（`hwUserLogin` / `hwUserLogout`，
+`.56813.5.25.207.2.2` / `.2.4`，只要有人登设备就产生，且 VTY 通道轮换会稳定复现，与业务无关）。
+**不能靠「看起来像不像端口事件」猜**：那 5 条非端口事件里 2 条是私有 OID、3 条是标准 OID，
+且 `hwMstpiPortStateForwarding` 是**真正的信号但不是本期的信号**——按厂商私有/标准二分，两边都会切错。
+
+1. **按端口去抖**：同一端口在 10s 窗口内的多个 Trap 合并为一次采集。**键是 `(source_ip, port_ifindex)`（2026-11-06 定死）**——
+   原句只写「按端口」，没定义键，而键不同结果就不同：一次插拔实测产生**三条**通知，
+   `linkDown`(10:15:27.866) → `linkUp`(10:16:11.724) → `hwMstpiPortStateForwarding`(10:16:11.987)，
+   后两条相距 **263ms**。按 `(source_ip, ifindex)` 键会把 MSTP 那条并进同一次 up（合理）；
+   若按 `(type, ifindex)` 键则两条都留，近期列表会出现「一个口一次插拔三条记录」。
+   **用 `source_ip` 而不是 `switch_id`**：trap 到达时手上只有源地址，查 `switch_id` 要多一次库访问，
+   而把库访问放进解析链路，会让「解析失败」与「查不到设备」混成同一个形状。
+   > **顺带定一条语义，别让人以后猜**：`linkUp` **≠ 业务可用**——STP 收敛要到 `hwMstpiPortStateForwarding`。
+   > 将来若要用 trap 做「这个口现在能用了」的信号，选哪个事件是**单独一次拍板**；本期不选，只用 `linkUp`。
 2. **Trap 不再叠一次采集**：同一设备距最近一次 MAC 表采集不足 60 秒时，Trap 触发直接丢掉，**不推迟**已经排好的周期轮询。周期点到了就按 `P` 采集（V6-P1-11）；
 3. **上行口丢弃**：`role` 为 `uplink` 的端口产生的 Trap 不触发采集；
 4. **队列有界**：采集队列设容量上限，超限丢弃低优先级设备本轮采集并计数告警；
 5. **防自激环（2026-10-14 新增）**：**NetPulse 自己下发配置所产生的 Trap，不得反过来触发自己的采集。** §21.6 的 trap destination 下发会在被管设备上产生 Trap（配置模式下设备的 Trap 上报行为因固件而异，§15.10 实测），若这些 Trap 走 §3.2 回到采集侧，等于"我改你 → 你通知我 → 我再去读你"，批量下发 77 台时会自激成任务风暴。**做法**：trap-listener 侧按源地址与时间窗判定，**凡来自 NetPulse 自身 per-host 锁正在持有的那批设备的 Trap，一律丢弃并计数**；设备侧另按 §21.6 的做法屏蔽 NetPulse 账号自身的上报。**双向都要做**——只做设备侧不够（设备侧可能没配屏蔽），只做接收侧也不够（省掉设备侧配置，设备重启后屏蔽就失效）。
-   > **为什么不能只靠 §3.3 前四条**：那四条管的是 linkUp/linkDown 的**端口级洪峰**。自激环发生在**设备级**——一台设备一批配置动作可能只产生零到两条 Trap，总量完全在阈值之下，但每一台被下发的设备都会触发一次自己的采集。**量小不代表不成立**，所以必须单列。参照 SolarWinds NCM 配置 RTCD 时的官方建议 *"Disabling logging for NCM logins ensures that changes made by NCM don't trigger RTCD, which would result in a loop."*
+   > **为什么不能只靠 §3.3 的第 1–4 条**：那四条管的是 linkUp/linkDown 的**端口级洪峰**。自激环发生在**设备级**——一台设备一批配置动作可能只产生零到两条 Trap，总量完全在阈值之下，但每一台被下发的设备都会触发一次自己的采集。**量小不代表不成立**，所以必须单列。参照 SolarWinds NCM 配置 RTCD 时的官方建议 *"Disabling logging for NCM logins ensures that changes made by NCM don't trigger RTCD, which would result in a loop."*
+
+   > **★ 2026-11-06 补两条同族自激——原设计只写了「配置下发」这一种，实测下来有三种。**
+   > ① **阻断动作自激**：本产品 `shutdown` 端口**自己就会产生 `linkDown`**。本次抓到的 linkDown 带的是
+   > `ifAdminStatus=1(up) + ifOperStatus=2(down)`（物理断链），而**我们下发阻断时是 `ifAdminStatus=2`**——
+   > 两者在 `snmpTrapOID` 上完全一样。一旦接采集，`apply` 一批阻断就会产生一批 linkDown 回灌，
+   > 形状与「有人拔线」无法区分。**判据只能用消息自带的 `ifAdminStatus`**（§4.2 已把它列为必修字段），
+   > **不能靠 `held_by_us()`**：那个只在锁持有期间有效，锁一放这条就归不了因。
+   > ② **全局 `trap enable` 把面放大了**：11-06 现场为了拿到链路事件起了全局开关，
+   > 于是 ARP / STP / 登录等 feature 也往接收端发（9 条里 5 条与端口无关，见第 0 条）。
+   > ⇒ **在解除「只记录」之前，白名单（第 0 条）与去抖（第 1 条）必须先在真机上验过**，
+   > 否则一次批量下发 = 每台几十条通知 × 触发轮询 = 任务风暴。
+
+**⚠ 本期实现成「只记录 + 计数」，不驱动采集（拍板 4，2026-11-06）。这是对既有规格的收窄，不是删设计。**
+上面六条判据照写、单测照覆盖，但**生产调用点为空**：第 1、2 条只用于计数与日志
+（去抖命中记 `suppressed_debounce`），第 3 条（上行口丢弃）与第 4 条（队列有界）**连作用对象都没有**——
+前者要 `port.role` 参与、后者管的是采集队列容量。**界面与日志不许写成「六条抑制已生效」**，
+要写「抑制判据已就位，当前不驱动采集」。
+**解除条件**：§21.6 的接收端在真机上收齐一次完整插拔（B1.6），且白名单与去抖有实测样本。
 
 ### 3.4 移植边界
 
@@ -1195,10 +1302,39 @@ linkUp/linkDown 在 STP 收敛、核心上联口震荡时会成片产生，若�
 2. Trap 走 UDP，**不可靠、会丢包**；Listener 重启窗口内事件永久丢失。
 
 ### 4.2 通道一：linkUp/linkDown Trap（近实时弱信号）
-- 华为 VRP 上启用接口上下线通知的命令是 **`snmp-agent trap enable feature-name ifnet [ trap-name { linkdown | linkup } ]`**（系统视图）。**本节原先写的 `snmp-server enable traps linkupdown` 是 Cisco IOS 语法，VRP 上不成立**，2026-10-14 已更正。Trap 是 IF-MIB 的 `linkUp` / `linkDown`，变量绑定里取 `ifIndex`。
+- **Trap 是 IF-MIB 的 `linkUp` / `linkDown`**（`1.3.6.1.6.3.1.1.5.4` / `.5.3`）——2026-11-06 真机抓到的正是这两个 OID，变量绑定里取 `ifIndex`。
+- **★ 本节原先两条命令的归属都错过，2026-11-06 一并定清（这是「别把厂商语法混用」的第 2、3 个实例）**：
+  ① `snmp-server enable traps linkupdown` 是 **Cisco IOS**，VRP 上不成立（2026-10-14 已更正）；
+  ② 后来改写的 `snmp-agent trap enable feature-name ifnet …` **在 VRP 上开不出链路事件**——2026-10-16 实测 `IFNET` 列表里**没有** linkUp/linkDown，
+  接口链路事件在 **`RUMNG`**（`display snmp-agent trap all` 里 `FMRuMngRuPortLinkUp` / `Down` 的 Default 与 Current 都是 `on`，§15.10.1.2）。
+  ⇒ **「设备发不发链路事件」不靠单条 `trap enable` 决定**：11-06 那次是「全局 `snmp-agent trap enable` + v3 group 补 `notify-view HWview`」之后才发出来的，
+  而**缺 `notify-view` 时通知在出站前就被视图过滤器整块丢掉，设备侧四个计数器一个都不动**（§15.10.1.4 定因）。
+  **这条对 §21.6 的直接后果**：下发的判据不能是「有没有 `trap enable`」，必须是**前置两样都查实**（group 有 `notify-view`、feature 的 `Current` 为 `on`）；
+  而且**全局 `trap enable` 是副作用很大的动作**（ARP/STP/登录一起开），能不下就不下——本产品不下发它。
 - **Trap 的目的地址由 `snmp-agent target-host` 配置，不在本节，也不在 §3.2**。`snmp-server host`（IOS）与 `snmp-agent trap destination`（**H3C Comware**）都不是华为 VRP 语法。三者互不相同，不要混用。
-- 解码后的语义与 PacketFence `normalizeTrap` 相同：取 `snmpTrapOID.0`（`1.3.6.1.6.3.1.1.4.1.0`）判类型，从 `ifIndex.1`（`1.3.6.1.2.1.2.2.1.1`）取 ifIndex，归一化成 `{trapType, trapIfIndex}`。这个语义在 Python 里实现。
+- 解码后的语义与 PacketFence `normalizeTrap` 同形：取 `snmpTrapOID.0`（`1.3.6.1.6.3.1.1.4.1.0`）判类型，
+  从**接口列**取 ifIndex，归一化成 `{trap_type, trap_ifindex, source_ip, received_at, admin, oper, ifname}`。这个语义在 Python 里实现。
+  - **⚠ 2026-11-06 更正：「从 `ifIndex.1` 取 ifIndex」是错的。** 真机 `linkDown` 的 varbind 是
+    `1.3.6.1.2.1.2.2.1.1.8 = 8`——`ifIndex` 是**列**（`.2.2.1.1`），**实例后缀是端口自己的 ifIndex**（`8`）。
+    正确取法是「取该列下的**实例后缀**，并断言 `后缀 == 值`」。`ifIndex.1` 只对 1 号口存在，
+    照原句实现，8 号口要么取不到、要么永远读成 1，**而且不报错**。
+  - **一次插拔的完整 varbind（实测，`Gi0/0/2`，ifIndex 8）**：`ifIndex.<8>=8`、
+    `ifDescr.<8>="GigabitEthernet0/0/2"`、`ifAdminStatus.<8>`、`ifOperStatus.<8>`；
+    MSTP 那条另带 `ifName`（`1.3.6.1.2.1.31.1.1.1.1.8`）。**`ifDescr` / `ifName` 可以拿来跟库里的 `port_ifindex` 做一次自校验**——
+    对不上就记 `ifindex_mismatch` 而不是硬绑，这是同 §二十五「库里三列有值时以库为准」同族的处置。
+  - **`admin` / `oper` 必须进归一结构，不是可选字段**：`admin=1(up) + oper=2(down)` = **物理断链**；
+    `admin=2(down) + oper=2(down)` = **有人把它关了，包括我们自己**（§3.3 第 5 条①）。
+    不存这两列，接采集那天必然把自身阻断读成外部事件，而两者的 `snmpTrapOID` 完全一样。
 - 端口 up ⇒ "可能有设备接入"，触发一次该设备的 MAC 表采集，**而非直接判定违规**。
+  **⚠ 2026-11-06 本期收窄（拍板 4）**：trap 落地先「只记录 + 计数」，**不驱动采集**；
+  这条设计保留、实现延后，解除条件见 §3.3 末。
+- **★ 2026-11-06 实测：trap 会丢，而且丢得不均匀，所以它只能是「加速器」。**
+  9 个到达包的 `msgID` 是 `81, 84, 86, 87, 88, 89, 90, 92, 93`——**缺 82/83/85/91**，
+  同一台设备、同一条链路上至少 4 个序号没到。两个推论直接进设计：
+  ① **不能假设「一次插拔的两个事件都收得到」**：这次 `linkDown` 与 `linkUp` 相隔 24~44 秒，
+  丢了 linkUp 就会读成「这个口一直 down」；② 兜底仍是 `ifLastChange` 与周期轮询（§4.3），
+  **trap 只提供「事件时刻」，不提供「当前状态」**。这与 §4.1 第 2 条「Trap 走 UDP，不可靠、会丢包」是同一件事的两个证据面，
+  一条来自协议特性、一条来自这次的序号缺号。
 - 受 §3.3 洪峰抑制约束，另受 §21.6 的防自激环约束。
 - **Trap 接收端配置与下发归 §21.6**，本节只讲判定语义。
 
@@ -3301,7 +3437,7 @@ sequenceDiagram
   journald 打的**本地时间**，与正文差 8 小时，别当成两个事件。
   `uvicorn` 的 `dictConfig` 不碰 root，所以 api 进程还显式 `configure_root()`，
   否则业务代码的 `INFO` 一条都不出（`root.handlers=[]` + `lastResort` 只接 WARNING+）。
-- **数据库**：开发库就是达梦 DM8。ORM 只用标准 SQLAlchemy 类型，见 §17.1。空库只执行 §7.4 的 30 张 `CREATE`。§7.5 只处理已经建过、外键仍是 `ON DELETE CASCADE` 的旧库。以后换库只改这两处 SQL，不改 §7.3 的模型。
+- **数据库**：开发库就是达梦 DM8。ORM 只用标准 SQLAlchemy 类型，见 §17.1。空库只执行 §7.4 的 31 个 `CREATE`（第 30 张 `status_rollup_state` 仍未建，第 31 张 `trap_events` 已建）。§7.5 只处理已经建过、外键仍是 `ON DELETE CASCADE` 的旧库。以后换库只改这两处 SQL，不改 §7.3 的模型。
 - **审计留存**：审计与历史类表**禁止** `ON DELETE CASCADE`，设备删除走软删除。
 - **写入时机**：`device_location_history` **仅在新增/迁移/消失时写入**。
 - **模型与 DDL 一致**：`backend/netpulse/models.py` 已按 §7.3 补上 `CredentialProfile` 与 `switches` 的 5 个新列，两个外键均带 `ondelete="RESTRICT"`，两条 `CHECK` 与 §7.4 一致。`switch_ports` 顺带补齐了 `Index('ix_port_role')` 与 `ondelete='CASCADE'`。空库与 `dm8-NetPulse` 上的实际表结构已核对相符。
@@ -3318,12 +3454,18 @@ sequenceDiagram
 **运维与审计**：`audit_logs`、`config_backups`、`alert_channels`、`task_runs`、`switches_deleted_log`
 **状态看板**：`switch_status`、`switch_status_history`、`status_rollup_state`
 **拓扑版面**：`topology_node_layout`
+**Trap 接收**：`trap_events`（第 31 张，2026-11-06 增补，判据见 §3.2 末段）
 
-> 初稿写 23 张，并把未给 DDL 的表退回 V4，会丢掉 V5 才有的 `miss_rounds`。该做法已撤销。空库只执行 §7.4，30 张表都在那里 `CREATE`。`api_clients` 用来给幂等键一个稳定主体。`switch_svis` 用来定义「这个 VLAN 的网关是哪台 L3」（V6-P1-12）。`credential_profiles` 是 SNMP / SSH 凭证预设的真相来源（§7.6），`switches` 只引用它。
+> 初稿写 23 张，并把未给 DDL 的表退回 V4，会丢掉 V5 才有的 `miss_rounds`。该做法已撤销。空库只执行 §7.4，31 个 `CREATE` 都在那里——其中第 30 张 `status_rollup_state` **随容量第 2 步才建（至今未建）**，第 31 张 `trap_events` **已建成**（`sql/dm8/021_trap_events.sql`，2026-11-06）。`api_clients` 用来给幂等键一个稳定主体。`switch_svis` 用来定义「这个 VLAN 的网关是哪台 L3」（V6-P1-12）。`credential_profiles` 是 SNMP / SSH 凭证预设的真相来源（§7.6），`switches` 只引用它。
+>
+> **2026-11-06 起「第 N 张」是设计登记顺序，不是建成顺序。** 所以 `user_tables` 现在是 **30** 张，不是 31——
+> 31 号建了、30 号没建。**引用表时看表名，不要拿号去对库里的表数。**
+> 编号不重排是有意的：重排会让 019 之后所有「第 N 张」的引用同时失效，
+> 而那些引用散布在 §26 / §28 与三份计划里。
 >
 > **第 29 张是拓扑版面校准基线（2026-10-30，§24.7）。** `topology_node_layout` 一行一台，存人工在 Visio 里整理过导出文件后回写的**英寸坐标**（`x_in` / `y_in`，Visio 原生单位）。**为什么进表而不是 `.runtime` / Redis**：仓库口径是「运行参数不进表、业务事实进表」（`COLLECT_REPLICAS` 走 Redis、`FileReplicaStore` 走 JSON），而校准是人工确认过的业务事实（同 `switches.is_top`），要跨副本一致、要审计追溯（`updated_by` + `audit_logs.action='topology.layout'`）。**为什么不按 (root, hops) 存**：坐标是每台交换机在画布上的位置，与从哪台推、推几跳无关；按图存会把同一台的坐标存 N 份，换根后互相矛盾。增量脚本 `sql/dm8/017_topology_node_layout.sql`。
 >
-> **第 30 张是状态滚动回填标记（2026-11-04 拍板，容量第 2 步）。** `status_rollup_state` 一行 = 一台 × 一个粒度（`1h` / `1d`），存 `backfilled_at` / `last_success_at`。**为什么独立成表**：桶存不存在**分不开「没数据」与「没回填」**——与 §26.5「覆盖率按请求窗口算、不存列」同一条纪律，**不能从结果反推过程是否发生过**；靠「有没有 1h 桶」推断，会让「完全没采到」的设备每次全量回填 7 天。放 `switches` 会把每 10 分钟的维护写压到最热的表上，且语义不搭。**它只决定「下一窗从哪起算」**，桶本身仍是可用性的唯一真相，`last_success_at` 不参与任何百分比计算。增量脚本 `sql/dm8/019_status_rollup_state.sql` **随容量第 2 步落地**（先埋点量真实耗时，再建表，最后改滚动窗口）。§28.3 原计划的 `port_remediation` 因此顺延为第 31 张（仍未建）。
+> **第 30 张是状态滚动回填标记（2026-11-04 拍板，容量第 2 步）。** `status_rollup_state` 一行 = 一台 × 一个粒度（`1h` / `1d`），存 `backfilled_at` / `last_success_at`。**为什么独立成表**：桶存不存在**分不开「没数据」与「没回填」**——与 §26.5「覆盖率按请求窗口算、不存列」同一条纪律，**不能从结果反推过程是否发生过**；靠「有没有 1h 桶」推断，会让「完全没采到」的设备每次全量回填 7 天。放 `switches` 会把每 10 分钟的维护写压到最热的表上，且语义不搭。**它只决定「下一窗从哪起算」**，桶本身仍是可用性的唯一真相，`last_success_at` 不参与任何百分比计算。增量脚本**随容量第 2 步落地**（先埋点量真实耗时，再建表，最后改滚动窗口）；**脚本名未定**——原文写的 `019_status_rollup_state.sql` 是错的，019 已被时区统一占用（`utc_defaults`）。§28.3 原计划的 `port_remediation` 因此顺延为第 31 张，**2026-11-06 再顺延到第 32 张**（第 31 张由 `trap_events` 占用并已建成），仍未建。
 >
 > **第 27、28 张是设备状态看板（2026-10-29，§二十六）。** `switch_status` 存每台的**最近一次采样**（一行一台，看板直接读，不聚合）；`switch_status_history` 存**桶聚合历史**（5m / 1h / 1d 同结构，`granularity` 区分），半年为限（§26.6）。**为什么不复用 `task_runs`**：它一轮一行、`switch_id` 留空，按台拆开等于把每轮 JSON 重新展开；**为什么不复用 `switches.status`**：那一列没有写入方（§2.5）；**为什么不存「每轮每台一行」的原始表**：`P=90` 秒时一天 960 轮 × 77 台 ≈ 7.4 万行/天、半年 1350 万行，而看板只用到桶——原始样本进 5 分钟桶后即丢。
 >
@@ -4267,6 +4409,36 @@ CREATE TABLE status_rollup_state (
     CONSTRAINT ck_srs_granularity CHECK (granularity IN ('1h', '1d'))
 );
 
+-- 31. trap 事件（2026-11-06 增补，判据见 §3.2 末段）。收到过的每一条通知的落库形态。
+-- **编号是「设计登记顺序」，不是「建成顺序」**：第 30 张（status_rollup_state）至今未建，
+-- 而本表已在开发库执行（sql/dm8/021_trap_events.sql，0.41 秒）——**看表名，不要拿号对库**。
+-- 编号不重排是有意的：重排会让 019 之后所有「第 N 张」的引用同时失效，
+-- 而那些引用散布在 §26 / §28 与三份计划里。
+-- switch_id 故意不加外键：事件是审计证据，级联删会丢掉「当时它发过什么」；
+-- SET NULL 更糟（抹掉 id 后连是哪台都对不上，而 IP 可能已被复用给别的设备）。
+-- ignored_type 不落行（§3.3 第 0 条），但仍计数；其余结局全落。
+CREATE TABLE trap_events (
+    id                BIGINT IDENTITY(1,1) PRIMARY KEY,
+    received_at       TIMESTAMP NOT NULL,            -- UTC，**到达本机**的时刻（不是设备发出）
+    source_ip         VARCHAR(50) NOT NULL,          -- 报文源地址；接收时只有这个
+    switch_id         BIGINT,                        -- 可空、无外键（见上）
+    trap_oid          VARCHAR(128),                  -- snmpTrapOID.0；未解开为空
+    event_type        VARCHAR(20),                   -- link_up / link_down / other / NULL=未解开
+    port_ifindex      INTEGER,                       -- 取自列实例后缀，并断言后缀==值
+    port_name         VARCHAR(192),                  -- ifDescr（设备上的口名）
+    admin_status      TINYINT,                       -- 1 up / 2 down；NULL = 报文里没有
+    oper_status       TINYINT,                       -- 同上
+    outcome           VARCHAR(30) NOT NULL,          -- accepted / suppressed_* / undecoded …
+    reason            VARCHAR(255),
+    security_name     VARCHAR(64),                   -- USM 用户名；v1/v2c 为空
+    engine_id         VARCHAR(128),                  -- msgAuthoritativeEngineID
+    msg_id            BIGINT,                        -- 判「有没有丢包」用（§3.2 的 msgID 空洞）
+    sys_uptime_ticks  BIGINT,                        -- sysUpTime.0（10ms）；设备重启会变小
+    created_at        TIMESTAMP DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')
+);
+CREATE INDEX idx_trap_events_received ON trap_events (received_at);
+CREATE INDEX idx_trap_events_port ON trap_events (source_ip, port_ifindex, received_at);
+
 -- 界面默认账号。登录用户名 admin，口令原文 admin。库存 pbkdf2，不存明文。
 -- users.role 仍不参与鉴权，这里保持列默认 viewer。已有同名用户时不覆盖口令。
 INSERT INTO users (username, password_hash, is_active)
@@ -4535,7 +4707,7 @@ LibreNMS 存 `authlevel` 列，ntopng 的 CSV 导入模板里也有 `LEVEL` 字�
   > ⚠ 另注：`1.3.6.1.2.1.1.5.0` 是 `sysName`，它在本方案里另有正当用途
   > （登记时回填 `switches.name`）——**别把这两件事混在一起**。
   - **取值走 SSH 读 `display snmp-agent local-engineid`**（不是 SNMP GET，见上方更正框）。沿用 LibreNMS `devices.features` 那种"探测一次、落库复用"的思路（§1.6），**载体是 SSH 读而不是 SNMP GET**；不并入周期采集。
-  - **设备重建后 engineID 会变**，与上一条的理由相同。所以它有一个刷新路径：§21.6 的 trap 接收端配置在 `snmp_engine_id` 为空或与设备实际值不符时**拒绝 apply 并报错**，不静默配错。
+  - **设备重建后 engineID 会变**（`.27` 已实测从 `8000DDED033CC786D87450` 变成 `8000DDED033CC786DE2240`，§15.10.1.3），与上一条的理由相同。所以它有一个刷新路径：§21.6 的 trap 接收端配置读到**与设备实际值不符**时该台 `refused`（错误码 `engine_id_mismatch`）并报错，**不静默配错**。**列本身为空时的门禁按 §21.6.5 步骤 3 分路线判定，本节不另立一套**——那里已经写死了「INFORM 不构成 `refused`、TRAP 才 `refused`」。
 - 密钥可以是口令，也可以是十六进制串，两种都由 PySNMP 处理，档案不区分。界面输入框不校验字符集，避免把合法的十六进制串拒掉。
   - **⚠「不区分」的确切含义，2026-10-14 实测补上（§15.10 第 9 条）**：PySNMP 的处理方式是**一律按 `USM_KEY_TYPE_PASSPHRASE` 把你填的那个字符串做哈希**，它**不会**判断"这是个十六进制 key"。所以准确说法是——**能不能连通取决于两端填的是不是同一个字符串，与那个串长什么样无关**（实测：两端都填口令 → 通；两端都填 hex → 通；一端 hex 一端口令 → 不通）。
   - **因此档案里填的字符串必须与交换机上配置的字符串逐字符相同**，包括大小写与前导零。**若某固件把 40 字符十六进制串当作「已本地化的 key」直接使用（而不是当口令再做一次哈希），两端就对不上——而且失败是静默的：连不上、不报错，只表现为"配了但读不到"。** 这种固件要改设备侧，不要改档案来迁就。
@@ -6112,6 +6284,11 @@ System will reboot! Continue?[Y/N]:
 > 到此闭环，不再改变 §21.6.5 步骤 6 的判据（端到端确认仍**不可验证**、仍**不得**写成 apply 通过条件）。
 > 留档：`test/2026-11-05-trap-retest/`（`apply-*.json`、`phy-B-*.jsonl`、`capture-*.pcap`、
 > `counters-*.json`、`trap-A/B.ndjson`、`NOTES.md`）。
+>
+> ⚠ **2026-11-06 撤销上面「④ 与换设备的判断恢复原强度」这段的结论**：设备**会发**——
+> 阻塞是 v3 group 缺 `notify-view`（补上后同一台、同一个口、同一条 NAT 路径发出 9 个包并到达虚拟机）。
+> 「卡点在设备的事件生成侧」与「换设备是确定需要」**同时作废**；本节 ④ 保留的是**当时的方法与留档**，
+> 不是它的结论。**判据那一句不变**：端到端确认仍不得写成 apply 的通过条件。
 
 **② 上一轮排除的六项之外，本轮又排掉四项**
 
@@ -6226,13 +6403,18 @@ System will reboot! Continue?[Y/N]:
    > | B 对照 | 不传（用本地默认 engineID） | 验签失败 | 未收到 |
    > | C 反例 | 另一个 engineID | 验签失败 | 未收到 |
    >
-   > **A 收到的 varbind 正是 §4.2 判定所需的两项**：`1.3.6.1.6.3.1.1.4.1.0 = 1.3.6.1.6.3.1.1.5.3`（`snmpTrapOID.0` = linkDown）与 `1.3.6.1.2.1.2.2.1.1 = 7`（`ifIndex.1`）。
+   > **A 收到的 varbind 正是 §4.2 判定所需的两项**：`1.3.6.1.6.3.1.1.4.1.0 = 1.3.6.1.6.3.1.1.5.3`（`snmpTrapOID.0` = linkDown）与 `1.3.6.1.2.1.2.2.1.1 = 7`（**实例后缀 `.1`，因为这条回环报文是我把 ifIndex 填成 1 造的**）。
+   > **⚠ 别被这一行带偏**：真机的后缀就是端口自己的 ifIndex（`.27` 的 `Gi0/0/2` 是 `1.3.6.1.2.1.2.2.1.1.8 = 8`），不是 `.1`；取法见 §4.2 的 2026-11-06 更正。
    >
    > **顺带测出三条取值坑**（都在 §21.6.2 列了）：`hexValue` **不带 `0x`** 前缀（带了 pyasn1 直接 `ValueError`）、值必须是 `OctetString`（传裸字符串则密钥本地化算错，**口令全对也收不到**）、varbind 的值必须是 pyasn1 的 `Integer` 而非 Python `int`（否则报 `'int' object has no attribute 'getTagSet'`）。
    >
    > **顺带实证了 §3.2 的 MIB 自检不是纸上谈兵**：脚本没加载 MIB，收到的 `snmpTrapOID.0` 打印出来是**数字 OID 而非符号名**。也就是说**MIB 没装载就分不出 linkUp 和 linkDown**，§4.2 的判定无从谈起。
    >
    > **本条仍未覆盖的部分（不许当成通过）**：以上只证明 **PySNMP 这一侧的链路成立**。**真机华为交换机发过来的 trap 能否被这条链路收下，尚未测**——取决于 §15.10.1 的 1–5 条（设备侧命令语法、`sys-info version` 一致性），以及第 7 条（真机 engineID 是否与取到的一致）。**所以 §21.6 的 apply 仍被 §15.10.1 阻塞。**
+   > **⚠ 2026-11-06 解除**：阻塞已清——真机串通（`notify-view` 补齐后设备发出 9 包并到达虚拟机），
+   > 语法双向实测，`agent-engine` 非必需，见 §21.6.2 末的收窄框。**但「收得到包」不等于「接收端解得开」**：
+   > 同一批包在台架接收端仍是 **0 条**，**定因未明**：已排除 USM 凭据与 timeline
+   > （同一批原字节在全新 listener 上 9/9 收下，§21.6.2 的 11-06 复核），候选是**进程 / 端口 / 窗口**。
 7. **engineID 是否稳定**。同一台设备重启、升级、回退出厂后 engineID 是否变，决定 `switches.snmp_engine_id` 的刷新策略要不要做成硬门禁。
 8. **INFORM 路线**【**2026-10-14 两条证据都已到手，正式定为主方案，见 §21.6.2**】。
    - **① 真机确认华为 VRP 支持**（`.27` / V200R022C00SPC500，`?` 实测）：
@@ -6759,6 +6941,35 @@ sequenceDiagram
 > **只注册一条是最容易犯、且不报错的写法**：少一条不会抛异常，
 > 只是那台设备**静默收不到**（§7.6.9 的同一条纪律）。
 
+**★ 2026-11-06 复核：接收端不需要任何 timeline 预热或保活——同日 12:20 那条结论已被真机原包推翻。**
+证据在 `test/2026-11-05-trap-retest/NOTES.md` §6.4.2：把 `.27` 的 **9 个真机 trap 原字节**
+重放给一个**全新启动、未做任何预热**的 listener（双注册 + 库里真机凭据）：
+
+| 条件 | 结果 |
+|---|---|
+| 双注册、**不预热** | **9/9 收下**，六个 `usmStats*` 全 0，varbind 与离线解密逐字一致 |
+| **只**注册本地 engineID | **0 条**，`usmStatsUnknownUserNames` **逐个递增到 9** |
+
+- **12:20 那版读漏了一层**：`processIncomingMsg` 的 **3.2.6「synchronize time with authed peer」在 3.2.7 之前**，
+  只要 `securityLevel in (1, 2, 3)`（对任何合法 v3 报文恒真）就**无条件**用报文自带的 `boots/time`
+  写入 `__timeline`。⇒ 3.2.7 那个 `raise ProtocolError("Peer SNMP engine info missing")` 对合法报文
+  **不可达**；`__expire_timeline_info` 的 300 秒过期也**无害**（下一条报文会重新写入）。
+- ⇒ **不做预热、不做保活**。省掉一个常驻定时任务与 0.32 请求/秒；**也不许以后再加回来**——
+  `backend/tests/test_trap_receive_path.py` 钉住「没有任何前置状态也能收下第一条」。
+- **承重的是「按设备 engineID 注册的那一条」**，而它的失败形状**可诊断**（有计数器），
+  不再是「静默收不到」那种不可观测的形状：同一批 9 包在单注册下 0 条 + `UnknownUserNames=9`。
+- **engineID 变更后的刷新路径仍必须有**（`.27` 实测从 `…D87450` 变成 `…DE2240`）：
+  `usmUser` 按库里 `snmp_engine_id` 建，**时间窗能自愈、密钥本地化不能**——列一过期那条就废。
+  刷新路径见 §7.6.9.7 与 §21.6.5 步骤 3。
+- **INFORM / TRAP 的差别与本条无关**：权威引擎是谁只决定 `msgAuthoritativeEngineId` 的取值，
+  两种取值都走同一条「非权威 ⇒ 查 timeline ⇒ 3.2.6 已写入」的路径。
+  B1.6 仍要打一条日志确认 INFORM 臂的 `msgAuthoritativeEngineID`——**那是为了解释现场，不是为了预热**。
+
+**台架 11-06 的「0 条」至此仍无定因**，但已排除两类（USM 凭据、timeline）；
+候选缩到**进程 / 端口 / 窗口**（监听没在跑、NAT 落点、`--seconds` 已退出）。
+B2-0 的判据因此改为「**同窗口 pcap + socket 层 `packets_seen` + 六项计数器**三者并列」——
+**离线重放已经做过且结果是能收**，不再作为定因手段（§3.2）。
+
 **代价要认**：接收端凭据从「一条收全网」变成「77 台各两条」，与 TRAP 路线的成本**同一量级**。
 **认这笔账的理由是 INFORM 的「有应答」——它与 engineID 无关，是本节唯一确定的好处。**
 
@@ -6817,13 +7028,23 @@ engineID **在 SNMP 侧确实有一个对象**——`snmpEngineID.0`，真 OID
 
 **若将来不得不退回 TRAP 路线**，参数是 `securityEngineId` 而不是 `securityName`（后者是用户名，填 engineID 会让 `usmUserEntry` 索引对不上、静默收不到；密钥本地化也用 `securityEngineId`，传错则口令全对也验签失败）。已本地回环实测，见 §15.10 第 6 条。
 
-**⚠ 本节仍未验证的部分**：`snmp-agent target-host inform address udp-domain <ip>` 之后还需哪些关键字（`params`/`securityname`/版本/级别）、以及设备侧要不要配 `agent-engine`——**都没验**，且验它们必须打 `?`，而打 `?` 已经出过事（§21.6.3 末尾的硬事实 5）。**在验完之前 §21.6 的 apply 一律 `refused`。**
+**⚠ 本节仍未验证的部分（2026-11-06 收窄后只剩两条）**：~~`inform address udp-domain <ip>` 之后还需哪些关键字（`params`/`securityname`/版本/级别）~~——**已验**，完整形态见 §21.6.3，10-14 在 `.27` 上下发并读回；
+~~要不要配 `agent-engine`~~——**两条路线都有实例不配它也成功**：`inform` 是 10-14 的下发+读回八字段，`trap` 是 11-06 的下发+读回+真机发出 9 个包（`apply-trap-apply-20261106-005635.json`）。
+**⇒ §21.6 原来那道「未验完不得 apply」的总闸随之解除**（它原本的依据是上面两句都没验，现在都被实测覆盖）；`refused` 只保留给 §21.6.5 的门禁（版本不含 `v3`、engineID 与设备实际值不符、读回三项不一致）。
+**仍未验的是两条行为，不是语法**：① `inform` 形态**收不收链路事件**——11-05 那轮是在**缺 `notify-view`** 的配置代上跑的，两臂都不发、无判别力（§15.10.1.4 撤销框），必须用「一次插拔、只变一个词」重做；
+② `notify-view` 缺失会让通知在**出站前**被视图过滤器整块丢掉，此时设备侧四个计数器一个都不动（11-06 定因，§15.10.1.4）——**它是 trap 能不能发出来的前置状态，不是本指令包下发的东西，所以不进 `trap_version` 指纹**。
 
 **算法取值必须落在 §7.6.9 的交集里**（auth 只 `MD5`/`SHA`，priv 只 `DES`/`3DES`/`AES-128`/`AES-192`/`AES-256`）。实测 `.27` 现存 u1 正是 `sha` + `aes128`、group `nms01`，与交集吻合。`pysnmp` 的 `USM_PRIV_CFB192_AES` / `USM_PRIV_CFB256_AES` 在源码里带注释 `non-standard but used by many vendors`，**PySNMP 支持 ≠ 华为支持**，与 §7.6.9 同一条规矩。
 
-**算法取值必须落在 §7.6.9 的交集里**（auth 只 `MD5`/`SHA`，priv 只 `DES`/`3DES`/`AES-128`/`AES-192`/`AES-256`），不得照抄 PySNMP 的枚举。`pysnmp` 的 `USM_PRIV_CFB192_AES` / `USM_PRIV_CFB256_AES` 在源码里带注释 `non-standard but used by many vendors`，**PySNMP 支持 ≠ 华为支持**，与 §7.6.9 同一条规矩。
+**★ 2026-11-06 14:30 实查：这一列**当前全为空**（`007` 加列后未回填，77/77 为 NULL）。
+接收端上线时的注册摘要是 `local=2 / device=0 / missing_engine_id=77` ⇒ **一台也收不到 TRAP**
+（INFORM 仍可收，走的是本地那条）。这不是缺陷，是「回填前必然如此」——
+但**必须让这个读数先落地**：`trap_usm.describe()` 把它做成 `/trap/stats` 里的一行，
+否则「listener 起来了、页面全绿、一条也收不到」这个形状与 §15.10.1.4 那四轮误判同源。
+顺带一个实查细节：`local=2` 说明 77 台用了**两组**不同凭据（不是一组），
+按「一份档案」假设写的循环会漏掉另一组。
 
-**engineID 从 `switches.snmp_engine_id` 取**，列的定义与取值方式见 §7.6.9.7。该列为空时**拒绝 apply 并报错**，不静默跳过。
+**engineID 从 `switches.snmp_engine_id` 取**，列的定义与取值方式见 §7.6.9.7。**该列为空时的门禁按 §21.6.5 步骤 3 分路线判定**（INFORM 路线不构成 `refused`、TRAP 路线 `refused`），**本节不重复列条件**——同一件事在两个地方各写一遍，早晚会不一致。**但两条路线共有一条**：读到的 engineID 与该台 `display snmp-agent local-engineid` 不符时一律 `refused`（`engine_id_mismatch`），因为那意味着库里的值已经过期（`.27` 实测变更过）。
 
 > ⚠ **本条留了一个未解的矛盾，不得当成定论**：net-snmp 官方 wiki 说 v3 TRAP 必须按 engineID 逐台建凭据，而 SolarWinds 全站 8078 条 URL **没有任何页面提到 engineID**、只说"polling 与 trap 同一 auth 类型"。两者对不上。`securityEngineId` 这条路走不通时（**注意它已在本地回环测通，见 §15.10 第 6 条；没测通的是"真机华为设备发过来的 trap 能否被这条链路收下"**），**候选是让设备发 INFORM**——net-snmp 明确 INFORM 的权威引擎是接收方，`createUser` **不需要 `-e`**，配置量与轮换成本大幅下降。**华为 VRP 的 `snmp-agent target-host` 能否发 INFORM 未经实测**，挂 §15.10 第 8 条，实测前不得写成确定值。
 
@@ -6941,7 +7162,22 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
 
 每台设备独占 per-host 锁，续租按 §2.4，失败即停止写设备。单台的步骤：
 
-1. 持 per-host 锁，读回现状：`snmp-agent target-host` 的目的地址列表、`snmp-agent sys-info version`、该 `securityname` 指向的 usm-user 是否存在且组别存在。
+1. 持 per-host 锁，读回现状：`snmp-agent target-host` 的目的地址列表、`snmp-agent sys-info version`、该 `securityname` 指向的 usm-user 是否存在、**所在组是否存在且该组带 `notify-view`**、**`display snmp-agent trap all` 里链路 feature 的 `Current` 列**。
+   > **★ 2026-11-06 13:35 补全本步（原来只查「对象在不在」，正是四轮实验作废的那个形状）。**
+   > 查「group 存在」等于没查：缺 `notify-view` 时通知**在出站前被视图过滤器整块丢掉**，
+   > 设备侧四个计数器一个都不动，看起来和「设备不发」完全一样（§15.10.1.4）。
+   > 三项判据与拒绝码（`refused`，**一条命令都不发**）：
+   > - `snmp-agent group v3 <group>` 行必须含 `notify-view <view>`，且该 view **覆盖 trap OID**
+   >   —— 缺即 `missing_notify_view`；
+   > - `snmp-agent usm-user v3 <user>` 必须属于该 group（`group <group>` 那一段）
+   >   —— 否则 `usm_user_not_in_group`；
+   > - 链路 feature（`FMRuMngRuPortLinkUp` / `Down`）的 **`Current` 列**必须是 `on`
+   >   —— **不是 `Default` 列**，否则 `missing_feature_trap_switch`。
+   >
+   > **本包不许补 `notify-view`、不许补全局 `trap enable`**（不可撤销残留 + 放大别人日志面 +
+   > 下发范围窄于修复范围）：`refused` 的 `response_body` 只给**指路**与**标记为不可照抄**的草稿。
+   > **普查事实（11-06 只读，读库不连设备）**：77/77 台缺 `notify-view` ⇒ 批量下发时
+   > **`refused` 是主路径**，这不是故障，是正确拒绝。
 2. **`snmp-agent sys-info version` 不含 `v3` → 该台 `refused`，不写。**
 3. **engineID 的门禁改成按路线分支（2026-10-16 更正）**。
    原写法「`snmp_engine_id` 为空 → 该台 `refused`」**与 §21.6.2 直接冲突**：
@@ -6980,6 +7216,9 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
 > `current notification count 0`、抓包对照 161 有 **1240** 包而 162 有 **0** 包）。
 > **接收端、路由、USM engineID、版本联动、特征关联、事件有效性六个方向已全部排除**，
 > 卡点确定在**设备的事件生成侧**（§15.10.1.4）。
+> **⚠ 2026-11-06 撤销「卡点在设备的事件生成侧」**：设备**会发**，阻塞是 v3 group 缺 `notify-view`
+> （§15.10.1.4 的撤销框）；「六个方向已排除」这条方法与结论仍成立，**只是排除完之后指向的不是设备，
+> 而是这条 group 行的参数不全**。**下面「换一台能制造事件的设备」也因此不再需要。**
 >
 > **所以本节的 `applied` 不得被解读成「链路已通」。** 若运营上需要一条端到端的确认，
    > 它必须单独做一个「**制造一个真实事件 → 等一条通知 → 核对 varbind**」的动作，
@@ -7039,6 +7278,87 @@ undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityna
 本节的保存**不能被 §5 的阻断任务复用**，`ops` 任务不得调用阻断，阻断任务不得调用本节。`shutdown` / `isolate_vlan` 仍然不保存配置（§5.2 的最后一道兜底不受本节影响）。
 
 **本节不改任何端口配置、不改 VLAN、不改 trunk、不动 `role`。** 它只写 SNMP agent 相关配置，且只影响 Trap 的去向。
+
+#### 21.6.8 B1.6 两臂判据（2026-11-06 15:44–16:15 实测，**判据按本节为准**）
+
+原判据写「每臂一次真实插拔 + pcap + `Trap-PDU`/`Inform-PDU sent` 计数」，**这一句按对称写的，实测不成立**：
+
+| 读数 | 真实方向 | 能不能当「我们发了几条」 |
+|---|---|---|
+| `Inform-PDU sent` | **出向** | 能。inform 臂唯一可用的设备侧出向计数 |
+| `Trap-PDU accepted and processed` | **入向**（本机作为 NMS 收别人的 trap） | **不能**。15:44–16:10 我们一条没发，它自己从 **42 → 48 → 59 → 65**（约 1.5/分钟） |
+| `Inform ACK PDUs successfully processed` / `… failed` | 入向（对我们自己的 inform 的应答） | 能，且是「对端收到了」的判据 |
+
+**所以 trap 臂在设备侧没有出向计数**。要证「设备生成了」，用 `display trapbuffer`（一手、带时间与 `IfIndex`）：
+
+```
+#Nov  6 2026 07:58:26 test IFNET/1/IF_LINKUP:OID 1.3.6.1.6.3.1.1.5.4 Interface 8 turned into UP state
+#Nov  6 2026 07:58:31 test MSTP/4/PFWD:OID 1.3.6.1.4.1.56813.5.25.42.4.2.1 ... IfIndex=8, PortName=GigabitEthernet0/0/2
+```
+
+修正后的两臂判据：
+
+| 臂 | 生成（设备） | 发送（设备） | 到达（网络） |
+|---|---|---|---|
+| inform | `display trapbuffer` 有对应条目 | `Inform-PDU sent` Δ>0 | 对端收到并回 ACK（`Inform ACK ok` Δ>0） |
+| trap | `display trapbuffer` 有对应条目 | **无计数**，只能负对照 `Inform-PDU sent` Δ=0 | 对端 socket 层收到原始字节 |
+
+**还有一个不能省的判据**：抓包/接收端的**正向对照**（本机向 `127.0.0.1:<端口>` 发一个标记包，必须被记到）。11-05 与 11-06 都靠它把「真的没包」与「工具没在工作」分开过；少了这一步，探针自己坏了也会写成「设备没发」。
+
+**本轮结果（未完成，阻塞在观测路径，不在设备也不在接收端）**：
+
+- 两次真实插拔（`07:53:14→07:53:35`、`07:58:05→07:58:26`，各 21 秒）期间，**4162 上 0 个数据报**；
+- 同一时段设备侧：`trapbuffer` 有 `IF_LINKUP`（`IfIndex=8`）、`ping 192.127.32.11` **0% 丢包**、路由 `0.0.0.0/0 → 192.127.241.254 Vlanif241` 正常；
+- 换 inform 后 `Inform-PDU sent` **0 → 25**（每次 SSH 登录 +2）、`Inform ACK ok` **0**、到达仍 0 ⇒ **设备确实在发，报文没有进入本机 4162**；
+- 接收端自身的正向对照通过（本机标记包被记录），所以「0」不是探针坏了。
+
+**断点只可能在两处，都不在设备侧**：① 宿主机 `192.127.32.11` 的 `UDP/162 → 虚拟机:4162` 转发（用户侧配置，本轮读不到）；② 本机容器入站（本轮 `tcpdump -i any` 被拒 `You don't have permission to perform this capture`、`bind(162)` 报 `PermissionError`，说明能力面变了，**入站是否被过滤未证**）。**在②未排除之前，不许把「0 包」写成「设备/路径不通」**——这与 §3.2 那条纪律同源。
+
+> **2026-11-06 16:50 已定因：是②，而且是 `firewalld` 的 `public` zone 没放行 `4162/udp`，见 §21.6.9。宿主机那跳转发一直是好的。**
+
+#### 21.6.9 接收端上线的第三个前置：防火墙必须放行（2026-11-06 定因）
+
+**这一条是用两轮「0 条」换来的，必须写进部署清单**，否则任何一次装机都会重演。
+
+**实测（一手，`busctl` 读 firewalld D-Bus）**：
+
+| 读数 | 值 |
+|---|---|
+| `getZoneOfInterface s ens33` | `s "public"`（`br-*` 五个 docker 桥在 `docker` zone） |
+| `getPorts s public` | `aas 1 2 "51820" "udp"` —— **只有 WireGuard 那一个** |
+| `getServices s public` | `as 3 "ssh" "mdns" "dhcpv6-client"` |
+| `getRichRules s public` | `as 0` |
+
+`public` 的 `target: default` 对未放行的 INPUT **直接丢**。于是包在 netfilter 就被吃掉，
+**永远到不了 USM 层**。放行 `4162/udp` 后，同一分钟、同一个发送方，**0 → 10 个真包**
+（源 `192.127.241.27:58924`，258 字节，`msgFlags=0x03`），真 listener 起来后
+`packets_seen=6 / decoded_ok=6 / ignored_type=6`、两条对账 `ok`。
+
+**三种「看起来像别的问题」的形态，都由此产生**：
+
+1. **`tcpdump` 有包、应用 socket 无包** —— `AF_PACKET` 钩子在 netfilter **之前**。
+   11-05 上午那 9 个包就是这种，**它从来没到过应用层**；当时的 `trap_rx.py` 0 条不是 USM 问题。
+2. **`usmStats*` 一个都不涨** —— 包没进 USM 层。**这是与「认证/时钟失败」的分界线**：
+   认证问题会让 `usmStatsUnknownUserNames` / `NotInTimeWindows` 涨；netfilter 丢弃不会。
+   **排查口诀：抓包有、应用无、`usmStats*` 全 0 ⇒ 先查 netfilter，别先查 USM。**
+3. **从 docker 容器发能收到，就以为「入站没问题」** —— 错。容器流量从 `br-*` 进，那在
+   `docker` zone（trusted，默认全放），**根本不经过 `public` 的规则**。
+   对照必须**走 ens33**（只有宿主机能发起）。
+
+**部署纪律（三处必须一致，缺一处就是静默 0 条）**：
+
+```
+宿主机转发目标端口  ==  TRAP_LISTEN_PORT  ==  firewalld 放行端口
+```
+
+本环境：宿主机 `192.127.32.11` 的 `UDP/162 → 192.168.168.168:4162`，故
+`TRAP_LISTEN_PORT=4162`（`scripts/systemd/netpulse.env`）。**若改用标准 162，
+宿主机那条转发要一起改**，否则 unit 里 `CAP_NET_BIND_SERVICE` 会用不上、也收不到。
+
+**且必须 `--permanent`**：`firewall-cmd --add-port` 不带 `--permanent` 只写运行时，
+**重启即失效**。`/etc/firewalld/zones/` 里从来没有 4162 —— 这就是「11-05 上午还能用、
+17:20 重启之后再也没通过」的真实机理。脚本：`scripts/open-trap-firewall.sh <port>`
+（自动识别承载物理网卡的 zone，不写死 `public`）。
 
 ---
 
@@ -8655,7 +8975,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 
 **动作两段式**：`GET /api/v1/port-audit`（只读清单，带每条的判据依据与「是否已逐口确认角色」标记）→ 人工在界面勾选 → `POST /api/v1/port-audit/apply`（只接受 `port_ids[]` + 幂等票据，**不接受请求体里的端口状态**，同 §5.6.2 那条「不接受调用方自报」的纪律）。
 
-**记录落点**：**新建第 31 张表 `port_remediation`**（第 30 张已是 `status_rollup_state`，2026-11-04 拍板；本表仍未建），**不复用 `block_records`**——闲置整改不是准入事件，混进去会污染「阻断记录」的语义与「同端口只保留一条未释放成功记录」那条约束。逆操作复用 `enforce_draft` 的补偿草稿（`undo shutdown`，固件在实测清单内才可照抄）。
+**记录落点**：**新建第 32 张表 `port_remediation`**（第 30 张是 `status_rollup_state`、第 31 张是 `trap_events`，本表仍未建），**不复用 `block_records`**——闲置整改不是准入事件，混进去会污染「阻断记录」的语义与「同端口只保留一条未释放成功记录」那条约束。逆操作复用 `enforce_draft` 的补偿草稿（`undo shutdown`，固件在实测清单内才可照抄）。
 
 **审计形态照 §5.2.1 的先例**：人工逐条勾选写**逐口审计**（这是「人工确认过」的唯一可机检凭据），批量提交只写一条汇总审计——**两者必须能在 `audit_logs` 里分开**。
 
