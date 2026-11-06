@@ -1,0 +1,11 @@
+{
+  "at": "2026-11-06T07:48:27+00:00",
+  "switch_id": 3172,
+  "ip": "192.127.241.27",
+  "name": "test",
+  "before": null,
+  "sysname": "sysname test",
+  "raw": "SNMP local EngineID: 8000DDED033CC786DE2240",
+  "value": "8000DDED033CC786DE2240",
+  "action": "written"
+}

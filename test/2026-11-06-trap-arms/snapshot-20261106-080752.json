@@ -1,0 +1,21 @@
+{
+  "at": "2026-11-06T08:07:41+00:00",
+  "label": "inform-臂末",
+  "sysname": "sysname test",
+  "engine_id_raw": "SNMP local EngineID: 8000DDED033CC786DE2240",
+  "target_host": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.11\n  Domain        : -\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : inform\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------",
+  "notify_view": "snmp-agent group v3 nms01 privacy read-view HWview notify-view HWview",
+  "trap_config": "snmp-agent trap enable",
+  "statistics_full": "465009 Messages delivered to the SNMP entity \n  160 Messages which were for an unsupported version \n  0 Messages which used a SNMP community name not known \n  0 Messages which represented an illegal operation for the community supplied \n  18 ASN.1 or BER errors in the process of decoding \n  464679 Messages passed from the SNMP entity \n  0 SNMP PDUs which had badValue error-status \n  0 SNMP PDUs which had genErr error-status \n  0 SNMP PDUs which had noSuchName error-status \n  0 SNMP PDUs which had tooBig error-status \n  812568 MIB objects retrieved successfully \n  0 MIB objects altered successfully \n  156829 GetRequest-PDU accepted and processed\n  12707 GetNextRequest-PDU accepted and processed\n  254047 GetResponse-PDU accepted and processed\n  0 SetRequest-PDU accepted and processed\n  65 Trap-PDU accepted and processed\n  25 Inform-PDU sent\n  0 Inform ACK PDUs failed to be processed\n  0 Inform ACK PDUs successfully processed",
+  "inform_full": "Global config: resend-times 3, timeout 15s, pending 39\nGlobal status: current notification count 2\nTarget-host ID: VPN instance/IP-Address/Domain/Security name\n-/192.127.32.11/-/u1:\n    Config: resend-times 3, timeout 15s\n    Status: retries 0, pending 2, sent 25, dropped 0, failed 23, confirmed 0",
+  "sys_info_version": "SNMP version running in the system: \n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable",
+  "counters": {
+    "inform_pdu_sent": 25,
+    "inform_ack_ok": 0,
+    "inform_ack_fail": 0,
+    "trap_pdu_accepted": 65,
+    "get_request": 156829,
+    "current_notification_count": null
+  },
+  "ge0_0_2": "GigabitEthernet0/0/2        up    up           0%     0%          3          0"
+}

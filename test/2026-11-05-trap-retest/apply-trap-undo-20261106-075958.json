@@ -1,0 +1,41 @@
+{
+  "at": "2026-11-06T07:59:36+00:00",
+  "arm": "trap",
+  "action": "undo",
+  "cmd": "undo snmp-agent target-host trap address udp-domain 192.127.32.11 params securityname u1",
+  "steps": [
+    {
+      "cmd": "undo snmp-agent target-host trap address udp-domain 192.127.32.11 params securityname u1",
+      "echo": "",
+      "feedback": "CliFeedback(text='', errors=(), error_lines=(), infos=(), already_shutdown_ports=(), entered_system_view=False, returned_to_user_view=False)"
+    }
+  ],
+  "sysname": "sysname test",
+  "before": {
+    "sha": "a28db48d71af0d65e202ecde2b71594537ba80eccc56e4d63fd9fa1677389e81",
+    "target_host": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.11\n  Domain        : -\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : trap\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------"
+  },
+  "readback": {
+    "target_host": "",
+    "pdu_lines": [
+      "0 SNMP PDUs which had badValue error-status",
+      "0 SNMP PDUs which had genErr error-status",
+      "0 SNMP PDUs which had noSuchName error-status",
+      "0 SNMP PDUs which had tooBig error-status",
+      "156752 GetRequest-PDU accepted and processed",
+      "12707 GetNextRequest-PDU accepted and processed",
+      "253931 GetResponse-PDU accepted and processed",
+      "0 SetRequest-PDU accepted and processed",
+      "65 Trap-PDU accepted and processed",
+      "0 Inform-PDU sent",
+      "0 Inform ACK PDUs failed to be processed",
+      "0 Inform ACK PDUs successfully processed"
+    ],
+    "inform": "Global config: resend-times 3, timeout 15s, pending 39\nGlobal status: current notification count 0"
+  },
+  "readback_ok": true,
+  "after": {
+    "sha": "95867e42e63dbdb6397118f15d88b9639ccb90f7384d172fb131335134d6fb4d"
+  },
+  "config_target_host_lines": []
+}
