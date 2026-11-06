@@ -37,7 +37,12 @@ EnvironmentFile=/etc/netpulse.env
 ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.0.1:5236
 ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m netpulse.trap_listener
 
-Restart=always
+# **`on-failure` 不是 `always`**（2026-11-06 17:2x 改）：`TRAP_LISTENER_ENABLED` 不是 `1` 时
+# `main()` 记一行日志后 **return 0**（干净的退出）。`Restart=always` 对「干净退出」同样重启，
+# 于是「装了 unit 但没改开关」= 每 5 秒一次重启风暴，症状是 journal 被刷满而服务看起来「一直在起」。
+# 用 `on-failure` 后这种状态就是 `inactive (dead)` + 那行日志，一眼能看出是「没开」而不是「崩了」。
+# **崩溃、OOM、被 SIGKILL 仍然会重启**（那些都是非零退出 / 非正常信号），所以可用性没退让。
+Restart=on-failure
 RestartSec=5
 TimeoutStartSec=180
 # 停机走 SIGTERM：`asyncio.run()` 收到后 transport 关闭、最后一个 flush 不保证跑完

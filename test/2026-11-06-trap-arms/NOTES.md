@@ -302,6 +302,31 @@ INPUT 直接丢，于是：抓包有、socket 没有、`usmStats*` 全 0。这�
   ```
   **注意先停掉手工前台那个 listener**——它还占着 `4162/udp`（本轮实测 bind 仍是
   `Address already in use`），两个进程抢同一个端口只会让 unit 进重启循环。
+- **★ 装 unit 之前 `sudo` 必须改的那两行**（2026-11-06 17:18 发现，**不改就白装**）：
+
+  `/etc/netpulse.env`（**已部署的那份**，不是仓库模板）**一个 trap 键都没有**——
+  它最后更新是 11-04 08:34，而 trap 那两个键是 11-06 才加进仓库模板的。两个后果：
+
+  1. `TRAP_LISTENER_ENABLED` 缺省 ⇒ `main()` 记一行「未开启」后 **return 0**，进程立刻退出；
+     而 unit 当时写的是 `Restart=always`（对干净退出也重启）⇒ **每 5 秒一次重启风暴**，
+     journal 被刷满、`systemctl is-active` 一直 `activating`，看起来像「一直在起」。
+  2. 就算把开关补上却漏了 `TRAP_LISTEN_PORT`，端口会退回代码缺省 **162**，
+     而宿主机那条转发落到 **4162** ⇒ **收 0 条且毫无报错**（本页 §9 那一整轮的同一个形状）。
+
+  ```bash
+  sudo tee -a /etc/netpulse.env >/dev/null <<'ENV'
+  # ---- trap 接收端（2026-11-06 补；与仓库模板 scripts/systemd/netpulse.env 一致）----
+  TRAP_LISTENER_ENABLED=1
+  # 必须与「宿主机转发落点」「firewalld 放行端口」三处一致，缺一处即静默 0 条
+  TRAP_LISTEN_PORT=4162
+  ENV
+  sudo systemctl daemon-reload && sudo systemctl enable --now netpulse-trap-listener
+  ```
+- **`Restart=always` 已改成 `on-failure`**（同上，commit 前改的）：这样「装了 unit 但忘了改开关」
+  落成 `inactive (dead)` + 一行「未开启」，而不是重启风暴；崩溃 / OOM / SIGKILL 仍会重启。
+- **前台窗口是会到期的**：本轮那个 listener 包在 `timeout 1500` 里，**17:17:11 SIGTERM 退出**，
+  链断过一次。17:18 已用同一命令在后台重启，计数从 0 重来（**计数是进程内的**，
+  库里那两行不受影响）。这就是为什么它必须落到 unit 上——`timeout` 窗口只是等待部署时的占位。
 - `netpulse-api` **必须重启才认新路由**：本轮 15:21 改的代码，api 进程是 11-05 17:21 起的，
   重启前 `/api/v1/trap/events` 返 **404**（不是 401）。已重启，现状正常。
   **这是「静态文件改了立刻生效、后端要重启」的又一次实例**，验收新接口前先看 `ActiveEnterTimestamp`。
