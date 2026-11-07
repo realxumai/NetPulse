@@ -367,6 +367,90 @@ class PurgeTests(unittest.TestCase):
         engine.dispose()
 
 
+class PurgeWiringTests(unittest.TestCase):
+    """90 天清理**必须真的被维护任务调用**，不能只存在于模块里。
+
+    ## 为什么单独立一组
+
+    `purge_before()` 初版就写好了、单测也绿，但**生产零调用点**——
+    与「`beat_schedule()` 从来没被调用」是同一个形状：函数存在、测试通过、
+    线上不生效，而且一行错都不报（表只是慢慢变长）。
+    所以本组钉两件事：① `run_purge()` 自己会落 `task_runs`（0 行删除也落）；
+    ② `status_maintenance` 的任务体里**真的有这个调用**。
+    """
+
+    def setUp(self):
+        from netpulse.models import TaskRun
+
+        self.TaskRun = TaskRun
+        self.engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        TrapEvent.__table__.create(self.engine)
+        TaskRun.__table__.create(self.engine)
+        self.factory = sessionmaker(bind=self.engine)
+
+    def tearDown(self):
+        self.engine.dispose()
+
+    def test_run_purge_deletes_and_records_a_task_run(self):
+        with self.factory() as session:
+            session.add(TrapEvent(**_row(received_at=datetime(2025, 1, 1))))
+            session.add(TrapEvent(**_row(received_at=datetime(2026, 11, 6))))
+            session.commit()
+            out = trap_events.run_purge(session, now=datetime(2026, 11, 7))
+            session.commit()
+            self.assertEqual(out["status"], "ok")
+            self.assertEqual(out["deleted"], 1)
+            self.assertEqual(session.query(TrapEvent).count(), 1)
+            runs = session.query(self.TaskRun).all()
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0].task_name, trap_events.TASK_PURGE)
+        self.assertEqual(runs[0].status, "ok")
+        self.assertIn('"deleted": 1', runs[0].message)
+        self.assertIn("duration_sec", runs[0].message)
+
+    def test_zero_rows_still_records_a_run(self):
+        """**0 行删除也要留痕**：否则「没有过期行」与「清理没跑」在库里一样。"""
+        with self.factory() as session:
+            session.add(TrapEvent(**_row(received_at=datetime(2026, 11, 6))))
+            session.commit()
+            out = trap_events.run_purge(session, now=datetime(2026, 11, 7))
+            session.commit()
+            runs = session.query(self.TaskRun).all()
+        self.assertEqual(out["deleted"], 0)
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(runs[0].status, "ok")
+
+    def test_purge_failure_is_recorded_and_does_not_raise(self):
+        with self.factory() as session:
+            original = trap_events.purge_before
+            trap_events.purge_before = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom"))
+            try:
+                out = trap_events.run_purge(session, now=datetime(2026, 11, 7))
+                session.commit()
+            finally:
+                trap_events.purge_before = original
+            runs = session.query(self.TaskRun).all()
+        self.assertEqual(out["status"], "failed")
+        self.assertIn("boom", out["error"])
+        self.assertEqual(runs[0].status, "failed")
+
+    def test_status_maintenance_actually_calls_it(self):
+        """**调用点判据**：任务体源码里必须出现 `run_purge`。
+
+        行为级测试要起 Celery + 达梦，成本远大于这条判据能挡住的东西；
+        而漏掉这行的失效恰恰是**静默**的：表只是不再变短。
+        """
+        import inspect
+
+        from netpulse import celery_app
+
+        source = inspect.getsource(celery_app.status_maintenance)
+        self.assertIn("trap_events.run_purge", source)
+        # 0 行删除那条判据也靠它自己写 task_runs，别把 run_purge 换成裸 purge_before。
+        self.assertNotIn("trap_events.purge_before(", source)
+
+
 class TrapEndpointShapeTests(unittest.TestCase):
     """两个只读端点的**返回形状**，用真处理器函数跑，不用 HTTP。
 
@@ -392,6 +476,9 @@ class TrapEndpointShapeTests(unittest.TestCase):
         Switch.__table__.create(self.engine)
         self.factory = sessionmaker(bind=self.engine)
         with self.factory() as session:
+            session.add(Switch(
+                id=3172, name="test", ip_address="192.127.241.27",
+                vendor="huawei", firmware_version="V200R024C00SPC500", is_active=True))
             session.add(TrapEvent(**_row()))
             session.commit()
 
@@ -419,9 +506,29 @@ class TrapEndpointShapeTests(unittest.TestCase):
         item = data["items"][0]
         self.assertEqual(item["event_type"], trap_events.event_type_of(tt.LINK_DOWN))
         self.assertEqual(item["port_name"], "GigabitEthernet0/0/2")
+        # 列表要能显示设备的 sysname 与管理 IP（2026-11-06 追加）。
+        self.assertEqual(item["switch_name"], "test")
+        self.assertEqual(item["switch_ip"], "192.127.241.27")
         # 跨线时间串必须带 Z（不带会被浏览器按本地时区解析，早 8 小时）
         self.assertTrue(item["received_at"].endswith("Z"), item["received_at"])
         self.assertEqual(data["counts"], {tt.ACCEPTED: 1})
+
+    def test_deleted_switch_leaves_name_and_ip_null_but_keeps_the_row(self):
+        """设备退网后审计证据仍在：名称/IP 为 `null`，前端退回显示 trap 源地址。"""
+        import asyncio
+
+        from netpulse.httpapi_protected import trap_event_list
+        from netpulse.models import Switch
+
+        with self.factory() as session:
+            session.query(Switch).delete()
+            session.commit()
+        data = asyncio.run(trap_event_list(self._request(), limit=15, offset=0))["data"]
+        self.assertEqual(len(data["items"]), 1)
+        item = data["items"][0]
+        self.assertIsNone(item["switch_name"])
+        self.assertIsNone(item["switch_ip"])
+        self.assertEqual(item["source_ip"], "192.127.241.27")
 
     def test_stats_endpoint_reads_the_constant_from_trap_throttle(self):
         """`device_side_suppression` 的取值来源是 `trap_throttle`，不是 `trap_stats`。

@@ -63,6 +63,7 @@ ALLOWED_SCOPES = frozenset({
     "device:read",         # 按 MAC 查台账（§8.3）
     "block:write",         # 解除阻断（§8.6；接口尚未实现）
     "ops:trunk-vlan",      # §二十一 的上联 trunk 追加
+    "ops:trap-target",     # §21.6 trap destination 下发（B3；本期只 trap 形态）
     "policy:write",        # 高风险写（§8.1）
     "credential:write",    # 高风险写，范围见 §7.6.8
 })

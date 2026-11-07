@@ -1189,9 +1189,14 @@
                   <el-table-column label="时间" min-width="150">
                     <template #default="scope">{{ fmtTime(scope.row.received_at) }}</template>
                   </el-table-column>
-                  <el-table-column label="交换机" min-width="180" show-overflow-tooltip>
+                  <el-table-column label="交换机" min-width="200">
                     <template #default="scope">
-                      <span v-if="scope.row.switch_name">{{ scope.row.switch_name }}</span>
+                      <template v-if="scope.row.switch_name">
+                        <div>{{ scope.row.switch_name }}</div>
+                        <div v-if="scope.row.switch_ip" class="hint mono">{{ scope.row.switch_ip }}</div>
+                        <div v-if="scope.row.source_ip && scope.row.source_ip !== scope.row.switch_ip"
+                             class="hint">trap 报源 {{ scope.row.source_ip }}</div>
+                      </template>
                       <template v-else>
                         <span class="mono">{{ scope.row.source_ip }}</span>
                         <span class="hint">（不在册）</span>

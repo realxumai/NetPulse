@@ -52,6 +52,9 @@ app.conf.task_routes = {
     # 于是「按容量派发」算出来的余量里凭空多出一个占用者。
     # 现在它自己一个 `--concurrency=1` 的 worker，采集槽位不再被占。
     "netpulse.status_maintenance": {"queue": "maintenance"},
+    # 配置下发单独一个队列（B3，V7 §21.6.5）。**不要放进 enforce**：
+    # `ops` 任务不得调用阻断，阻断任务也不得调用它（§21.6.7）。
+    "netpulse.trap_target_apply": {"queue": "ops"},
 }
 app.conf.beat_schedule = {}
 
@@ -563,6 +566,8 @@ def status_maintenance():
 
     三个滚动任务一次跑完：1h 滚动（每 10 分钟一班）、1d 滚动（搭同一班）与
     清理（每天一班的工作量在这里只按天自然发生，5m/1h/1d 各自到点才删）。
+    **trap 事件的 90 天清理也搭这班车**（2026-11-07）：`trap_events.run_purge()`
+    自己写一行 `task_runs(task_name='trap_events_purge')`，**0 行删除也记**。
     **告警摘要搭同一班车**（§27.2）：窗口恒 600 秒、不新增 beat 条目——
     多一条 beat 就多一处「改了没重启 beat」的失效点（§11.1）。摘要会连网络
     （Webhook 外发），但它的失败被关在自己的 `try` 里，不影响上面三个任务。
@@ -581,7 +586,7 @@ def status_maintenance():
 
     from sqlalchemy.orm import Session
 
-    from netpulse import alert_digest, status_rollup
+    from netpulse import alert_digest, status_rollup, trap_events
     from netpulse.crypto import load_keys
     from netpulse.db import make_engine
     from netpulse.host_lock import redis_client
@@ -599,6 +604,7 @@ def status_maintenance():
     engine = make_engine(load_password())
     result: dict = {}
     digest: dict = {}
+    purge: dict = {}
     errors: list[str] = []
     status = "ok"
     try:
@@ -615,6 +621,17 @@ def status_maintenance():
                 # 滚动全红时摘要照发（那时「采集停摆」往往正该发）；摘要写库失败
                 # 也不会把已经滚好的桶一起回滚。
                 session.commit()
+                # **trap 事件的 90 天保留期搭这班车（2026-11-07）**：`purge_before()`
+                # 初版只有单测在调、生产零调用点（与「`beat_schedule()` 从来没被调用」
+                # 同族）。它自己写一行 `task_runs(task_name='trap_events_purge')`，
+                # 0 行删除也记——否则「没有过期行」与「清理没跑」在库里一样。
+                # 放在摘要之前：摘要是外发动作，失败面更大，别让它的重试拖住清库。
+                try:
+                    purge = trap_events.run_purge(session, now=now)
+                    session.commit()
+                except Exception as exc:          # noqa: BLE001
+                    session.rollback()
+                    purge = {"error": f"{type(exc).__name__}: {exc}"[:300]}
                 try:
                     digest = alert_digest.run(
                         session, now=now, period_sec=period,
@@ -627,6 +644,8 @@ def status_maintenance():
                     session.rollback()
                     digest = {"error": f"{type(exc).__name__}: {exc}"[:300]}
             errors = [name for name, item in result.items() if item.get("error")]
+            if purge.get("error"):
+                errors.append(trap_events.TASK_PURGE)
             status = "ok" if not errors else "failed"
     except Exception as exc:                       # noqa: BLE001
         # 建会话 / 读 `P` / 提交本身失败：父行必须记 `failed`，否则库里只剩
@@ -640,6 +659,9 @@ def status_maintenance():
                    "errors": errors,
                    "steps": {name: item.get("duration_sec")
                              for name, item in result.items()}}
+        if purge:
+            summary["steps"][purge.get("task", "trap_events_purge")] = purge.get("duration_sec")
+            summary["trap_purge"] = {k: purge.get(k) for k in ("status", "deleted", "cutoff")}
         if not handle["acquired"]:
             summary["skipped"] = "previous_run_alive"
         # **父行在 `finally` 里写、engine 还没 dispose**：成功、失败、被跳过三条路
@@ -656,6 +678,7 @@ def status_maintenance():
             "rollup_1h": result.get("status_rollup_1h"),
             "rollup_1d": result.get("status_rollup_1d"),
             "cleanup": result.get("status_cleanup"),
+            "trap_purge": purge,
             "digest": digest}
 
 
@@ -731,3 +754,31 @@ def enforce_round_task(payloads):
         "skipped": outcome.get("skipped", 0),
         "missing": missing,
     }
+
+
+@app.task(name="netpulse.trap_target_apply")
+def trap_target_apply(client_id, ticket_id, digest, ip_source=None):
+    """ops 队列：执行一张已 `planned` 的 trap destination 票（B3）。
+
+    **HTTP 入口只做票据迁移与入队**；SSH 在这里跑，和 `enforce` 分属两个进程，
+    互不调用（V7 §21.6.7）。任务本身**没有重试**：重试会重复写设备，
+    而幂等栅栏是票据状态 + 逐台 `response_body`，不是 Celery 的 retry。
+    """
+    from netpulse.config_push import apply_ticket
+    from netpulse.crypto import load_keys
+    from netpulse.db import make_engine, utcnow
+    from netpulse.main import load_master, load_password
+
+    engine = make_engine(load_password())
+    try:
+        return apply_ticket(
+            engine,
+            client_id=int(client_id),
+            ticket_id=str(ticket_id),
+            digest=str(digest),
+            keys=load_keys(load_master().decode("ascii")),
+            now=utcnow(),
+            ip_source=ip_source,
+        )
+    finally:
+        engine.dispose()

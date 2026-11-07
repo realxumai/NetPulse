@@ -1,0 +1,32 @@
+[Unit]
+Description=NetPulse ops worker（ops 队列：trap destination 下发；不碰阻断）
+# **为什么单独一个队列/进程**：`ops` 任务要开 SSH 写设备，而 `enforce` 也在写设备；
+# 放同一个队列会让「设了 trap 接收服务器」和「阻断」互相排队、互相拖慢，也违背
+# V7 §21.6.7「ops 与 enforce 互不调用」。采集更不允许被它挤占（§2.5）。
+After=network-online.target docker.service netpulse-api.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=simple
+User=xumai
+Group=xumai
+LimitNOFILE=65535
+WorkingDirectory=/opt/test/NetPulse/backend
+EnvironmentFile=/etc/netpulse.env
+# 就绪门等 Redis（broker）：broker 断了这个 worker 无事可做，让它等而不是空转重试。
+ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.0.1:6379
+# **`--concurrency=1` 是有意的**：配置下发是串行 SSH，且每台要持 per-host 锁；
+# 并发大于 1 只会让多台一起抢锁、把「批内持锁时长不超过一个 P」的预算搞乱。
+# **prefork + max-tasks-per-child=20**：Netmiko/SSH 会话跑久了会攒 fd，
+# 每 20 票回收一次子进程（与 collect 的同一条理由）。
+ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app worker -Q ops --pool=prefork --concurrency=1 --prefetch-multiplier=1 --max-tasks-per-child=20 --hostname netpulse-ops@localhost --loglevel=INFO
+Restart=always
+RestartSec=5
+TimeoutStartSec=180
+# 单票最坏 = 等锁 10 秒 + 一台 SSH 读现状/下发/读回，按 300 秒给；
+# 不照抄采集 worker 的 420（那份是为长轮次留的）。
+TimeoutStopSec=300
+KillSignal=SIGTERM
+
+[Install]
+WantedBy=multi-user.target

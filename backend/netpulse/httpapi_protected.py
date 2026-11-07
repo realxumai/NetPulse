@@ -60,7 +60,7 @@ async def trap_event_list(request: Request, limit: int = 15, offset: int = 0,
     """
     from netpulse import trap_events
     from netpulse.db import utcnow
-    from netpulse.httpapi import parse_moment, switch_name_map, trap_event_json
+    from netpulse.httpapi import parse_moment, switch_brief_map, trap_event_json
 
     since_at = parse_moment(since, utcnow()) if since else None
     until_at = parse_moment(until, utcnow()) if until else None
@@ -73,10 +73,10 @@ async def trap_event_list(request: Request, limit: int = 15, offset: int = 0,
             outcome=outcome, include_suppressed=include_suppressed,
             since=since_at, until=until_at,
         )
-        names = switch_name_map(session, [row.switch_id for row in rows])
+        switches = switch_brief_map(session, [row.switch_id for row in rows])
         counts = trap_events.count_by_outcome(session, since=since_at)
     return {"code": 0, "message": "ok", "data": {
-        "items": [trap_event_json(row, names) for row in rows],
+        "items": [trap_event_json(row, switches) for row in rows],
         "total": total,
         "limit": max(1, min(int(limit), 500)),
         "offset": max(0, int(offset)),

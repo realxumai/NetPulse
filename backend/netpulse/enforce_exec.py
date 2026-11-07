@@ -336,6 +336,25 @@ class NetmikoChannel:
     def _timing(self, cmd: str, read_timeout: float = 6) -> str:
         return str(self.conn.send_command_timing(cmd, read_timeout=read_timeout))
 
+    def send_config_line(self, command: str) -> str:
+        """进入**系统视图**下发一条全局配置（不是接口视图）。
+
+        `trap destination` 是全局命令，不能复用 `send_config(port_name, …)`——
+        后者会先进 `interface <port>`。两条纪律与 `send_config` 相同：
+        **不用 `send_command`**（它等的是用户视图提示符），
+        **不用 `dev.enable()`**（已是 privilege 15 时它直接返回、并没有进视图）。
+        进视图必须校验回显含 `Enter system view`。
+        """
+        out = self._timing("system-view", read_timeout=4)
+        if "Enter system view" not in out:
+            self._timing("return", read_timeout=3)
+            raise ValueError(f"进系统视图失败：{out.strip()[:200]}")
+        try:
+            return self._timing(command, read_timeout=self.read_timeout)
+        finally:
+            self._timing("return", read_timeout=3)
+            self._timing("return", read_timeout=3)
+
     def read_port_config(self, port_name: str) -> str:
         return self.conn.send_command(
             f"display current-configuration interface {port_name}")

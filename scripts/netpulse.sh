@@ -150,7 +150,8 @@ port_listening() {
 foreign_listener_hint() {
     echo "端口 $PORT 已经有监听，但看不到它所属的进程（多半由其他用户启动）。"
     echo "  当前用户：$(id -un)。提权确认：sudo ss -lptn 'sport = :$PORT'"
-    echo "  这不是本脚本要停的东西：本脚本只停 systemd 的三个 unit。"
+    echo "  这不是本脚本要停的东西：本脚本只停 SERVICES 里的 ${#SERVICES[@]} 个 unit。"
+    echo "  trap 接收端不在其中，要单独 systemctl stop netpulse-trap-listener。"
     echo "  要换端口跑临时实例：./scripts/netpulse.sh foreground --port 8091"
 }
 
@@ -162,7 +163,13 @@ collect_switch_line() {
     if [ "$v" = "1" ]; then
         local p="?"
         [ -r "$RUNTIME/collect_replicas.json" ] && p=$(sed -n 's/.*"period_sec"[ ]*:[ ]*\([0-9]*\).*/\1/p' "$RUNTIME/collect_replicas.json" | head -n1)
-        echo "周期采集：开（SNMP_COLLECT_ENABLED=1，P=${p} 秒；改 P 后必须重启 beat，本脚本的 restart 已包含）"
+        # **2026-11-06 更正**：原来这里写「改 P 后必须重启 beat」，那是 2026-11-02 锚定排程之前的口径。
+        # 11-03 起 beat 只投固定的 10 秒看门狗（`COLLECT_WATCHDOG_SEC`），`P` 由
+        # `collect_schedule.finish()` **每轮结算时现读**，所以改 P 从下一轮就生效。
+        # **仍要重启的是 `SNMP_COLLECT_ENABLED`**：它在 `beat_schedule()` 里决定要不要注册
+        # `collect-huawei`，而 `beat_schedule()` 在 import 时求值一次。两件事不要混成一句，
+        # 混了的后果是「为了改 P 顺手重启 beat」或「以为改了开关不用重启」。
+        echo "周期采集：开（SNMP_COLLECT_ENABLED=1，P=${p} 秒；改 P 不用重启 beat，改开关要重启 beat）"
     elif [ -z "$v" ]; then
         echo "周期采集：关（$ENV_FILE 里没有 SNMP_COLLECT_ENABLED，代码默认关）"
     else
@@ -182,7 +189,14 @@ show_status() {
     if [ -n "$pid" ]; then
         echo "  Web 监听：端口 $PORT，PID $pid"
     elif port_listening; then
-        echo "  Web 监听：端口 $PORT 被别人占着（看不到 PID），NetPulse 未必在跑"
+        # **2026-11-06**：看不到 PID 不等于「被别人占着」。在 `hidepid`、受限命名空间或
+        # 非 root 的 `ss` 里，端口确实在听但 Process 列是空的，而 api 本身是好的——
+        # 原句会把人引去查「谁抢了 8080」，方向从一开始就错了。用 systemd 状态交叉判一次。
+        if [ "$($SUDO systemctl is-active netpulse-api 2>/dev/null)" = active ]; then
+            echo "  Web 监听：端口 $PORT 在听（PID 不可见；systemctl 显示 netpulse-api active）"
+        else
+            echo "  Web 监听：端口 $PORT 被别人占着（看不到 PID），且 netpulse-api 不是 active"
+        fi
     else
         echo "  Web 监听：端口 $PORT 没有监听"
     fi
@@ -190,9 +204,20 @@ show_status() {
     echo "  beat 最近一次投递："
     $SUDO journalctl -u netpulse-beat --no-pager -n 200 2>/dev/null \
         | grep -E "Sending due task" | tail -n 2 | sed 's/^/    /'
-    echo "  worker 最近一轮结果："
-    $SUDO journalctl -u netpulse-worker --no-pager -n 300 2>/dev/null \
-        | grep -E "collect_tick.*succeeded" | tail -n 1 | sed 's/^/    /'
+    # **2026-11-06 修**：原来这里 grep 的是 `collect_tick.*succeeded`，而 2026-11-03 改为
+    # 逐设备轮询之后，采集任务叫 `netpulse.poll_switch`（派发器是 `netpulse.collect_dispatch`），
+    # `collect_tick` 已经不存在了——这个 grep **永远返回空**，于是采集跑得好好的，
+    # `status` 那行也是空白。空白会被读成「采集没跑」，而这恰好是最需要看准的一处。
+    #
+    # 除最后一条原文，另给一个「最近 5 分钟成功台次」：最后一条可能是两小时前的，
+    # 单看它分不出「刚采过」和「停了很久」。台次而不是台数——同一台 5 分钟内可能采两次。
+    echo "  worker 最近一次采集（poll_switch）："
+    $SUDO journalctl -u netpulse-worker --no-pager -n 600 2>/dev/null \
+        | grep -E "poll_switch.*succeeded" | tail -n 1 | sed 's/^/    /'
+    local recent
+    recent=$($SUDO journalctl -u netpulse-worker --since "-5 min" --no-pager 2>/dev/null \
+        | grep -c "poll_switch.*succeeded")
+    echo "    最近 5 分钟成功 ${recent:-0} 台次（开关=1 而这里是 0 ⇒ 采集没在跑，按 RUNBOOK §7 查）"
     [ "$bad" -eq 0 ] && return 0 || return 1
 }
 
@@ -227,7 +252,18 @@ prereqs() {
 systemctl_do() { # $1=start|stop|restart|enable
     local act=$1 s failed=""
     if ! units_installed; then
-        echo "三个 unit 没安装，本脚本不代替 systemd 起进程。"; install_hint; return 1
+        echo "unit 没安装（应装：${SERVICES[*]}），本脚本不代替 systemd 起进程。"; install_hint; return 1
+    fi
+    # **2026-11-06 加**：Celery 收到 SIGTERM 是温关机（跑完手上任务再退），worker 与 enforce
+    # 的 `TimeoutStopSec=420`。有一台正在跑长任务时，`stop`/`restart` 停在原地**最长 7 分钟
+    # 是正常的**，不打印这句就会被读成卡死。**别因此 kill -9**：那会留下 per-host 锁与
+    # inflight 租约与 per-host 锁（TTL 300 秒）：残留会让个别设备最多晚 5 分钟
+    # 才重新被采（inflight 由 reap() 第一跳回收）。**2026-11-06 更正**：这里原写
+    # 「轮次锁上界 30 分钟」，那是整轮时代的口径——逐设备化后全局 RoundLock
+    # 已不在生产路径上，别再按 30 分钟去等。现象仍是
+    # 「服务全 active、界面正常、采集零轮次」——与 RUNBOOK §7 第一条同一个坑。
+    if [ "$act" = stop ] || [ "$act" = restart ]; then
+        echo "（$act：Celery 温关机，有长任务时最长等 420 秒；不要 kill -9，会留残锁）"
     fi
     if ! $SUDO systemctl "$act" "${SERVICES[@]}"; then
         echo "$act 失败（sudo 可能被拒绝，或 unit 有问题）。看：systemctl status netpulse-api"
@@ -263,8 +299,12 @@ systemctl_do() { # $1=start|stop|restart|enable
     fi
     if [ -n "$pid" ]; then
         echo "已启动：界面 http://127.0.0.1:$PORT/，PID $pid"
+    elif port_listening; then
+        # **2026-11-06**：看不到 PID 但端口在听，是「不可见」不是「没起来」。
+        # 原写法会在这里 return 1，把一次成功的启动报成失败。
+        echo "已启动：界面 http://127.0.0.1:$PORT/（PID 不可见，端口在听）"
     else
-        echo "三个服务都是 active，但端口 $PORT 10 秒内没监听——看 journalctl -u netpulse-api"
+        echo "${#SERVICES[@]} 个服务都是 active，但端口 $PORT 10 秒内没监听——看 journalctl -u netpulse-api"
         return 1
     fi
     collect_switch_line

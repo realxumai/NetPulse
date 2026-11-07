@@ -33,13 +33,16 @@ from __future__ import annotations
 import logging
 import threading
 from collections import deque
+import json
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import delete, func, insert, select
+from sqlalchemy.orm import Session
 
+from netpulse import db
 from netpulse import trap_throttle as tt
 from netpulse.db import utcnow
-from netpulse.models import TrapEvent
+from netpulse.models import TaskRun, TrapEvent
 
 log = logging.getLogger(__name__)
 
@@ -54,8 +57,12 @@ BATCH_LIMIT = 50
 #: 缓冲上限。**满了丢新的**，见模块头「失败时的代价」。
 BUFFER_LIMIT = 2000
 
-#: 保留天数。事件是审计证据，但不是无限账本；接在维护任务上删（`purge_before`）。
+#: 保留天数。事件是审计证据，但不是无限账本；由 `status_maintenance` 每 10 分钟
+#: 搭班车删一次（`run_purge`），0 行删除也记一行 `task_runs`。
 RETENTION_DAYS = 90
+
+#: 清理在 `task_runs` 里的任务名。与滚动那三条并列，便于按 task_name 查。
+TASK_PURGE = "trap_events_purge"
 
 #: 默认**不进列表**的结局（界面上「显示被抑制的事件」勾上才出现）。
 #:
@@ -348,3 +355,50 @@ def purge_before(session, cutoff: datetime) -> int:
 
 def retention_cutoff(now: datetime | None = None) -> datetime:
     return (now or utcnow()) - timedelta(days=RETENTION_DAYS)
+
+
+def run_purge(session: Session, *, now: datetime | None = None,
+              clock=None) -> dict:
+    """一次保留期清理，给 `celery_app.status_maintenance` 调用。
+
+    ## 为什么必须是「函数 + 自己的 `task_runs`」
+
+    这个仓库里已经有过两次同款缺陷：`beat_schedule()` 从来没被调用过、
+    `RoundLock` 写好了但 `tick()` 漏传。**「函数存在」不等于「函数被用上」**，
+    而 `purge_before` 初版正是这个形状——只有单测在调，生产没有任何调用点，
+    表会无限长、而且界面上完全看不出来（一行都不报错）。
+
+    所以这里除了删，还**每班写一行 `task_runs`**：0 行删除也记。
+    否则「确实没有过期行」与「清理根本没跑」在库里长得一模一样。
+
+    失败时先 `rollback()` 再写失败行——达梦上一句出错会让会话处于不可用状态，
+    不 rollback 直接 add 会连带把这一行也写不进去。调用方仍需 `commit()`。
+    """
+    clock = clock or utcnow
+    started_at = clock()
+    cutoff = retention_cutoff(now)
+    try:
+        removed = purge_before(session, cutoff)
+        status = "ok"
+        payload = {"deleted": removed, "cutoff": db.iso(cutoff)}
+    except Exception as exc:                        # noqa: BLE001
+        session.rollback()
+        removed = 0
+        status = "failed"
+        payload = {"deleted": 0, "cutoff": db.iso(cutoff),
+                   "error": f"{type(exc).__name__}: {exc}"[:300]}
+    finished_at = clock()
+    try:
+        payload["duration_sec"] = round(
+            (finished_at - started_at).total_seconds(), 3)
+    except TypeError:                               # naive/aware 混用：宁可缺这个键
+        pass
+    session.add(TaskRun(
+        task_name=TASK_PURGE,
+        status=status,
+        message=json.dumps(payload, ensure_ascii=False, default=str)[:4000],
+        started_at=started_at,
+        finished_at=finished_at,
+    ))
+    session.flush()
+    return {"task": TASK_PURGE, "status": status, **payload}

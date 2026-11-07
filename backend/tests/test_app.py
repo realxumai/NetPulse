@@ -41,6 +41,9 @@ class AppTests(unittest.TestCase):
         self.assertIn("/api/v1/api-clients/{client_id}/tokens", paths)
         self.assertNotIn("/api/v1/external/ports/unblock", paths)
         self.assertNotIn("/api/v1/external/ops/trunk-vlan:apply", paths)
+        # B3（2026-11-06）：trap destination 的 dry-run 与 apply 都已落地；apply 走 ops 队列。
+        self.assertIn("/api/v1/external/ops/trap-target:dry-run", paths)
+        self.assertIn("/api/v1/external/ops/trap-target:apply", paths)
         # 3-3：解除阻断在**内部**接口上（走会话），外部 `unblock` 仍不开——
         # 那要 §8.3 的 scope 与幂等键，不是这一版。
         self.assertIn("/api/v1/block-records/{record_id}/release", paths)
@@ -117,22 +120,27 @@ class AppTests(unittest.TestCase):
         self.assertNotIn("/vendor/vue.global.prod.js?v=", body)
 
     def test_collect_queue_only(self):
-        """三条队列路由：采集（`collect_dispatch` + `poll_switch`）、阻断、状态维护。
+        """四条队列路由：采集（`collect_dispatch` + `poll_switch`）、阻断、状态维护、配置下发。
 
         **阻断单独一个**，免得 SSH 把采集轮拖住；
         **状态维护也单独一个**（2026-11-04，容量第 2 步）——它原来叫「低频轻任务」，
         实测整班 55.8~150.6 秒且每 600 秒一班，占的还是采集槽。
+        **配置下发（B3，2026-11-06）也单独一个 `ops`**：它同样开 SSH 写设备，
+        不能与 `enforce` 混队列，更不能进 `collect`（V7 §21.6.7）。
         「`task_routes` 与 beat 的 `options.queue` 必须同值」这条判据在
         `tests/test_maintenance_queue.py::TaskRoutingTests`，两条不重复。
         """
         self.assertEqual(list(celery_app.conf.task_routes),
                          ["netpulse.collect_dispatch", "netpulse.poll_switch",
-                          "netpulse.enforce_round", "netpulse.status_maintenance"])
+                          "netpulse.enforce_round", "netpulse.status_maintenance",
+                          "netpulse.trap_target_apply"])
         self.assertEqual(celery_app.conf.task_routes["netpulse.collect_dispatch"]["queue"], "collect")
         self.assertEqual(celery_app.conf.task_routes["netpulse.poll_switch"]["queue"], "collect")
         self.assertEqual(celery_app.conf.task_routes["netpulse.enforce_round"]["queue"], "enforce")
         self.assertEqual(
             celery_app.conf.task_routes["netpulse.status_maintenance"]["queue"], "maintenance")
+        self.assertEqual(
+            celery_app.conf.task_routes["netpulse.trap_target_apply"]["queue"], "ops")
         old = os.environ.pop("SNMP_COLLECT_ENABLED", None)
         try:
             # §26.2：滚动与清理是纯 SQL 任务，**不依赖采集开关**，开关关着也登记。

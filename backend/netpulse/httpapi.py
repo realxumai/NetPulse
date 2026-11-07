@@ -228,8 +228,8 @@ def time_window(from_at, to, *, now, default_hours: int = 24):
     return start, end
 
 
-def switch_name_map(session, ids) -> dict:
-    """`switch_id` → 设备名。只查用得到的那些，不做全表扫描。
+def switch_brief_map(session, ids) -> dict:
+    """`switch_id` → `{name, ip_address}`。只查用得到的那些，不做全表扫描。
 
     `trap_events.switch_id` 允许指向已删除设备（审计证据不级联删），
     查不到就是 `None`——界面退回显示 `source_ip`，**不许因此把这一行藏掉**。
@@ -239,18 +239,21 @@ def switch_name_map(session, ids) -> dict:
         return {}
     from netpulse.models import Switch
 
-    return {row.id: row.name for row in session.execute(
-        select(Switch).where(Switch.id.in_(ids))).scalars()}
+    return {row.id: {"name": row.name, "ip_address": row.ip_address}
+            for row in session.execute(
+                select(Switch).where(Switch.id.in_(ids))).scalars()}
 
 
-def trap_event_json(row, names) -> dict:
+def trap_event_json(row, switches) -> dict:
     """一行 trap 事件 → 契约。时间走 `iso()`（带 Z），前端不做时区换算。"""
+    info = switches.get(row.switch_id) if row.switch_id else None
     return {
         "id": row.id,
         "received_at": iso(row.received_at),
         "source_ip": row.source_ip,
         "switch_id": row.switch_id,
-        "switch_name": names.get(row.switch_id) if row.switch_id else None,
+        "switch_name": info["name"] if info else None,
+        "switch_ip": info["ip_address"] if info else None,
         "trap_oid": row.trap_oid,
         "event_type": row.event_type,
         "port_ifindex": row.port_ifindex,
@@ -1129,6 +1132,76 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             payload = device_view(session, mac)
             session.commit()
         return JSONResponse(payload)
+
+    @app.post("/api/v1/external/ops/trap-target:dry-run")
+    async def trap_target_dry_run(request: Request):
+        """trap destination 只读走查（B3，§21.6.4）。
+
+        **会连设备**（SSH 只读三份原文），所以放线程池；每台一条 SSH、先比 sysname。
+        `CONFIG_PUSH_ENABLED` 缺省关，关着返回 `409 config_push_disabled`。
+        **本端点不写设备、不写 `switch_ports`**；逐台结果进 `api_idempotency.response_body`
+        与 `audit_logs`。
+        """
+        raw = await request.body()
+        now = clock()
+        with Session(engine) as session:
+            client, secret, scopes = principal_from_token(
+                session, bearer(request.headers), master_keys, now)
+            verify_hmac(secret, "POST", request.url.path, request.headers, raw, now, nonce, client.id)
+            # 先验签（你是谁），再判 scope（你能干什么）。
+            require_scope(scopes, "ops:trap-target")
+            body = parse_json(raw)
+            client_id = client.id
+            client_name = client.client_name
+        from netpulse import config_push
+
+        data = await run_in_threadpool(
+            config_push.dry_run,
+            engine,
+            client_id=client_id,
+            client_name=client_name,
+            ticket_id=body.get("ticket_id"),
+            switch_ids=body.get("switch_ids"),
+            address=body.get("target_address"),
+            user=body.get("security_name"),
+            keys=master_keys,
+            now=now,
+            ip_source=request.client.host if request.client else None,
+        )
+        return {"code": 0, "message": "ok", "data": data}
+
+    @app.post("/api/v1/external/ops/trap-target:apply")
+    async def trap_target_apply_endpoint(request: Request):
+        """按 dry-run 票据下发 trap destination（B3，§21.6.4/§21.6.5）。
+
+        **只做票据状态迁移与入队**（`planned → applying`），SSH 在 `ops` worker 的
+        `netpulse.trap_target_apply` 里跑。必须带 `confirm: true` 与 `dry_run_digest`；
+        同一票据重复 apply 返回已有结果，不会重复写设备。
+        """
+        raw = await request.body()
+        now = clock()
+        with Session(engine) as session:
+            client, secret, scopes = principal_from_token(
+                session, bearer(request.headers), master_keys, now)
+            verify_hmac(secret, "POST", request.url.path, request.headers, raw, now, nonce, client.id)
+            require_scope(scopes, "ops:trap-target")
+            body = parse_json(raw)
+            client_id = client.id
+            client_name = client.client_name
+        from netpulse import config_push
+
+        data = config_push.request_apply(
+            engine,
+            client_id=client_id,
+            client_name=client_name,
+            ticket_id=body.get("ticket_id"),
+            digest=body.get("dry_run_digest"),
+            confirm=body.get("confirm") is True,
+            now=now,
+            ip_source=request.client.host if request.client else None,
+        )
+        return JSONResponse(status_code=202, content={
+            "code": 0, "message": "accepted", "data": data})
 
     async def _external_write(request: Request, raw: bytes, method: str, fn, mac: str | None,
                               scope: str):
