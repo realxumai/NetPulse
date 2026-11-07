@@ -10,6 +10,271 @@
 
 ## [未发布]
 
+### 2026-11-07 09:24:10 — 撤销 `AGENTS.md` 里与 11-06 拍板相反的 inform/trap 口径
+
+**改动**（只改文档，不动代码）：`AGENTS.md` 四处过期表述按 V7 §21.6.2 决定框改写——
+① 原「**Trap destination 走 `inform`，不走 `trap`**」整条撤销，改成「本期定 `trap`，`inform` 推迟」，
+并写明依据不是「trap 更好」而是「trap 已端到端证明、`inform` 在正确状态下从未测过」（11-05 的 A/B
+两臂都跑在缺 `notify-view` 的配置代上，**没有判别力**）；10-14 那两条事实（VRP 支持
+`target-host inform`、INFORM 权威引擎在接收方、PySNMP 内建 `return_response_pdu`）**降级为历史记录保留**，
+它们没错、将来重测还要用；② 「`snmp_engine_id` 与 `007` **只服务 TRAP 路线**，INFORM 跑通后即可撤」
+改成「**本期 TRAP 的硬前置**」（`localize_key` 要用它，传错即验签失败；设备重建 EID 会变），
+并记明全库 **1/77**、批量前必须回填 76 台；③ `backend/` 段落尾「Trap destination 下发…**代码未写，属三期**」
+改成「代码已落地（`config_pack` / `config_push` / `ops` 队列 / 两个端点 / `ops` unit）**但默认可下发能力是关的**：
+`CONFIG_PUSH_ENABLED` 未写进 env ⇒ `409`、`ops` worker 未安装、`.27` 一次都没真跑（`api_idempotency` 空表）」；
+④ `syslog` 段落里「§21.6 走 INFORM 有应答」这句已不再是选型理由，标注改回 trap。
+
+**顺带纠正两处固件号事实**（**不是笔误**，是设备 2026-10-27 升级过）：库里 `id=3172`（`.27`）
+`firmware_version` 现为 **`V200R024C00SPC500`**，而 `AGENTS.md` 把「写入实验机」写成 `V200R022C00SPC500`。
+处理方式是**标代而不是替换**——10-14/10-16 那批 `?` 探针与该节的「漏写版本不会静默降级」结论
+**是在 022 代测的**，直接改成 024 等于伪造测试条件。所以：写入实验机那处补「2026-10-27 起为 024C00、
+此前是 022C00，引用旧结论要标固件代」；`sys-info version` Trap 行联动那处补「这条是 10-14 用 `inform` 测的，
+11-06 用 `trap` 下发后**没有逐条复核**，联动对象是有无 `target-host`、与 `form` 无关，但那一点仍属未验」。
+
+**为什么**：`AGENTS.md` 是后续所有会话的第一入口，它写着「走 inform」而规格 §21.6.2 已定 trap，
+后来者会按错的那份去实现、甚至把 `snmp_engine_id` 当可撤字段跳过回填——而它恰好是批量下发的硬前置。
+另需注意 `TRAP_TESTED_FIRMWARES={V200R024C00SPC500}` 指的是 11-06 下发实测那一代，
+与上面 022 代的语法结论**不是同一件事**，已写清避免互引。
+
+### 2026-11-07 09:03:03 — trap 事件的 90 天清理接进维护班车（此前只有函数、没有调用点）
+
+**改动**：`trap_events.run_purge()` 新增，由 `celery_app.status_maintenance` 在滚动之后、
+告警摘要之前调用；每班写一行 `task_runs(task_name='trap_events_purge')`，**0 行删除也记**，
+`message` 带 `deleted` / `cutoff` / `duration_sec`，失败时记 `failed` + `error`。
+保留期仍是 `RETENTION_DAYS=90`，不提供配大入口。
+
+**为什么**：`purge_before()` 与 `RETENTION_DAYS` 在 B2.5 就写好了、单测也绿，但
+**生产代码里一个调用点都没有**——`grep` 全仓只有 `tests/test_trap_events.py` 在调。
+后果是表无限长，而且**一行错都不报**，与「`beat_schedule()` 从来没被调用过」是同一类
+静默缺陷。清理失败不抛给父任务（否则整班维护记 `failed`），但父行 `errors` 会带上
+`trap_events_purge`，`message.trap_purge` 里留 `status/deleted/cutoff`。
+
+**测试**：`test_trap_events.py` 新增 `PurgeWiringTests` 4 条——落 `task_runs`、0 行也落、
+失败不抛且记 `failed`、**`status_maintenance` 任务体里真的出现 `trap_events.run_purge`
+且不出现裸 `purge_before(`**（调用点判据，防退回「函数存在但没人用」）。全套 39 条全绿；
+`test_trap_*` + `test_app` 共 101 条全绿。
+
+**实跑**：开发库直接调一次——`deleted=0`、`cutoff=2026-08-09T01:03:03Z`、0.113 秒、
+`task_runs` 行已落（达梦 `rowcount` 与 UTC 时刻都对）。`netpulse-maintenance-worker`
+已于 09:04:09 重启，下一班（≤10 分钟）起生效。
+
+### 2026-11-06 20:49:05 — trap 事件列表补交换机管理 IP（`switch_ip`）
+
+**改动**：`GET /api/v1/trap/events` 的每条事件新增 `switch_ip`（`switches.ip_address`）。
+`httpapi.switch_name_map()` 改为 `switch_brief_map()`，一次查询同时取名称与 IP；
+`trap_event_json()` 的 `switch_name` 语义不变。`trap` 页「交换机」列在 sysname 下显示管理 IP，
+trap 报源（`source_ip`）与台账 IP 不一致时再列一行「trap 报源」，两者**不合并**——
+前者是台账当前值、后者是这次报文的 UDP 源地址，混了就看不出「台账 IP 在事件之后改过」。
+**关联只认源 IP**：设备若从非台账地址发，`switch_id` 为空、页面按「不在册」只显示 `source_ip`；
+`engine_id` 虽已落库，当前不参与关联。
+设备已删除时名称与 IP 都为 `null`，界面仍退回显示 `source_ip` 并标「不在册」，**不隐藏该行**。
+
+**测试**：`test_trap_events.py` 新增/加强 2 条（接口返回 `switch_ip`；设备删除后两字段为 `null`
+且行仍在），35 条全绿。**页面已实测**：临时 Web 实例（18091）+ 独立无头 Chrome，
+`trap` 表 8 行，交换机列实际渲染为 `test` / `192.127.241.27`；临时用户与临时实例已清理。
+
+**文档**：V7 §3.2 的 `switch_id` 段补「管理 IP 与报源 IP 分开显示」的契约说明。
+
+### 2026-11-06 20:28:17 — B3 第二增量：trap-target apply 与 `ops` 队列接线（未部署、未上设备）
+
+**新增**：
+- `config_push.request_apply()`：apply 的 HTTP 侧入口只做票据校验与状态迁移，**不连设备**。
+  要求 `confirm is True`、`digest` 与票据指纹一致、票为 `planned` 且至少一台 `planned`；
+  条件更新 `planned → applying`（`rowcount != 1` 判 `in_progress`），随后把
+  `netpulse.trap_target_apply` 投到 **`ops`** 队列。**入队失败回滚到 `planned` 并 `503 ops_enqueue`**，
+  不留下「票卡在 applying、任务不存在」的死状态。
+- `config_push.apply_ticket()` 与 `_apply_one()`：worker 侧逐台执行。每台先拿 **per-host Redis 锁**
+  （写路径 Redis 不可用直接失败，不降级），等锁上限 `LOCK_WAIT_SEC=10` 秒；持锁覆盖
+  「读现状 → 再跑前置 → 下发 → 读回」整段，`Renewer` 在写前、写后各查一次 `renew_failed`，
+  **续租失败立即停手**。下发前重跑 `prerequisites()`（dry-run 与 apply 之间设备可能被改），
+  若目标已被别人补上则记 **`noop`/`target_present`**（不记 `applied`——`applied` 必须意味着
+  设备接受了本包命令）。成功门禁是读回 IP / security name / type=v3 / Level=Privacy 四项齐全，
+  读回不一致记 `failed/readback_mismatch`。逐台结果**立即提交 `response_body`**，进程被杀也能
+  按「做到哪一台」恢复。**全程 `startup_saved=false`，不调 `save_config()`。**
+- `_finalize()`：写终态（`applied` / `failed` / `refused`）、审计 `trap_target_apply`、
+  一行 `task_runs(task_name='trap_target_apply')`（带 `duration_sec`、逐台 state/reason）。
+- `NetmikoChannel.send_config_line()`（`enforce_exec.py`）：进 `system-view` 校验
+  `Enter system view`，下发单行，`finally` 连发两次 `return` 回用户视图。
+- `celery_app.py`：路由 `netpulse.trap_target_apply → ops`，同名任务读引擎 / 解密钥后调
+  `apply_ticket`；**不进 beat**（只由 HTTP 触发）。
+- `POST /api/v1/external/ops/trap-target:apply`（HMAC + `ops:trap-target`），返回 `202` +
+  `op_state=applying`；`CONFIG_PUSH_ENABLED` 关闭时 `409` 且不连设备、不入队。
+- `scripts/systemd/netpulse-ops-worker.service` 与 `scripts/deploy-ops-worker.sh`：
+  `ops` 独立队列、`--concurrency=1 --prefetch-multiplier=1`，部署脚本自检路由并拒绝 beat 条目。
+- `config_pack.GUIDANCE` 补 apply 侧失败码（锁忙 / Redis 不可用 / 续租失败 / CLI 报错 /
+  读回不一致 / `system-view` 失败 / 未预期异常），`failed` 项同样带 `reason_text`。
+- 测试：`test_config_push.py` 增 12 条 apply 用例（成功写+读回、读回不一致、前置消失、
+  锁忙不开 SSH、续租失败不下发、CLI 报错、二次 apply 不重写、apply 前目标被补上判 `noop` 等），
+  全套 `test_config_pack_registry + test_config_push + test_app` **55 条全绿**；
+  `scan_endpoint_names.py` 104 个全局名无未解析。
+
+**为什么 apply 走 `ops` 而不是 `enforce` / `collect`**：`enforce` 的 SSH 会话不能被配置下发挤占；
+`collect` 的 `room = W − inflight` 只数 `poll_switch`，长任务进去会隐形占容量（§2.5.2 维护班车同款）。
+`ops` worker 故意**不在** `scripts/netpulse.sh` 的 `SERVICES` 数组里，本期也不装 unit——B4 窗口
+之前没有任务会投到这个队列。
+
+**未做**：`.27` 的 apply 实测（需先撤旧 target-host，再走 `planned → apply → readback → undo`）、
+`ops` worker 安装与入 `SERVICES`、批量下发、`trap_events.purge_before()` 接维护班车。
+
+### 2026-11-06 19:57:06 — B3 第一增量：trap-target 指令包与 dry-run 落地（apply 未做）
+
+**新增**：
+- `backend/netpulse/config_pack.py`：指令包注册表 + `trap-target` 单形态实现。`prerequisites()`
+  查实五项（固件精确白名单、`sys-info version` 含 v3、usm-user 属组、group 的 `notify-view`、
+  view 覆盖 `1.3.6.1.6.3.1.1.5.3/.4`、链路 feature 的 **`Current` 列**、engineID 非空且与设备
+  `local-engineid` 一致），并区分 `noop`（已有完全相同的 target-host）与 `target_conflict`
+  （同地址/用户但版本或级别不对，**不自动改写别人的目标**）。
+- `backend/netpulse/config_push.py`：票据 + dry-run。一张票一台（`MAX_SWITCHES_PER_TICKET=1`，
+  拍板 5）；`api_idempotency.op_state='planned'`，指纹 = 设备集合 + 包 id + 形态 + 目标地址 +
+  用户名；每台一条 SSH 读三份原文（`display current-configuration` / `display snmp-agent trap all` /
+  `display snmp-agent local-engineid`），连上先比 sysname；逐台 `planned` / `noop` / `refused`，
+  `refused` 一律带 `reason_text` 指路且**不带命令**。
+- `ops:trap-target` scope（`auth.py`）与 `POST /api/v1/external/ops/trap-target:dry-run`
+  （`httpapi.py`，接线走线程池；`CONFIG_PUSH_ENABLED` 缺省关，关着 `409` 且不连设备）。
+- `backend/tests/test_config_pack_registry.py`（24 条）与 `test_config_push.py`（11 条）；
+  `test_app.py` 加路由存在性断言。**35 条全绿**；`scan_endpoint_names.py` 无未解析全局名。
+
+**为什么先只做 dry-run**：它是 `.27` 上唯一不写设备的动作，能先把「`planned` / `noop` / `refused`
+三种形状」和「77/77 缺 `notify-view` ⇒ `refused` 是主路径」验实；apply 的读回、`undo`、per-host 锁
+与滚动写 `response_body` 等 B4 窗口再进。
+
+**两个实现要点**：① `tested_firmwares` 用 **`V200R024C00SPC500`**（`.27` 当前固件），不抄历史
+记录的 R022；② 命令只从 `config_pack.commands()` / `undo_commands()` 出，`undo` 截断到用户名、
+不含 `v3`/`privacy`；地址与用户名是结构化 token，拒绝空格/换行/分号注入。
+
+**`.27` 只读走查（2026-11-06 19:59，SSH 只读三份原文，未写设备）**：`read_device()` 实际读回
+`config=5,750` 字符 / `display snmp-agent trap all=99,097` 字符，`group` 行含 `notify-view HWview`、
+`HWview` 覆盖 `internet`、`FMRuMngRuPortLinkUp/Down` 的 `Current` 都是 `on`、live engineID 与库
+逐字相等、已有 `trap 192.127.32.11 u1 v3 privacy` ⇒ `prerequisites()` 全过、`target_present=True`。
+**所以当前对 `.27` 跑 dry-run 的正确结果是 `noop`，不是 `planned`**；B4 要先撤掉这条旧 target-host
+再走 `planned → apply → readback → undo`。
+
+**未做**：apply、`ops` 队列与 worker、`trap_target_apply` 任务、读回校验接线、B4 实测。
+
+### 2026-11-06 19:47:19 — 拍板：本期 trap 路线定稿，inform 推迟；V7 §21.6.2 改回 TRAP
+
+**决定（用户 19:45 拍板）**：本期 `config_pack` 只注册 `trap` 形态，`inform` 推迟到后续阶段。
+B1.6 的 inform 对照臂**不再跑**，它从「B3 的前置」降为「后续阶段的待办」。
+
+**依据**（不是「trap 更好」）：trap 已于 16:55 在 `.27` 完成真实插拔端到端验收；`inform` 在
+11-05 的 A/B 两臂都跑在缺 `notify-view` 的配置代上、无判别力，修复后**从未重测** ⇒ 它是「未测」，
+**不是「不通」**。V7 与计划都明确禁止用「trap 通」推出「inform 差」。
+
+**顺带更正一条此前被误读的事实**：`inform` **并不必然省掉 engineID**——V7 §21.6.2 的 2026-10-16
+更正已实测到 `.27` 的 `u1` 绑定了自己的 EID；INFORM 只是**不把空值判成 `refused`**，空值时接收端
+只有本地那条注册，能否收到取决于设备用哪个权威引擎。所以推迟 inform **不会额外增加** engineID 负担。
+
+**已知并接受的代价**：① `snmp_engine_id` 是 trap 的硬前置，全库 **1/77**，批量下发前必须回填 76 台；
+② trap 无重传，11-06 那 9 条 `msgID` 缺 82/83/85/91（原因未分离），不能假设每次翻转都收到。
+
+**文档改动**：V7 §21.6.2 标题与决定框、§21.6.3 命令/`undo`（trap 为主、inform 为备选）、
+§21.6.5 步骤 3 门禁（trap 本期路线：空值 `refused`；inform 只记 warning 且不保证收得到）、
+§21.6.8 补决定框、§7.6.9 汇总恢复 engineID 条目的原强度；`dedup_check.py --max-diff-blocks 16`
+退出码 0（14 个差异块）。`PLAN.md` §0/§4.2/§6/§8/§9 同步。**代码不变**：`trap_usm.py` 的双注册保留，
+`config_pack` 接口保留 `form` 参数，将来加 inform 只加一个注册项。
+
+### 2026-11-06 19:32:59 — trap 接收端落到 systemd unit（部署完成）；更正 RUNBOOK 的「本机未安装」事实
+
+**部署（操作，不改产品代码）**：`netpulse-trap-listener.service` 已装到 `/etc/systemd/system/`；
+部署侧 `/etc/netpulse.env` 补 `TRAP_LISTENER_ENABLED=1` 与 `TRAP_LISTEN_PORT=4162`（仓库模板仍是 `0`，因为
+开关归环境文件、不归脚本）；`systemctl enable --now`。**为什么必须做**：17:17 那个手工前台 listener
+随 `timeout 1500` 到期退出后，接收链已断了约 40 分钟——代码通过验收不等于它在跑。
+
+**验证（2026-11-06 19:27 起）**：`is-enabled=enabled`、`is-active=active`、`NRestarts=0`、
+`0.0.0.0:4162` 在听；启动日志 `USM 注册：{'local': 2, 'device': 1}；跳过：{'missing_engine_id': 76}`；
+`task_runs(task_name='trap_ingest')` 每分钟一行、`status=ok`、`reconcile.ok=true`；
+Redis 快照 `published_at` 持续刷新。**`missing_engine_id=76` 与库中 `snmp_engine_id` 只有 `.27` 一行
+（1/77）一致**——本期只要求 `.27` 闭环，但第二台设备要收 TRAP 前必须先回填。
+
+**文档更正**：`RUNBOOK.md` §1 / §2.1 / §5.1 / §7 的「本机未安装、4162 无监听」改为现状；
+§2.1 的「4 个 enabled unit」改为 5 个（含 trap-listener）。`scripts/systemd/netpulse.env` 的
+`Restart=always` 注释改为 17:25 起实际使用的 `on-failure`。**仍然不把 listener 加进 `netpulse.sh`
+的 `SERVICES`**：进了数组就变成「装完即起」，而开关必须由环境文件显式给。
+
+**登记一个未修的观测缺陷**：`/trap/stats` 与 `task_runs.message` 里的 `self_loop_guard` 在
+**还没收到任何包**时报 `degraded`——`TrapListener.__init__` 把它初始化成 `True`，只在
+`handle_varbinds()` 里才更新。这会把「防护尚未验证」显示成「Redis 读不到」，与本仓库
+「两种形状不许混」的口径冲突。建议改成 `unknown` 初值（或在 stats 里主动调一次
+`guard.ids()`），本轮未改。
+
+### 2026-11-06 17:57:11 — 复核 `RUNBOOK.md` 的「整机重启」场景：新增 §2.1；更正已失效的全局轮次锁口径；修 §6 与 Redis 重启策略的冲突
+
+**起因**：上一轮交付 `RUNBOOK.md` 后，需要回答「电脑重启后靠 `./scripts/netpulse.sh` 能否让项目正常运行」。
+只读核验了开机自启链路（systemd `is-enabled` / `ExecMainStartTimestamp` / 上次 boot 的 journal）、
+容器 restart policy、Redis RDB 持久化、就绪门、`prereqs()` 探测逻辑，以及逐设备化之后锁的实际调用点。
+结论是**核心链路能自愈，但不是靠脚本**，且文档里有三处会在开机场景把 Agent 带偏。
+
+**核验到的硬事实**
+
+- `docker.service` 是 `enabled`；`dm8-NetPulse` = `restart: always`、`netpulse-redis-1` = `restart: unless-stopped`。
+  4 个 unit `enabled`（api / worker / maintenance / beat）；`enforce-worker` `active` 但 `disabled`；
+  `trap-listener` 连 unit 都未安装。5 个已装 unit 与 `scripts/systemd/*.service` **逐字节一致**，
+  `collect_replicas.json` 的 `W=10` 与 worker `--concurrency=10` 相等。
+- 上次开机 `uptime -s` = 2026-11-05 17:20:11；journal 显示 17:21:10 三个 unit 自动起来、
+  17:21:11 就绪门打印「TCP 就绪：127.0.0.1:5236 / 6379」，**约 60 秒核心链路自愈**。
+  `enforce-worker` 的 `ExecMainStartTimestamp` 是 17:30:29（人工起的），证明「开机不自启」已真实发生过。
+- 实测 `./scripts/netpulse.sh start` 在 5 个 unit 全 `active` 时是**幂等空操作**：
+  前后 `ExecMainStartTimestamp` 都是 `Thu 2026-11-05 17:21:10 CST`。§3.1 判据复测 `/`=200、
+  `/api/v1/collect/freshness`=401，与文档一致。
+- **全局轮次锁已不接线**：`RoundLock` / `RoundRenewer` 只剩 `host_lock.py` 里的类定义，
+  全 backend 生产代码无 `try_acquire` / `process_round_lock` 调用点，`poll_switch_task` 不传 `round_lock`；
+  当前 Redis 里 `netpulse:collect:round` 的 `TTL` = `-2`（键根本不存在）。
+  真正会跨重启残留的是 `netpulse:hostlock:{id}`（TTL 300 秒）与 `inflight` / `inflight_exp`，
+  后者由 `reap()` 按绝对 epoch 在 `collect_dispatch` 第一跳回收。RDB 在 docker 匿名卷，
+  机器重启保留；`due` 全空时 `seed_if_empty()` / 每 60 秒 `reconcile_due()` 会自举。
+
+**改了什么**
+
+- `RUNBOOK.md`：新增 **§2.1「整机重启后不需要跑 `start`，更不要一开机就跑」**（自启分工、上次开机实录、
+  `prereqs()` 单次 1.5 秒探测会在开机窗口误报失败的原因）；§1 补两种 restart policy 的名字与差别；
+  §3 加开机前置说明（`status` 退出码 1 是预期内的）；**§3.4 删掉 `netpulse:collect:round` 判据**
+  （恒为空，是骗人的判据），改为 `inflight_exp` 与 reap 自愈说明；§5.2 补上次开机实证；
+  **§5.7 整节重写**为「断电/强杀后真正会残留的三样」（最长 5 分钟，不再是 30 分钟）；
+  **§6 补警告**：`unless-stopped` 与表格里「整机下线 = compose stop」冲突——人工 stop 过 Redis
+  再开机它不会回来，而达梦会，正好复现「界面能开、采集零轮次」；§7 增两行开机症状、
+  第一行去掉残锁误导；§8 第 2 / 8 条改口径；§9 加维护纪律。
+- `scripts/netpulse.sh`：只改 `systemctl_do` 的注释（原写「轮次锁上界 30 分钟」，已过时），
+  **未改任何脚本行为**。开机窗口 `start` 误报属行为变更，留待拍板，文档先写清。
+- `AGENTS.md`：RUNBOOK 入口补开机场景的四条要点，Agent 不必先翻 RUNBOOK 也不会踩。
+
+**未改的部署事实（需人拍板，Agent 不擅自动）**：`enforce-worker` 仍 `disabled`；
+`trap-listener` 仍未安装；`/etc/netpulse.env` 仍缺两个 trap 键；8080 不在 firewalld 永久规则里。
+
+### 2026-11-06 17:36:42 — 新增 `RUNBOOK.md`（启停执行手册）；修掉 `netpulse.sh status` 里两条会误导人的判据
+
+**起因**：项目已经是「5 个 systemd unit + 2 个容器依赖 + 1 个可选接收端」，启停要点散落在
+`AGENTS.md`、V7 §11.1、各 unit 注释与脚本注释里，而且其中若干条**已经过时**（见下）。
+人和 agent 每次启停都要重新拼一遍，拼漏一条的症状恰好是「服务全 `active`、界面能开、采集零轮次」
+——最不该靠猜的一种。
+
+**新增 `RUNBOOK.md`**（仓库根；`AGENTS.md` 的文件清单已加入口，否则 agent 不会读到它）：
+§1 服务全景与依赖顺序、§2 五条命令、§3 启动后四条硬判据（含本机实录）、
+§4「改了什么 → 重启什么」矩阵、§5 七个易漏点、§6 四种停机粒度、§7 症状对照表、§8 禁止事项。
+事实均于 2026-11-06 本机实核（77 台在册 / `W=10` / `P=150` / 5 个 unit 全 `active`）。
+
+**同批修掉 `scripts/netpulse.sh` 的四处**——不修就写不进文档，写进去就是教错：
+
+1. `status` 的「worker 最近一轮结果」grep 的是 `collect_tick.*succeeded`，而 2026-11-03 逐设备化之后
+   任务叫 `netpulse.poll_switch`、派发器是 `netpulse.collect_dispatch`——**这个 grep 永远返回空**，
+   采集跑得好好的也打空白，而空白会被读成「采集没跑」。改为打印最近一条 `poll_switch succeeded`
+   原文 + 「最近 5 分钟成功 N 台次」：只看最后一条分不出「刚采过」与「两小时前采过」。
+2. `status` 的「改 P 后必须重启 beat」是 2026-11-02 锚定排程之前的口径。11-03 起 `P` 由
+   `collect_schedule.finish()` 每轮结算现读、**不用重启 beat**；仍要重启的是 `SNMP_COLLECT_ENABLED`。
+   仓库模板 `netpulse-beat.service` 的注释也还是旧口径（本次未改 unit，RUNBOOK §5.4 已标出这处冲突）。
+3. 端口在听但 `ss` 看不到 PID 时，原输出写「被别人占着（看不到 PID），NetPulse 未必在跑」，
+   `start` 分支更会因此 `return 1`，把一次成功的启动报成失败——本机实测正是这个形态
+   （`netpulse-api` 好好的、`curl /` 返 200，`status` 却说端口被占）。改为用
+   `systemctl is-active netpulse-api` 交叉判断，并在 `start` 里以「端口在听」兜底。
+4. `stop` / `restart` 现在先打印「Celery 温关机，有长任务时最长等 420 秒；不要 `kill -9`」。
+   不打印就会被读成卡死，而 `kill -9` 正是残锁（轮次锁上界 1800 秒）的成因。
+
+**为什么只写这些「不显然」的**：命令与端口从 `--help` 和 `systemctl status` 就能查到，不需要文档；
+真正需要文档的是「改 `P` 不用重启 beat」「trap 接收端不在 `SERVICES` 数组里」
+「`/etc/netpulse.env` 与仓库模板已经不同、`cp` 一次就静默关掉灰度」
+「`kill -9` 之后要等 30 分钟」这类**从代码与状态里看不出来的差异**。
+本轮同时记录两处**部署事实**（未改动，只写进 RUNBOOK）：`netpulse-enforce-worker` 是
+`active` + `disabled`（开机不自启）；`netpulse-trap-listener` 本机**尚未安装**、`4162` 无监听。
+
 ### 2026-11-06 17:25 — listener 的 `Restart=always` 改 `on-failure`；发现部署侧 `/etc/netpulse.env` 缺两个 trap 键
 
 **起因**：验收完那一轮手工前台 listener 是包在 `timeout 1500` 里的，**17:17:11 SIGTERM 到期退出**，

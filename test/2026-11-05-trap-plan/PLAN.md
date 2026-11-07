@@ -56,9 +56,13 @@
 > **★ 11-06 17:10：接收链端到端验收已完成**——用户 16:55 真实拔插 `GE0/0/2`，
 > `link_down`(16:55:46) + `link_up`(16:56:00) 两行进 `trap_events`，`engine_id` / `security_name=u1` /
 > `sys_uptime_ticks` 递增三处互证（详见 `test/2026-11-06-trap-arms/NOTES.md` §9.6）。
-> **所以 B1.6 现在只剩「`inform` vs `trap` 的选择」这一个待定项，不再是「能不能收到」。**
-> **下发侧（B3）仍是零代码，且被 B1.6 卡住**——`inform`/`trap` 那个词没定稿，
-> 按 §4.2 的纪律，指令包不许先写死。
+> **★ 2026-11-06 19:45 用户拍板：本期定 `trap`，`inform` 推迟**（理由与代价见 V7 §21.6.2 决定框）。
+> 所以 B1.6 的「选择」项已关闭；剩下的只是「inform 留待后续阶段」。
+> **下发侧（B3）可以按 trap 单形态开工**：不再需要双形态参数化，`tested_firmwares` 用
+> `V200R024C00SPC500`（库里 `.27` 的真实固件，不是历史记录的 R022）。
+> **代价要一起接**：`snmp_engine_id` 是 trap 的硬前置，全库 **1/77**；批量下发前必须回填 76 台。
+> 另更正一条容易误读的事实：**inform 并不必然省掉 engineID**（V7 §21.6.2 的 10-16 更正），
+> 所以选 trap 的 engineID 代价不是 inform 能直接规避的。
 
 ~~**必须先说的阻塞**：……卡点确定在设备的事件生成侧。V7 明写「换一台能制造事件的设备」从「可能需要」变成「**确定需要**」。~~
 
@@ -321,7 +325,7 @@
   - **界面与外部请求只能按 `id` 选包，不接受命令文本**（拍板 1 的窄起步）；将来加包 = 加注册项，不改骨架。
 - 执行复用 `NetmikoChannel`（`enforce_exec.py:318-381`）：必要时把它提到 `netmiko_channel.py` 共用，**禁止复制第二份 `send_command_timing` 逻辑**。回显判据一律走 `cli_feedback.parse_cli_feedback`；`save` 只在勾选时按 §15.8 记下的交互发，**绝不调用 Netmiko `save_config()`**。
 
-### 4.2 设备侧那一条命令（~~已定稿~~ **⚠ 11-06 重开：两条候选并列，B1.6 实测后定稿**）
+### 4.2 设备侧那一条命令（**2026-11-06 19:45 拍板：本期定 `trap`**；`inform` 留待后续阶段）
 
 ~~已定稿，照 §21.6.3 / §21.6.5 执行~~——**定稿的前提（「trap 型收不到 vs inform 收得到」）在 11-05 是被错误实验支撑的，11-06 已撤**（见 §0 作废①）。现在的实情是：
 
@@ -330,24 +334,29 @@
 | `inform` | 读回成功、**0 包** | **未重测**——「未测」不是「不通」 |
 | `trap` | 读回成功、**0 包** | **读回成功 + 9 包真机到达虚拟机**（HMAC 9/9 验通） |
 
-候选命令（两条都只有 `target-host` 一词之差，`undo` 截断形态两条相同）：
+**★ 2026-11-06 19:45 拍板：选 `trap`。** 理由：trap 已端到端验收；`inform` 在修复 `notify-view` 后
+**从未重测**（11-05 两臂无判别力）⇒ 「未测」不是「不通」，但本期不再花窗口。
+**同时更正一条容易误读的事实**：`inform` 并不必然省掉 engineID（V7 §21.6.2 的 10-16 更正），
+所以选 trap 的 engineID 代价不是 inform 能直接规避的。
+
+**本期命令（`trap`）**：
 
 ```
-snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params securityname <user> v3 privacy
+snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <user> v3 privacy
 ```
 
-**定稿判据 = B1.6 重跑一次对照臂**（现在才有意义：设备真的会发了）：**只变目的地类型，其余逐字不变**，
-每臂一次真实插拔 + pcap + `Trap-PDU`/`Inform-PDU sent` 计数。**在 B1.6 出结果之前，B3 的指令包不许写死形态**——
-这条就是原 §9 那句「按错路线把骨架写完，返工的是整个 B3」的现成兑现。
-**两条路线的接收端形态也不同**：`inform` 要应答（PySNMP 内置，无需自己写）、`trap` 不等应答且 `reportable=0`
-⇒ **`inform` 天然能给「时间窗」一个协商机会，`trap` 没有**——这正是 B2-0 那个未定因的分支，
-所以 **B1.6 与 B2-0 必须同轮跑**，分开跑会各缺一半解释力。
-**⚠ 13:5x 更正**：B2-0 的「timeline 缺失」定因已作废（§2.2 末条），所以「inform 靠 Report 补时间窗」
-**既不成立也不需要**；两条路线的接收端**都不做预热**（`trap_usm.py` 只管双注册）。
-剩下的真差别只有一条，且它是可测的：**INFORM 全局配了 `resend-times 3, timeout 15s`**（读回原文），
-即丢一条会重试 3 次、共约 45 秒窗口 —— **对「偶发丢包」更宽容**（与 timeline 无关，那条已作废）；
-`trap` 丢了就是丢了（见 §7 的 `msgID` 空洞）。
-⇒ B1.6 的取舍判据要**把这个代价算进去**，而不只是「哪种能发出来」。
+**本期撤销（截断到用户名，不含 `v3` / `privacy`）**：
+
+```
+undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <user>
+```
+
+`tested_firmwares` = **`{V200R024C00SPC500}`**（`.27` 当前固件；**不要抄历史记录的 R022**——那台硬件已换，
+抄了会把自己唯一能测的台判 `refused`）。
+
+**B1.6 的对照关闭**：不再跑 inform 臂；`inform` 的命令、`undo`、重传特性保留在 V7 §21.6.3 / §21.6.2 作备选，
+将来重开时只加一个 `config_pack` 注册项，不改骨架。**已接受的代价**：engineID 1/77、
+trap 无重传（`msgID` 缺 82/83/85/91，原因未分离）。
 
 前置链 ~~`HWview` / `nms01` / `u1` `.27` 实测三条已存在，本期不下发前置对象~~
 **⚠ 11-06 更正：这句是本计划最贵的一处错。**三条「对象存在」当时确实成立，**但 `nms01` 这个 group 缺 `notify-view`**——
@@ -469,8 +478,8 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
      「缺 `notify-view` ⇒ `refused` 且**一条命令都没发**」，「`planned`」是它的对照。
      按「正常路径 planned、异常路径 refused」的直觉写，会把主路径测成边角。
    - `test_config_pack_registry.py`：`tested_firmwares` 精确匹配，**改成前缀匹配要变红**（同 `SHUTDOWN_TESTED_FIRMWARES` 的教训）。
-     **★ 11-06 新增**：形态判据必须**参数化到 `{inform, trap}` 两值**且各自的 `undo` 截断模板分别断言——
-     B1.6 定稿前**不许把任何一种写死**（写死 = 按错路线把 B3 骨架写完，返工整个 B3）。
+     **★ 11-06 19:45 更新**：本期已拍板 `trap`，所以 `trap` 的 `undo` 截断模板必须断言；
+     ~~参数化到 `{inform, trap}` 两值~~ **注册表仍保留 `form` 接口参数**，`inform` 的用例等后续阶段再加。
    - 批量写库套件跑之前：**先 `systemctl stop netpulse-beat netpulse-worker`** 或显式 `NETPULSE_ALLOW_DM_BATCH=1`（`tests/dm_batch_guard.py` 的 300 秒闸门，11-04 因此删掉过约 55 行真机 `task_runs`）；**不要裸跑 `unittest discover`**。
 2. **新增端点全部真发一次请求**（`trap-target:dry-run` / `:apply` / `GET /api/v1/trap/stats`），或跑 `test/2026-10-29-p6-verify/scan_endpoint_names.py` 并**配反向用例**。
 3. **回归**：`scripts/run-regression.sh all`，口径 OK / SKIP / FAIL，**SKIP 不算通过**。
@@ -515,7 +524,8 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
    **现行结论**：接收端**没有毛病**（真机 9 包未预热 9/9 收下）；**台架 11-06 的 0 条仍未定因**，候选是进程/端口/窗口。
    判据见 §2.2 末条与 §5 的「2 前」行，单测在 `backend/tests/test_trap_receive_path.py`。
    ⇒ **B2 可以开工，且不需要 timeline 预热**（原句「不许在定因之前写 `trap_usm.py`」不再阻塞）。
-2. **（原 6，★ 最高优先）`inform` 还是 `trap` = §4.2 未定稿**，判据是 **B1.6 重跑对照臂**。
+2. **（原 6）`inform` 还是 `trap` —— ★ 2026-11-06 19:45 已关闭：本期定 `trap`，`inform` 推迟。**
+   以下保留为当时的判据记录；**B1.6 不再跑**。
    **11-05 那句「两臂都 0 包 ⇒ 目的地类型候选已排除」已作废**：两臂跑在**缺 `notify-view` 的配置代**
    （11-05 15:30 基线 `baseline-config-redacted.txt:195` 只有 `read-view HWview`；两臂 undo 后哈希回到 `9df01350…` 同一代），
    当时设备对两种类型都不发 ⇒ **那个对照测不出任何差异**，「换设备确定需要」一并作废（今天同一台就发出来了）。
@@ -581,22 +591,23 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
 | **B2-0** | **（11-06 新增，先于 B2）**~~定因：接收端为什么解不开真机 trap~~ **⚠ 13:5x 已收口且结论反转**：接收端能收（真机 9 包未预热 9/9），**台架 0 条仍未定因**（候选：进程/端口/窗口）。剩余工作 = 把三个判据固化成单测 | **0.3 → 0.1 天，且已完成**（`backend/tests/test_trap_receive_path.py`，3 条全绿 5.9 秒）。结论见 §2.2 末条 |
 | **B1.6** | **（11-06 新增，先于 B3）重跑目的地类型对照臂**：设备此刻真的会发 ⇒ 这个对照**第一次有效**。每臂一次真实插拔 + pcap + `Trap-PDU`/`Inform-PDU sent` 计数，只变 `inform`↔`trap` 一个词 | **0.3 天**（需授权 + 现场配合）。**与 B2-0 同轮跑**（`inform` 有 Report 协商、`trap` 没有，正好各覆盖时间窗候选的一半）。**⚠ 11-06 15:44–16:15 做了第一轮，未完成**：判据已纠正并回写 V7 §21.6.8（`Trap-PDU accepted and processed` **是入向**，自己会涨 42→65；trap 臂无出向计数，要用 `display trapbuffer` 证「生成」、用 `Inform-PDU sent` 证「发」）；设备侧已证**生成 + 发送 + 到宿主机 L3 通**（两次真实插拔 21 秒、`IF_LINKUP IfIndex=8`、`ping 0%`、`Inform-PDU sent 0→25`），**但 4162 上 0 个数据报**（三个窗口，正向对照通过）。断点只剩两处、**都不在设备侧**：① 宿主机 `192.127.32.11` 的 `UDP/162→VM:4162` 转发；② 本机容器入站（本轮 `tcpdump` 与 `bind(162)` 双双被拒，能力面变了）。**16:50 已定因**：是**虚拟机 firewalld 的 `public` zone 没放行 `4162/udp`**（`ens33` 挂 public，该 zone 只放行 `51820/udp` + ssh/mdns/dhcpv6-client）。放行后同一分钟 0 → 10 个真包，真 listener `packets_seen=6 / decoded_ok=6`；宿主机 `162→4162` 那条转发一直是好的。**trap 臂差最后一步**：链路事件要再拔一次 `GE0/0/2`（登录类通知按 §3.3 第 0 条不落行）。详见 `test/2026-11-06-trap-arms/NOTES.md` §9、V7 §21.6.9。**★ 17:10 链路验收已完成**：用户 16:55 真实拔插，`trap_events` id=4 `link_down`(16:55:46, oper=2) + id=5 `link_up`(16:56:00, oper=1)，同 `ifIndex=8`、`engine_id=8000dded...` 与设备一致、`sys_uptime_ticks` 递增 1363 ⇒ 同一台真发而非重放；Redis `packets_seen=3/decoded_ok=3/accepted=2/ignored_type=1`，对账平。**联调还抓到一个真 bug**：`/trap/stats` 取 `DEVICE_SIDE_SUPPRESSION` 走错模块（在 `trap_throttle` 不在 `trap_stats`）⇒ 500，被 401 挡住没被发现，已修并补 `TrapEndpointShapeTests` 3 条。**B1.6 剩下的唯一待办是「`inform` 还是 `trap`」这个选择本身**——接收链已不需要再验 |
 | B2 | 接收侧：`trap_usm` / `trap_throttle` / `trap_listener` / unit + 开关 + 回环验证（步 1-2）。**11-06 追加**：`usmStats*` 计数器导出进 `/trap/stats`（§6 第 1 条判据）。**✅ 11-06 14:30 已完成**（`trap_usm` / `trap_throttle` / `trap_listener` / `trap_stats` 四个模块 + 67 条新单测（trap 相关共 73 条全过）+ `netpulse-trap-listener.service` + 两个开关）。**实测**：非特权端口起真进程 → 外部发 2 条 INFORM → `packets_seen=2 / decoded_ok=1 / accepted=1 / rejected=1`、两条对账平、`task_runs` 自动落一行 `trap_ingest(status=ok)`。**实查读数**：`local=2`（77 台里有 2 组不同凭据，不是 1 组）、`device=0`、`missing_engine_id=77`——`snmp_engine_id` 全为 NULL，**所以当前上线一台也收不到 TRAP**，必须先回填 engineID（B1 剩下的部分） | 2–3 天（**已用约 0.5 天**，因判据全部前置定清） |
-| **B2.5** | **（11-06 新增，用户提的，不在原 B1–B5 里）trap 事件页**：第 31 张表 `trap_events`（实际第 30 张建成）+ `GET /trap/events` + `GET /trap/stats` + 前端「trap 事件」页 + 90 天清理函数 | **0.6 天，✅ 11-06 15:22 已完成**：021 已在开发库执行（0.41 秒）、`test_trap_events.py` 31 条、trap 相关 104 条、**后端全量 1094 条通过**（14 skip）、端到端实跑「2 包 → 1 行落库 + 1 条只计数」、达梦批量写 3 行 0.05 秒。**先做它的理由**：它正好是 B1.6 对照臂的观测工具（此前判读 `inform`/`trap` 只能靠 tcpdump 手数包）。**它不改变 B1.6 → B3 那个卡点**——指令包里的形态仍未定稿 |
-| B3 | 下发骨架：`config_pack` / `config_push` / scope / `ops` 队列 + worker / 单测。**11-06 追加**：`prerequisites()` 四项查实（§4.2）+ 形态参数化不定稿（§8 第 6 条）。**★ 13:30 按拍板 5 收窄**：本期只求 `.27` 闭环，批量下发是下一阶段；`refused` 的 `response_body` 要**指路**、注册表预留第二个包位（§4.2 末） | **2.5–3.5 天**（原 3–4 天，批量侧场景与压测随下一阶段走），**仍必须在 B1.6 之后** |
+| **B2.5** | **（11-06 新增，用户提的，不在原 B1–B5 里）trap 事件页**：第 31 张表 `trap_events`（实际第 30 张建成）+ `GET /trap/events` + `GET /trap/stats` + 前端「trap 事件」页 + 90 天清理函数 | **0.6 天，✅ 11-06 15:22 已完成**：021 已在开发库执行（0.41 秒）、`test_trap_events.py` 31 条、trap 相关 104 条、**后端全量 1094 条通过**（14 skip）、端到端实跑「2 包 → 1 行落库 + 1 条只计数」、达梦批量写 3 行 0.05 秒。**先做它的理由**：它正好是 B1.6 对照臂的观测工具（此前判读 `inform`/`trap` 只能靠 tcpdump 手数包）。**它不改变 B1.6 → B3 那个卡点**——指令包里的形态在 19:45 已定为 `trap`（§4.2） |
+| B3 | 下发骨架：`config_pack` / `config_push` / scope / `ops` 队列 + worker / 单测。**11-06 追加**：`prerequisites()` 四项查实（§4.2）+ **本期单形态 `trap`**（19:45 拍板；`form` 接口保留）。**★ 13:30 按拍板 5 收窄**：本期只求 `.27` 闭环，批量下发是下一阶段；`refused` 的 `response_body` 要**指路**、注册表预留第二个包位（§4.2 末） | **2.5–3 天**（单形态，省掉双形态用例；批量侧场景与压测随下一阶段走）。**B1.6 已关闭，不再阻塞**。**★ 3A 已完成（11-06 19:5x）**：`config_pack.py` / `config_push.py` dry-run / `ops:trap-target` scope / `POST …trap-target:dry-run` + 35 条单测。**★ 3B 代码已完成（11-06 20:28）**：`request_apply` / `apply_ticket` / `_apply_one` / `_finalize`（per-host 锁 + 续租、写前后检查、读回门禁、逐台落盘、审计 + `task_runs`）、`NetmikoChannel.send_config_line`、`ops` 队列路由与任务、`POST …trap-target:apply`、`netpulse-ops-worker.service` + 部署脚本、apply 侧 `GUIDANCE`；三套件 **55 条全绿**、端点扫描无未解析。**仍未做**：`ops` worker 未安装 / 未入 `SERVICES`（B4 前无任务投递），`.27` 实跑未做 |
 | B4 | `.27` 第一波实测（步 3、4、5、6、7）+ 记录。**11-06 更新**：步 5（自激环）**第一次可观测**，不再是"只能记未观测到" | 0.5–1 天（需现场配合） |
 | B5 | 界面多选与预览、`/trap/stats`、回归与文档回写。**11-06 更新**：状态词按**四个**分开显示（`applied` / `startup_saved` / `delivered` / `decoded`，§6 第 5 条） | 1–2 天 |
 
 | ~~B1.5~~ | ~~写臂 A/B 两臂~~ **已于 11-05 执行，但其结论在 11-06 被作废**（跑在缺 `notify-view` 的配置代上 ⇒ 对照无效）。**由 B1.6 取代** | — |
 
 顺序不可调换：**先接收侧回环自证，再碰设备**；下发骨架没写完不要开 B4。
-**但 B1.5 要排在 B3 之前**——它的答案决定 §21.6.2 的路线（`inform` 还是 `trap`），
-而路线决定接收端 usmUser 的注册形态与 `undo` 模板；**按错路线把骨架写完，返工的是整个 B3**。
-**★ 11-06 把这句话改写成执行序**：`B1 → B2-0 + B1.6（同轮） → B2 → B3 → B4 → B5`。
-其中 B2-0 与 B1.6 可以合并成**一次现场插拔窗口**（两个问题、一次拔线），
-这是今天实测出来的省钱点：**插拔窗口是稀缺资源**（要人守在现场，一天只凑得出十几次）。
-**⚠ 13:5x 复核**：B2-0 已收口（单测已写、无需窗口），因此「与 B1.6 同轮跑」这个合并**只为省窗口而存在，
-现在没有意义了** —— **B1.6 独占一次窗口**即可。注意 B1.6 的判据**不再包含**「inform 靠 Report 补时间窗」那一条
-（随 timeline 定因一起作废），只剩「两种 PDU 的设备侧能力与丢包代价」。
+**★ 11-06 20:28 状态**：B3 的 3A/3B 代码都已落（dry-run + apply + `ops` 接线），
+B4 只剩三件前置：**安装 `netpulse-ops-worker`**、`CONFIG_PUSH_ENABLED=1` + 重启 API、
+签发带 `ops:trap-target` 的 Token；设备侧先撤 `.27` 现有 target-host 才能得到 `planned`。
+~~**但 B1.5 要排在 B3 之前**——它的答案决定 §21.6.2 的路线（`inform` 还是 `trap`），
+而路线决定接收端 usmUser 的注册形态与 `undo` 模板；**按错路线把骨架写完，返工的是整个 B3**。~~
+**★ 2026-11-06 19:45 已关闭**：本期定 `trap`（V7 §21.6.2 决定框），B3 按 `trap` 单形态开工；
+`inform` 将来重开时只加一个 `config_pack` 注册项，不改骨架。
+~~其中 B2-0 与 B1.6 可以合并成一次现场插拔窗口……~~
+**B2-0 已收口（单测已写）、B1.6 已关闭（拍板 trap）**，两者都不再需要现场窗口。
 
 ## 10. 重测臂（11-05 执行完毕；**其结论 11-06 已撤销**，判据见本节的框与 §9 的 B1.6）
 
@@ -625,6 +636,7 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
 > **设备当时对 `inform` 与 `trap` 两种类型都不发** ⇒ 两臂读数必然相同 ⇒ **这个对照没有任何判别力**。
 > 11-06 补上 `notify-view` 后，**同一台、同一个口、同一种 NAT 路径**发出了 9 个包并到达虚拟机。
 > ⇒ **候选重新打开，由 B1.6 用「一次插拔、只变一个词」重做**（见 §9）。
+> **⚠ 2026-11-06 19:45 已拍板 `trap`，B1.6 不再跑**；`inform` 留待后续阶段（V7 §21.6.2 决定框）。
 > **留这段记录是有意的**：它是本仓库「**实验在错误状态下做，结论再干净也是零**」这一类错的第 9 次样本，
 > 与 AGENTS 里「先查探针」「实测赢文档要限定版本」同族，只是这次错在**没查被测系统处于什么状态**。
 

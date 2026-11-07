@@ -1205,7 +1205,12 @@ UDP 162，由锁定版本的 PySNMP 接收并解码。不自写 BER 解析。容
 - **`switch_id` 故意不加外键**（与其余表不同，三条理由）：① 事件是审计证据，级联删会丢掉
   「当时它发过什么」；② `SET NULL` 更糟——抹掉 id 后连是哪台都对不上，而 IP 可能已被复用给别的设备；
   ③ 外键会在每条 trap 插入时多做一次检查，而这条路径是按秒批量写的。
-  允许指向已删除设备，查询 join 不到就退回显示 `source_ip`。
+  允许指向已删除设备；列表查询按 `switch_id` 只读取 `switches.name` / `switches.ip_address`
+  拼成 `switch_name` / `switch_ip`，join 不到两者都是 `null`、界面退回显示 `source_ip`
+  （**不许因此把这一行藏掉**）。**`switch_ip` 是台账管理 IP，`source_ip` 是这条报文的
+  UDP 源地址**：两者不一致时界面并列显示（多为台账 IP 在事件之后改过）。**关联只认源 IP**——
+  设备若从非台账地址发，`switch_id` 为空、页面按「不在册」只显示 `source_ip`；
+  `engine_id` 虽已落库，**当前不参与关联**。
 - **落库判据**（`trap_events.should_persist()`）：**只排除 `ignored_type`**（依 §3.3 第 0 条，
   否则一次 VTY 登录就把列表刷满）；`accepted` / `suppressed_*` / `undecoded` / `ifindex_mismatch` /
   `misconfigured_mibs` **全落**。后三类是**故障证据**，比事件本身更值得留——少了它们，
@@ -6640,8 +6645,11 @@ DM8 的 `VARCHAR(n)` 按字节还是按字符，由实例参数 `LENGTH_IN_CHAR`
   - **已验（10 项）**：① `inform` 形态存在且 `params securityname <user> v3 privacy` 为完整必填形态；② `agent-engine` 类参数不存在；③ 端口默认 **162**；④ `undo` 必须**截断到用户名**（照抄正向完整形式报 `Too many parameters`）；⑤ 配 target-host **自动把 Trap 侧对应版本置 `enable`**，撤销后自动恢复——**不存在「单独开 Trap 侧 v3」这条命令**；⑥ 读回字段表完整；⑦ 漏写版本**被拒而非静默降级**；⑧ PySNMP 的 INFORM 侧「一条 usmUser 收全网」本地闭环通过；⑨ 密钥类型三种 mode 等价；⑩ 全网 77 台扫描**零台**配过 target-host。
   - **待验（3 项，均不阻塞方案）**：
     - **第 5 条 配置模式下设备是否发 trap、发什么** —— 需打开 trap feature 且对端可达。本轮刻意没做，**所以 §3.3 第 5 条防自激环的设备侧那一半仍未确定**。
-    - **第 7 条 engineID 稳定性** —— **价值已大幅降级**：走 INFORM 后接收端只用自己那一个 engineID（§21.6.2），设备重建不再是问题；本条现在只影响「诊断时要不要刷新 `snmp_engine_id`」。
-    - **第 11 条 保存命令** —— §15.8 已记 S5735S / V200R022C00SPC500 的保存交互，**但 `.27` 正是那台，本条对 INFORM 路线属于「勾选保存」时才需要的可选项**，不勾即不发送。
+    - **第 7 条 engineID 稳定性** —— ~~**价值已大幅降级**：走 INFORM 后接收端只用自己那一个 engineID（§21.6.2），设备重建不再是问题；本条现在只影响「诊断时要不要刷新 `snmp_engine_id`」。~~
+      **⚠ 2026-11-06 19:45 恢复原强度**：本期路线已改回 **TRAP**（§21.6.2 决定框），
+      **按设备 engineID 注册是承重的那一条**，而全库 `snmp_engine_id` 仍是 **1/77**
+      ⇒ 批量下发前必须回填，设备重建后必须刷新（`engine_id_mismatch` → `refused`）。
+    - **第 11 条 保存命令** —— §15.8 已记 S5735S / V200R022C00SPC500 的保存交互，**但 `.27` 正是那台，本条对 TRAP 路线属于「勾选保存」时才需要的可选项**，不勾即不发送。
   - **⚠ `.27` 目前带着一条不可再撤的残留行**：
     ```
     undo snmp-agent trap enable feature-name IFNET
@@ -6872,11 +6880,38 @@ sequenceDiagram
 
 第一期是只读骨架（`AGENTS.md` 开头的边界含"不做 Trap"），本节落在 `ops` 路径上，随 §二十一 一起进三期。**它始终是加速器，不是判定依据**——与 §4.5 的关系不变：Trap 不给缺席 MAC 加 `miss_rounds`，不推迟周期轮询，§3.3 第 2 条那 60 秒下限照旧。
 
-#### 21.6.2 走 INFORM，不走 TRAP（2026-10-14 真机 `?` 确认后定案）
+#### 21.6.2 本期定 TRAP，INFORM 推迟（2026-11-06 用户拍板；下方 10-14/10-16 选型记录保留为历史）
+
+> **★ 2026-11-06 19:45 用户拍板：本期指令包用 `trap`，`inform` 推迟到后续阶段再看。**
+>
+> **依据不是「trap 更好」，而是「trap 已被端到端证明、`inform` 在正确状态下从未测过」**：
+> - trap 臂已于 2026-11-06 16:55 在 `.27` 上完成真实插拔验收：`trap_events` id=4
+>   `link_down`（16:55:46）、id=5 `link_up`（16:56:00），`ifIndex=8`、`engine_id` 与设备
+>   `local-engineid` 一致、`sys_uptime_ticks` 递增（`test/2026-11-06-trap-arms/NOTES.md` §9.6）。
+> - `inform` 在 11-05 的 A/B **没有判别力**：两臂都跑在缺 `notify-view` 的配置代上
+>   （§15.10.1.4 撤销框）。修好 `notify-view` 之后**从未重测** ⇒ 它是「未测」，**不是「不通」**。
+>   **不许用「trap 通」推出「inform 差」**，也不许引用 §21.6.8 的 0 包当反证——那轮的 0 包
+>   后来定因为 firewalld 未放行 `4162/udp`（§21.6.9），与 PDU 类型无关。
+>
+> **已知并接受的代价**：
+> 1. **`switches.snmp_engine_id` 成为 trap 路线的硬前置**（§21.6.5 步骤 3），而全库只有
+>    **1/77** 有值 ⇒ 批量下发前必须回填 76 台；设备重建后 EID 会变，还要一条刷新路径。
+> 2. **trap 无重传**：11-06 那 9 条的 `msgID` 为 `81,84,86,87,88,89,90,92,93`，
+>    **缺 82/83/85/91**（原因未分离）⇒ 不能假设每次端口翻转都收到一条；
+>    **判定仍以轮询为准，trap 只是加速器**（§4.5）。
+>
+> **推迟 inform 不等于它没有独立价值**：它的重传（`resend-times 3, timeout 15s`）仍是 trap 没有的。
+> 但下面的 10-16 更正已写明 **inform 也不一定省得掉 engineID**（设备 `u1` 绑了自己的 EID），
+> 所以推迟它**不会额外增加** engineID 负担。将来重测时只需回答两件事：它能否收到链路事件、重传是否值得。
+>
+> **代码约束**：`backend/netpulse/trap_usm.py` 的**双注册保留**（按「两种都能收」实现，删掉会让
+> 将来的 inform 路线退回单注册静默失败）；本期 `config_pack` **只注册 `trap` 一个形态**，
+> 但接口保留 `form` 参数，加回 inform 时只加一个包、不改骨架。
 
 **协议版本仍定 `v3`、`securityLevel = privacy`**（全网 77 台在册设备全是 `v3`，且现场两台实测 `SNMPv2c:disable`，**v2c 根本没有可选**）。
 
-**但 TRAP 与 INFORM 的选择，按 2026-10-14 在 `.27`（V200R022C00SPC500）上的实测，从 TRAP 改为 INFORM。** 实测原话：
+**以下 10-14/10-16 的选型记录保留为历史；路线已由上面的 11-06 拍板改回 TRAP。**
+按 2026-10-14 在 `.27`（V200R022C00SPC500）上的实测，当时的定案是从 TRAP 改为 INFORM。实测原话：
 
 ```
 [test] snmp-agent target-host ?
@@ -6887,13 +6922,13 @@ sequenceDiagram
   address  Specify the transport addresses to be used in the generation of SNMP messages
 ```
 
-#### 为什么选 INFORM 而不是 TRAP（2026-10-16 重排理由：核心理由从「省 engineID」改成「有应答」）
+#### 为什么当年选 INFORM 而不是 TRAP（历史记录，路线已被 2026-11-06 拍板推翻）
 
 **⚠ 本节初版（2026-10-14）的三条理由里，前两条已作废**，原因见下面的更正框与 §15.10.1.3。
 **保留至今、且不依赖任何未验证行为的那一条是「INFORM 有应答」**——
 它才是本节选型的**真正核心理由**。
 
-| 维度 | TRAP 路线 | INFORM 路线（定案） |
+| 维度 | TRAP 路线（2026-11-06 起为现行路线） | INFORM 路线（2026-10-16 定案；已被 11-06 拍板推翻） |
 |---|---|---|
 | **丢包可发现**（**选型的主要理由**） | fire-and-forget，**发出去就没了**，对端收没收到**不可知** | 属 `rfc3411.CONFIRMED_CLASS_PDUs`，**要求应答**；对端没应答会重传，**丢包可发现** |
 | 接收端凭据 | 每台一条 usmUser | **每台两条**（本地 engineID + 该台自己的 engineID，见下） |
@@ -7026,19 +7061,19 @@ engineID **在 SNMP 侧确实有一个对象**——`snmpEngineID.0`，真 OID
 
 **设备侧复用采集用的 u1/u2，不新建用户、不改 auth/priv。**理由：改 u1/u2 的 auth/priv 会直接断采集（§十五："改坏即断采集"，且 `.27` 是唯一可写设备）。
 
-**若将来不得不退回 TRAP 路线**，参数是 `securityEngineId` 而不是 `securityName`（后者是用户名，填 engineID 会让 `usmUserEntry` 索引对不上、静默收不到；密钥本地化也用 `securityEngineId`，传错则口令全对也验签失败）。已本地回环实测，见 §15.10 第 6 条。
+**TRAP 路线（本期）**的参数是 `securityEngineId` 而不是 `securityName`（后者是用户名，填 engineID 会让 `usmUserEntry` 索引对不上、静默收不到；密钥本地化也用 `securityEngineId`，传错则口令全对也验签失败）。已本地回环实测，见 §15.10 第 6 条；真机 9 个包的 `msgAuthoritativeEngineID` 与设备 `local-engineid` **逐字相等**（2026-11-06，§15.10.1.3）。**INFORM 作为备选仍按双注册处理**，不因为本期不用它就把那条注册删掉。
 
 **⚠ 本节仍未验证的部分（2026-11-06 收窄后只剩两条）**：~~`inform address udp-domain <ip>` 之后还需哪些关键字（`params`/`securityname`/版本/级别）~~——**已验**，完整形态见 §21.6.3，10-14 在 `.27` 上下发并读回；
 ~~要不要配 `agent-engine`~~——**两条路线都有实例不配它也成功**：`inform` 是 10-14 的下发+读回八字段，`trap` 是 11-06 的下发+读回+真机发出 9 个包（`apply-trap-apply-20261106-005635.json`）。
 **⇒ §21.6 原来那道「未验完不得 apply」的总闸随之解除**（它原本的依据是上面两句都没验，现在都被实测覆盖）；`refused` 只保留给 §21.6.5 的门禁（版本不含 `v3`、engineID 与设备实际值不符、读回三项不一致）。
-**仍未验的是两条行为，不是语法**：① `inform` 形态**收不收链路事件**——11-05 那轮是在**缺 `notify-view`** 的配置代上跑的，两臂都不发、无判别力（§15.10.1.4 撤销框），必须用「一次插拔、只变一个词」重做；
+**仍未验的是一条行为，不是语法**：~~① `inform` 形态**收不收链路事件**~~——11-05 那轮是在**缺 `notify-view`** 的配置代上跑的，两臂都不发、无判别力（§15.10.1.4 撤销框）；**2026-11-06 19:45 已拍板本期不重做、指令包用 trap**（§21.6.2 顶部决定框），这一条留待后续阶段用「一次插拔、只变一个词」重做；
 ② `notify-view` 缺失会让通知在**出站前**被视图过滤器整块丢掉，此时设备侧四个计数器一个都不动（11-06 定因，§15.10.1.4）——**它是 trap 能不能发出来的前置状态，不是本指令包下发的东西，所以不进 `trap_version` 指纹**。
 
 **算法取值必须落在 §7.6.9 的交集里**（auth 只 `MD5`/`SHA`，priv 只 `DES`/`3DES`/`AES-128`/`AES-192`/`AES-256`）。实测 `.27` 现存 u1 正是 `sha` + `aes128`、group `nms01`，与交集吻合。`pysnmp` 的 `USM_PRIV_CFB192_AES` / `USM_PRIV_CFB256_AES` 在源码里带注释 `non-standard but used by many vendors`，**PySNMP 支持 ≠ 华为支持**，与 §7.6.9 同一条规矩。
 
 **★ 2026-11-06 14:30 实查：这一列**当前全为空**（`007` 加列后未回填，77/77 为 NULL）。
 接收端上线时的注册摘要是 `local=2 / device=0 / missing_engine_id=77` ⇒ **一台也收不到 TRAP**
-（INFORM 仍可收，走的是本地那条）。这不是缺陷，是「回填前必然如此」——
+（INFORM 备选路线不把空值判 `refused`，但 §21.6.5 步骤 3 已说明它**也不一定收得到**：空值时只有本地那条注册）。这不是缺陷，是「回填前必然如此」——
 但**必须让这个读数先落地**：`trap_usm.describe()` 把它做成 `/trap/stats` 里的一行，
 否则「listener 起来了、页面全绿、一条也收不到」这个形状与 §15.10.1.4 那四轮误判同源。
 顺带一个实查细节：`local=2` 说明 77 台用了**两组**不同凭据（不是一组），
@@ -7050,9 +7085,13 @@ engineID **在 SNMP 侧确实有一个对象**——`snmpEngineID.0`，真 OID
 
 #### 21.6.3 设备侧命令序列
 
-华为 VRP 的发送侧命令是 `snmp-agent target-host` 一族（**不是** `snmp-agent trap destination`，那是 H3C Comware；也**不是** `snmp-server host`，那是 Cisco IOS）。**INFORM 形态的完整语法已于 2026-10-14 在 `.27`（V200R022C00SPC500）上真机下发并读回验证**：
+华为 VRP 的发送侧命令是 `snmp-agent target-host` 一族（**不是** `snmp-agent trap destination`，那是 H3C Comware；也**不是** `snmp-server host`，那是 Cisco IOS）。**两种形态的完整语法都已在 `.27` 上真机下发并读回验证**：INFORM 是 2026-10-14（当时的 `.27` / V200R022C00SPC500），TRAP 是 2026-11-06（现 `.27` / V200R024C00SPC500，且同日真实插拔发出了 9 个包）。**本期用 TRAP**（§21.6.2 决定框）：
 
 ```
+# 本期（TRAP）——2026-11-06 下发 + 读回八字段 + 真实插拔发出
+snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <user> v3 privacy
+
+# 备选（INFORM）——2026-10-14 读回成功；修好 notify-view 后未重测链路事件
 snmp-agent target-host inform address udp-domain <NAC_IP> params securityname <user> v3 privacy
 ```
 
@@ -7150,6 +7189,8 @@ snmp-agent usm-user v3 <user> privacy-mode aes128 cipher <privKey>
 
 scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1），幂等键是 body 的 `ticket_id`，指纹是**选中设备集合**（`switch_id` 升序拼接后取摘要）加 `trap_version`。设备集合或版本不同视为另一张票据，返回 `409`。
 
+**与 `ENFORCE_MODE` 的关系（2026-11-06 补）**：配置下发另有独立开关 `CONFIG_PUSH_ENABLED`（代码缺省关、只认显式 `=1`，与 `SNMP_COLLECT_ENABLED` 同口径），**不 gate 也不绑 `ENFORCE_MODE`**——绑在一起的后果是「设了 trap 接收服务器」等于「阻断进入 dry_run/apply」。关着时 dry-run 与 apply 都返回 `409 config_push_disabled` 且**不连设备**。`ops` 任务不得调用阻断，阻断任务不得调用本节（§21.6.7）。
+
 票据状态同样写在 `api_idempotency.op_state`：`planned` → `applying` → `applied` / `failed`，或停在 `refused`。**规则照 §21.2 那六条**，其中第 1 条"第一次必须是 dry-run"在本节尤其要紧——批量下发是本产品最大规模的一次写操作，没有走查就 apply 不可接受。**不新增表**。
 
 #### 21.6.5 怎么改设备
@@ -7179,14 +7220,12 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
    > **普查事实（11-06 只读，读库不连设备）**：77/77 台缺 `notify-view` ⇒ 批量下发时
    > **`refused` 是主路径**，这不是故障，是正确拒绝。
 2. **`snmp-agent sys-info version` 不含 `v3` → 该台 `refused`，不写。**
-3. **engineID 的门禁改成按路线分支（2026-10-16 更正）**。
-   原写法「`snmp_engine_id` 为空 → 该台 `refused`」**与 §21.6.2 直接冲突**：
-   INFORM 路线**不需要**接收端知道设备 engineID，按原写法会让**全网在册设备因为这一列是空而 refused**。
-   - **走 INFORM**（当前路线）：`snmp_engine_id` 为空**不构成 `refused`**；
-     但若该台 `display snmp-agent usm-user` 显示它的 `securityname` **绑定了 engineID**，
-     则**记一条 warning**：这条设备可能不遵守「一条 usmUser 收全网」，
-     处理方式见下面第 6 条的门禁说明。
-   - **走 TRAP**（退回路线）：`snmp_engine_id` 为空仍 `refused`，此门禁不变。
+3. **engineID 的门禁按路线分支（2026-10-16 更正；2026-11-06 起本期走 TRAP）**。
+   - **走 TRAP（本期路线）**：`snmp_engine_id` 为空 → **`refused`**；且读到的值与该台
+     `display snmp-agent local-engineid` 不符 → `refused`（`engine_id_mismatch`，`engineID` 变更过，§15.10.1.3）。
+   - **走 INFORM（备选路线，本期未启用）**：为空**不构成 `refused`**；但 §21.6.2 的 10-16 更正已说明
+     **它也不一定省得掉 engineID**（设备 `u1` 可能绑定自己的 EID），空值时接收端只有本地那一条注册，
+     能否收到取决于设备实际用哪个权威引擎，所以只记 warning、**不保证收得到**。
 4. 目的地址已在且指向本机 → 该台 `noop`，不写。
 5. **只下发 `target-host` 一条（2026-10-16 更正，删掉 `trap enable`）**。
    §15.10.1 第 3 条已实测 **`sys-info version` 的 Trap 行随 target-host 自动联动**
@@ -7231,9 +7270,13 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
    - 勾选时才下发保存命令，且**只用 §15.8 记下来的交互**，不调 Netmiko `save_config()`。保存失败记 `failed`，但**不撤回已写入的运行配置**。
 8. 每一台的结果**立即写入 `response_body`**，再处理下一台。恢复时按 §21.4 的规则判"是否已写入"，已写入不回退。
 
-**撤销走 `no` 前缀**，不为反向操作另写模板：
+**撤销走 `no` 前缀**，不为反向操作另写模板（本期用 TRAP；INFORM 仅作备选，规则相同）：
 
 ```
+# 本期（TRAP）
+undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <user>
+
+# 备选（INFORM）
 undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityname <user>
 ```
 
@@ -7315,6 +7358,12 @@ undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityna
 **断点只可能在两处，都不在设备侧**：① 宿主机 `192.127.32.11` 的 `UDP/162 → 虚拟机:4162` 转发（用户侧配置，本轮读不到）；② 本机容器入站（本轮 `tcpdump -i any` 被拒 `You don't have permission to perform this capture`、`bind(162)` 报 `PermissionError`，说明能力面变了，**入站是否被过滤未证**）。**在②未排除之前，不许把「0 包」写成「设备/路径不通」**——这与 §3.2 那条纪律同源。
 
 > **2026-11-06 16:50 已定因：是②，而且是 `firewalld` 的 `public` zone 没放行 `4162/udp`，见 §21.6.9。宿主机那跳转发一直是好的。**
+
+> **★ 2026-11-06 19:45 决定：不再补 inform 臂，本期定 trap。**
+> 理由与代价见 §21.6.2 顶部决定框。本节保留的是「两臂的判据怎么读」（尤其 `Trap-PDU accepted`
+> 是入向、trap 臂没有出向计数这两条），**不是「必须把两臂都跑完」**。
+> inform 的三条判据（`trapbuffer` 生成 / `Inform-PDU sent` / `ACK`）留给后续阶段；
+> 不把「未完成的对照」写成「inform 不通」。
 
 #### 21.6.9 接收端上线的第三个前置：防火墙必须放行（2026-11-06 定因）
 
