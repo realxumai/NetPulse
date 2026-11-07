@@ -10,6 +10,23 @@
 
 ## [未发布]
 
+### 2026-11-07 21:20:10 — write-67 实测后果评估：纯 notify-view 包收益面 ≈ 0，批量下发原前提不成立（PLAN §8 待拍板）
+
+部署验收（用户 21:12:59/21:13:00 重启 api + trap-listener；ops-worker 因
+`firmware_profiles` 仅被独立 CLI 引用、`config_pack` 未改而无需重启）五条判据全绿：
+USM 注册 `{'local': 2, 'device': 77}`、跳过 `{}`、失败 0；Redis
+`netpulse:trap:registration` 与**新键 `ignored_by_source`（值 `{}`）**生效；
+计数全部归零、`published_at` 持续刷新；api 端点 401 正常、启动日志无错误；
+worker/beat/maintenance active、`collect:due` 77 成员，采集未受扰动。
+
+**只读推断（不连设备、不改代码，已记 PLAN §8 第 4 条待拍板）**：feature 开关
+写命令族被 write-67 排除后，第二个指令包若只含 `notify-view`：
+出站关能通，但 77 台 `IFNET linkUp/linkDown` Default 全 off（仅 `.27` 已人工开
+且已配 target-host）⇒ **配完无新设备发链路 trap**；开 feature 只剩被排除的
+写命令或逐台重启两条路，均不可批量 ⇒ **「批量下发可灰度化」原前提不成立**。
+建议降级为「按台评估的现场动作」，Trap 收益面暂锁定单台；
+`ifLastChange` 作为替代信号的相对收益上升。等用户拍板：接受现状 or 立重启窗口专项。
+
 ### 2026-11-07 21:05:12 — write-67 受控实测收尾：撤销否证升级为两固件代际，字典与 V7 同步回写
 
 把 19:00–19:57 那轮已闭环但未回写的实验补齐文档与代码回写（实验本体上一会话完成，本轮只做回写与提交）。
