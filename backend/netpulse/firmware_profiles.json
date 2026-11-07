@@ -1,0 +1,1262 @@
+{
+  "schema": "netpulse.firmware_profiles/1",
+  "generated_at": "2026-11-07T09:26:03.665793+00:00",
+  "generated_by": "test/2026-11-07-firmware-probe/build_profiles.py",
+  "sources": [
+    "probe-13.json",
+    "probe-retry.json",
+    "backup-matrix.json"
+  ],
+  "time_caveat": "备份证据停在 2026-10-19/10-28；真机普查为 2026-11-07 只读快照，结论均带「截至该次读数」，不是「此刻」。",
+  "write_command_policy": "所有 command_drafts 均为草案，executable=False / verification_pending=True；第二个指令包未注册，config_pack.PACKS 仍只有 trap-target。",
+  "profiles": {
+    "V100R006C05": {
+      "family": "VRP5 legacy (S2700)",
+      "device_count": 3,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 319,
+        "model": "S2700-18TP-EI-AC",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.70 (S2700 V100R006C05)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 6,
+        "indented_lines": 6,
+        "usm_user_lines": 1,
+        "usm_single_line_params": true,
+        "usm_explicit_group": false,
+        "security_names": [
+          "u2"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy  read-view HWview"
+        ],
+        "mib_view_roots": [
+          "iso"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%@%@",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {
+        "mib_view_roots": [
+          [
+            "iso",
+            "lldpRemEntry"
+          ],
+          [
+            "iso"
+          ]
+        ],
+        "indented_lines": [
+          6,
+          7
+        ]
+      },
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "securityname 是 `['u2']`，不是 `u1`；下发/解析 usm-user 时不能写死。",
+        "老 VRP 的 `usm-user v3 <user> <group> authentication-mode …` **省略 `group` 关键字**、认证/加密参数在同一行；`config_pack.usm_user_group()` 已支持，但读回命令不能重写整行。",
+        "`mib-view included HWview iso`：`iso` 是 MIB 树根（=1），覆盖 linkUp/linkDown；`config_pack._VIEW_ALIASES` 曾漏它导致误判。",
+        "**同固件内部语法不一致**（indented_lines, mib_view_roots）：字典只给代际默认值，下发前必须逐台读 running config。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R008C00SPC500": {
+      "family": "VRP5",
+      "device_count": 1,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 821,
+        "model": "S5700S-28P-LI-AC",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.160 (S5700 V200R008C00SPC500)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 11,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R010C00SPC600": {
+      "family": "VRP5",
+      "device_count": 1,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 111,
+        "model": "S5720-52P-LI-AC",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.170 (S5720 V200R010C00SPC600)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 11,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": "trap disable",
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": "trap disable",
+        "interactive_confirm": true,
+        "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：`snmp-agent trap enable/disable` 弹 `Warning: All switches ... Continue? [Y/N]:`，产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令会被静默取消。"
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [
+        "target_host",
+        "undo_target_host",
+        "notify_view",
+        "undo_notify_view",
+        "global_trap_enable_interactive"
+      ],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "`.26`（id=111）单变量实测：group 行逐字追加 ` notify-view HWview` 后 VTY 登录/登出通知才到达接收端（C/A/B/D = 0/0/+2/0）；撤销用**正向重下发原 group 行**，不用 undo。",
+        "全局开关撤销同样用正向下发 `snmp-agent trap disable`；这台上交互式 `[Y/N]` 必须在同一个 system-view 会话里答 Y。",
+        "仅有 `IFNET/linkUp/linkDown`（Default=off / Current=off），**没有** `FMRuMngRuPortLink*`；补 notify-view 也发不出链路 trap。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R011C10SPC600": {
+      "family": "VRP5",
+      "device_count": 1,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 2876,
+        "model": "S5700S-28P-LI-AC",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.170 (S5700 V200R011C10SPC600)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 8,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy"
+        ],
+        "mib_view_roots": [],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "group 行没有 `read-view`、配置里也没有 `mib-view` ⇒ `trap_readiness` 判 `needs_view_setup`，补一行 notify-view 无处可指。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R019C00SPC500": {
+      "family": "VRP5",
+      "device_count": 3,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 851,
+        "model": "S5735S-L24P4S-A",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.170 (S5735 V200R019C00SPC500)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 8,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 noauthentication"
+        ],
+        "mib_view_roots": [],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {
+        "mib_view_roots": [
+          [
+            "internet",
+            "lldpRemEntry"
+          ],
+          []
+        ]
+      },
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "group 行没有 `read-view`、配置里也没有 `mib-view` ⇒ `trap_readiness` 判 `needs_view_setup`，补一行 notify-view 无处可指。",
+        "**同固件内部语法不一致**（mib_view_roots）：字典只给代际默认值，下发前必须逐台读 running config。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R019C10SPC500": {
+      "family": "VRP5",
+      "device_count": 5,
+      "evidence_level": "backup_only",
+      "sample": {
+        "switch_id": 405,
+        "model": "S5720S-28P-LI-AC",
+        "probed": false
+      },
+      "version_shape": "",
+      "read_commands": [],
+      "config_dialect": {
+        "snmp_line_count": 10,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "backup"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [],
+        "states": {},
+        "name_case": "unknown",
+        "source": "not_probed"
+      },
+      "product_link_features": {
+        "present": null,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "not_probed"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {
+        "global_trap_switch": [
+          "trap enable",
+          null
+        ],
+        "mib_view_roots": [
+          [
+            "internet",
+            "iso",
+            "lldpRemEntry"
+          ],
+          [
+            "internet",
+            "lldpRemEntry"
+          ]
+        ]
+      },
+      "notes": [
+        "本固件真机 SSH 不可达（首轮 + 换机补测全部 NetmikoTimeoutException），只有截至 2026-10-19 的配置备份推断；**命令草案是按同代 VRP5 推断，未经该固件真机验证，禁止直接下发**。",
+        "通用只读命令清单见 probe.py READ_COMMANDS，但不可假定在本固件被接受",
+        "**同固件内部语法不一致**（global_trap_switch, mib_view_roots）：字典只给代际默认值，下发前必须逐台读 running config。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R020C10SPC500": {
+      "family": "VRP5",
+      "device_count": 4,
+      "evidence_level": "backup_only",
+      "sample": {
+        "switch_id": 340,
+        "model": "S5735-L24P4S-A1",
+        "probed": false
+      },
+      "version_shape": "",
+      "read_commands": [],
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "backup"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [],
+        "states": {},
+        "name_case": "unknown",
+        "source": "not_probed"
+      },
+      "product_link_features": {
+        "present": null,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "not_probed"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本固件真机 SSH 不可达（首轮 + 换机补测全部 NetmikoTimeoutException），只有截至 2026-10-19 的配置备份推断；**命令草案是按同代 VRP5 推断，未经该固件真机验证，禁止直接下发**。",
+        "通用只读命令清单见 probe.py READ_COMMANDS，但不可假定在本固件被接受",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R021C00SPC100": {
+      "family": "VRP5",
+      "device_count": 3,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 2894,
+        "model": "S500-32ST4X",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.170 (S500-32ST4X V200R021C00SPC100)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R021C01SPC200": {
+      "family": "VRP5",
+      "device_count": 26,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 2877,
+        "model": "S5735S-L24P4S-A2",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.170 (S5735 V200R021C01SPC200)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R021C10SPC600": {
+      "family": "VRP5",
+      "device_count": 20,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 2808,
+        "model": "S5735S-L24P4S-A2",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.170 (S5735 V200R021C10SPC600)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": true,
+        "names": [
+          "FMRuMngRuPortLinkDown",
+          "FMRuMngRuPortLinkUp"
+        ],
+        "feature": [
+          "RUMNG"
+        ],
+        "states": {
+          "FMRuMngRuPortLinkUp": {
+            "feature": "RUMNG",
+            "default": "on",
+            "current": "on"
+          },
+          "FMRuMngRuPortLinkDown": {
+            "feature": "RUMNG",
+            "default": "on",
+            "current": "on"
+          }
+        },
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "`FMRuMngRuPortLinkUp/Down`（feature `RUMNG`）在本固件存在；这是 `config_pack.LINK_FEATURES` 对得上的代际。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R022C00SPC500": {
+      "family": "VRP5",
+      "device_count": 8,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 406,
+        "model": "S6730-H48X6C",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.170 (S6730 V200R022C00SPC500)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R024C00SPC500": {
+      "family": "VRP5",
+      "device_count": 1,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 3172,
+        "model": "S5735S-S48T4X-A",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.170 (S5735 V200R024C00SPC500)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 14,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview notify-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": "trap enable",
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": true,
+        "has_notify_view": true,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "on"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "on"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": true,
+        "names": [
+          "FMRuMngRuPortLinkDown",
+          "FMRuMngRuPortLinkUp"
+        ],
+        "feature": [
+          "RUMNG"
+        ],
+        "states": {
+          "FMRuMngRuPortLinkUp": {
+            "feature": "RUMNG",
+            "default": "on",
+            "current": "on"
+          },
+          "FMRuMngRuPortLinkDown": {
+            "feature": "RUMNG",
+            "default": "on",
+            "current": "on"
+          }
+        },
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": "trap enable",
+        "interactive_confirm": null,
+        "evidence": "B4 留档未记录 `snmp-agent trap enable` 是否弹交互确认；11-06 人工补过该行，本轮只读普查不进 system-view，未实测。"
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [
+        "target_host",
+        "undo_target_host"
+      ],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "`FMRuMngRuPortLinkUp/Down`（feature `RUMNG`）在本固件存在；这是 `config_pack.LINK_FEATURES` 对得上的代际。",
+        "B4（`test/2026-11-07-trap-b4/NOTES.md`）实测 trap-target 的 dry-run → apply（诱饵地址）→ undo 全链，running config 哈希回基线。",
+        "**`undo snmp-agent trap enable feature-name IFNET` 会留一条不可再撤的 残留行**（V7 §21.6.3）：这台已带该残留，后续写入类实验应换干净设备。",
+        "`undo_target_host` 的形态与正向**不同**：撤销只到 `securityname <USER>`，不带 `v3 privacy`（V7 §21.6.5 三写法对照表）。",
+        "唯一在 `TRAP_TESTED_FIRMWARES` 白名单里的固件（1/77）。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V600R023C00SPC500": {
+      "family": "YunShan (VRP8 风格)",
+      "device_count": 1,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 407,
+        "model": "Huawei YunShan OS",
+        "probed": true
+      },
+      "version_shape": "Version 1.23.0.1 (S310 V600R023C00SPC500)",
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 14,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": true,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%+%##",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkdown",
+          "linkup"
+        ],
+        "states": {
+          "linkdown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkup": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "lowercase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "YunShan 的链路 trap 名是**全小写** `linkup`/`linkdown`；`config_pack.trap_feature_state()` 按 `parts[0] == feature` 精确匹配，`linkUp`/`linkDown` 会失配 ⇒ 能力自查必须按字典的名字查。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "cipher 是 YunShan 的 `%+%##…` 格式，与 VRP5 的 `%^%#` 不同；任何按 `%^%#` 切密钥的解析都不可用。",
+        "多两行 `snmp-agent proxy protocol source-status …`，做配置行白名单/哈希比对时要算进去。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    }
+  }
+}

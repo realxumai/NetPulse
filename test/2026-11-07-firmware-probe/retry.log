@@ -1,0 +1,26 @@
+  守卫自检：9/9 条写形态/全文读全部被拦下；白名单 6 条只读命令
+
+V200R019C10SPC500（全网 5 台，首轮 id=405 不可达） → 候选 4 台
+  try id=848 <redacted> 241.32|15-3#_SMT … unreachable
+  try id=849 <redacted> 241.33|17#HJ_SBJ … unreachable
+  try id=850 <redacted> 241.34|17-1#_ZL … unreachable
+
+V200R020C10SPC500（全网 4 台，首轮 id=340 不可达） → 候选 3 台
+  try id=882 <redacted> 241.40|ky4F … unreachable
+  try id=2806 <redacted> 241.41|8# … unreachable
+  try id=2807 <redacted> 241.43|10#_ReChuLi … unreachable
+
+V200R021C00SPC100（全网 3 台，首轮 id=362 不可达） → 候选 2 台
+  try id=2873 <redacted> 241.173|XH304-TDM-C … unreachable
+  try id=2894 <redacted> 241.253|XH-HJ|301# … ok
+
+V200R021C01SPC200（全网 26 台，首轮 id=320 不可达） → 候选 25 台
+  try id=2877 <redacted> 241.177|XH102 … ok
+
+V200R021C10SPC600（全网 20 台，首轮 id=2612 不可达） → 候选 19 台
+  try id=2874 <redacted> 241.174|XH304-TDM-A … unreachable
+  try id=3173 <redacted> 6.62|10-1#APP … unreachable
+  try id=2808 <redacted> 241.44|17-1#_ZL … ok
+
+结果留档：test/2026-11-07-firmware-probe/probe-retry.json
+{"unreachable": 2, "ok": 3}

@@ -1,0 +1,532 @@
+{
+  "generated_at": "2026-11-07T09:26:02.607492+00:00",
+  "source": "config_backups: max(id) per switch_id (read-only)",
+  "evidence_level": "backup",
+  "time_caveat": "结论一律带「截至最后一份备份」；备份停在 2026-10-19/10-28，不是此刻。",
+  "device_count": 77,
+  "firmware_count": 13,
+  "profiles": {
+    "V100R006C05": {
+      "device_count": 3,
+      "sample": {
+        "switch_id": 319,
+        "model": "S2700-18TP-EI-AC"
+      },
+      "backup_dates": {
+        "2026-10-19": 3
+      },
+      "config_dialect": {
+        "snmp_line_count": 6,
+        "indented_lines": 6,
+        "usm_user_lines": 1,
+        "usm_single_line_params": true,
+        "usm_explicit_group": false,
+        "security_names": [
+          "u2"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy  read-view HWview"
+        ],
+        "mib_view_roots": [
+          "iso"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%@%@"
+      },
+      "dialect_varies_within_firmware": {
+        "mib_view_roots": [
+          [
+            "iso",
+            "lldpRemEntry"
+          ],
+          [
+            "iso"
+          ]
+        ],
+        "indented_lines": [
+          6,
+          7
+        ]
+      },
+      "models": {
+        "S2700-18TP-EI-AC": 2,
+        "S2700-9TP-SI-AC": 1
+      }
+    },
+    "V200R008C00SPC500": {
+      "device_count": 1,
+      "sample": {
+        "switch_id": 821,
+        "model": "S5700S-28P-LI-AC"
+      },
+      "backup_dates": {
+        "2026-10-19": 1
+      },
+      "config_dialect": {
+        "snmp_line_count": 11,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "S5700S-28P-LI-AC": 1
+      }
+    },
+    "V200R010C00SPC600": {
+      "device_count": 1,
+      "sample": {
+        "switch_id": 111,
+        "model": "S5720-52P-LI-AC"
+      },
+      "backup_dates": {
+        "2026-10-19": 1
+      },
+      "config_dialect": {
+        "snmp_line_count": 11,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": "trap disable",
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "S5720-52P-LI-AC": 1
+      }
+    },
+    "V200R011C10SPC600": {
+      "device_count": 1,
+      "sample": {
+        "switch_id": 2876,
+        "model": "S5700S-28P-LI-AC"
+      },
+      "backup_dates": {
+        "2026-10-19": 1
+      },
+      "config_dialect": {
+        "snmp_line_count": 8,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy"
+        ],
+        "mib_view_roots": [],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "S5700S-28P-LI-AC": 1
+      }
+    },
+    "V200R019C00SPC500": {
+      "device_count": 3,
+      "sample": {
+        "switch_id": 851,
+        "model": "S5735S-L24P4S-A"
+      },
+      "backup_dates": {
+        "2026-10-19": 3
+      },
+      "config_dialect": {
+        "snmp_line_count": 8,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 noauthentication"
+        ],
+        "mib_view_roots": [],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {
+        "mib_view_roots": [
+          [
+            "internet",
+            "lldpRemEntry"
+          ],
+          []
+        ]
+      },
+      "models": {
+        "S5735S-L24P4S-A": 3
+      }
+    },
+    "V200R019C10SPC500": {
+      "device_count": 5,
+      "sample": {
+        "switch_id": 405,
+        "model": "S5720S-28P-LI-AC"
+      },
+      "backup_dates": {
+        "2026-10-19": 5
+      },
+      "config_dialect": {
+        "snmp_line_count": 10,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": false,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {
+        "global_trap_switch": [
+          "trap enable",
+          null
+        ],
+        "mib_view_roots": [
+          [
+            "internet",
+            "iso",
+            "lldpRemEntry"
+          ],
+          [
+            "internet",
+            "lldpRemEntry"
+          ]
+        ]
+      },
+      "models": {
+        "S5720S-28P-LI-AC": 5
+      }
+    },
+    "V200R020C10SPC500": {
+      "device_count": 4,
+      "sample": {
+        "switch_id": 340,
+        "model": "S5735-L24P4S-A1"
+      },
+      "backup_dates": {
+        "2026-10-19": 4
+      },
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "S5735-L24P4S-A1": 4
+      }
+    },
+    "V200R021C00SPC100": {
+      "device_count": 3,
+      "sample": {
+        "switch_id": 362,
+        "model": "S5735-L48T4S-A1"
+      },
+      "backup_dates": {
+        "2026-10-19": 3
+      },
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "S5735-L48T4S-A1": 2,
+        "S500-32ST4X": 1
+      }
+    },
+    "V200R021C01SPC200": {
+      "device_count": 26,
+      "sample": {
+        "switch_id": 320,
+        "model": "S5735S-S24T4X-XA"
+      },
+      "backup_dates": {
+        "2026-10-19": 26
+      },
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "S5735S-S24T4X-XA": 1,
+        "S5735S-L24P4S-A2": 21,
+        "S5735S-L48P4S-A1": 4
+      }
+    },
+    "V200R021C10SPC600": {
+      "device_count": 20,
+      "sample": {
+        "switch_id": 2612,
+        "model": "S5735S-L24P4S-A2"
+      },
+      "backup_dates": {
+        "2026-10-19": 19,
+        "2026-10-28": 1
+      },
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "S5735S-L24P4S-A2": 19,
+        "S5735-L48T4S-A1": 1
+      }
+    },
+    "V200R022C00SPC500": {
+      "device_count": 8,
+      "sample": {
+        "switch_id": 406,
+        "model": "S6730-H48X6C"
+      },
+      "backup_dates": {
+        "2026-10-19": 8
+      },
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "S6730-H48X6C": 2,
+        "S12700E-4 assembly chassis": 1,
+        "S5735S-L24P4S-A2": 3,
+        "S5735S-L24T4S-A1": 1,
+        "S5731S-H24T4X-A": 1
+      }
+    },
+    "V200R024C00SPC500": {
+      "device_count": 1,
+      "sample": {
+        "switch_id": 3172,
+        "model": "S5735S-S48T4X-A"
+      },
+      "backup_dates": {
+        "2026-10-28": 1
+      },
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "S5735S-S48T4X-A": 1
+      }
+    },
+    "V600R023C00SPC500": {
+      "device_count": 1,
+      "sample": {
+        "switch_id": 407,
+        "model": "Huawei YunShan OS"
+      },
+      "backup_dates": {
+        "2026-10-19": 1
+      },
+      "config_dialect": {
+        "snmp_line_count": 14,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": true,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%+%##"
+      },
+      "dialect_varies_within_firmware": {},
+      "models": {
+        "Huawei YunShan OS": 1
+      }
+    }
+  }
+}

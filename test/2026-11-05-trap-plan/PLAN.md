@@ -572,6 +572,14 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
    ⇒ **第二个指令包仍不注册**（`config_pack.PACKS` 只有 `trap-target`），本轮交付是
    只读预筛 + 两处解析层真 bug 修复 + 单测，**没有新增任何下发能力**。
    判据与分类见 `backend/netpulse/trap_readiness.py`、V7 §21.6.5 的 11-07 更正框。
+   **★ 2026-11-07 17:2x 补：按固件代际的命令已单独成表**——13 种固件各抽 1 台
+   真机只读普查（11 种实测 / 2 种 SSH 全网段不可达标 `backup_only`），
+   产出 `backend/netpulse/firmware_profiles.py` + `.json` 与
+   `test/2026-11-07-firmware-probe/NOTES.md`（含 6 条只读命令、8 类写命令草案、
+   四条撤销纪律），判据以 V7 §21.6.10 为准。普查同时证伪本条隐含的
+   「补 feature 那一行按同一名字查」：`FMRuMngRuPortLinkUp/Down` 只在 2 种固件
+   存在、9 种（47 台）实测没有，YunShan 还是小写 `linkup/linkdown`。
+   **第二个指令包仍不注册**，本轮没有验证任何写命令。
 5. **（原 10）全局 `trap enable` 的噪声量级与去向**：今天有 2 个包（10:18:58 / 10:19:03）**不对应任何插拔**
    ⇒ 全局开关让 ARP/STP 等 feature 也往接收端发。本期"只记录不驱动采集"能吞下这个量，
    但**接采集那一轮必须先有 §3.3 的去抖 + 类型过滤**，否则一次批量下发 = 每台几十条通知 × 触发轮询 = 任务风暴。

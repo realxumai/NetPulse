@@ -10,6 +10,57 @@
 
 ## [未发布]
 
+### 2026-11-07 17:24:19 — 固件命令字典：13 种固件只读普查，把「单固件事实」改成按代际查表
+
+用户要求「把各种不同固件对应的命令都记录好，后期做设备能力自查、命令下发都用得到」。
+回查发现 `config_pack.prerequisites()` 把三样东西写死成单固件事实：固件白名单
+`TRAP_TESTED_FIRMWARES`（1/77）、`LINK_FEATURES` 硬编码的
+`FMRuMngRuPortLinkUp/Down`、以及「按这两个名字读 `trap all` 的 Current 列」。
+`.26`（V200R010）单变量实验已提示后两条不普适，本轮用真机只读普查把它坐实并沉淀。
+
+**做法**：13 种固件各抽 1 台，只发白名单里 6 条 `display`（守卫自检拦下 9 条
+写形态/全文读反向用例），不进 `system-view`、不写配置、不写库、不 `save`；
+连上先比 `base_prompt` 与台账名，cipher/community 解析前打码，`trap all`
+全文不落盘。首轮 8 台可达、5 台 `NetmikoTimeoutException`，按网段优先级换
+同固件其它设备补测又拿下 3 种；`V200R019C10SPC500`（5 台）与
+`V200R020C10SPC500`（4 台）**全数试完仍不可达**，如实留 `backup_only`，
+不从同代固件外推。另读 77 份最新 `config_backups` 做离线语法矩阵。
+
+**为什么改**：普查结果否掉了「按固件版本号就能唯一决定命令」这个隐含前提。
+
+1. `FMRuMngRuPortLinkUp/Down` 只在 **2 种固件**（R021C10 20 台、R024 1 台，
+   feature `RUMNG`）存在；**9 种固件（47 台）实测根本没有**，另 2 种未验
+   ⇒ 硬编码让这 47 台永远判 `missing_feature_trap_switch`。
+2. 11 种实测固件都有 `IFNET` 段的链路通知且 Default=off；V600R023（YunShan）
+   是**全小写 `linkup`/`linkdown`**，而 `trap_feature_state()` 精确匹配会失配。
+3. **同固件内部语法不一致**（V100R006C05 / R019C00 / R019C10 的 `mib-view` 根、
+   全局开关、缩进）⇒ 字典只给代际默认值，下发前仍必须逐台读 running config。
+4. 配置语法按代际分叉：`u2` / `%@%@` / `iso` / 省略 `group`（V100R006）、
+   `%+%##` + 两行 `proxy protocol source-status`（YunShan）、
+   `protocol source-status` 从 R020 起；`display version` 与
+   `sys-info version` 的回显格式也分代。
+
+**交付**：`backend/netpulse/firmware_profiles.py`（查询 API：精确串匹配、
+`link_trap_names_for()`、大小写宽容的 `self_check()`、`coverage()`）+
+`firmware_profiles.json`（13 种 / 77 台，证据分 `live_probe` 11 / `backup_only` 2）+
+`backend/tests/test_firmware_profiles.py`（22 条）+
+`test/2026-11-07-firmware-probe/`（普查脚本、三份留档、`build_profiles.py`
+生成器、`NOTES.md` 完整命令对照表）。V7 新增 §21.6.10；
+`test/2026-11-05-trap-plan/PLAN.md` §8 第 4 条补指向。
+
+**没有改的**（刻意为之）：`config_pack.PACKS` 仍只有 `trap-target`、
+`TRAP_TESTED_FIRMWARES` 仍 1/77、§21.6.5 步骤 5/6 门禁判据不变。
+本轮**一条写命令都没验证**，所有命令草案恒 `executable=False /
+verification_pending=True`；留了 8 类草案（开/关 feature、补/撤 notify-view、
+开/撤全局开关、下发/撤销 target-host）与四条撤销纪律（正向重下发、
+`undo target-host` 截断形态、交互式 `[Y/N]`、`<USER>` 不能写死 `u1`），
+仅供后期设计指令包时查表，不构成下发能力。
+
+**验证**：`tests.test_firmware_profiles` 22 条全绿；
+`scripts/run-regression.sh be` 全量 `Ran 1281 tests OK (skipped=14)`、
+0 失败（14 条批量写套件被既有闸门跳过，因周期采集在跑，非本轮引入）。
+生产数据文件与全部留档的管理 IP / 密钥均已脱敏。
+
 ### 2026-11-07 16:30:23 — `.26` 真机单变量分离：`notify-view` 是出站硬阻塞，「未分离」闭合；第二个指令包的卡点改为固件代际
 
 用户执行了上一轮留的重启（`netpulse-api` / `netpulse-maintenance-worker` 均 15:28:56 起、

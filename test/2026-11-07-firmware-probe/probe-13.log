@@ -1,0 +1,20 @@
+  守卫自检：9/9 条写形态/全文读全部被拦下；白名单 6 条只读命令
+==============================================================================
+固件命令字典 · 真机只读普查  固件 13 种 / 设备 77 台 / 本轮抽样 13 台
+==============================================================================
+[1/13] V200R010C00SPC600  id=111 <redacted> S5720-52P-LI-AC … ok  features=60 link=['TRUNK/hwExtLinkDown=off/off', 'TRUNK/hwExtLinkUp=off/off', 'stack/hwStackLinkUp=on/off', 'stack/hwStackLinkDown=on/off', 'IFNET/linkDown=off/off', 'IFNET/linkUp=off/off']
+[2/13] V100R006C05  id=319 <redacted> S2700-18TP-EI-AC … ok  features=27 link=['TRUNK/hwExtLinkDown=off/off', 'TRUNK/hwExtLinkUp=off/off', 'IFNET/linkDown=off/off', 'IFNET/linkUp=off/off']
+[3/13] V200R021C01SPC200  id=320 <redacted> S5735S-S24T4X-XA … unreachable  features=- link=-
+[4/13] V200R020C10SPC500  id=340 <redacted> S5735-L24P4S-A1 … unreachable  features=- link=-
+[5/13] V200R021C00SPC100  id=362 <redacted> S5735-L48T4S-A1 … unreachable  features=- link=-
+[6/13] V200R019C10SPC500  id=405 <redacted> S5720S-28P-LI-AC … unreachable  features=- link=-
+[7/13] V200R022C00SPC500  id=406 <redacted> S6730-H48X6C … ok  features=107 link=['TRUNK/hwExtLinkDown=off/off', 'TRUNK/hwExtLinkUp=off/off', 'stack/hwStackLinkUp=on/on', 'stack/hwStackLinkDown=on/on', 'IFNET/linkDown=off/off', 'IFNET/linkUp=off/off']
+[8/13] V600R023C00SPC500  id=407 <redacted> Huawei YunShan OS … ok  features=72 link=['IFNET/linkdown=off/off', 'IFNET/linkup=off/off', 'TRUNK/hwExtLinkDown=off/off', 'TRUNK/hwExtLinkUp=off/off', 'FWD/hwInnerPortLinkDown=on/on', 'FWD/hwInnerPortLinkUp=on/on']
+[9/13] V200R008C00SPC500  id=821 <redacted> S5700S-28P-LI-AC … ok  features=50 link=['TRUNK/hwExtLinkDown=off/off', 'TRUNK/hwExtLinkUp=off/off', 'IFNET/linkDown=off/off', 'IFNET/linkUp=off/off']
+[10/13] V200R019C00SPC500  id=851 <redacted> S5735S-L24P4S-A … ok  features=77 link=['TRUNK/hwExtLinkDown=off/off', 'TRUNK/hwExtLinkUp=off/off', 'IFNET/linkDown=off/off', 'IFNET/linkUp=off/off']
+[11/13] V200R021C10SPC600  id=2612 <redacted> S5735S-L24P4S-A2 … unreachable  features=- link=-
+[12/13] V200R011C10SPC600  id=2876 <redacted> S5700S-28P-LI-AC … ok  features=57 link=['TRUNK/hwExtLinkDown=off/off', 'TRUNK/hwExtLinkUp=off/off', 'IFNET/linkDown=off/off', 'IFNET/linkUp=off/off']
+[13/13] V200R024C00SPC500  id=3172 <redacted> S5735S-S48T4X-A … ok  features=89 link=['TRUNK/FMExtLinkDown=off/on', 'TRUNK/FMExtLinkUp=off/on', 'stack/FMStackLinkUp=on/on', 'stack/FMStackLinkDown=on/on', 'IFNET/linkDown=off/on', 'IFNET/linkUp=off/on']
+
+结果留档：test/2026-11-07-firmware-probe/probe-13.json
+{"ok": 8, "unreachable": 5}
