@@ -554,6 +554,15 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
    ② **「只补 group 那一行就够」从未在任何设备上验证过**（`.27` 是 `notify-view` 与全局 `trap enable` 同时加，
    §8 第 3 条的未分离问题）⇒ 给 76 台开补偿草稿这件事**本身还缺一条已验证路径**，
    不许在界面或文档里写成「照此一行即可」。
+   **★ 2026-11-07 14:2x 复核：连「只缺这一个参数」也不成立，一并撤销。**
+   `python -m netpulse.trap_readiness` 对同 77 份备份逐台解析（空转、不连设备、不写库）：
+   **74 台 `one_line_candidate`**（视图层够）、**3 台 `needs_view_setup`**
+   （`851` / `853` / `2876` 连 `read-view` 和 `mib-view` 行都没有）、`notify_view_present` **0 台**；
+   74 台里另有 3 台老 VRP（`319`/`820`/`822`）`usm-user` 省略 `group` 关键字、用户名是 `u2`、
+   视图写 `iso`，产品代码原先两处都误判，已修。
+   ⇒ **第二个指令包仍不注册**（`config_pack.PACKS` 只有 `trap-target`），本轮交付是
+   只读预筛 + 两处解析层真 bug 修复 + 单测，**没有新增任何下发能力**。
+   判据与分类见 `backend/netpulse/trap_readiness.py`、V7 §21.6.5 的 11-07 更正框。
 5. **（原 10）全局 `trap enable` 的噪声量级与去向**：今天有 2 个包（10:18:58 / 10:19:03）**不对应任何插拔**
    ⇒ 全局开关让 ARP/STP 等 feature 也往接收端发。本期"只记录不驱动采集"能吞下这个量，
    但**接采集那一轮必须先有 §3.3 的去抖 + 类型过滤**，否则一次批量下发 = 每台几十条通知 × 触发轮询 = 任务风暴。

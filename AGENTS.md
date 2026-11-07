@@ -241,6 +241,14 @@
     回填后 listener 启动行变成 `USM 注册：{'local': 2, 'device': 77}；跳过：{}；失败：0`（`missing_engine_id` 归零）。
     **但「注册上 77 台」≠「77 台会发」**：截至最新备份，`target-host` **0/77**、`notify-view` **0/77**
     （全局 `trap enable` 只有 `id=850` 一台），所以设备侧仍然只有 `.27` 一条链在发。这两件事不许混着说。
+    **★ 2026-11-07 复核：「全网只缺一个参数」的推论已撤销**——
+    `python -m netpulse.trap_readiness` 逐台预筛是 **74 台 `one_line_candidate` /
+    3 台 `needs_view_setup`（851/853/2876，连 `read-view` 都没有）/ 0 台已配**；
+    另有 3 台老 VRP（319/820/822）`usm-user` 省略 `group` 关键字、用户名是 `u2`、
+    视图写 `iso`，产品代码原先两处都误判，已修并单测钉住。
+    **第二个指令包仍不注册**（`config_pack.PACKS` 只有 `trap-target`）：「只补一行就能发」
+    从未单变量验证过（V7 §15.10.1.4 的「未分离」），预筛草稿恒带
+    `executable=False` / `verification_pending=True`，**不是下发许可**。
     **回填后必须重启 `netpulse-trap-listener`**：USM 注册只在 `main()` 里算一次，快照刷新不会重算它。
     **「注册上几台」现可从 `GET /api/v1/trap/stats` 的 `data.published.registration` 读到**
     （Redis `netpulse:trap:registration`，2026-11-07 接线；此前只在 journald 里，

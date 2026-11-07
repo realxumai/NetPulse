@@ -10,6 +10,65 @@
 
 ## [未发布]
 
+### 2026-11-07 14:35:29 — 第二个指令包的开工前评估：撤销「只缺一个参数」，修两处解析误判，交付只读预筛
+
+**结论：第二个指令包仍不能开工。** 计划里「77 台只缺 `notify-view` 一个参数」是从
+字符串匹配推出的过度简化；用产品自己的解析函数逐台跑同 77 份备份，形状是三类的，
+而且「只补一行就能发」从未单变量验证过。所以本轮**不注册第二个包、不产出可执行命令**，
+只交付一份可复跑的离线预筛 + 两处真 bug 修复。
+
+- `backend/netpulse/trap_readiness.py`（新增）：`python -m netpulse.trap_readiness`
+  （`--all` 看明细 / `--json` 给机器读），逐台取最新一份 `config_backups`
+  （`max(id)`，与 `engine_id.collect()` 同口径）分类，**不连设备、不写库、不下发**。
+  分类 `one_line_candidate` / `needs_view_setup` / `notify_view_present` / 四种缺件；
+  每条 `executable=False` + `verification_pending=True`，**两个值是常量、没有开关**。
+  `draft` 只在 group 行**逐字追加** ` notify-view <view>`，不重写原有 `privacy` / `read-view`。
+- **实测（真库只读）**：77 台 → `one_line_candidate 74` / `needs_view_setup 3`
+  （`851` / `853` / `2876`，group 行连 `read-view` 都没有、整份配置没有 `mib-view` 行）
+  / `notify_view_present 0`；`legacy_usm_syntax 3`；用户名 `u1` 74 / `u2` 3；
+  备份 10-19 共 75 份、10-28 共 2 份；`executable_drafts 0`。
+  **结论一律带「截至最后一份备份」**：`config_push.dry_run` 读 SSH 实时配置，
+  这里读的是三周前的备份，`.27` 人工补过的两行就不在它的备份里。
+- `backend/netpulse/config_pack.py` 修两处**误判**（都是「设备配置是对的、产品说不对」）：
+  ① `usm_user_group()` 认老 VRP 的 `usm-user v3 u2 nms01 …`（**省略 `group` 关键字**），
+  三条边界卡住「`v3 u1` 单独一行」「用户名后直接跟 `authentication-mode`」「用户名不对」；
+  ② `_VIEW_ALIASES` 补 `iso: "1"`（全 MIB 树根），此前 3 台被判 `view_not_covering_trap`。
+  顺带把 `MISSING_ENGINE_ID` / `ENGINE_ID_MISMATCH` 的指路从过期的单台 PoC 脚本
+  换成 `python -m netpulse.engine_id`，`USM_USER_NOT_IN_GROUP` 文案改准。
+- **★ 修判据没有扩大下发面**（`NoExpansionTests` 整组钉住）：缺 `notify-view` 仍
+  `refused missing_notify_view`；老 VRP 与 851/853/2876 仍被固件白名单挡在
+  第一道闸（`firmware_not_tested`）；
+  `config_pack.PACKS` 仍只有 `trap-target`；草稿不等于 `TRAP_TARGET.commands()`。
+- `backend/tests/test_trap_readiness.py`（新增 **28 条**）；trap + 下发相关 **11 套件
+  241 条全绿**（含既有 `test_config_pack_registry` 25 条 / `test_config_push` 无回归）。
+- 文档回写：V7 §21.6.5 的 11-07 更正框（撤销「只缺一个参数」）、
+  **V7 §15.10.1.4 补记「未分离」**（计划 §8 第 3 条欠的那条：11-06 是
+  `notify-view` 与全局 `trap enable` **同时**加，不能判定谁是真阻塞，本期不分离）、
+  PLAN §8 第 4 条、AGENTS、RUNBOOK（新增预筛入口与「草稿不是下发许可」）。
+- **部署影响**：`config_pack.py` 被 `config_push.py` import ⇒
+  `netpulse-api` 与 `netpulse-ops-worker` 要重启才换代码。当前无批量下发、且判据变化
+  只落在被固件白名单拦住的 6 台上，**不急，下次部署窗口一并重启即可**：
+  `sudo systemctl restart netpulse-api netpulse-ops-worker`。
+
+### 2026-11-07 14:21:08 — P4-1 部署验收通过（三条判据全中）；订正注册摘要的期望值
+
+用户在宿主机执行 `sudo systemctl restart netpulse-api netpulse-trap-listener`（本会话的
+`systemctl` 写操作挂住，见下一条的「未部署」说明）。三条判据逐条：
+
+1. `journalctl -u netpulse-trap-listener` 启动行 `11月 07 14:16:58 … USM 注册：
+   {'local': 2, 'device': 77}；跳过：{}；失败：0`；同一段日志里还留着 11-06 19:27 的
+   `device: 1 / missing_engine_id: 76`，前后对照不用另找证据。
+2. Redis `netpulse:trap:registration` =
+   `{"registered": {"local": 2, "device": 77}, "skipped": {}, "devices_without_engine_id": 0}`。
+3. `GET /api/v1/trap/stats` 的 `data.published` 多出 `registration` 键，值与 Redis 一致；
+   `published_at=2026-11-07T06:20:18Z`（14:20 新快照）、`packets_seen=0` 是**新进程计数归零**，
+   不是丢包。重启前基线是「`published` 里根本没有 `registration` 这个字段」。
+
+**顺手订正一处自己写错的期望值**：`trap_usm.describe()` 返回**三个**字段，第三个
+`devices_without_engine_id` = `missing_engine_id` + `bad_engine_id` 的台数，意思是
+「有多少台即使开了 trap 也一定收不到」，是现场第一眼要看的数。上一条 CHANGELOG 与 RUNBOOK
+里写的期望值都只有两个字段 ⇒ 照文档逐字比对会误判成「格式不对」。三处已补齐。
+
 ### 2026-11-07 11:05:12 — P4-1：`snmp_engine_id` 从 `config_backups` 全量回填 77/77，`registration` 进快照
 
 **为什么改做法**：计划里的做法是「SSH 逐台读 `display snmp-agent local-engineid`，76 台 = 76 次登录」。
@@ -37,7 +96,8 @@
   `missing_engine_id: 76`）。**USM 注册只在 `main()` 里算一次，回填后不重启等于没回填。**
 - `backend/netpulse/trap_stats.py` / `trap_listener.py`：**注册摘要进 Redis 快照**
   （新键 `netpulse:trap:registration`），`GET /api/v1/trap/stats` 的 `published.registration`
-  从此能读到 `{'registered': {'local': 2, 'device': 77}, 'skipped': {}}`。
+  从此能读到 `trap_usm.describe()` 的完整摘要
+  （`registered` / `skipped` / **`devices_without_engine_id`** 三个字段）。
   此前它只存在于 `TrapListener.stats()`（**没有外部调用方**）与 journald，
   于是「77 台里注册上几台」在页面上读不到——**注册数 77 与 0 在页面上同形**，
   这正是 `missing_engine_id=76` 能潜伏一整天的原因。`None`（旧进程没写）与 `{}`（真注册 0 条）分开。
@@ -64,7 +124,7 @@
   验收三条：① `journalctl -u netpulse-trap-listener -n 20 | grep 'USM 注册'` 出
   `{'local': 2, 'device': 77}；跳过：{}；失败：0`；
   ② `docker exec netpulse-redis-1 redis-cli get netpulse:trap:registration` 出
-  `{"registered": {"local": 2, "device": 77}, "skipped": {}}`；
+  `{"registered": {"local": 2, "device": 77}, "skipped": {}, "devices_without_engine_id": 0}`；
   ③ 带会话 Token 读 `GET /api/v1/trap/stats`，`data.published.registration` 不是 `null`。
   **本会话做不到这一步**：`systemctl` 的写操作（`restart` / `start`，连 `--no-block`）全部挂住
   （读操作 `is-active` / `show` 正常），且 listener 的 MainPID 不在本容器的 PID namespace

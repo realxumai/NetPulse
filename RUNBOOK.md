@@ -197,7 +197,9 @@ journald 的启动行里，界面读不到——`device: 77` 与 `device: 0` 在
 
 ```bash
 docker exec netpulse-redis-1 redis-cli get netpulse:trap:registration
-# 重启到新代码后期望：{"registered": {"local": 2, "device": 77}, "skipped": {}}
+# 重启到新代码后期望（三个字段，别漏 devices_without_engine_id）：
+# {"registered": {"local": 2, "device": 77}, "skipped": {}, "devices_without_engine_id": 0}
+# 这是 trap_usm.describe() 的原样输出；少一个字段说明读的不是同一份摘要。
 docker exec netpulse-redis-1 redis-cli get netpulse:trap:count:published_at   # 先看快照是不是新的
 journalctl -u netpulse-trap-listener -n 20 --no-pager | grep 'USM 注册'       # 再对启动行
 ```
@@ -208,6 +210,21 @@ journalctl -u netpulse-trap-listener -n 20 --no-pager | grep 'USM 注册'       
 不重启的话库里 77/77 也没有任何效果。若同时改了 `trap_stats.py`，**api 也要一起重启**
 （`sudo systemctl restart netpulse-api netpulse-trap-listener`）——只有这两个进程 import 它，
 别为此跑 `netpulse.sh restart`。
+
+**批量下发前的离线预筛（2026-11-07）**：`python -m netpulse.trap_readiness` 逐台判
+「补 `notify-view` 够不够」，加 `--all` 看明细、`--json` 给机器读。
+
+```bash
+cd /opt/test/NetPulse/backend && .venv/bin/python -m netpulse.trap_readiness
+```
+
+**它不连设备、不写库、不下发**：`config_push.dry_run` 读的是 SSH 实时配置，
+这里读的是 `config_backups` 的最后一份（本机 75 份停在 10-19、2 份 10-28），
+结论一律是「截至最后一份备份」，**不许当成此刻的设备状态**。
+本机实测 `one_line_candidate 74 / needs_view_setup 3 / notify_view_present 0`，
+`needs_view_setup` 是 `851` / `853` / `2876`（group 行连 `read-view` 都没有）。
+**草稿恒为不可执行**（`executable=false` + `verification_pending=true`），
+预筛结果不是下发许可；第二个指令包尚未注册（V7 §21.6.5、PLAN §8 第 4 条）。
 
 ### 5.2 `netpulse-enforce-worker` 装着、跑着，但**开机不自启**
 

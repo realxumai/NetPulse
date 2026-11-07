@@ -6309,6 +6309,17 @@ System will reboot! Continue?[Y/N]:
 > 阻塞是 v3 group 缺 `notify-view`（补上后同一台、同一个口、同一条 NAT 路径发出 9 个包并到达虚拟机）。
 > 「卡点在设备的事件生成侧」与「换设备是确定需要」**同时作废**；本节 ④ 保留的是**当时的方法与留档**，
 > 不是它的结论。**判据那一句不变**：端到端确认仍不得写成 apply 的通过条件。
+>
+> ⚠ **2026-11-07 补记「未分离」**：11-06 让设备真正发出来的那次操作，是
+> **`notify-view` 与全局 `snmp-agent trap enable` 同时加**，两行属于同一个动作，
+> **因此不能判定哪一个才是真阻塞**，此后也没有做过单变量分离。
+> 一条旁证偏向 `notify-view`：11-05 尚未加全局 enable 时，`display snmp-agent trap all`
+> 里 `FMRuMngRuPortLinkDown/Up` 的 `Default/Current` 已经是 `on/on`（本节 ② 第 8 项）。
+> 在 `.27` 上分离要么撤不动（会留不可再撤的 `undo` 行，§21.6.3），要么要撤掉别人人工补的行
+> ⇒ **本期不分离**，落点是「不分离也能开工」：`config_pack.prerequisites()` 两样都查实
+> （`notify-view` + feature `Current`），把归因问题降级成不影响正确性。
+> **不许把本节读成「已判定 `notify-view` 是唯一阻塞」**，更不许据此写成
+> 「只补 group 一行即可」——§21.6.5 的 11-07 更正框另查出 3 台连 view 都要先建。
 
 **② 上一轮排除的六项之外，本轮又排掉四项**
 
@@ -7262,6 +7273,30 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
    > 下发范围窄于修复范围）：`refused` 的 `response_body` 只给**指路**与**标记为不可照抄**的草稿。
    > **普查事实（11-06 只读，读库不连设备）**：77/77 台缺 `notify-view` ⇒ 批量下发时
    > **`refused` 是主路径**，这不是故障，是正确拒绝。
+   >
+   > **★ 2026-11-07 复核：由此推出的「全网只缺这一个参数」不成立，撤销。**
+   > 用 `python -m netpulse.trap_readiness` 对同 77 份最新备份逐台解析（纯只读、
+   > 与 `config_pack` 复用同一套判据函数），分类是：
+   > - **74 台 `one_line_candidate`**：group 行有 `read-view HWview` 且该 view 覆盖
+   >   linkUp/linkDown（71 台靠 `internet`，3 台老 VRP 靠 `iso`）⇒ **视图这一关**补一行够；
+   > - **3 台 `needs_view_setup`**（id `851` / `853` / `2876`）：group 行连 `read-view`
+   >   都没有、整份配置也没有 `mib-view` 行 ⇒ 补 `notify-view` **无处可指**，要先建 view；
+   > - `notify_view_present` **0 台**（与 11-06 的普查一致）。
+   >
+   > 74 台里还有 **3 台老 VRP**（`319` / `820` / `822`，`V100R006C05`）有两处形态差异：
+   > `snmp-agent usm-user v3 u2 nms01 …` **省略 `group` 关键字、且用户名是 `u2` 不是 `u1`**；
+   > `snmp-agent mib-view included HWview iso`（`iso` = `1`，全 MIB 树根，覆盖 trap OID）。
+   > 产品代码原先两处都误判成 `usm_user_not_in_group` / `view_not_covering_trap`，
+   > 2026-11-07 已修正并用单测钉住；**修判据没有扩大下发面**——缺 `notify-view` 仍
+   > `refused`，老 VRP 仍被固件白名单挡在第一道闸。
+   >
+   > **结论仍是「第二个指令包不能开工」**：「只补 group 一行就能让设备发 trap」
+   > 从未单变量验证过（`.27` 是 `notify-view` 与全局 `trap enable` 同时加，
+   > §15.10.1.4 记的「未分离」），而全局开关与 feature `Current` 列本来就不在配置备份里。
+   > 所以本轮交付是**只读预筛 + 两处解析误判的修复**，不是下发能力；
+   > `config_pack.PACKS` 仍只有 `trap-target`，预筛产出的草稿恒带
+   > `executable=False` / `verification_pending=True`。**时效口径不变**：以上都是
+   > 「截至最后一份备份」（75 份 10-19、2 份 10-28），**不许写成「此刻」**。
 2. **`snmp-agent sys-info version` 不含 `v3` → 该台 `refused`，不写。**
 3. **engineID 的门禁按路线分支（2026-10-16 更正；2026-11-06 起本期走 TRAP）**。
    - **走 TRAP（本期路线）**：`snmp_engine_id` 为空 → **`refused`**；且读到的值与该台

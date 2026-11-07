@@ -36,8 +36,16 @@ from dataclasses import dataclass, field
 #: 本期唯一形态。改成 inform 要同时改 V7 §21.6.2 与本节的白名单/读回判据。
 TRAP_FORM = "trap"
 
-#: 本期只注册 trap-target 一个包。第二个包（补 notify-view）只预留位置，不实现写命令。
+#: 本期只注册 trap-target 一个包。**第二个包（补 notify-view）经 2026-11-07 全网普查后
+#: 仍不注册**：77 台并不都「只缺一个参数」，且「只补 group 一行就能发」从未在真机上
+#: 单变量验证过（PLAN §8 第 4 条）。判据与分类见 `netpulse.trap_readiness`。
 TRAP_TARGET_ID = "trap-target"
+
+#: 华为 VRP 的 `usm-user` 行里，认证/加密参数的关键字。**老 VRP 省略 `group` 关键字时
+#: 用来区分「用户名后面跟的是组名」还是「直接就是认证参数」**。
+_USM_MODE_KEYWORDS = frozenset({
+    "group", "authentication-mode", "privacy-mode", "acl", "cipher",
+})
 
 #: `.27` 当前固件。**只认实测过 trap 下发 + 读回 + 真机发出的这一条**。
 TRAP_TESTED_FIRMWARES = frozenset({"V200R024C00SPC500"})
@@ -50,6 +58,10 @@ LINK_TRAP_OIDS = ("1.3.6.1.6.3.1.1.5.3", "1.3.6.1.6.3.1.1.5.4")
 
 #: SNMP 视图里常见的名字 → OID 前缀。只用于判「这个 view 覆盖不覆盖 trap」。
 _VIEW_ALIASES = {
+    # `iso` = `1`，是整棵 MIB 的根。3 台老 VRP 写的是 `mib-view included HWview iso`，
+    # 它实际覆盖 linkUp/linkDown；2026-11-07 之前这里漏了它，于是被判成
+    # `view_not_covering_trap`——**别名表少一项，等于把能用的设备误判成不能用**。
+    "iso": "1",
     "internet": "1.3.6.1",
     "mib-2": "1.3.6.1.2.1",
     "snmp": "1.3.6.1.2.1.11",
@@ -85,7 +97,8 @@ GUIDANCE = {
     FIRMWARE_NOT_TESTED: "该固件没有实测过 trap 下发；需先按 §15.9 做一次完整实测并入册。",
     SYS_INFO_NO_V3: "`snmp-agent sys-info version` 不含 v3；先由人工评估是否启用 v3，本包不代改。",
     USM_USER_MISSING: "设备上没有该 securityname 的 usm-user；先人工确认凭据档案与设备一致。",
-    USM_USER_NOT_IN_GROUP: "usm-user 没有 `group <group>` 行；先人工补组归属，本包不改 user。",
+    USM_USER_NOT_IN_GROUP: "usm-user 读不出组归属（老 VRP 省略 `group` 关键字的写法也已支持）；"
+                           "先人工确认凭据配置，本包不改 user。注意老 VRP 的用户名可能是 `u2`。",
     GROUP_MISSING: "设备上没有该 group 行；先人工确认 v3 凭据配置。",
     MISSING_NOTIFY_VIEW: "group 行缺 `notify-view`；补它是改 group，不是本包的动作。"
                          "补偿草稿不可照抄，先人工评估后补。",
@@ -94,9 +107,10 @@ GUIDANCE = {
     MISSING_FEATURE_TRAP_SWITCH: "链路 feature 的 `Current` 列不是 on；本包不下发全局 `trap enable`"
                                  "（不可撤销残留 + 放大别人日志面），先人工评估。",
     MISSING_ENGINE_ID: "库里的 `snmp_engine_id` 为空，trap 路线无法按设备注册 usmUser；"
-                       "先跑 `test/2026-11-06-trap-arms/backfill_engine_id.py` 回填。",
+                       "先跑 `python -m netpulse.engine_id`（默认预演，加 `--confirm YES` 才写）"
+                       "从 `config_backups` 回填。旧的单台 PoC 脚本已不是入口。",
     ENGINE_ID_MISMATCH: "库里的 `snmp_engine_id` 与设备 `local-engineid` 不一致；"
-                        "设备可能重建过，先回填再下发。",
+                        "设备可能重建过，重跑 `python -m netpulse.engine_id --overwrite --confirm YES` 再下发。",
     ENGINE_ID_UNREADABLE: "从 `display snmp-agent local-engineid` 读不出十六进制值；"
                           "先人工确认设备输出格式。",
     TARGET_CONFLICT: "已存在同地址/用户的 target-host，但版本/级别与本包不一致；"
@@ -177,13 +191,32 @@ def sys_info_versions(config_text: str) -> list[str]:
 
 
 def usm_user_group(config_text: str, user: str) -> str | None:
-    """`snmp-agent usm-user v3 u1 group nms01` → `nms01`；没有 group 行返回 None。"""
+    """`snmp-agent usm-user v3 u1 group nms01` → `nms01`；没有组归属返回 None。
+
+    **两种 VRP 写法都要认**（2026-11-07 全库普查）：主力机型把组名写在单独的
+    `… v3 u1 group nms01` 行里；3 台老 VRP（`V100R006C05`，id 319/820/822）把组名
+    **直接跟在用户名后面**、省略 `group` 关键字：
+    `… v3 u2 nms01 authentication-mode sha …`。
+    只认前一种会把这 3 台误判成 `usm_user_not_in_group`。
+
+    省略写法必须同时满足三条才认，避免把 `… v3 u1`（单独一行，只有 4 个 token）
+    或 `… v3 u1 authentication-mode …`（没有组名）错读成组名：
+    ① 该行以 `snmp-agent usm-user v3 <user>` 开头；② 用户名后至少还有两个 token；
+    ③ 第一个不是认证/加密关键字，第二个**是**认证/加密关键字。
+    """
     for line in _lines(config_text):
         parts = line.split()
-        if parts[:4] == ["snmp-agent", "usm-user", "v3", user] and "group" in parts:
+        if parts[:4] != ["snmp-agent", "usm-user", "v3", user]:
+            continue
+        if "group" in parts:
             index = parts.index("group")
             if index + 1 < len(parts):
                 return parts[index + 1]
+            continue
+        if (len(parts) >= 6
+                and parts[4] not in _USM_MODE_KEYWORDS
+                and parts[5] in ("authentication-mode", "privacy-mode")):
+            return parts[4]
     return None
 
 
