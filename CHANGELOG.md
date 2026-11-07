@@ -10,6 +10,68 @@
 
 ## [未发布]
 
+### 2026-11-07 11:05:12 — P4-1：`snmp_engine_id` 从 `config_backups` 全量回填 77/77，`registration` 进快照
+
+**为什么改做法**：计划里的做法是「SSH 逐台读 `display snmp-agent local-engineid`，76 台 = 76 次登录」。
+先做只读普查发现**根本不用连设备**：`display current-configuration` 本来就会带
+` snmp-agent local-engineid 8000DDED…` 这一行（**行首有空格**），而 77 台的配置备份早已在库里
+（82 行覆盖 77 台）。实测 77/77 命中、**77 个值互不重复**、长度全部合法
+（74 台 11 字节 `8000…`，3 台老 VRP `V100R006C05` 是 12 字节 `0000…`）。
+
+- `backend/netpulse/engine_id.py`（新增）：`parse_values()` / `validate()` / `collect()` / `plan()` /
+  `apply_plan()` / `describe()` + `python -m netpulse.engine_id` 运维入口（默认预演，`--confirm YES` 才写）。
+  - **校验复用 `trap_usm.normalize_engine_id`**，不另写一份判据：十六进制、偶数长度、5~32 字节
+    （RFC 3411 §5）、且不是 PySNMP 自己的 `80004FB8…`。不合法**留空记原因，不写占位值**。
+  - 跳过原因分开计数：`no_backup` / `no_engine_id_line` / `conflicting_lines` / `bad_engine_id`。
+  - 动作分开计数：`fill` / `overwrite` / `noop` / **`conflict`（默认不覆盖，只报）**。
+  - 「最新备份」按 `max(id)` 取，**与 `services.store_config_backup()` 的「上一份」口径一致**；
+    按 `created_at` 取会让两条路径指向不同的行。
+  - 每写一台落一行 `audit_logs(action='engine_id_backfill')`，`detail` 带 `before/after/backup_at/source`。
+- **「最新备份 = 设备现值」这条前提有实证**：`id=3172`（`.27`）四份备份是
+  `…D87450`(10-19 02:28)、`…D87450`(10-27 06:04)、`…DE2240`(10-27 07:26)、`…DE2240`(10-28)，
+  而 11-06 设备实测正是 `…DE2240` ⇒ **值在 10-27 06:04~07:26 之间被改过**，
+  这也解释了 V7 §15.10.1.3 为何记的是 `…D87450`（**那是旧值，不是记错**）。
+- **实跑**：预演 `fill=76 / noop=1 / 跳过=0` → `--confirm YES` 写 76 行（整条命令 8.5 秒，含启动与连库）
+  → 库 `77/77`、`77` 个独立值、审计 76 行 → 重启 `netpulse-trap-listener` 后启动行
+  **`USM 注册：{'local': 2, 'device': 77}；跳过：{}；失败：0`**（重启前是 `device: 1` +
+  `missing_engine_id: 76`）。**USM 注册只在 `main()` 里算一次，回填后不重启等于没回填。**
+- `backend/netpulse/trap_stats.py` / `trap_listener.py`：**注册摘要进 Redis 快照**
+  （新键 `netpulse:trap:registration`），`GET /api/v1/trap/stats` 的 `published.registration`
+  从此能读到 `{'registered': {'local': 2, 'device': 77}, 'skipped': {}}`。
+  此前它只存在于 `TrapListener.stats()`（**没有外部调用方**）与 journald，
+  于是「77 台里注册上几台」在页面上读不到——**注册数 77 与 0 在页面上同形**，
+  这正是 `missing_engine_id=76` 能潜伏一整天的原因。`None`（旧进程没写）与 `{}`（真注册 0 条）分开。
+  **走单独一个键而不是塞进 `read_published` 的 `mget`**：那串位置被
+  `zip(ALL_RESULTS, raw[3:])` 与 `raw[-1] == published_at` 占着，插键会让「最后一个」不再是时刻。
+- `backend/tests/test_engine_id.py`（新增 34 条）、`test_trap_listener.py` 加 `RegistrationPublishTests` 8 条
+  （含两条**接线判据**：`main()` 必须在 `run()` 前把 `describe()` 结果赋给
+  `listener.registration`，且 `flush()` 与 `run()` 两处 `publish_counts` 都要传 `registration=`
+  ——漏掉任一行都不抛异常，只是 Redis 永远没那个键，接口一直「未上报」）；
+  trap 相关 8 个套件 **164 条全绿**。
+- **★ 必须同时说清的一件事**：注册上 77 台 ≠ 77 台会发。按最新备份普查，`target-host` **0/77**、
+  `notify-view` **0/77**、全局 `trap enable` 只有 `id=850` 一台 ⇒ 设备侧仍然只有 `.27` 在发
+  （`trap_events` 现有 22 行全部来自 `192.127.241.27`）。回填解掉的是**接收端**这一半。
+- **未部署（待宿主机执行）**：`trap_stats.py` 同时被 **api** 与 **listener** 两个进程 import，
+  所以**两个都要重启**——只重启 listener 会写出新键，但 api 的 `read_published()` 仍是旧代码，
+  接口照样读不到 `registration`。全库只有 `httpapi_protected.py` / `trap_listener.py` 用
+  `trap_stats`，worker / beat / maintenance / enforce / ops 均不受本次改动影响，
+  **不要图省事跑 `netpulse.sh restart`**（Celery 温关机最长 420 秒，且会打断周期采集）。
+
+  ```bash
+  sudo systemctl restart netpulse-api netpulse-trap-listener
+  ```
+
+  验收三条：① `journalctl -u netpulse-trap-listener -n 20 | grep 'USM 注册'` 出
+  `{'local': 2, 'device': 77}；跳过：{}；失败：0`；
+  ② `docker exec netpulse-redis-1 redis-cli get netpulse:trap:registration` 出
+  `{"registered": {"local": 2, "device": 77}, "skipped": {}}`；
+  ③ 带会话 Token 读 `GET /api/v1/trap/stats`，`data.published.registration` 不是 `null`。
+  **本会话做不到这一步**：`systemctl` 的写操作（`restart` / `start`，连 `--no-block`）全部挂住
+  （读操作 `is-active` / `show` 正常），且 listener 的 MainPID 不在本容器的 PID namespace
+  （`kill -0` 报无此进程），`Restart=on-failure` 那条自愈路径也够不着——与 P1 装 unit 时同因。
+  **库里的 77/77 与启动日志 `device: 77` 已经生效**（10:54 那次重启换的是回填后的库快照），
+  未生效的只是「注册摘要进接口」这一项。
+
 ### 2026-11-07 10:25:30 — trap 下发的人机界面入口（P3）：三条会话鉴权端点 + 台账弹层
 
 **为什么另开一套端点**：外部路径 `/api/v1/external/ops/trap-target:*` 要求 HMAC 签名与

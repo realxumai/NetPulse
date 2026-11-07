@@ -231,9 +231,22 @@
     `local-engineid`（§15.10.1.3），所以推迟它**不会额外增加** engineID 负担，也不会减少。
   - **★ `switches.snmp_engine_id` 与 `sql/dm8/007_snmp_engine_id.sql` 是本期 TRAP 的硬前置，不是「inform 跑通后即可撤」。**
     `usmUser` 注册要用它做 USM 密钥本地化（`localize_key`，RFC 3414 A.2 / V7 §21.6.5 步骤 3），**传错即验签失败**；
-    设备重建后 EID 会变 ⇒ 还要一条刷新路径。**全库现状 1/77（只有 `id=3172`）**，批量下发前必须回填 76 台，
-    否则 `config_pack` 逐台判 `missing_engine_id`，listener 连 `usmUser` 都注册不上（启动日志
-    `跳过 {'missing_engine_id':76}`）。
+    设备重建后会变 ⇒ 还要一条刷新路径。**★ 2026-11-07 已全量回填 77/77**（此前 1/77 只有 `id=3172`）：
+    **不再用 SSH 逐台读，而是从 `config_backups` 里取**——`display current-configuration` 本来就带
+    `snmp-agent local-engineid` 那一行，77 台的最新备份全部命中、77 个值互不重复。入口是
+    `python -m netpulse.engine_id`（默认预演，`--confirm YES` 才写，幂等，可反复跑当刷新路径用）。
+    **「最新备份 = 设备现值」不是假设，是被验证过的**：`.27` 的四份备份是 `…D87450`(10-19、10-27 06:04)
+    → `…DE2240`(10-27 07:26、10-28)，而 11-06 设备实测正是 `…DE2240` ⇒ V7 §15.10.1.3 记的 `…D87450`
+    **是旧值**，「值会变」在 4 份备份里就发生过一次，不是理论风险。
+    回填后 listener 启动行变成 `USM 注册：{'local': 2, 'device': 77}；跳过：{}；失败：0`（`missing_engine_id` 归零）。
+    **但「注册上 77 台」≠「77 台会发」**：截至最新备份，`target-host` **0/77**、`notify-view` **0/77**
+    （全局 `trap enable` 只有 `id=850` 一台），所以设备侧仍然只有 `.27` 一条链在发。这两件事不许混着说。
+    **回填后必须重启 `netpulse-trap-listener`**：USM 注册只在 `main()` 里算一次，快照刷新不会重算它。
+    **「注册上几台」现可从 `GET /api/v1/trap/stats` 的 `data.published.registration` 读到**
+    （Redis `netpulse:trap:registration`，2026-11-07 接线；此前只在 journald 里，
+    `device: 77` 与 `device: 0` 在页面上同形）。**改了 `trap_stats.py` 要 api 与 listener
+    两个 unit 一起重启**（全库只有这两个进程 import 它），别为此跑 `netpulse.sh restart`；
+    字段为 `null` 是「不知道」，**不是注册 0 台**。
 - **验证「某参数不重要」必须配一个反向用例。** 本次只跑「不传 → 通过」会得出过度泛化的结论，而那个结论恰好会诱导出错误实现。**推不出「完全不重要」，只能证明「不重要」的一个方向。**
 - **★ 新增或改动的 HTTP 端点，落地前必须真发一次请求，或跑 `test/2026-10-29-p6-verify/scan_endpoint_names.py` 扫一遍。** 本仓库**没有 HTTP 层测试**（无 TestClient / httpx），端点函数体里的全局名只有请求到达那一刻才解析，`import netpulse.httpapi` 对缺 import 完全无感。现成的教训：P3 提交的 `POST /api/v1/status/switches/{id}/probe` 引用了没 import 的 `probe_switch_status`，**每次点「刷新这台」都是一个 500，而 758 条单测全绿**（它们测的是 service 函数，不是端点）。该脚本用 `dis` 取每个端点闭包里的 `LOAD_GLOBAL` 逐个查模块命名空间，**并且要配反向用例**——对 HEAD 版跑它恰好报出 `probe_switch_status`，才说明脚本本身在工作。
 - **`snmp-agent sys-info version` 的 Trap 行不是独立开关，而是随 target-host 联动（2026-10-14 实测，原结论已作废）。**

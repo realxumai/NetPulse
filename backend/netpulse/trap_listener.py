@@ -527,7 +527,10 @@ class TrapListener:
         就靠它」同一个理由。
         """
         snapshot = self.counters.snapshot()
-        trap_stats.publish_counts(self.client, snapshot)
+        # 注册摘要跟着快照一起走：它是「77 台里注册上几台」的唯一外部读数，
+        # 只留在 journald 里等于没有（2026-11-07 之前就是这样）。
+        trap_stats.publish_counts(self.client, snapshot,
+                                  registration=getattr(self, "registration", None))
         if session is not None:
             now = datetime.now(timezone.utc)
             try:
@@ -580,7 +583,8 @@ class TrapListener:
             await asyncio.sleep(1.0)
             now = loop.time()
             if now - last_publish >= publish_interval:
-                trap_stats.publish_counts(self.client, self.counters.snapshot())
+                trap_stats.publish_counts(self.client, self.counters.snapshot(),
+                                          registration=getattr(self, "registration", None))
                 last_publish = now
             # 事件落库**每秒一次**，与上面 10 秒的计数快照、下面 60 秒的 task_runs
             # 是三条互不隶属的时间轴：界面要「刚插的线马上出现」，写库要克制。

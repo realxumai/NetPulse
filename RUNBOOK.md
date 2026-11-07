@@ -191,6 +191,24 @@ sudo bash scripts/open-trap-firewall.sh 4162
 
 `netpulse.sh status` **不会显示它**，`netpulse.sh stop` **也不会停它**。本机现状（2026-11-06 19:27 起）：unit 已安装并 `enable`，`is-active=active`，`0.0.0.0:4162` 在听，`NRestarts=0`。
 
+**★ 2026-11-07 新增判据「注册上几台」**（`netpulse:trap:registration`）：USM 注册摘要以前只在
+journald 的启动行里，界面读不到——`device: 77` 与 `device: 0` 在页面上同形。现在 listener 每写一次
+计数快照就一并写这个键，`GET /api/v1/trap/stats` 的 `data.published.registration` 能读到：
+
+```bash
+docker exec netpulse-redis-1 redis-cli get netpulse:trap:registration
+# 重启到新代码后期望：{"registered": {"local": 2, "device": 77}, "skipped": {}}
+docker exec netpulse-redis-1 redis-cli get netpulse:trap:count:published_at   # 先看快照是不是新的
+journalctl -u netpulse-trap-listener -n 20 --no-pager | grep 'USM 注册'       # 再对启动行
+```
+
+**读出来是 `nil` 不等于「注册 0 条」**：可能是旧代码 listener 在跑（根本不写这个键）、Redis 挂了、
+或快照早就不刷新了；接口里字段为 `null` 同样是「不知道」，**不许折成 `{'device': 0}`**。
+**改了 `switches.snmp_engine_id` 必须重启本 unit**：USM 注册只在 `main()` 里算一次，
+不重启的话库里 77/77 也没有任何效果。若同时改了 `trap_stats.py`，**api 也要一起重启**
+（`sudo systemctl restart netpulse-api netpulse-trap-listener`）——只有这两个进程 import 它，
+别为此跑 `netpulse.sh restart`。
+
 ### 5.2 `netpulse-enforce-worker` 装着、跑着，但**开机不自启**
 
 本机实况：`is-active` = `active`，`is-enabled` = **`disabled`**。这与「装了就是为了用」不一致，属于部署决策，**agent 不要擅自 `enable` 或 `stop`**：

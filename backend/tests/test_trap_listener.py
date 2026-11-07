@@ -149,6 +149,14 @@ class FakeRedis:
 
         return Pipe()
 
+    # `read_published` / `read_registration` 走的是读侧，两个方法都要有；
+    # 只实现 `pipeline()` 的假 Redis 会让「写进去、读回来」这条链测不到。
+    def get(self, key):
+        return self.sets.get(key)
+
+    def mget(self, *keys):
+        return [self.sets.get(key) for key in keys]
+
 
 class Snapshot:
     def __init__(self, *, ip_by_switch=None, roles=None, last_collect=None):
@@ -484,6 +492,102 @@ class FlushTests(unittest.TestCase):
 
         self.assertIsNone(trap_stats.read_published(Empty()))
         self.assertIsNone(trap_stats.read_published(None))
+
+
+class RegistrationPublishTests(unittest.TestCase):
+    """「77 台里注册上几台」必须能从**接口**读到，不是只在 journald 里。
+
+    2026-11-07 之前 `TrapListener.stats()` 里有这一项，但那个方法没有外部调用方，
+    `publish_counts()` 也不写它 ⇒ 回填完 76 台的 engineID 之后，页面上唯一的变化
+    是「一包没收到」。**注册数 77 与注册数 0 在页面上同形**，这就是这条测试的来源。
+    """
+
+    SUMMARY = {"registered": {"local": 2, "device": 77}, "skipped": {}}
+
+    def _snapshot(self):
+        return {"packets_seen": 0, "decoded_ok": 0, "rejected": 0,
+                "counts": {tt.ACCEPTED: 0}}
+
+    def test_round_trip(self):
+        redis = FakeRedis()
+        self.assertTrue(trap_stats.publish_counts(redis, self._snapshot(),
+                                                  registration=self.SUMMARY))
+        published = trap_stats.read_published(redis)
+        self.assertEqual(published["registration"], self.SUMMARY)
+
+    def test_none_does_not_write_the_key(self):
+        """`None` = 这次不打算写（保持旧值），**不是**「注册了 0 条」。
+
+        新建的 listener 还没跑过 `plan_registrations` 时就是 `None`；
+        若把它写成 `{}`，读侧会把「还没算」显示成「一台都没注册上」。
+        """
+        redis = FakeRedis()
+        trap_stats.publish_counts(redis, self._snapshot(), registration=None)
+        self.assertNotIn(trap_stats.REGISTRATION_KEY, redis.sets)
+        self.assertIsNone(trap_stats.read_published(redis)["registration"])
+
+    def test_old_snapshot_reads_registration_as_none(self):
+        """旧进程写的快照没有这个键 ⇒ `None`，**不许折成 `{'device': 0}`**。"""
+        redis = FakeRedis()
+        trap_stats.publish_counts(redis, self._snapshot())      # 不带 registration
+        self.assertIsNone(trap_stats.read_published(redis)["registration"])
+
+    def test_garbage_in_the_key_reads_as_none(self):
+        redis = FakeRedis()
+        trap_stats.publish_counts(redis, self._snapshot())
+        redis.sets[trap_stats.REGISTRATION_KEY] = "not json"
+        self.assertIsNone(trap_stats.read_published(redis)["registration"])
+
+    def test_registration_does_not_disturb_published_at(self):
+        """`published_at` 是 `raw[-1]`。注册摘要必须走**另一个键**，
+        塞进同一个 `mget` 会让「最后一个」不再是时刻——那是静默改语义。"""
+        redis = FakeRedis()
+        trap_stats.publish_counts(redis, self._snapshot(), registration=self.SUMMARY)
+        published = trap_stats.read_published(redis)
+        self.assertIsNotNone(published["published_at"])
+        self.assertIsInstance(published["published_at"], str)
+
+    def test_flush_publishes_the_listener_registration(self):
+        engine_ = engine.SnmpEngine()
+        counters = trap_stats.TrapCounters()
+        redis = FakeRedis()
+        listener = tl.TrapListener(engine_, counters=counters, client=redis,
+                                   snapshot=Snapshot(), guard=Guard())
+        listener.registration = self.SUMMARY
+        try:
+            listener.flush()
+        finally:
+            engine_.close_dispatcher()
+        self.assertEqual(trap_stats.read_registration(redis), self.SUMMARY)
+
+    def test_main_assigns_describe_result_before_run(self):
+        """`publish_counts` 用 `getattr(self, "registration", None)` 取摘要。
+
+        漏掉 `main()` 里那行赋值**不会报错**：Redis 只是永远没有这个键，
+        接口一直显示「未上报」——和「一台都没注册上」分不开。同
+        `PurgeWiringTests` 的「函数存在、测试通过、线上不生效」形状。
+        赋值还必须在 `run()` 之前，否则首个周期的快照是 `None`。
+        """
+        import inspect
+
+        source = inspect.getsource(tl.main)
+        self.assertIn("describe(", source)
+        self.assertIn("listener.registration =", source)
+        self.assertLess(source.index("listener.registration ="),
+                        source.index("asyncio.run("))
+
+    def test_both_publish_sites_pass_registration(self):
+        """`flush()` 与 `run()` 各有一处 publish_counts，两处都要带 registration。
+
+        只改前者 ⇒ 进程长期运行时每 10 秒那次会漏；只改后者 ⇒ 首个 flush 漏。
+        两处漏掉都不抛异常，所以只能靠源码判据钉住。
+        """
+        import inspect
+
+        for method in (tl.TrapListener.flush, tl.TrapListener.run):
+            source = inspect.getsource(method)
+            self.assertIn("trap_stats.publish_counts(", source)
+            self.assertIn("registration=", source)
 
 
 if __name__ == "__main__":

@@ -74,6 +74,18 @@ COUNT_KEY_PREFIX = "netpulse:trap:count"
 RECENT_KEY = "netpulse:trap:recent"
 RECENT_LIMIT = 500
 
+#: USM 注册摘要。**单独一个键，不进 `count:*` 那一族**。
+#:
+#: 2026-11-07 补：这份摘要在之前只存在于 listener 进程的内存与 journald 里
+#: （`TrapListener.stats()` 有，但那个方法没有外部调用方），于是
+#: 「77 台里到底注册上几台」在接口上根本读不到。而这正是 2026-11-06 之前
+#: `missing_engine_id=76` 那条能潜伏一整天的原因——`packets_seen=0` 与
+#: 「一台都注册不上」在页面上长得一模一样。
+#:
+#: 不复用 `read_published` 的 `mget` 位置：那串位置有 `zip(ALL_RESULTS, raw[3:])`
+#: 与 `raw[-1] == published_at` 两个约定，插一个键进去会让「最后一个」不再是时刻。
+REGISTRATION_KEY = "netpulse:trap:registration"
+
 
 def usm_counters(snmp_engine) -> dict:
     """读六个 `usmStats*` 的**当前值**（累计，自引擎启动）。
@@ -214,11 +226,15 @@ def recent_read(client, *, limit: int = 50) -> list[dict]:
     return out
 
 
-def publish_counts(client, snapshot: dict) -> bool:
+def publish_counts(client, snapshot: dict, *, registration: dict | None = None) -> bool:
     """把计数快照写进 Redis（`netpulse:trap:count:*`），给界面与其他进程读。
 
     **不参与对账**：对账只用进程内数字。这里写的是「副本」，
     多实例部署时各写各的会互相覆盖——本期单实例，注释写清免得以后误读。
+
+    `registration` 是 `trap_usm.describe()` 的产物（`{'registered': {...}, 'skipped': {...}}`）。
+    **`None` 与 `{}` 不是一回事**：`None` = 这次调用没打算写（保持旧值），
+    `{}` = 真的注册了 0 条。所以只在不是 `None` 时才 `set`。
     """
     if client is None:
         return False
@@ -233,6 +249,8 @@ def publish_counts(client, snapshot: dict) -> bool:
         # 「进程在跑但一包没收到」读出来是同一份旧数字——而这两件事在排障时
         # 处置完全相反。同 §26.3「陈旧与正常不许同形」。
         pipe.set(f"{COUNT_KEY_PREFIX}:published_at", _now_iso())
+        if registration is not None:
+            pipe.set(REGISTRATION_KEY, json.dumps(registration, ensure_ascii=False))
         pipe.execute()
         return True
     except Exception as exc:  # noqa: BLE001
@@ -291,9 +309,37 @@ def read_published(client) -> dict | None:
         # `None` = 旧版本进程写的快照（没有这个键）。**不许折成 0 或「刚刚」**：
         # 「不知道多久以前」与「刚刚上报过」在排障上是相反的结论。
         "published_at": raw[-1] or None,
+        # `None` = 旧版本进程压根没写这一项（2026-11-07 之前的进程）。
+        # **不许折成 `{'device': 0}`**：那会被读成「一台都注册不上」，
+        # 而这正是本项要区分的两件事。
+        "registration": read_registration(client),
         "reconcile": reconcile(packets_seen=packets_seen,
                                decoded_ok=decoded_ok, counted=sum(counts.values())),
     }
+
+
+def read_registration(client) -> dict | None:
+    """读 USM 注册摘要。**读不到就返回 `None`，不返回空摘要。**
+
+    单独一次 `get` 而不是塞进上面那个 `mget`：那串位置被
+    `zip(ALL_RESULTS, raw[3:])` 与 `raw[-1] == published_at` 两处约定占着，
+    往里插一个键会让「最后一个」不再是时刻——**加一个键就悄悄改了别处的语义**。
+    """
+    if client is None:
+        return None
+    try:
+        raw = client.get(REGISTRATION_KEY)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("读注册摘要失败：%s", exc)
+        return None
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        log.warning("注册摘要不是合法 JSON：%r", raw)
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def record_ingest(session, summary: dict, *, started_at=None, finished_at=None) -> None:
