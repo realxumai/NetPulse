@@ -107,12 +107,22 @@ BASELINE_API_PATHS = frozenset({
 
 class AsgiSmokeTests(unittest.TestCase):
     def test_new_api_routes_must_declare_auth_dependency(self):
-        """B2-5 ratchet：基线之外的新端点不许再手写鉴权。"""
+        """B2-5 ratchet：基线之外的新端点不许再手写鉴权。
+
+        **`/api/v1/external/` 例外**：那批端点面向机器调用方，鉴权是
+        `principal_from_token()` + `verify_hmac()` + `require_scope()`，**不是会话**。
+        把它们也塞进 `protected`（会话依赖）反而会长出第二条鉴权路径：一条要求
+        Bearer 会话、一条要求 Token 签名，两条都写着「已鉴权」，出事时分不清是哪条
+        放的行。所以这里只豁免前缀，**不放宽「未挂鉴权」的判据**——前缀内的端点若
+        漏了 `verify_hmac`，由 `test_config_push.py` 的端点用例打。
+        """
         app = _app()
         offenders = []
         for route in app.routes:
             path = getattr(route, "path", "")
             if not path.startswith("/api/v1/") or path in BASELINE_API_PATHS:
+                continue
+            if path.startswith("/api/v1/external/"):
                 continue
             if not (getattr(route, "dependencies", None)
                     or getattr(route, "dependant", None)

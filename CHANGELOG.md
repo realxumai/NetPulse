@@ -10,6 +10,54 @@
 
 ## [未发布]
 
+### 2026-11-07 10:25:30 — trap 下发的人机界面入口（P3）：三条会话鉴权端点 + 台账弹层
+
+**为什么另开一套端点**：外部路径 `/api/v1/external/ops/trap-target:*` 要求 HMAC 签名与
+`ops:trap-target` scope，`hmac_secret` 只发给机器调用方。**前端拿不到、也不该拿它**——
+把它塞进浏览器等于把签名能力公开。所以加一套会话鉴权的入口，**判据、幂等、状态机一行不复制**，
+全部复用 `config_push.dry_run` / `request_apply`；只有「调用者是谁」从 Token 换成会话用户。
+
+- `backend/netpulse/httpapi_protected.py`：新增
+  `POST /api/v1/ops/trap-target:dry-run`、`POST …:apply`、`GET …/tickets/{ticket_id}`，
+  全部挂 `protected`（统一鉴权依赖）。**票据的 `client_id` 是固定的内部 client `ui-console`**
+  （`api_idempotency.client_id` 是 NOT NULL 外键，人机界面没有 client 记录），
+  **`username` 仍逐条进 `audit_logs`**——共用 client_id 不会让「谁点的」丢失；
+  反过来把 username 当 client 会污染 `api_clients` 的语义。
+- **台数上限只有一个来源**：直接用 `config_push.MAX_SWITCHES_PER_TICKET`（拍板 5，本期 = 1），
+  超出返回 `400 too_many_switches` 并带 `limit` 与 `next`。**不在这一层另立数字**。
+- `GET tickets` 的 `result` 为 `null` 有两种含义（worker 还没接手 / 票不存在 404），
+  端点用 `404` 与 `null` 区分，界面必须分开说。
+- `frontend/static/`：台账工具条加「Trap 下发」（**只对 1 台开放**，多选时置灰并说明原因，
+  不让人点了才收 400）；弹层四段——填参数 → 只读走查 → 预览（逐台判定 + **将要执行的那一条命令**）
+  → 结果。**没有「直接下发」入口**（§21.2 规则 1）。下发后每 2 秒轮询票据，最多 2 分钟；
+  **超时不画成失败**（票可能仍是 `applying`，判成失败会诱人再点一次）。
+- **结果页三件事分三处**：`state`（设备接不接受）/ `startup_saved`（启动配置没保存，
+  设备重启后失效）/ 「有没有包来」（**配置下发 ≠ 链路已通**，去 trap 事件页看）。
+  **撤销只展示 `undo_commands` 原文并注明「不会自动下发」**——本节没有 undo 端点。
+- `frontend/static/app.js`：`explain()` 增加 `too_many_switches` 特判（文案取后端 `next`），
+  `messages` 补 9 条（`config_push_disabled` / `nothing_to_apply` / `fingerprint` / `in_progress` 等）。
+- `backend/tests/test_asgi_smoke.py`：B2-5 的路径基线 ratchet **豁免 `/api/v1/external/` 前缀**。
+  那批端点面向机器调用方（`principal_from_token` + `verify_hmac` + `require_scope`），
+  挂到 `protected`（会话依赖）会长出第二条鉴权路径，出事时分不清是哪条放的行。
+  **这是给前缀豁免，不是放宽「未挂鉴权」的判据**。
+- 新增 `backend/tests/test_ui_trap_push.py`（10 条）：会话鉴权真生效、**上限只从前端拿不到的地方来**
+  （把 `MAX_SWITCHES_PER_TICKET` 调小，端点立刻跟着变）、`username` 进审计、
+  内部 client 只建一行（含并发首调）、票据 404 与「结果还没出」分开、坏 `response_body` 不 500。
+- 新增 `test/2026-11-07-trap-b4/ui_smoke.py`：端到端冒烟（401 / `noop` / `nothing_to_apply` /
+  `404 ticket` / `too_many_switches`）。
+
+**真机验收（`id=3172` / `.27`）**：会话 → 内部 dry-run → `noop/target_present` → apply 被
+`409 nothing_to_apply` 挡住；换诱饵地址 `192.127.32.99` 后走通 `planned` → `applied`（23.59 秒，
+`startup_saved=false`）→ `undo_decoy.py` 撤销，running config 哈希**精确回到基线 `2640e3ed…`**。
+
+**两条踩坑记录，都已写进代码注释**：
+① `ui_smoke.py` 第一版对 `planned` 的票也调了 apply，`ops` worker 立刻真给设备写了一条
+target-host（只能再撤销）。**冒烟脚本不许有「顺手写一下设备」的分支**，现在非 `noop` 一律跳过。
+② 容器里的 chrome / headless_shell **一律 SIGTRAP**（`--no-sandbox` 也不行），所以前端不能用
+截图验收；`Vue.compile()` 在 node 环境对这种大模板会抛
+`Cannot read properties of undefined (reading '0')`——**改动前的版本同样抛**，是假阳性。
+改用的判据是「严格标签配平 0 错误」+「模板引用的绑定都在 `setup()` 返回值里」。
+
 ### 2026-11-07 10:02:15 — `netpulse-ops-worker` 正式入 `SERVICES`，RUNBOOK 全景改 9 项
 
 **改动**：`scripts/netpulse.sh` 的 `SERVICES` 加 `netpulse-ops-worker`（`status`/`start`/

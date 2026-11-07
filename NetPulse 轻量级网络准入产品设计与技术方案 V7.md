@@ -7189,6 +7189,24 @@ snmp-agent usm-user v3 <user> privacy-mode aes128 cipher <privKey>
 
 scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1），幂等键是 body 的 `ticket_id`，指纹是**选中设备集合**（`switch_id` 升序拼接后取摘要）加 `trap_version`。设备集合或版本不同视为另一张票据，返回 `409`。
 
+**人机界面那一侧（2026-11-07 P3 落地，形态见下）**。前端**不持有 `hmac_secret`**，所以不能打上面那两条外部端点——加一套会话鉴权的入口，**判据、幂等、状态机一行不复制**，全部复用 `config_push`：
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| POST | `/api/v1/ops/trap-target:dry-run` | 同上，鉴权换成会话（挂 `httpapi_protected.protected`） |
+| POST | `/api/v1/ops/trap-target:apply` | 同上，只做状态迁移与入队 |
+| GET | `/api/v1/ops/trap-target/tickets/{ticket_id}` | 读一张票的当前状态与逐台结果（前端轮询用） |
+
+三条要点，每条都是为了不再长出一条平行的真相：
+
+- **票据的 `client_id` 是一个固定的内部 client（`ui-console`）**。`api_idempotency.client_id` 是 NOT NULL 外键，而人机界面没有 client 记录。**`username` 仍逐条写进 `audit_logs`**，所以「谁点的」不会因为共用 client_id 而丢；反过来，把 username 当 client 塞进 `api_clients` 会让那张表变成用户表，是概念错位。
+- **一次能选几台不由这一层定**：直接用 `config_push.MAX_SWITCHES_PER_TICKET`（拍板 5 的落点，本期 = 1），超出时返回 `400 too_many_switches` 并带 `limit` 与 `next` 两句。**绝不在这里另立一个更大的数**——两处上限不同步，界面会先放行再被拒。
+- **`GET tickets` 的 `result` 为 `null` 有两种含义**，界面必须分开说：票还没被 worker 接手（`op_state=applying`、`response_body` 仍是 dry-run 的计划），或者票不存在（`404`）。**不许把两者都画成「没有结果」**。
+
+**界面形态（前端 `frontend/static/`，2026-11-07）**：台账勾选一台 → `Trap 下发`（多选时按钮置灰并说明原因，不让人点了才收 400）→ 填接收端地址与 `securityname`（记住上一次，只存这两项）→ **只读走查** → 预览逐台判定与**将要执行的那一条命令** → 勾选「知道会改运行配置且不保存」→ 下发 → 轮询到 `applied`/`failed`/`refused` 后展示结果。**没有「直接下发」入口**：§21.2 规则 1 要求第一次必须是 dry-run。
+
+结果页**三件事分三处说，绝不合成一句「成功」**：① 设备接不接受这条配置（`state`）；② 启动配置有没有保存（`startup_saved`，本包默认不保存，设备重启后需重新下发）；③ 有没有包真的发过来（**配置下发 ≠ 链路已通**，去 trap 事件页看计数与最近条目）。**撤销命令只展示、不自动下发**——本节没有定义 undo 端点，界面给的是 `undo_commands` 原文加「不会自动下发」的说明，执行后按 `display snmp-agent target-host` 核对。
+
 **与 `ENFORCE_MODE` 的关系（2026-11-06 补）**：配置下发另有独立开关 `CONFIG_PUSH_ENABLED`（代码缺省关、只认显式 `=1`，与 `SNMP_COLLECT_ENABLED` 同口径），**不 gate 也不绑 `ENFORCE_MODE`**——绑在一起的后果是「设了 trap 接收服务器」等于「阻断进入 dry_run/apply」。关着时 dry-run 与 apply 都返回 `409 config_push_disabled` 且**不连设备**。`ops` 任务不得调用阻断，阻断任务不得调用本节（§21.6.7）。
 
 票据状态同样写在 `api_idempotency.op_state`：`planned` → `applying` → `applied` / `failed`，或停在 `refused`。**规则照 §21.2 那六条**，其中第 1 条"第一次必须是 dry-run"在本节尤其要紧——批量下发是本产品最大规模的一次写操作，没有走查就 apply 不可接受。**不新增表**。

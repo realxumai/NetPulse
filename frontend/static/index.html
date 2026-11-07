@@ -391,6 +391,19 @@
                 </el-button>
                 <el-button :disabled="!selectedSwitches.length || busy" @click="markTops(true)">标为顶层</el-button>
                 <el-button :disabled="!selectedSwitches.length || busy" @click="markTops(false)">取消顶层</el-button>
+                <!-- trap 下发（P3，V7 §21.6.4）。**只对 1 台开放**：后端上限由
+                     `config_push.MAX_SWITCHES_PER_TICKET` 定（本期 = 1，拍板 5），
+                     这里只提前把按钮置灰并说清原因——让人点了才收到一个 400，
+                     是白让人猜。上限数**不在前端写死**，靠后端返回的 limit 说话。 -->
+                <el-tooltip :content="selectedSwitches.length === 1
+                    ? '把 trap 目的地址指到本机：先只读走查，看过计划再下发'
+                    : '本期一次只对 1 台设备下发；先在台账里只勾一台'"
+                            placement="top">
+                  <span>
+                    <el-button :disabled="selectedSwitches.length !== 1 || busy"
+                               @click="openTrapPush(selectedSwitches[0])">Trap 下发</el-button>
+                  </span>
+                </el-tooltip>
                 <el-button :disabled="!selectedSwitches.length || busy" @click="markExempt(true)">标为不做准入</el-button>
                 <el-button :disabled="!selectedSwitches.length || busy" @click="markExempt(false)">取消不做准入</el-button>
                 <el-button v-if="selectedSwitches.length" link @click="clearSwitchSelection">清空选择</el-button>
@@ -790,6 +803,169 @@
               <template #footer>
                 <el-button @click="rebindVisible = false">取消</el-button>
                 <el-button type="primary" :loading="busy" @click="saveRebind">保存</el-button>
+              </template>
+            </el-dialog>
+
+            <!-- trap 下发（P3，2026-11-07，V7 §21.6.4）。四段：填参数 → 走查预览 → 下发 → 结果。
+                 **没有「直接下发」这个入口**：§21.2 规则 1 要求第一次必须是 dry-run，
+                 批量下发是本产品最大规模的一次写操作。
+                 结果页把三件事分三处说，绝不合成一句「成功」：
+                   ① 设备接不接受这条配置（state）
+                   ② 启动配置有没有保存（startup_saved，本包默认不保存）
+                   ③ 有没有包真的发过来（配置下发 ≠ 链路已通，要看 trap 事件页） -->
+            <el-dialog v-model="trapPushVisible"
+                       :title="'Trap 下发 · ' + (trapPushRow ? trapPushRow.name : '')"
+                       width="820px" :close-on-click-modal="false" @close="closeTrapPush">
+              <el-alert v-if="trapPushError" type="error" :closable="false"
+                        :title="trapPushError" style="margin-bottom: 12px"></el-alert>
+
+              <!-- ① 只读走查：填接收端参数 -->
+              <template v-if="trapPushStage === 'form'">
+                <p class="hint">
+                  这一步只读：连设备读 <code>display current-configuration</code>、
+                  <code>display snmp-agent trap all</code> 与 <code>local-engineid</code>，
+                  一条配置命令都不发。读完给计划，看过才允许下发。
+                </p>
+                <el-form label-position="top" @submit.prevent="trapPushDryRun">
+                  <el-form-item label="接收端地址（本机 NAC 的 IP）">
+                    <el-input v-model="trapPushAddress" placeholder="例如 192.127.32.11"></el-input>
+                  </el-form-item>
+                  <el-form-item label="securityname（必须与设备上的 usm-user 一致）">
+                    <el-input v-model="trapPushUser" placeholder="u1"></el-input>
+                  </el-form-item>
+                </el-form>
+                <p class="hint">
+                  目的端口固定 162，版本与级别由本包固定为 <b>v3 / privacy</b>（与设备侧实测一致）。
+                  设备缺 <code>notify-view</code> 时这里会判「拒绝下发」——那是正确拒绝，不是故障：
+                  补 group 不在这个包里，界面只给指路文案与草稿。
+                </p>
+              </template>
+
+              <!-- ② 预览：逐台判定 + 将要执行的命令 -->
+              <template v-else-if="trapPushStage === 'preview' && trapPushPlan">
+                <p class="metric-label">{{ trapPushSummaryText(trapPushPlan) }}</p>
+                <el-table :data="trapPushPlan.items" size="small" border>
+                  <el-table-column label="设备" min-width="170">
+                    <template #default="scope">
+                      <span>{{ scope.row.name || "—" }}</span>
+                      <div class="muted">{{ scope.row.ip_address }}</div>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="判定" min-width="330">
+                    <template #default="scope">
+                      <el-tag size="small" effect="plain"
+                              :type="scope.row.state === 'planned' ? 'warning'
+                                     : (scope.row.state === 'noop' ? 'info' : 'danger')">
+                        {{ scope.row.state }}
+                      </el-tag>
+                      <span class="muted" style="margin-left: 8px">{{ trapPushItemText(scope.row) }}</span>
+                    </template>
+                  </el-table-column>
+                </el-table>
+                <template v-if="trapPushCommandsText(trapPushPlan)">
+                  <p class="hint" style="margin-top: 12px">
+                    将要下发的命令（<b>只有这一条</b>，全局配置；不含 <code>trap enable</code>，
+                    也不改 group / view）：
+                  </p>
+                  <pre class="config-view">{{ trapPushCommandsText(trapPushPlan) }}</pre>
+                </template>
+                <el-alert v-if="trapPushPlan.summary && !trapPushPlan.summary.planned"
+                          type="info" :closable="false" style="margin-top: 12px"
+                          title="这张票里没有一台需要下发，确认按钮不会出现——没有可执行的命令。">
+                </el-alert>
+                <el-checkbox v-else v-model="trapPushAck" style="margin-top: 12px">
+                  我知道这会改设备上的运行配置，且<b>不会保存到启动配置</b>（设备重启后失效）
+                </el-checkbox>
+              </template>
+
+              <!-- ③ 下发中 -->
+              <template v-else-if="trapPushStage === 'sending'">
+                <p class="metric-label">
+                  已入队，正在等设备侧结果……（每 2 秒查一次，最多等 2 分钟）
+                </p>
+                <el-progress :percentage="Math.round((60 - trapPushPollLeft) / 60 * 100)"
+                             :stroke-width="6" :show-text="false"></el-progress>
+                <p class="hint">
+                  票据 {{ trapPushTicket }}。SSH 在单独的 ops 进程里跑，关掉这个弹层不会中断下发。
+                </p>
+              </template>
+
+              <!-- ④ 结果：三件事分开说 -->
+              <template v-else-if="trapPushStage === 'done' && trapPushResult">
+                <p class="metric-label">
+                  票据 {{ trapPushResult.ticket_id }} · 状态 {{ trapPushResult.op_state }}
+                </p>
+                <el-table :data="(trapPushResult.result && trapPushResult.result.items) || []"
+                          size="small" border>
+                  <el-table-column label="设备" min-width="150">
+                    <template #default="scope">
+                      <span>{{ scope.row.name || "—" }}</span>
+                      <div class="muted">{{ scope.row.ip_address }}</div>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="结果" min-width="300">
+                    <template #default="scope">
+                      <el-tag size="small" effect="plain"
+                              :type="scope.row.state === 'applied' ? 'success'
+                                     : (scope.row.state === 'noop' ? 'info' : 'danger')">
+                        {{ scope.row.state }}
+                      </el-tag>
+                      <span class="muted" style="margin-left: 8px">{{ trapPushItemText(scope.row) }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="耗时" width="90" align="right">
+                    <template #default="scope">
+                      <span v-if="scope.row.duration_sec != null">{{ scope.row.duration_sec }} 秒</span>
+                      <span v-else>—</span>
+                    </template>
+                  </el-table-column>
+                </el-table>
+
+                <el-alert v-if="trapPushStartupText(trapPushResult)" type="warning"
+                          :closable="false" style="margin-top: 12px"
+                          :title="trapPushStartupText(trapPushResult)"></el-alert>
+
+                <el-alert type="info" :closable="false" style="margin-top: 8px"
+                          title="配置对上了不等于链路通了：这一页只说设备接受了配置。">
+                  <template #default>
+                    <div>
+                      有没有真的收到通知，要看「trap 事件」页里的计数与最近的条目；
+                      白名单外的类型在第一步就被过滤，不会出现在事件列表里。
+                    </div>
+                  </template>
+                </el-alert>
+
+                <template v-if="trapPushUndoText(trapPushResult)">
+                  <p class="hint" style="margin-top: 12px">
+                    撤销命令（<b>不会自动下发</b>，需要人工在设备上执行；执行后按
+                    <code>display snmp-agent target-host</code> 核对这一行已消失）：
+                  </p>
+                  <pre class="config-view">{{ trapPushUndoText(trapPushResult) }}</pre>
+                  <el-button link @click="copyText(trapPushUndoText(trapPushResult))">复制撤销命令</el-button>
+                </template>
+
+                <template v-if="trapPushResult.result && trapPushResult.result.items
+                                 && trapPushResult.result.items[0]
+                                 && trapPushResult.result.items[0].before_sha">
+                  <p class="hint" style="margin-top: 8px">
+                    配置指纹：{{ trapPushResult.result.items[0].before_sha }} →
+                    {{ trapPushResult.result.items[0].after_sha }}（撤销后应当回到前者）
+                  </p>
+                </template>
+              </template>
+
+              <template #footer>
+                <el-button @click="closeTrapPush">关闭</el-button>
+                <el-button v-if="trapPushStage === 'form'" type="primary" :loading="trapPushBusy"
+                           @click="trapPushDryRun">走查（只读）</el-button>
+                <el-button v-if="trapPushStage === 'preview'" :loading="trapPushBusy"
+                           @click="trapPushDryRun">重新走查</el-button>
+                <el-button v-if="trapPushStage === 'preview' && trapPushPlan
+                                 && trapPushPlan.summary && trapPushPlan.summary.planned"
+                           type="primary" :disabled="!trapPushAck" :loading="trapPushBusy"
+                           @click="trapPushApply">确认下发</el-button>
+                <el-button v-if="trapPushStage === 'sending'" :loading="trapPushBusy"
+                           @click="trapPushRefresh">刷新这张票</el-button>
               </template>
             </el-dialog>
           </section>

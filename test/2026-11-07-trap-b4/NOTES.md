@@ -148,8 +148,71 @@ $ undo snmp-agent target-host trap address udp-domain 192.127.32.99 params secur
 | 脚本 | 作用 | 是否写设备 |
 |---|---|---|
 | `ops_call.py` | 带 HMAC 的外部端点调用器（`which=full|noscope`） | 否（dry-run）/ 是（apply） |
+| `ui_smoke.py` | 人机界面三条端点的端到端冒烟（会话鉴权） | **否**（只 dry-run；非 `noop` 跳过 apply） |
 | `undo_decoy.py` | 用产品模板撤销诱饵 + 三条判据读回 | **是**（仅撤销诱饵） |
 | `../2026-11-06-trap-arms/state_snapshot.py` | 只读状态快照（engineID/target-host/notify-view/计数） | 否 |
 
 快照留档：`../2026-11-06-trap-arms/snapshot-20261107-015116.json`（apply 前）、
 `snapshot-20261107-015441.json`（apply 后）。
+
+---
+
+## 8. P3：人机界面下发入口（2026-11-07 10:2x）
+
+外部端点要 HMAC + scope，前端拿不到 `hmac_secret`（也不该拿）。所以并行开一套**会话鉴权**的
+入口，服务层完全复用：`POST /api/v1/ops/trap-target:dry-run`、`:apply`、
+`GET /api/v1/ops/trap-target/tickets/{ticket_id}`。
+
+**票据的 `client_id` 是固定的内部 client `ui-console`**（`api_idempotency.client_id` 是
+NOT NULL 外键），但 `username` 逐条进 `audit_logs`——所以「谁点的」查得到。**台数上限不在这层
+另立**：直接用 `config_push.MAX_SWITCHES_PER_TICKET`（本期 = 1，拍板 5），超了返回
+`400 too_many_switches` + `limit` + `next`。
+
+### 端到端验收（`ui_smoke.py`）
+
+```
+401（无 Bearer）                       ← 端点注册上了
+dry-run → noop / target_present        ← 设备已有同一行，一条命令都没发
+apply   → 409 nothing_to_apply         ← 全 noop 不许入队
+GET     → op_state=planned, items 可读
+GET（不存在）→ 404 ticket
+2 台     → 400 + limit=1 + next 文案
+```
+
+### 一次真机事故（重要教训）
+
+脚本第一版对 `planned` 的票也调了 apply。用诱饵地址 `192.127.32.99` 跑时这台判 `planned`，
+于是 `ops` worker **真的给设备写了一条 target-host**（23.59 秒后 `applied`，
+`startup_saved=false`），只能再用 `undo_decoy.py` 撤掉。
+
+撤销后 running config 哈希精确回到 `2640e3ed…`（与 B4 apply 前的基线同一值）。
+**这条链路本身也顺带把「会话 → dry-run → apply → worker → applied → undo」整条走通了**，
+但那是意外，不是设计。
+
+⇒ **冒烟脚本不许有「顺手写一下设备」的分支**。现在 `ui_smoke.py` 遇到非 `noop` 一律跳过
+apply 并打印原因；要测写路径就用专门的脚本，并且先想好怎么撤。
+
+### 前端两个判据（因为浏览器在这台机器上起不来）
+
+容器里的 `google-chrome` 与 playwright 的 `headless_shell` **一律 SIGTRAP**
+（`--no-sandbox`、`--single-process`、`--disable-dev-shm-usage` 都试过），所以前端没有截图验收。
+
+`Vue.compile()` 在 node 环境里对本模板抛 `Cannot read properties of undefined (reading '0')`，
+**但改动前的 HEAD 版本同样抛** ⇒ 是假阳性，不能当判据。实际用的是两条：
+
+1. **严格标签配平**：抹掉 `<!-- -->` 后逐标签入栈，栈空、无「多余闭合」、无「与栈顶不匹配」
+   （改后 0 错误）；
+2. **绑定必须都在 `setup()` 返回值里**：把新增块里出现的标识符与 `return {` 区间比对，
+   `trapPush*` / `openTrapPush` / `closeTrapPush` / `copyText` 全部命中。
+   Vue 对未返回的绑定只在运行时告警，界面表现为空白——这是这个仓库最容易静默失效的一类。
+
+### 界面行为（写下来是为了将来改它的人知道哪些是故意的）
+
+- **多选时按钮置灰**并说明「本期一次只对 1 台」，不是点了才报 400。
+- **没有「直接下发」入口**：必须先走查（§21.2 规则 1）。
+- **预览里只有 `planned` 带命令**（后端就是如此），`refused` 带命令会诱导人直接复制执行。
+- **结果页三件事分三处**：`state` / `startup_saved` / 「有没有包来」。第三件永远只是一个指路，
+  **不在这一页给任何「通了」的结论**——`.27` 那次配置全对但一个包都没发，本轮实测同样如此。
+- **轮询超时不画成失败**：票可能仍是 `applying`，红色失败会诱人再点一次 apply（会 `409`）。
+- **撤销只展示命令**，不自动下发——本节没有 undo 端点。界面上写清「需人工执行 + 用
+  `display snmp-agent target-host` 核对」。

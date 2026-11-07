@@ -44,6 +44,16 @@ const messages = {
   // 拓扑（V7 §二十四）。根不在册时后端给 404 而不是空图——空图会被读成「拓扑坏了」，
   // 和「这台没有邻居」混在一起就分不清了。
   topology_root: "这台交换机不在册（或已停用被删）。换一台再推。",
+  // trap 下发（P3，V7 §21.6.4）。**这几条都不是设备故障**，别让人去查交换机。
+  config_push_disabled: "配置下发开关没开（CONFIG_PUSH_ENABLED=0）。dry-run 与 apply 都会拒绝，先由运维在 /etc/netpulse.env 打开并重启 API。",
+  switch_ids: "先勾选一台交换机。",
+  ticket: "找不到这张票据。可能是换了浏览器，或这次走查本来就没成功。",
+  nothing_to_apply: "这张票里没有一台需要下发（全是 noop 或 refused），没有可执行的命令。",
+  fingerprint: "票据和这次的走查结果对不上：换了地址、用户或设备就会被判成另一张票。重新走一次走查。",
+  in_progress: "这张票正在下发中，等它跑完再看结果。",
+  ticket_state: "这张票的状态不允许再下发。",
+  dry_run_digest: "缺走查摘要，先点「走查」拿到计划再来。",
+  ops_enqueue: "入队失败（ops 队列不可用），票已退回 planned，可以重试。",
 }
 
 // 把服务端 message 翻成人话。**data 一并传进来**，因为有些错误码光看 code
@@ -58,6 +68,11 @@ function explain(code, data) {
     return "这一段有 " + data.count + " 个地址，单次请求最多 " + data.limit
       + " 个。请改成一次不超过 " + data.limit + " 个地址的写法再提交"
       + "（例如 " + data.limit + " 个以内的区间）。"
+  }
+  // 台数上限**由后端给**（`config_push.MAX_SWITCHES_PER_TICKET`，本期 1）。
+  // 前端不写死这个数：写死之后后端放开批量，界面还在拿旧数字拦人。
+  if (code === "too_many_switches" && data && data.limit != null) {
+    return (data.next || "一次最多 " + data.limit + " 台。")
   }
   return messages[code] || code || "请求失败"
 }
@@ -2999,6 +3014,234 @@ createApp({
       }
     }
 
+    // ---- trap destination 下发（P3，2026-11-07，V7 §21.6.4）----
+    //
+    // **三个事实分开展示，绝不合成一句「成功」**：
+    //   ① `state`         —— 设备接受了这条配置没有（`applied` / `noop` / `refused` / `failed`）
+    //   ② `startup_saved` —— 运行配置改了、启动配置**没保存**（本包默认不保存，V7 §21.6.6 第 7 条）
+    //   ③ 「有没有包来」  —— **配置下发 ≠ 链路已通**（§21.6.5 那个警告框）
+    // 折成一句话的后果是运维以为「点了就通了」，然后去查接收端。
+    //
+    // 走查 → 预览 → 下发 → 结果，四段之间**没有自动跳转**：预览必须人看过才允许下发，
+    // 这是 §21.2 规则 1（第一次必须 dry-run）在界面上的落点。
+    const trapPushVisible = ref(false)
+    const trapPushStage = ref("form")     // form | preview | sending | done
+    const trapPushRow = ref(null)
+    const trapPushAddress = ref("")
+    const trapPushUser = ref("u1")
+    const trapPushBusy = ref(false)
+    const trapPushError = ref("")
+    const trapPushPlan = ref(null)
+    const trapPushTicket = ref("")
+    const trapPushResult = ref(null)
+    const trapPushPollLeft = ref(0)
+    // 那个勾是「我知道这会改设备运行配置、而且不保存」的唯一落点。
+    // **不勾就不发**，别用「默认勾上」换点击次数。
+    const trapPushAck = ref(false)
+
+    const TRAP_PUSH_LAST = "netpulse.trapPush.last"
+    // 单台下发 B4 实测 26.46 秒；2 秒一问、60 次 = 2 分钟，够跑完还留了余量。
+    const TRAP_PUSH_POLL_MAX = 60
+    let trapPushTimer = null
+
+    function trapPushLast() {
+      try {
+        return JSON.parse(localStorage.getItem(TRAP_PUSH_LAST) || "{}") || {}
+      } catch (exc) {
+        return {}
+      }
+    }
+
+    function openTrapPush(row) {
+      if (!row) return
+      const last = trapPushLast()
+      trapPushRow.value = row
+      trapPushAddress.value = last.target_address || ""
+      trapPushUser.value = last.security_name || "u1"
+      trapPushStage.value = "form"
+      trapPushPlan.value = null
+      trapPushResult.value = null
+      trapPushTicket.value = ""
+      trapPushError.value = ""
+      trapPushAck.value = false
+      trapPushPollLeft.value = 0
+      trapPushVisible.value = true
+    }
+
+    function closeTrapPush() {
+      stopTrapPushPoll()
+      trapPushVisible.value = false
+    }
+
+    function stopTrapPushPoll() {
+      if (trapPushTimer) {
+        clearTimeout(trapPushTimer)
+        trapPushTimer = null
+      }
+    }
+
+    async function trapPushDryRun() {
+      if (!trapPushRow.value) return
+      trapPushBusy.value = true
+      trapPushError.value = ""
+      try {
+        const body = await api("/api/v1/ops/trap-target:dry-run", {
+          method: "POST",
+          body: JSON.stringify({
+            switch_ids: [trapPushRow.value.id],
+            target_address: trapPushAddress.value.trim(),
+            security_name: trapPushUser.value.trim(),
+          }),
+        })
+        const data = body.data || {}
+        trapPushPlan.value = data
+        trapPushTicket.value = data.ticket_id || ""
+        trapPushAck.value = false
+        trapPushStage.value = "preview"
+        // 记住上一次填的地址与用户：现场是同一台 NAC、同一个 securityname，
+        // 每次手打一遍只会打错。**只存这两项**，不存票据与设备。
+        try {
+          localStorage.setItem(TRAP_PUSH_LAST, JSON.stringify({
+            target_address: trapPushAddress.value.trim(),
+            security_name: trapPushUser.value.trim(),
+          }))
+        } catch (exc) { /* 隐私模式写不进去，不影响下发 */ }
+      } catch (exc) {
+        trapPushError.value = exc.message
+      } finally {
+        trapPushBusy.value = false
+      }
+    }
+
+    async function trapPushApply() {
+      if (!trapPushPlan.value || !trapPushAck.value) return
+      trapPushBusy.value = true
+      trapPushError.value = ""
+      try {
+        await api("/api/v1/ops/trap-target:apply", {
+          method: "POST",
+          body: JSON.stringify({
+            ticket_id: trapPushTicket.value,
+            dry_run_digest: trapPushPlan.value.dry_run_digest,
+            confirm: true,
+          }),
+        })
+        trapPushStage.value = "sending"
+        trapPushPoll(0)
+      } catch (exc) {
+        trapPushError.value = exc.message
+        trapPushBusy.value = false
+      }
+    }
+
+    // 轮询票状态。**不做乐观更新**：`applying` 阶段界面上什么都没有，
+    // 因为这时候设备那边可能一条命令都还没发。
+    async function trapPushPoll(attempt) {
+      stopTrapPushPoll()
+      const ticket = trapPushTicket.value
+      if (!ticket) {
+        trapPushBusy.value = false
+        return
+      }
+      trapPushPollLeft.value = Math.max(0, TRAP_PUSH_POLL_MAX - attempt)
+      let opState = ""
+      try {
+        const body = await api("/api/v1/ops/trap-target/tickets/" + encodeURIComponent(ticket))
+        const data = body.data || {}
+        if (ticket !== trapPushTicket.value) return   // 换了票，丢掉旧回包
+        opState = data.op_state || ""
+        const result = data.result || null
+        if (["applied", "failed", "refused"].includes(opState)) {
+          trapPushResult.value = { ...data, result }
+          trapPushStage.value = "done"
+          trapPushBusy.value = false
+          await refresh()
+          return
+        }
+      } catch (exc) {
+        trapPushError.value = exc.message
+        trapPushBusy.value = false
+        return
+      }
+      if (attempt + 1 >= TRAP_PUSH_POLL_MAX) {
+        // **超时不画成失败**：票还可能是 `applying`，判成失败会诱人再点一次 apply，
+        // 而那一次会被 `409 in_progress` 挡住——但人已经慌了。说清「还在跑」。
+        trapPushError.value = "两分钟内没等到最终结果（票仍是 " + (opState || "未知")
+          + "）。worker 可能还在跑，稍后点「刷新这张票」。"
+        trapPushBusy.value = false
+        return
+      }
+      trapPushTimer = setTimeout(() => { trapPushPoll(attempt + 1) }, 2000)
+    }
+
+    async function trapPushRefresh() {
+      if (!trapPushTicket.value) return
+      trapPushBusy.value = true
+      trapPushError.value = ""
+      trapPushStage.value = "sending"
+      trapPushPoll(0)
+    }
+
+    // 预览里每台那一句。**`reason` 为空时不许回落成空串**——空着会被读成
+    // 「这台没问题」，而 `planned` 恰好是「有待下发的命令」。
+    function trapPushItemText(item) {
+      const names = { planned: "待下发", noop: "无需下发", refused: "拒绝下发", applied: "已下发", failed: "下发失败" }
+      const head = names[item.state] || item.state || "未知"
+      return item.reason_text ? head + "：" + item.reason_text : head
+    }
+
+    function trapPushSummaryText(plan) {
+      if (!plan || !plan.summary) return ""
+      const s = plan.summary
+      const parts = []
+      if (s.planned) parts.push("待下发 " + s.planned)
+      if (s.noop) parts.push("无需下发 " + s.noop)
+      if (s.refused) parts.push("拒绝 " + s.refused)
+      return parts.join(" · ") || "没有可处理的设备"
+    }
+
+    function trapPushUndoText(result) {
+      const items = (result && result.result && result.result.items) || []
+      const lines = []
+      items.forEach((item) => {
+        (item.undo_commands || []).forEach((cmd) => lines.push(cmd))
+      })
+      return lines.join("\n")
+    }
+
+    // 预览里「将要下发什么」。命令只随 `planned` 下发（`refused` 不带命令，
+    // 见后端 `_item` 的理由），所以这里只需要看 `planned` 的。
+    function trapPushCommandsText(plan) {
+      const items = (plan && plan.items) || []
+      const lines = []
+      items.forEach((item) => {
+        if (item.state !== "planned") return
+        ;(item.commands || []).forEach((cmd) => lines.push(cmd))
+      })
+      return lines.join("\n")
+    }
+
+    function trapPushStartupText(result) {
+      const items = (result && result.result && result.result.items) || []
+      const changed = items.filter((item) => item.state === "applied")
+      if (!changed.length) return ""
+      if (changed.some((item) => item.startup_saved === false)) {
+        return "运行配置已改、启动配置未保存——设备重启后这条 target-host 就没了，需要重新下发。"
+      }
+      return ""
+    }
+
+    async function copyText(text) {
+      if (!text) return
+      try {
+        await navigator.clipboard.writeText(text)
+        notice.value = "已复制"
+      } catch (exc) {
+        // 非 HTTPS 下 clipboard 不可用（本机就是 http）：退回选中提示，别谎报成功。
+        error.value = "浏览器不允许直接写剪贴板（非 HTTPS），请手动选中复制。"
+      }
+    }
+
     async function markAccessUsers() {
       error.value = ""
       notice.value = ""
@@ -3971,6 +4214,9 @@ createApp({
     onUnmounted(() => {
       window.removeEventListener("resize", onWindowResize)
       document.removeEventListener("visibilitychange", onVisibilityChange)
+      // 票据轮询必须在卸载时停掉：否则关掉标签页前那一次 setTimeout 醒来，
+      // 还会拿着旧票据打服务端。
+      stopTrapPushPoll()
       if (statusAutoTimer) {
         clearInterval(statusAutoTimer)
         statusAutoTimer = null
@@ -4028,6 +4274,12 @@ createApp({
       PROBE_BATCH_CHUNK, PROBE_BATCH_SECONDS,
       // 阻断记录（W1-1）
       blockRecords, blockFilter, blockTruncated, loadBlockRecords, releaseBlock, flagFalsePositive,
+      // trap destination 下发（P3，V7 §21.6.4）
+      trapPushVisible, trapPushStage, trapPushRow, trapPushAddress, trapPushUser,
+      trapPushBusy, trapPushError, trapPushPlan, trapPushTicket, trapPushResult,
+      trapPushPollLeft, trapPushAck, openTrapPush, closeTrapPush, trapPushDryRun,
+      trapPushApply, trapPushRefresh, trapPushItemText, trapPushSummaryText,
+      trapPushUndoText, trapPushStartupText, trapPushCommandsText, copyText,
       // trap 事件页
       trapEvents, trapTotal, trapStats, trapPage, trapPageSize, trapFilter, trapAutoFailed,
       trapPublished, trapAcceptedCount, trapIgnoredCount, trapSuppressedCount, trapStale,

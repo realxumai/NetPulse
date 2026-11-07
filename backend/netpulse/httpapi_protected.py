@@ -120,3 +120,174 @@ async def trap_stats_view(request: Request, hours: int = 24):
         "last_ingest": ingest,
         "device_side_suppression": trap_throttle.DEVICE_SIDE_SUPPRESSION,
     }}
+
+
+# —— trap destination 下发（人机界面，2026-11-07 P3，V7 §21.6.4）——
+#
+# 外部路径 `/api/v1/external/ops/trap-target:*` 要 HMAC 签名 + `ops:trap-target`
+# scope，而 `hmac_secret` 只发给机器调用方——**前端不该、也拿不到它**。所以人机
+# 界面另开一套会话鉴权的入口，**判据 / 幂等 / 状态机一行不复制**，全部复用
+# `config_push` 里那两个函数，只有「调用者是谁」从 Token 换成会话用户。
+#
+# 票据的 `client_id` 固定为一个内部 client（`ui-console`）：`api_idempotency.client_id`
+# 是 NOT NULL 外键，人机界面没有 client 记录。**username 仍逐条写进 `audit_logs`**，
+# 所以「是谁点的」不会因为共用 client_id 而丢——反过来，若把 username 塞进
+# `client_name` 当 client 用，`api_clients` 会变成一张用户表，那是概念错位。
+#
+# **一次能选几台不在这里定**：`config_push.MAX_SWITCHES_PER_TICKET` 是拍板 5 的
+# 落点（本期 = 1，只要求 `.27` 闭环，批量随下一阶段），本端点只做一次**带原因的
+# 早退**——让人看到「为什么点不动」，而不是让 `dry_run` 抛一个没有下一步的 400。
+# **绝不在此另立一个更大的数**：两处上限不同步，界面上会先放行再被拒。
+
+
+UI_CLIENT_NAME = "ui-console"
+
+
+def _ui_client_id(state, now) -> int:
+    """取（必要时建）内部 client 的 id。**独立事务**，不与 dry-run 的长事务混一起。"""
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+
+    from netpulse.models import ApiClient
+
+    with Session(state.engine) as session:
+        row = session.scalars(
+            select(ApiClient).where(ApiClient.client_name == UI_CLIENT_NAME)).first()
+        if row is not None:
+            return row.id
+        client = ApiClient(client_name=UI_CLIENT_NAME, created_at=now)
+        session.add(client)
+        try:
+            session.commit()
+        except IntegrityError:
+            # 并发首次调用：另一边刚插进去。**不吞掉、不建临时 client**，
+            # 回滚后按名字重查——两边拿到同一个 id 才是对的。
+            session.rollback()
+            return session.scalars(
+                select(ApiClient).where(ApiClient.client_name == UI_CLIENT_NAME)).one().id
+        return client.id
+
+
+def _new_ticket_id() -> str:
+    import uuid
+
+    return "ui-" + uuid.uuid4().hex[:24]
+
+
+@protected.post("/api/v1/ops/trap-target:dry-run")
+async def trap_target_dry_run_ui(request: Request, username: str = Depends(require_session)):
+    """只读走查（人机界面）。**会连设备读三份原文，不写设备、不改库里的端口表。**
+
+    结果与外部路径**同一个形状**（`items[].state` = `planned` / `noop` / `refused`，
+    外加 `dry_run_digest`），前端因此不需要两套渲染。
+    """
+    from starlette.concurrency import run_in_threadpool
+
+    from netpulse import config_push
+    from netpulse.auth import parse_optional_json
+    from netpulse.errors import ApiError
+
+    state = request.app.state
+    now = state.clock()
+    body = parse_optional_json(await request.body())
+    ids = body.get("switch_ids")
+    if not isinstance(ids, list) or not ids:
+        raise ApiError(400, "switch_ids")
+    if len(ids) > config_push.MAX_SWITCHES_PER_TICKET:
+        # **拒绝而不是截断**：截断会让人以为「选中的都查过了」，而少查的那几台
+        # 在界面上不会出现任何痕迹——正是本仓库反复吃亏的那类静默。
+        raise ApiError(400, "too_many_switches", {
+            "limit": config_push.MAX_SWITCHES_PER_TICKET, "got": len(ids),
+            "next": ("本期一次只对一台设备下发（拍板 5）；批量下发随下一阶段开放。"
+                     "先只勾一台，其余分批重复。")})
+    ticket_id = body.get("ticket_id") or _new_ticket_id()
+    client_id = _ui_client_id(state, now)
+
+    data = await run_in_threadpool(
+        config_push.dry_run,
+        state.engine,
+        client_id=client_id,
+        client_name=username,
+        ticket_id=ticket_id,
+        switch_ids=ids,
+        address=body.get("target_address"),
+        user=body.get("security_name"),
+        keys=state.keys,
+        now=now,
+        ip_source=request.client.host if request.client else None,
+    )
+    return {"code": 0, "message": "ok", "data": data}
+
+
+@protected.post("/api/v1/ops/trap-target:apply")
+async def trap_target_apply_ui(request: Request, username: str = Depends(require_session)):
+    """按同一票据入队下发（人机界面）。
+
+    **只做状态迁移与入队**，SSH 在 `ops` worker 里跑（`CONFIG_PUSH_ENABLED` 关着时
+    这里直接 `409`，且不连设备）。重复 apply 同一票据返回已有结果，不会二次入队。
+    """
+    from fastapi.responses import JSONResponse
+    from starlette.concurrency import run_in_threadpool
+
+    from netpulse import config_push
+    from netpulse.auth import parse_optional_json
+
+    state = request.app.state
+    now = state.clock()
+    body = parse_optional_json(await request.body())
+    client_id = _ui_client_id(state, now)
+    data = await run_in_threadpool(
+        config_push.request_apply,
+        state.engine,
+        client_id=client_id,
+        client_name=username,
+        ticket_id=body.get("ticket_id"),
+        digest=body.get("dry_run_digest"),
+        confirm=body.get("confirm") is True,
+        now=now,
+        ip_source=request.client.host if request.client else None,
+    )
+    return JSONResponse(status_code=202, content={
+        "code": 0, "message": "accepted", "data": data})
+
+
+@protected.get("/api/v1/ops/trap-target/tickets/{ticket_id}")
+async def trap_target_ticket(request: Request, ticket_id: str,
+                             username: str = Depends(require_session)):
+    """读一张票的当前状态与逐台结果（前端轮询用）。
+
+    **`result` 为 null 有两种含义**，界面必须分开说，不能都画成「没有结果」：
+    票还没被 worker 接手（`op_state=applying` 且 `response_body` 还是 dry-run 的计划），
+    或者票压根不存在（`404`）。
+    """
+    import json as _json
+
+    from sqlalchemy import select
+
+    from netpulse.errors import ApiError
+    from netpulse.models import ApiIdempotency
+
+    state = request.app.state
+    client_id = _ui_client_id(state, state.clock())
+    with Session(state.engine) as session:
+        row = session.scalars(
+            select(ApiIdempotency).where(
+                ApiIdempotency.client_id == client_id,
+                ApiIdempotency.idem_key == ticket_id)).first()
+        if row is None:
+            raise ApiError(404, "ticket")
+        body = None
+        if row.response_body:
+            try:
+                body = _json.loads(row.response_body)
+            except ValueError:
+                # 库里那一行坏了也要能读状态，**不许把 500 当成「票不存在」**。
+                body = None
+        data = {
+            "ticket_id": ticket_id,
+            "op_state": row.op_state,
+            "response_status": row.response_status,
+            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "result": body,
+        }
+    return {"code": 0, "message": "ok", "data": data}
