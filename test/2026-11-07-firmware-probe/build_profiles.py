@@ -76,9 +76,18 @@ WRITE_HAZARDS = (
         "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果："
                     "V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 "
                     "`undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，"
-                    "VRP 全局视图没有「删除某行配置」的操作。",
-        "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），"
-                      "但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。",
+                    "VRP 全局视图没有「删除某行配置」的操作。"
+                    "2026-11-07 受控单变量实测复核同样成立（"
+                    "test/2026-11-07-trap-write-67/，V200R021C01SPC200 / id=2819）："
+                    "W1→U1 后 running config 哈希停在 `1bb335d5…`（多出的正是那行 undo），"
+                    "`undo` 重发回显为空、哈希不变；正向下发原值 `snmp-agent trap disable "
+                    "feature-name IFNET`（U2）也未能恢复基线；精确配对形态 W3 被"
+                    "设备以 `Too many parameters` 拒绝。",
+        "conclusion": "running config 无法零残留，两个固件代际（R024 事故 + R021C01 受控）"
+                      "均已否证；恢复路径只剩「不 save 重启」（该台经授权重启后 319 秒"
+                      "哈希精确回基线 `49a5f47c…`，启动配置全程无 trap 行，见 "
+                      "reboot-67.json）。⇒ 要求零残留时该命令族不可用；撤销形态也"
+                      "不许默认「正向下发原值」跨固件可用，必须逐固件实测。",
     },
     {
         "id": "help_probe_can_execute",
@@ -99,7 +108,9 @@ WRITE_HAZARDS = (
                     "产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消"
                     "而 running config 哈希不变（假成功）。",
         "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态"
-                      "又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。",
+                      "又受上一条残留风险约束。撤销形态**没有跨固件通用的安全解**："
+                      "R021C01 实测正向下发原值 `trap disable` 也未能恢复基线，"
+                      "必须逐固件实测（见 undo_feature_switch_leaves_residue）。",
     },
     {
         "id": "undo_target_host_shape_differs",

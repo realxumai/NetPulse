@@ -588,6 +588,14 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
    以及 `trap_stats.ignored_by_source`（补 `.26` 实验暴露的观测空白）。
    `.26` 零写入复核 running config sha256 仍逐字节等于 `ae6e9018…`。
    **第二个指令包仍不注册**，门禁与固件白名单未改，本轮 0 条写命令。
+   **★ 2026-11-07 19:5x 受控实测把撤销否证升级为两代际（用户授权 `241.67`，id=2819，R021C01）**：
+   `test/2026-11-07-trap-write-67/` —— `undo` 后哈希停在 `1bb335d5…`、重发回显为空
+   （「undo 撤不掉 undo」跨固件成立）；**正向下发原值 `snmp-agent trap disable feature-name IFNET`
+   也未能恢复基线**（推翻「撤销一律正向下发原值」的通用性）；精确配对形态被拒 `Too many parameters`。
+   恢复路径只剩「不 save 重启」：该台授权重启 319 秒后哈希精确回基线 `49a5f47c…`。
+   同轮 `assess_conn_timeout.py` 闭合「15s 默认值」评估：13 种固件 15s 只挂 1 台且 30s 也挂
+   （非超时故障）⇒ **不改产品默认 `conn_timeout=15`**。
+   字典 `write_hazards` 两条已更新重建，V7 §21.6.10 同步；第二个指令包的写命令族排除面随之加宽。
 5. **（原 10）全局 `trap enable` 的噪声量级与去向**：今天有 2 个包（10:18:58 / 10:19:03）**不对应任何插拔**
    ⇒ 全局开关让 ARP/STP 等 feature 也往接收端发。本期"只记录不驱动采集"能吞下这个量，
    但**接采集那一轮必须先有 §3.3 的去抖 + 类型过滤**，否则一次批量下发 = 每台几十条通知 × 触发轮询 = 任务风暴。

@@ -10,6 +10,35 @@
 
 ## [未发布]
 
+### 2026-11-07 21:05:12 — write-67 受控实测收尾：撤销否证升级为两固件代际，字典与 V7 同步回写
+
+把 19:00–19:57 那轮已闭环但未回写的实验补齐文档与代码回写（实验本体上一会话完成，本轮只做回写与提交）。
+
+**实验事实（`test/2026-11-07-trap-write-67/`，`241.67` = id 2819 / `V200R021C01SPC200`）**：
+① `undo snmp-agent trap enable feature-name IFNET` 后 running config 哈希停在
+`1bb335d5…`、`undo` 重发回显为空 ⇒ **「undo 撤不掉 undo」跨固件代际成立**（此前只有
+10-14 一次非受控事故）；② **正向下发原值 `snmp-agent trap disable feature-name IFNET`
+也未能恢复基线**——推翻 V7 §21.6.10 原推荐「撤销一律正向下发原值」的通用性；
+③ 精确配对形态（`… IFNET linkDown`）被设备拒绝 `Too many parameters`；
+④ 恢复路径 = 不 save 重启：授权重启 319 秒后哈希**精确回**基线 `49a5f47ca654…`、
+残留清零、IFNET 仍 off/off、启动配置全程无 trap 行。首跑脚本曾被外层 `timeout 300`
+SIGTERM 打断（`finally` 不执行），`finish_67.py` 补完 + 只读复核后确认无半条命令挂设备——
+教训已写进该目录新增的 `NOTES.md`。
+
+**回写内容**：
+- `test/2026-11-07-firmware-probe/build_profiles.py` 两条 `write_hazards` 更新并重建
+  `backend/netpulse/firmware_profiles.json`（13 profiles 同步）：`undo_feature_switch_leaves_residue`
+  证据补第二代际与恢复路径；`global_trap_enable_is_interactive` 结论由「撤销一律正向下发
+  原值」改为「撤销形态没有跨固件通用的安全解，必须逐固件实测」。
+- V7 §21.6.10：硬结论 5 补「不改默认 15s」的评估闭环（`assess_conn_timeout.py`：
+  13 种固件 15s 下仅 1 种失败且 30s 同样失败、非超时故障 ⇒ 改默认值没有收益）；
+  四条下发纪律第 2 条与风险台账两行按实测更新；否证段落升级为两代际证据。
+- `test/2026-11-05-trap-plan/PLAN.md` §8 第 4 条追加 ★ 闭合记录。
+- `test/2026-11-07-trap-write-67/`（NOTES + 3 脚本 + 3 结果 JSON）、
+  `assess_conn_timeout.py` 与评估留档一并入库；均不含管理 IP，cipher 已打码。
+- 单测 `tests.test_firmware_profiles` + `tests.test_firmware_capability` 39 条全绿
+  （hazards 只改文本，id 与条数钉点不受影响）。
+
 ### 2026-11-07 18:25:22 — 13/13 固件实测闭环：超时假失联订正、只读能力自查、撤销否证与 `ignored_type` 分桶
 
 承接上一轮给的三条后续建议，先回查再动手，其中两条旧结论被证据推翻。

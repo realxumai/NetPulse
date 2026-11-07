@@ -7606,6 +7606,11 @@ undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityna
    `conn_timeout=15` 正好压在慢固件边缘；本轮**未改产品默认值**（会改变全网采集
    节奏，须单独评估），只在字典 `profile.connection` / `min_conn_timeout_for()`
    给出 ≥30s 的结论，后期能力自查与下发必须显式传值。
+   **★ 2026-11-07 晚间评估已闭合（`test/2026-11-07-firmware-probe/assess_conn_timeout.py`）：
+   不改默认 15s。** 13 种固件各 1 台只建连 + `display clock`：15s 下仅 1 种
+   （`V100R006C05`）失败且 30s 下同样失败（TCP 层不通 / 设备离线，与超时无关）；
+   5 种慢固件 15s 下「慢但通过」。⇒ 不存在「15s 不够、30s 能救」的实测场景，
+   改默认值反而改变全网采集节奏；慢固件场景继续走 `min_conn_timeout_for()` 显式传 30。
 6. **本轮没有验证任何写命令**。§21.6.5 步骤 5/6 的门禁判据**不变**，
    `config_pack.PACKS` 仍只有 `trap-target`，`TRAP_TESTED_FIRMWARES` 仍 1/77，
    **第二个指令包仍不注册**。
@@ -7646,10 +7651,11 @@ undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityna
 
 - **补 `notify-view` 逐字追加到 group 行**，不重写整行（会悄悄改掉别人的
   `privacy` / `read-view`）；撤销用**正向重下发原 group 行**。
-- **撤销全局开关用正向下发原值 `snmp-agent trap disable`**，不用 `undo`：
-  `.27` 的 `undo … feature-name IFNET` 已留下不可再撤的残留行（§21.6.3）。
-  `V200R010` 实测该开关**交互式** `Continue? [Y/N]:`，产品
-  `NetmikoChannel.send_config_line()` 答不了 `Y`，命令会被静默取消而哈希不变。
+- **撤销全局开关不要预设某一形态跨固件可用**：`.27` 的 `undo … feature-name IFNET` 已留下不可再撤的残留行（§21.6.3）；`.26` 实测 `V200R010` 的开关**交互式** `Continue? [Y/N]:`，产品
+  `NetmikoChannel.send_config_line()` 答不了 `Y`，命令会被静默取消而哈希不变；
+  **11-07 晚间受控实测（`test/2026-11-07-trap-write-67/`，R021C01）进一步证明：正向下发原值
+  `snmp-agent trap disable feature-name IFNET` 也未能恢复基线**（见下方风险台账）。
+  ⇒ 撤销形态必须逐固件实测，要求零残留时这条命令族不可用。
 - **`undo target-host` 的参数形态与正向不同**：只到 `securityname <USER>`，
   不带 `v3 privacy`（§21.6.5 三写法对照表）；照抄正向撤销会失败。
 - **`<USER>` 不能写死 `u1`**：`V100R006C05` 是 `u2`；下发命令仍由产品模板
@@ -7662,16 +7668,20 @@ undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityna
 
 | id | 级别 | 事实与出处 |
 |---|---|---|
-| `undo_feature_switch_leaves_residue` | **blocking** | `test/2026-10-14-trap-readonly/NOTES.md`：`?` 探针误执行 `snmp-agent trap enable feature-name IFNET` 后，`undo` 使原行消失却**多出 `undo …` 这一行**，再 `undo` 无效；VRP 无「删除某行配置」操作 ⇒ running config 无法零残留。启动配置未 save、重启可清除，但生产设备不能为实验重启 |
+| `undo_feature_switch_leaves_residue` | **blocking** | 两个固件代际均实证：① `test/2026-10-14-trap-readonly/NOTES.md`（V200R024 事故）：`undo` 使原行消失却**多出 `undo …` 这一行**，再 `undo` 无效；VRP 无「删除某行配置」操作；② 2026-11-07 受控单变量实测（`test/2026-11-07-trap-write-67/`，V200R021C01SPC200 / id=2819）：`undo` 后哈希停在 `1bb335d5…`、重发回显为空，正向下发原值 `trap disable` 也未恢复基线，精确配对形态被拒 `Too many parameters`。恢复路径只剩「不 save 重启」（该台授权重启后 319 秒哈希精确回基线，启动配置全程无 trap 行），生产设备不能为实验重启 |
 | `help_probe_can_execute` | **blocking** | 同上：`trap-name` 可选、帮助给了 `<cr>`，于是 `?` 被当回车把命令**真实下发**。能力自查严禁用 `?` 探可 `<cr>` 执行的命令 |
-| `global_trap_enable_is_interactive` | caution | `.26` 单变量实验：V200R010 弹 `[Y/N]`，产品 `send_config_line()` 答不了 Y，命令被静默取消而哈希不变（假成功） |
+| `global_trap_enable_is_interactive` | caution | `.26` 单变量实验：V200R010 弹 `[Y/N]`，产品 `send_config_line()` 答不了 Y，命令被静默取消而哈希不变（假成功）。撤销形态**没有跨固件通用的安全解**（R021C01 实测正向 `trap disable` 也无效，见上一条） |
 | `undo_target_host_shape_differs` | caution | §21.6.5 三写法对照表：撤销只到 `securityname <USER>`，不带 `v3 privacy` |
 
-⇒ **「`undo` 能否撤销 feature 开关」已被否证**，不是「再验证一遍」的问题：
-要求零残留的第二个指令包**不能包含这条写命令**。`.26` 是目前唯一零残留的
+⇒ **「`undo` 能否撤销 feature 开关」已被否证，且 2026-11-07 晚间受控实测把证据
+从「单固件非受控事故」升级为「两个固件代际 + 受控单变量」**：R021C01 上 `undo`
+与正向下发原值 `trap disable` 都无法零残留，恢复路径只剩「不 save 重启」（
+该台授权重启 319 秒后哈希精确回基线）。要求零残留的第二个指令包**不能包含
+这条写命令族**，撤销形态必须逐固件实测。`.26` 是目前唯一零残留的
 干净实验台（本轮 `recheck_baseline.py` 复核 running config sha256 仍逐字节等于
 `ae6e9018…`、11 行 SNMP、无 target-host / notify-view、`IFNET = off/off`），
-在它身上重跑只会永久留下同一条残留且得不到新信息 ⇒ **本轮不发写命令**。
+在它身上重跑只会永久留下同一条残留且得不到新信息。**本轮 0 条写命令**
+（write-67 实验在授权窗口内对第三台设备完成，已闭环并回写本节）。
 
 ##### 仍未验证（不许外推）
 
