@@ -10,6 +10,29 @@
 
 ## [未发布]
 
+### 2026-11-07 09:41:20 — `deploy-ops-worker.sh` 在受限环境里自杀式卡住；RUNBOOK 补 §5.8
+
+**改动**（脚本 + 文档）：
+- `scripts/deploy-ops-worker.sh` 的自检不再无条件 `runuser -u xumai`，改为 `as_py()`
+  ——先探 `runuser` 可用性，不可用则退化为「当前用户直接跑」。那段只 `import`
+  `netpulse.celery_app` 读路由表、不写任何文件，**以哪个用户跑结论一样**；真跑 worker
+  仍由 unit 的 `User=` 决定。
+- 同脚本第 2 步加一条早失败：`[ -w /etc/systemd/system ]` 不成立就打印
+  `CapEff` 与「请在宿主机执行 `sudo bash …`」后 `exit 1`。
+- `RUNBOOK.md` 新增 §5.8：`netpulse-ops-worker` 未装时的症状（apply 一直 `applying`、
+  API 侧无错误）、安装命令、以及**为什么必须在宿主机装**。
+
+**为什么**：本机受管 shell 是 `uid=0` 但 **`CapEff=0000000000000000`**，`/etc/systemd/system`
+与 `/etc/netpulse.env` 属主是 `nobody:nobody` ⇒ 写 `/etc` 一律 `Permission denied`；
+同一原因让 `runuser -u xumai` 报「无法设置 组: Operation not permitted」。**症状是脚本
+停在 1/5、`tail` 只看到一行 runuser 错误、unit 一行都没装**，看着像「用户不存在」。
+这条与「`systemctl restart` 能用」不矛盾——restart 走 D-Bus 操作已有 unit，装 unit 要新建文件。
+
+**验证**：修好后重跑脚本，1/5 打印 `（runuser 不可用，改用当前用户跑自检）` +
+`task_routes=trap_target_apply -> ops`，2/5 打印 `CapEff=0000000000000000` 与正确命令后退出 1。
+另用前台 30 秒实跑确认 `ops` 队列确有消费者：`Connected to redis://127.0.0.1:6379/0` →
+`ready` → banner `[queues] .> ops exchange=ops(direct) key=ops`，跑完无残留进程。
+
 ### 2026-11-07 09:24:10 — 撤销 `AGENTS.md` 里与 11-06 拍板相反的 inform/trap 口径
 
 **改动**（只改文档，不动代码）：`AGENTS.md` 四处过期表述按 V7 §21.6.2 决定框改写——

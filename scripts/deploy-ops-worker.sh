@@ -20,13 +20,27 @@ PY="$ROOT/backend/.venv/bin/python"
 
 say() { printf '\n=== %s ===\n' "$1"; }
 
+# 以服务用户跑一段 python。**不能无条件用 `runuser`**：容器/受限环境里
+# `runuser -u xumai` 会报 `无法设置 组: Operation not permitted`（没有 CAP_SETGID），
+# 于是本脚本卡在自检第 1 步、unit 一行都没装，而错误信息看起来像"用户不存在"。
+# 退化为直接跑：这一段只做 `import netpulse.celery_app` 读路由表，不写任何文件，
+# 以哪个用户跑结论一样。**真跑 worker 仍由 systemd 按 unit 里的 User= 拉起**。
+as_py() {
+  if runuser -u "${NETPULSE_USER:-xumai}" -- true 2>/dev/null; then
+    runuser -u "${NETPULSE_USER:-xumai}" -- env PYTHONPATH="$ROOT/backend" "$PY" "$@"
+  else
+    echo "（runuser 不可用，改用当前用户跑自检；worker 仍按 unit 的 User= 启动）" >&2
+    env PYTHONPATH="$ROOT/backend" "$PY" "$@"
+  fi
+}
+
 if [ "$(id -u)" -ne 0 ]; then
   echo "需要 root：sudo bash $0" >&2
   exit 1
 fi
 
 say "1/5 代码侧自检：trap_target_apply 必须路由到 ops"
-ROUTE=$(runuser -u "${NETPULSE_USER:-xumai}" -- env PYTHONPATH="$ROOT/backend" "$PY" - <<'PYEOF'
+ROUTE=$(as_py - <<'PYEOF'
 from netpulse.celery_app import app
 print(app.conf.task_routes["netpulse.trap_target_apply"]["queue"])
 PYEOF
@@ -38,6 +52,13 @@ if [ "$ROUTE" != "ops" ]; then
 fi
 
 say "2/5 备份并安装 unit"
+# 早失败：容器里常见「uid 0 但 CapEff=0」，`/etc` 属主又不是 root ⇒ cp 报 Permission denied，
+# 看起来像 unit 不存在，其实是没有写权限。这一行把判据提前，省得排查半天。
+if [ ! -w /etc/systemd/system ]; then
+  echo "当前用户对 /etc/systemd/system 没有写权限（CapEff=$(grep '^CapEff' /proc/self/status | awk '{print $2}')）。" >&2
+  echo "请在宿主机（有真实 root 权限的 shell）执行：sudo bash $0" >&2
+  exit 1
+fi
 [ -f "$SRC" ] || { echo "找不到 $SRC" >&2; exit 1; }
 if [ -f "$DST" ]; then
   BACKUP="/tmp/$UNIT.$(date +%Y%m%d-%H%M%S).bak"
@@ -58,7 +79,7 @@ else
 fi
 
 say "5/5 确认没有 beat 条目（本队列不欢迎定时任务）"
-if runuser -u "${NETPULSE_USER:-xumai}" -- env PYTHONPATH="$ROOT/backend" "$PY" - <<'PYEOF'
+if as_py - <<'PYEOF'
 from netpulse.celery_app import beat_schedule
 names = {name for name, entry in beat_schedule().items()
          if entry.get("options", {}).get("queue") == "ops"

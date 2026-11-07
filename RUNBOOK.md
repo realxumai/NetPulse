@@ -262,6 +262,39 @@ docker exec netpulse-redis-1 redis-cli ZCARD netpulse:collect:inflight_exp
 
 **只能等 TTL 自己过期，绝对不要 `DEL` 任何锁 key**——那是绕过 owner 比对去删别人的锁。per-host 锁最长 5 分钟；**超过 5 分钟还挡着就别再等了**，去按 §7 第一行查 Redis 连通性与 beat 是否在投。
 
+### 5.8 `netpulse-ops-worker` 是本批次才装的，**而装它必须在宿主机的真 root 下做**（2026-11-07）
+
+`ops` 队列（`trap_target_apply`）是 2026-11-07 才有的第 5 个常驻进程。**没装它时，
+`POST …/trap-target:apply` 会一直停在 `applying`**——消息进了 `ops` 队列但没人消费，
+API 侧看不出任何错误（这正是 `deploy-ops-worker.sh` 开头那句注释说的形态）。
+
+装它只有一条命令，但**必须在宿主机执行**：
+
+```bash
+sudo bash /opt/test/NetPulse/scripts/deploy-ops-worker.sh
+```
+
+**为什么不能在受管 shell 里装**（2026-11-07 实测，省得下次又试一遍）：本机受管 shell 是
+`uid=0` 但 **`CapEff=0000000000000000`（能力位全丢）**，而 `/etc/systemd/system` 的属主是
+`nobody:nobody`、`/etc/netpulse.env` 同理 ⇒ **写 `/etc` 一律 `Permission denied`**。
+同一个原因还让 `sudo` 不可用（`/etc/sudo.conf`）与 `runuser -u xumai` 报
+`无法设置 组: Operation not permitted`（没有 `CAP_SETGID`）。**所以「能 `systemctl restart`
+不等于能装 unit」**：前者走 D-Bus 操作已有 unit，后者要新建文件。
+
+部署脚本已按这两条改成「`runuser` 不可用就退化成本用户自检」+「写不了 `/etc` 就在第 2 步早失败
+并打印正确命令」，**不再是那种看起来像"用户不存在"的静默卡住**。
+
+装完的两条验收（缺一条都不算装了）：
+
+```bash
+systemctl status netpulse-ops-worker --no-pager | head -5     # active (running)
+journalctl -u netpulse-ops-worker -n 40 --no-pager | grep -i "queues"   # 只应有 ops
+```
+
+只想临时确认「这个队列有人消费」而不装 unit，可以前台跑 30 秒看 banner 里的 `[queues] ops`
+（2026-11-07 实跑过这条：`Connected to redis://127.0.0.1:6379/0` → `ready` → `[queues] .> ops`）。
+**但临时跑出来的进程不要留着**——它与将来 systemd 拉起的那个是同一队列上两个消费者。
+
 ---
 
 ## 6. 停机的四种粒度
