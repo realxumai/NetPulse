@@ -264,6 +264,7 @@ async def trap_target_ticket(request: Request, ticket_id: str,
 
     from sqlalchemy import select
 
+    from netpulse.db import iso
     from netpulse.errors import ApiError
     from netpulse.models import ApiIdempotency
 
@@ -287,7 +288,7 @@ async def trap_target_ticket(request: Request, ticket_id: str,
             "ticket_id": ticket_id,
             "op_state": row.op_state,
             "response_status": row.response_status,
-            "created_at": row.created_at.isoformat() if row.created_at else None,
+            "created_at": iso(row.created_at),
             "result": body,
         }
     return {"code": 0, "message": "ok", "data": data}

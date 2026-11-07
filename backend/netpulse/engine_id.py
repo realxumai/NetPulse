@@ -60,6 +60,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from . import trap_usm
+from .db import iso
 from .models import AuditLog, ConfigBackup, Switch
 
 log = logging.getLogger(__name__)
@@ -262,7 +263,7 @@ def apply_plan(session: Session, result: Plan, *, operator: str,
             target_id=str(change.switch_id),
             detail=json.dumps({
                 "before": change.before, "after": change.after,
-                "backup_at": change.backup_at.isoformat() if change.backup_at else None,
+                "backup_at": iso(change.backup_at),
                 "source": "config_backup",
             }, ensure_ascii=False),
             ip_source=None,

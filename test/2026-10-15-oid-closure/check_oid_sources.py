@@ -72,6 +72,18 @@ KNOWN_UNDOCUMENTED = {
                            "本工具的索引**没有**收录这类相对定义，绝对号由 snmpTraps 子树推出。",
     "1.3.6.1.6.3.1.1.4.1.0": "SNMPv2-MIB（RFC 3418）的 snmpTrapOID.0。**该 MIB 没有落盘**，"
                              "编号取自标准定义；产品里只用它取「这条通知是什么」，不参与判定。",
+    # 2026-11-07 补两条**子树前缀**（`config_pack._VIEW_ALIASES` 的 snmpmodules /
+    # snmptrap）。它们不是叶子 OID，是判「mib-view 覆不覆盖 linkUp/linkDown」时
+    # 比前缀用的树根：视图写 `internet` / `iso` 就得靠这些根做包含判定。
+    # 仓库只落盘了 huawei/ 下的 IF-MIB（它 FROM SNMPv2-MIB 引了 snmpTraps 但
+    # 没有该符号的绝对号定义），SNMPv2-SMI / SNMPv2-MIB 本身没落盘；
+    # 且工具索引只收 OBJECT-TYPE / OBJECT-IDENTITY，OBJECT IDENTIFIER 赋值也不收。
+    # **不许因此把前缀当成「厂商私有」**：白名单按标准/私有二分会切错。
+    "1.3.6.1.6.3": "SNMPv2-SMI 的 snmpModules 子树根（标准 MIB）。产品里只作为 "
+                   "mib-view 覆盖判定的前缀比较基准，不是要读的叶子；该 MIB 未落盘。",
+    "1.3.6.1.6.3.1.1.5": "SNMPv2-MIB 的 snmpTraps 子树根（标准 MIB），"
+                         "linkDown/linkUp 都挂在它下面（IF-MIB `::= { snmpTraps 3|4 }`）。"
+                         "同上：只作前缀比较基准，该 MIB 未落盘、相对定义不被索引。",
 }
 
 # 「可核」的含义要限死：**能在目录里的某份 MIB 原文里逐字找到定义**。

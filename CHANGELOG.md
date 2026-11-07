@@ -10,6 +10,75 @@
 
 ## [未发布]
 
+### 2026-11-07 15:20:21 — ifLastChange 接线前的只读评估：修换算器的 K 缺口，撤销「逐台 K 分布」提法；全量回归补齐 5 处既有红
+
+**先说结论：接线仍未开工，且上一轮推荐的「用已有样本算逐台 K 分布」这个提法作废。**
+
+- **两层原因都不许只写在文档里**。① 全网 77 台的 `ifLastChange` 值**从未落盘**：
+  `switch_ports` 无列、`sql/dm8/` 无 `last_change`、`collect_columns.py` 未引
+  `IF_LAST_CHANGE`；10-16 / 10-17 两批「8 列含 ifLastChange」波次留档存的是**每轮耗时与
+  行数**，只有 `with_if_last_change: true` 这个布尔，**没有一格列值** ⇒ 可标定 **0/77**。
+  ② 就算补齐列值也标不出 K：`age = sysUpTime − ifLastChange = K + 距上次真实变化的时长`
+  是**一个方程两个未知数**，静止 14 小时的口读出 `age≈50900s` 与「K 很大但刚变过」
+  逐字同形。分离必须靠**已知时刻的可控事件** ⇒ 逐台标定是 77 次现场动作，不是离线计算。
+- **`K` 的观测值是上界，不是 `K` 本身**：`age = K + 检测延迟`，延迟 ≥ 0 ⇒
+  最紧上界是 `min(观测)`。`.27` 16 次复位落在 285.3~288.1s（中位 **286.5**），
+  严格只能写 **`K ≤ 285.3` 秒**；V7 里的 `≈285.5` 是取整近似、**不是这 16 个观测的统计量**。
+  新增 `observed_k_upper_bound()` 把这个方向固化成函数。
+
+**修了一个产品代码的真 bug**：`if_change.py` 的模块文档明明警告「接线时漏掉 K 会
+系统性早几分钟」，旧 `decode_if_last_change()` 的签名里**根本没有 `K`**，默认按 `K=0`
+直接返回 `changed_at` —— 等于把文档警告的 bug 原样实现了一遍。现在：
+不显式给 `k_seconds` **绝不返回绝对时刻**（三态 `never_changed` / `uncalibrated` /
+`calibrated`），`raw_age_seconds` 仍给相对量；确认该台符合标准 IF-MIB 要显式传 `0.0`。
+`K > age` 会把时刻算到采样之后，改为报错而非静默夹逼。`IfChange` 新增三态字段，
+旧单测里「按 K=0 算」的调用全部改成显式传参，另加 9 条校准单测（23 条全绿）。
+
+**新增** `backend/netpulse/if_change_readiness.py`（`python -m netpulse.if_change_readiness`，
+`--json`）：**不写库、不改表、不下发、不连设备**，只读 `task_runs` / `trap_events` /
+`switches` 与两份判别实验留档；源码里没有 `commit` / `add` / `--confirm`，
+并由 `ReadOnlyTests` 用 AST 剥掉 docstring 后逐字钉住。`fleet_calibratable=0` 是
+**由「无落盘列值 ∩ 无可控事件」推导出来的**，不是写死的常数。
+真库实跑：77 台 / 可标定 0 / 样本 200 行 16 次事件 / K 上界 285.3 /
+轮询间隔 150.2·**160.0**·169.6s / trap 22 行配出 8 对 down→up（8.5~65.8s）
+**8 对全在盲区**，其中 **4 对夹了别的口事件**（疑似「拔 A 插 B」交替实验，
+`cross_port_pairs` 单独标出，不许当单变量实测读）。
+⇒ `ifLastChange` 的**差值**只能补「发生过」，补不了时刻与断开时长（一个格会被 up 覆盖）；
+**trap 的增量价值仍是「带时刻的瞬时事件」**，PLAN §8 第 11 条口径不变。
+
+**两轮回归共抓到 6 条既有红（4 类），一并修掉**（都不属于本轮功能，但会误导后续）：
+先是 15 套件 336 条抓到 2 条，再跑全量 1258 条抓到 4 条；最终 **1259 条全绿（14 skip）**。
+1. `test_maintenance_queue` 3 条：P0-1 把 90 天清理接进 `status_maintenance` 后，
+   测试假 Session 缺 `execute()` ⇒ `run_purge` 走失败分支、父行被判 `failed`。
+   **顺带暴露真缺陷**：`run_purge` 末尾的 `session.flush()` 在 `try` 之外，
+   一旦抛异常就违反它自己「不抛异常给父任务」的契约，且父任务 `rollback()` 会把
+   刚 `add` 的 `task_runs` 一起回滚 ⇒ **清理失败零留痕**。父任务紧接着 `commit()`
+   （自带 flush），已删掉这句，并加一条「无 flush 的最小会话也能写完失败行」的契约单测。
+   另把 `steps` 断言改成「三个滚动步骤逐字相等 + `trap_events_purge` 键存在」
+   —— 多出来这个键正是接线生效的证据。
+2. `test_trap_events` 1 条定时炸弹：`trap_stats_view` 用真实 `utcnow()` 算 24h 窗口，
+   fixture 事件写死 11-06 06:42:11Z，到 11-07 06:43Z 刚好超窗 49 秒 ⇒ 代码没动测试自己变红。
+   改成相对当前时刻。同一套件补两条注册摘要单测：假 Redis 原来只有 `mget`，
+   `read_registration()` 的 `get` 被 `except` 兜成 `None`（**不报错但字段永远空**），
+   已补桩并钉住「缺键 ⇒ `None`，不许折成 `{'device': 0}`」。
+3. `test_utc_timestamps` 1 条：`engine_id.py` / `httpapi_protected.py` 各有一处
+   `.isoformat()`，违反「跨线时间串唯一出口 `db.iso()`」（不带 Z 会被浏览器早解析 8 小时）。
+   两处改用 `iso()`。
+4. `test_oid_sources` 1 条：trap 的两条**子树前缀** `1.3.6.1.6.3` / `…1.1.5`
+   未登记例外（11-06 只登记了三条叶子通知 OID）。已补登记理由：它们是
+   `mib-view` 覆盖判定的前缀比较基准，不是要读的叶子；对应标准 MIB 未落盘、
+   工具索引也不收 OBJECT IDENTIFIER 赋值。**不许归到「厂商私有」**。
+5. 上述修复共改动 4 个 `backend/tests/` 文件 + 1 个 OID 闭包工具脚本；
+   `test_trap_events.py` 现 41 条、`test_if_change.py` 23 条、新增
+   `test_if_change_readiness.py` 17 条。**其中「定时炸弹」与「不报错但字段永远空」
+   两种形状最值得记**：前者代码一行没动、测试自己变红，后者日志里一句警告
+   被当噪声忽略，两者都会把下一次全量回归带偏。
+
+**部署影响**：改了 `httpapi_protected.py`（`created_at` 现在带 Z）与
+`trap_events.py`（`run_purge` 去 flush）⇒ 建议下次部署窗口
+`sudo systemctl restart netpulse-api netpulse-maintenance-worker`；
+`if_change.py` 与 `if_change_readiness.py` 在生产代码里仍是**零引用**，不需要重启任何服务。
+
 ### 2026-11-07 14:35:29 — 第二个指令包的开工前评估：撤销「只缺一个参数」，修两处解析误判，交付只读预筛
 
 **结论：第二个指令包仍不能开工。** 计划里「77 台只缺 `notify-view` 一个参数」是从

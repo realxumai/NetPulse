@@ -429,6 +429,16 @@ class _Context:
     def add(self, item):
         self.sink.append(item)
 
+    def execute(self, statement):
+        """`trap_events.purge_before()` 要 `session.execute(delete(...))`。
+
+        2026-11-07 补：P0-1 把 90 天清理接进 `status_maintenance` 之后，
+        本假 Session 缺这个方法 ⇒ `run_purge` 走失败分支、payload 带 `error`
+        ⇒ 父任务把整班判成 `failed`，三条原本绿的用例一起变红。
+        返回 0 行是「这班没有过期数据」，与维护任务的正常路径一致。
+        """
+        return SimpleNamespace(rowcount=0)
+
     def commit(self):
         pass
 
@@ -521,9 +531,16 @@ class StatusMaintenanceTaskTests(unittest.TestCase):
         payload = json.loads(row.message)
         self.assertIn("duration_sec", payload)
         self.assertEqual(payload["guard"], "redis")
-        self.assertEqual(payload["steps"], {"status_rollup_1h": 3.0,
-                                            "status_rollup_1d": 1.0,
-                                            "status_cleanup": 0.2})
+        # 2026-11-07 P0-1 接线后，这一班多了一步 90 天清理。
+        # **多出来这个键本身就是「接线生效」的证据**，不许为了凑旧断言把它删掉；
+        # 只把三个滚动步骤逐字钉住，清理那步单独判「存在且是数值」。
+        from netpulse import trap_events
+        steps = dict(payload["steps"])
+        self.assertIn(trap_events.TASK_PURGE, steps)
+        self.assertIsInstance(steps.pop(trap_events.TASK_PURGE), (int, float))
+        self.assertEqual(steps, {"status_rollup_1h": 3.0,
+                                 "status_rollup_1d": 1.0,
+                                 "status_cleanup": 0.2})
         self.assertEqual(result["guard"], "redis")
         self.assertEqual(self.client.eval_args, [(MAINTENANCE_BUSY_KEY,
                                                   self.client.calls[0][2])],

@@ -435,6 +435,47 @@ class PurgeWiringTests(unittest.TestCase):
         self.assertIn("boom", out["error"])
         self.assertEqual(runs[0].status, "failed")
 
+    def test_purge_never_raises_to_its_parent_without_flush(self):
+        """★ 2026-11-07：函数末尾那句 `session.flush()` 在 `try` 之外。
+
+        flush 抛异常 ⇒ 违背「不抛异常给父任务」的契约；父任务 catch 后
+        `rollback()` 还会把刚 `add` 的 `task_runs` 一起回滚 ⇒ **清理失败零留痕**。
+        用一个**没有 `flush` 方法**的最小会话跑失败分支，必须仍能写完失败行并返回。
+        """
+        import ast
+        import inspect
+
+        class _MinimalSession:
+            def __init__(self):
+                self.rows = []
+
+            def execute(self, statement):
+                raise RuntimeError("库坏了")
+
+            def rollback(self):
+                pass
+
+            def add(self, item):
+                self.rows.append(item)
+
+        # 只判**可执行代码**：docstring 里为了说明这次修了什么，会写出
+        # `session.flush()` 这个字面量，连文档一起 grep 就是自己喂饱自己。
+        tree = ast.parse(inspect.getsource(trap_events.run_purge))
+        body = tree.body[0].body
+        if (body and isinstance(body[0], ast.Expr)
+                and isinstance(body[0].value, ast.Constant)
+                and isinstance(body[0].value.value, str)):
+            body.pop(0)
+        source = ast.unparse(tree)
+        self.assertNotIn("session.flush()", source,
+                         "flush 在 try 外会破坏『不抛异常给父任务』，父任务负责 commit")
+        session = _MinimalSession()
+        out = trap_events.run_purge(session, now=datetime(2026, 11, 7))
+        self.assertEqual(out["status"], "failed")
+        self.assertIn("库坏了", out["error"])
+        self.assertEqual(len(session.rows), 1)
+        self.assertEqual(session.rows[0].status, "failed")
+
     def test_status_maintenance_actually_calls_it(self):
         """**调用点判据**：任务体源码里必须出现 `run_purge`。
 
@@ -475,11 +516,18 @@ class TrapEndpointShapeTests(unittest.TestCase):
         TaskRun.__table__.create(self.engine)
         Switch.__table__.create(self.engine)
         self.factory = sessionmaker(bind=self.engine)
+        # ★ 2026-11-07 修：**事件时刻必须相对「现在」**。
+        # `trap_stats_view` 用真实 `utcnow()` 算 24 小时窗口，而原来的 fixture
+        # 写死 2026-11-06 06:42:11Z —— 到 11-07 06:43Z 之后刚好超窗 49 秒，
+        # 测试从绿变红，且**代码一行没改**。这种「随时间自然失效」的用例
+        # 与 §26.3「陈旧与正常不许同形」同族：不修的话以后每次跑全量都可能
+        # 看到一个和本次改动毫无关系的红。
+        fresh = datetime.now(timezone.utc) - timedelta(minutes=5)
         with self.factory() as session:
             session.add(Switch(
                 id=3172, name="test", ip_address="192.127.241.27",
                 vendor="huawei", firmware_version="V200R024C00SPC500", is_active=True))
-            session.add(TrapEvent(**_row()))
+            session.add(TrapEvent(**_row(received_at=fresh)))
             session.commit()
 
     def tearDown(self):
@@ -548,7 +596,16 @@ class TrapEndpointShapeTests(unittest.TestCase):
         self.assertIsNone(data["published"])
 
     def test_stats_endpoint_reports_published_snapshot(self):
-        """有快照时如实透出，`packets_seen` 与 `decoded_ok` 的差值能算出来。"""
+        """有快照时如实透出，`packets_seen` 与 `decoded_ok` 的差值能算出来。
+
+        2026-11-07 补：注册摘要走的是**单独的 `get`**（不进 `mget` 那串位置），
+        测试桩原来只有 `mget` ⇒ `read_registration` 被 `except` 兜成 None，
+        日志里那句「读注册摘要失败」被当成噪声忽略了。**不报错但字段永远是空**
+        正是本项目反复踩的形状，所以这里把桩补齐并断言字段真的有值。
+        """
+        import json
+
+        from netpulse import trap_stats
 
         class _Redis:
             def mget(self, *keys):
@@ -562,6 +619,13 @@ class TrapEndpointShapeTests(unittest.TestCase):
                 }
                 return [mapping.get(key) for key in keys]
 
+            def get(self, key):
+                if key == trap_stats.REGISTRATION_KEY:
+                    return json.dumps({
+                        "registered": {"local": 2, "device": 77},
+                        "skipped": {}, "devices_without_engine_id": 0})
+                return None
+
         import asyncio
 
         from netpulse.httpapi_protected import trap_stats_view
@@ -571,6 +635,27 @@ class TrapEndpointShapeTests(unittest.TestCase):
         self.assertEqual(published["packets_seen"], 3)
         self.assertEqual(published["counts"][tt.ACCEPTED], 2)
         self.assertEqual(published["published_at"], "2026-11-06T08:59:14Z")
+        self.assertEqual(published["registration"]["registered"]["device"], 77)
+        self.assertEqual(published["registration"]["devices_without_engine_id"], 0)
+
+    def test_missing_registration_key_is_none_not_zero(self):
+        """旧进程没写注册键 ⇒ `None`（「不知道」），不是 `{'device': 0}`（「一台都没注册上」）。"""
+        class _OldRedis:
+            def mget(self, *keys):
+                return ["1", "1", "0"] + ["0"] * (len(keys) - 4) + ["2026-11-06T08:59:14Z"]
+
+            def get(self, key):
+                return None
+
+        import asyncio
+
+        from netpulse.httpapi_protected import trap_stats_view
+
+        published = asyncio.run(
+            trap_stats_view(self._request(_OldRedis()), hours=24))["data"]["published"]
+        self.assertIsNotNone(published)
+        self.assertIsNone(published["registration"])
+        self.assertIsNotNone(published["published_at"])
 
 
 if __name__ == "__main__":

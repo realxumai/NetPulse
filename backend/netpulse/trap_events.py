@@ -372,7 +372,13 @@ def run_purge(session: Session, *, now: datetime | None = None,
     否则「确实没有过期行」与「清理根本没跑」在库里长得一模一样。
 
     失败时先 `rollback()` 再写失败行——达梦上一句出错会让会话处于不可用状态，
-    不 rollback 直接 add 会连带把这一行也写不进去。调用方仍需 `commit()`。
+    不 rollback 直接 add 会连带把这一行也写不进去。**调用方负责 `commit()`**。
+
+    **★ 2026-11-07 去掉了函数末尾的 `session.flush()`**：它在 `try` 之外，
+    一旦 flush 抛异常就违反上面「不抛异常给父任务」的契约；更糟的是父任务
+    catch 后会 `rollback()`，把刚 `add` 的那条 `task_runs` 一起回滚掉
+    ⇒ 清理失败在库里**一行都不剩**。父任务 `status_maintenance` 在调用后
+    紧接着 `session.commit()`，commit 自带 flush，这里再 flush 一次是多余的。
     """
     clock = clock or utcnow
     started_at = clock()
@@ -400,5 +406,4 @@ def run_purge(session: Session, *, now: datetime | None = None,
         started_at=started_at,
         finished_at=finished_at,
     ))
-    session.flush()
     return {"task": TASK_PURGE, "status": status, **payload}
