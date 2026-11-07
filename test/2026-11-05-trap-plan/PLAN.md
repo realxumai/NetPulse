@@ -60,7 +60,12 @@
 > 所以 B1.6 的「选择」项已关闭；剩下的只是「inform 留待后续阶段」。
 > **下发侧（B3）可以按 trap 单形态开工**：不再需要双形态参数化，`tested_firmwares` 用
 > `V200R024C00SPC500`（库里 `.27` 的真实固件，不是历史记录的 R022）。
-> **代价要一起接**：`snmp_engine_id` 是 trap 的硬前置，全库 **1/77**；批量下发前必须回填 76 台。
+> ~~**代价要一起接**：`snmp_engine_id` 是 trap 的硬前置，全库 **1/77**；批量下发前必须回填 76 台。~~
+> **★ 2026-11-07 11:05 已闭合**：从 `config_backups` 回填至 **77/77**（入口
+> `python -m netpulse.engine_id`，**不连设备**，77 个值互不重复、76 条审计），重启 listener 后
+> `USM 注册 device: 77 / 跳过 {} / 失败 0`。**这条前置不再是批量下发的阻塞**；
+> 仍欠的是「设备重建后自动刷新」这条路径，以及「注册摘要进接口」的部署
+> （代码已推 `2d5fd8b`，待宿主机 `sudo systemctl restart netpulse-api netpulse-trap-listener`）。
 > 另更正一条容易误读的事实：**inform 并不必然省掉 engineID**（V7 §21.6.2 的 10-16 更正），
 > 所以选 trap 的 engineID 代价不是 inform 能直接规避的。
 
@@ -355,8 +360,9 @@ undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname
 抄了会把自己唯一能测的台判 `refused`）。
 
 **B1.6 的对照关闭**：不再跑 inform 臂；`inform` 的命令、`undo`、重传特性保留在 V7 §21.6.3 / §21.6.2 作备选，
-将来重开时只加一个 `config_pack` 注册项，不改骨架。**已接受的代价**：engineID 1/77、
-trap 无重传（`msgID` 缺 82/83/85/91，原因未分离）。
+将来重开时只加一个 `config_pack` 注册项，不改骨架。~~**已接受的代价**：engineID 1/77、~~
+**★ 2026-11-07 更正**：engineID 已回填 **77/77**，此项从代价清单移除；
+**仍接受的代价**是 trap 无重传（`msgID` 缺 82/83/85/91，原因未分离）。
 
 前置链 ~~`HWview` / `nms01` / `u1` `.27` 实测三条已存在，本期不下发前置对象~~
 **⚠ 11-06 更正：这句是本计划最贵的一处错。**三条「对象存在」当时确实成立，**但 `nms01` 这个 group 缺 `notify-view`**——
@@ -569,6 +575,12 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
    且 running config 里有**显式的** `snmp-agent local-engineid` 行（可被配置固定）
    ⇒ 双注册第②条件与刷新路径不是理论需求。**11-06 再补一条硬证据**：今天 9 个真机包里的
    `msgAuthoritativeEngineID` 与该值**逐字相等**，「trap 型发端用自己那个 EID」由推测升为实测。
+   **★ 2026-11-07 11:05 本条闭合**：`007` 早已执行、列在库里，缺的只是值；
+   从 `config_backups` 的最新一份读 ` snmp-agent local-engineid …` 即可回填（**行首有空格**，
+   顶格锚会漏掉 3 台老 VRP），**77/77 命中且不连一台设备**。校验复用
+   `trap_usm.normalize_engine_id`，不合法留空记原因、不写占位值。实跑 `fill=76 / noop=1 / 跳过=0`，
+   重启接收端后 `device: 1 → 77`、`missing_engine_id: 76 → 0`。**未闭合的是刷新路径**：
+   设备重建后仍要人工重跑入口并重启 listener，见 V7 §21.6 待验第 7 条。
 8. **（原 2）listener 要不要纳入 `SERVICES` 数组**。当前推荐：**不纳入**（开关关着落地）。
 9. **（原 3）设备侧屏蔽 NetPulse 账号上报的命令**——**V7 明确未定**，需单独一轮 §15.10 实测才写。
    11-06 起了全局 `trap enable` 之后这条**更要紧了**：自激面比只开 IFNET 时大一个量级。
