@@ -34,6 +34,13 @@ FMRuMngRuLinkAbnormal           on                      on
 FMRuMngRuPortLinkDown           on                      on
 FMRuMngRuPortLinkUp             on                      on
 FMRuMngRuPortCrcErrorRising     on                      on
+
+Feature name: IFNET
+Trap number : 2
+------------------------------------------------------------------------------
+Trap name                       Default switch status   Current switch status
+linkDown                        off                     on
+linkUp                          off                     on
 """
 
 TARGET_LINE = ("snmp-agent target-host trap address udp-domain 192.127.32.11 "
@@ -126,16 +133,18 @@ class PrerequisiteTests(unittest.TestCase):
         self.assertEqual(result.detail["view"], "HWview")
 
     def test_feature_current_off_is_refused(self):
+        # 2026-11-07 B 落地：feature 判据按固件字典（IFNET linkUp/linkDown），
+        # 不再硬编码 RUMNG 的 FMRuMngRuPortLink*（§21.6.10）。
         broken = TRAP_ALL_OK.replace(
-            "FMRuMngRuPortLinkUp             on                      on",
-            "FMRuMngRuPortLinkUp             on                      off")
+            "linkUp                          off                     on",
+            "linkUp                          off                     off")
         result = self.check(trap_all_text=broken)
         self.assertFalse(result.ok)
         self.assertEqual(result.code, cp.MISSING_FEATURE_TRAP_SWITCH)
-        self.assertIn("FMRuMngRuPortLinkUp", result.detail)
+        self.assertIn("linkUp", result.detail)
 
     def test_feature_row_missing_is_refused(self):
-        broken = TRAP_ALL_OK.replace("FMRuMngRuPortLinkDown           on                      on", "")
+        broken = TRAP_ALL_OK.replace("linkDown                        off                     on", "")
         result = self.check(trap_all_text=broken)
         self.assertFalse(result.ok)
         self.assertEqual(result.code, cp.MISSING_FEATURE_TRAP_SWITCH)

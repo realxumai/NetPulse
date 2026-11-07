@@ -72,10 +72,11 @@ def fingerprint(*, switch_ids: list[int], address: str, user: str,
         "address": address.strip(),
         "user": user.strip(),
     }
-    # **只有需要风险确认的包才把确认位编进指纹**：同一台设备「确认前」与
-    # 「确认后」是两张票；trap-target 不需要确认，指纹保持与历史票据兼容。
-    if getattr(pack, "requires_risk_confirmation", False):
-        payload["risk_confirmed"] = bool(risk_confirmed)
+    # **确认位在 True 时才编进指纹**（无论哪个包）：同一台设备「确认前」与
+    # 「确认后」是两张票；不传（False）时指纹与历史票据保持逐字节兼容——
+    # trap-target 的既有票不受影响，pack 2 的闸门测试见 test_config_pack_link_trap。
+    if risk_confirmed:
+        payload["risk_confirmed"] = True
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -321,6 +322,14 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
                 continue
 
             result = pack.plan(facts, address=address, user=user)
+            if (not result.prereq.ok
+                    and result.prereq.code == cp.FIRMWARE_NOT_TESTED
+                    and risk_confirmed):
+                # B 例外通道的第二种用法：`risk_confirmed` 显式豁免固件白名单
+                # （pack 的 tested_firmwares 没有本代证据，票据确认后仍可走查）。
+                # 豁免记录进 detail 与审计；不带确认位时维持 refused。
+                result = pack.plan(facts, address=address, user=user,
+                                   skip_firmware_gate=True)
             if not result.prereq.ok:
                 items.append(_item(switch.id, switch.name, switch.ip_address, "refused",
                                    reason=result.prereq.code, detail=result.prereq.detail))
@@ -352,8 +361,9 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
             "items": items,
             "summary": summary,
         }
-        if pack.requires_risk_confirmation:
-            # 进票据与审计：这张票是在「撤销形态受限」被显式确认后创建的。
+        if risk_confirmed:
+            # 进票据与审计：这张票是在例外通道下创建的（pack 2 的撤销形态受限，
+            # 或 pack 1 显式豁免了固件白名单——都意味着操作者已知并接受风险）。
             plan["risk_confirmed"] = True
         body = json.dumps(plan, ensure_ascii=False)
         row.op_state = "planned"
@@ -365,6 +375,7 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
             "target_address": address,
             "security_name": user,
             "dry_run_digest": digest,
+            "risk_confirmed": bool(risk_confirmed),
             "summary": summary,
             "items": [
                 {"switch_id": item["switch_id"], "state": item["state"],
@@ -372,8 +383,6 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
                 for item in items
             ],
         }
-        if pack.requires_risk_confirmation:
-            audit_detail["risk_confirmed"] = True
         _audit(
             session, client_name, "trap_target_dry_run", "trap_target", ticket_id,
             audit_detail,
@@ -624,6 +633,13 @@ def _apply_one(session: Session, row: ApiIdempotency, plan: dict, item: dict, *,
         facts = dev.read_facts()
         before_sha = checksum_of(facts.config_text)
         result = pack.plan(facts, address=address, user=user)
+        if (not result.prereq.ok
+                and result.prereq.code == cp.FIRMWARE_NOT_TESTED
+                and plan.get("risk_confirmed")):
+            # 与 dry-run 同口径：例外通道票据显式豁免固件白名单（审计已在
+            # dry-run 记录确认）；apply 重读现状后按同一豁免重算。
+            result = pack.plan(facts, address=address, user=user,
+                               skip_firmware_gate=True)
         if not result.prereq.ok:
             _apply_item(item, "refused", reason=result.prereq.code,
                         detail=result.prereq.detail,

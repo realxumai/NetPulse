@@ -10,6 +10,24 @@
 
 ## [未发布]
 
+### 2026-11-07 23:19:45 — `snmp-link-trap` 在 `.26` 真机 dry-run 通过；`LINK_FEATURES` 硬编码退役出闸
+
+- **例外通道补第二种用法**：`risk_confirmed` 可显式豁免**任何包**的固件白名单
+  （`skip_firmware_gate`，豁免进 detail/审计；不传确认位时行为与历史票据逐字节兼容）。
+  试点需要 pack-1（target-host）跑在 R010 上，而它的白名单只有 R024——豁免即答案。
+- **`LINK_FEATURES` 硬编码退役出闸**（§21.6.10 硬结论 1 的落地）：pack-1 前置的
+  feature 判据改按固件字典 `link_trap_names_for()`（IFNET linkUp/linkDown），
+  56 台不再被 RUMNG 名字误判 `missing_feature_trap_switch`；常量仅剩
+  `firmware_capability` 对照展示在用。
+- **`.26` 真机 dry-run（只读，零写命令）**：`snmp-link-trap` → **planned**
+  （3 条命令与设计一致：notify-view 逐字追加 / 全局 `trap enable` / feature 级
+  enable；undo = `trap disable` + 原 group 行，均为 `.26` 实测形态）；
+  `trap-target` → **refused `missing_notify_view`** —— 顺序约束（先 pack 2 后
+  pack 1）由真机证实。留档 `test/2026-11-07-link-trap-pilot/`（脚本 + 两份
+  票据 JSON + NOTES，含 apply 须知与三个未验证点）。
+- 全量回归 1325 条 OK（skipped=14 既有闸门）。**停在 apply 前**：
+  需 api + ops-worker 重启换新代码后，按 NOTES 的顺序执行。
+
 ### 2026-11-07 22:58:54 — B 拍板落地：第二个指令包 `snmp-link-trap` 注册，例外通道与交互应答实现（试点 `.26`）
 
 用户拍板选 B、试点台 `.26`（id=111 / V200R010C00SPC600；三张底牌——pack-1 白名单不含

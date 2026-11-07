@@ -1,0 +1,52 @@
+{
+ "ticket_id": "pilot-link-26-dryrun-1",
+ "pack": "snmp-link-trap",
+ "form": "trap",
+ "target_address": "192.127.32.11",
+ "security_name": "u1",
+ "dry_run_digest": "c84cdb6d813430fb97c4932711518859fa0e9950c0e2794ef8f5256be41b9fc5",
+ "op_state": "planned",
+ "created_at": "2026-11-07T15:01:31Z",
+ "items": [
+  {
+   "switch_id": 111,
+   "name": "241.26|4#3F_ICN",
+   "ip_address": "192.127.241.26",
+   "state": "planned",
+   "reason": null,
+   "reason_text": "",
+   "detail": {
+    "group": "nms01",
+    "group_line": "snmp-agent group v3 nms01 privacy read-view HWview",
+    "read_view": "HWview",
+    "engine_id": "800007DB03C4B8B4546770",
+    "notify_view_present": false,
+    "global_switch": "disable",
+    "missing": {
+     "notify_view": true,
+     "global_switch": true,
+     "feature_switch": true,
+     "feature_names_off": [
+      "linkDown",
+      "linkUp"
+     ]
+    }
+   },
+   "commands": [
+    "snmp-agent group v3 nms01 privacy read-view HWview notify-view HWview",
+    "snmp-agent trap enable",
+    "snmp-agent trap enable feature-name IFNET"
+   ],
+   "undo_commands": [
+    "snmp-agent trap disable",
+    "snmp-agent group v3 nms01 privacy read-view HWview"
+   ]
+  }
+ ],
+ "summary": {
+  "planned": 1,
+  "noop": 0,
+  "refused": 0
+ },
+ "risk_confirmed": true
+}

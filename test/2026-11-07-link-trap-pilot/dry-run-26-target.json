@@ -1,0 +1,30 @@
+{
+ "ticket_id": "pilot-target-26-dryrun-1",
+ "pack": "trap-target",
+ "form": "trap",
+ "target_address": "192.127.32.11",
+ "security_name": "u1",
+ "dry_run_digest": "01a5b4355845e0fed89dd8e5f2d245d15b8775378612062cf722dd00b95887f2",
+ "op_state": "planned",
+ "created_at": "2026-11-07T15:18:39Z",
+ "items": [
+  {
+   "switch_id": 111,
+   "name": "241.26|4#3F_ICN",
+   "ip_address": "192.127.241.26",
+   "state": "refused",
+   "reason": "missing_notify_view",
+   "reason_text": "group 行缺 `notify-view`；补它是改 group，不是本包的动作。补偿草稿不可照抄，先人工评估后补。",
+   "detail": {
+    "group": "nms01",
+    "group_line": "snmp-agent group v3 nms01 privacy read-view HWview"
+   }
+  }
+ ],
+ "summary": {
+  "planned": 0,
+  "noop": 0,
+  "refused": 1
+ },
+ "risk_confirmed": true
+}

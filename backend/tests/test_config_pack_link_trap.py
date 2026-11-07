@@ -189,11 +189,14 @@ class LinkTrapPackPlanTests(unittest.TestCase):
 
 
 class FingerprintRiskFlagTests(unittest.TestCase):
-    def test_trap_target_fingerprint_ignores_risk_flag(self):
+    def test_trap_target_fingerprint_binds_flag_when_passed(self):
+        # 指纹兼容语义：**不传确认位（False）时与历史票据逐字节一致**；
+        # 一旦显式传 True，确认位进指纹——「确认前/后」是两张票，无论哪个包。
         base = config_push.fingerprint(switch_ids=[111], address="192.127.32.11", user="u1")
-        with_flag = config_push.fingerprint(switch_ids=[111], address="192.127.32.11",
-                                            user="u1", risk_confirmed=True)
-        self.assertEqual(base, with_flag)
+        self.assertEqual(base, config_push.fingerprint(
+            switch_ids=[111], address="192.127.32.11", user="u1", risk_confirmed=False))
+        self.assertNotEqual(base, config_push.fingerprint(
+            switch_ids=[111], address="192.127.32.11", user="u1", risk_confirmed=True))
 
     def test_link_trap_fingerprint_binds_risk_flag(self):
         pack = cp.get_pack("snmp-link-trap")
@@ -205,6 +208,41 @@ class FingerprintRiskFlagTests(unittest.TestCase):
         # 与 trap-target 的指纹也必须不同（包 id 不同）
         self.assertNotEqual(yes, config_push.fingerprint(
             switch_ids=[111], address="192.127.32.11", user="u1"))
+
+    def test_pack1_firmware_gate_override_via_risk_confirmed(self):
+        """例外通道的第二种用法：`risk_confirmed` 豁免 pack-1 的固件白名单
+        （.26 试点需要 target-host，而 R010 不在 pack-1 白名单里）。
+
+        顺序是硬前提：**先 pack 2 补 notify-view，pack 1 才可能通过前置**
+        （pack-1 的语义是「其余全就绪、只差目的地」，缺 notify-view 照旧拒绝）。"""
+        trap_target = cp.get_pack("trap-target")
+        gated = trap_target.plan(_26_facts(), address="192.127.32.11", user="u1")
+        self.assertEqual(gated.prereq.code, cp.FIRMWARE_NOT_TESTED)
+
+        # 例外通道跳过固件闸后，pack-1 的其余前置照常生效：
+        # pack-2 未跑（缺 notify-view）→ 仍拒绝；
+        skipped = trap_target.plan(_26_facts(), address="192.127.32.11", user="u1",
+                                   skip_firmware_gate=True)
+        self.assertEqual(skipped.prereq.code, cp.MISSING_NOTIFY_VIEW)
+
+        # pack-2 跑完后（notify-view 在、开关已开）→ 通过并给出 target-host 命令
+        after_pack2 = trap_target.plan(
+            _26_facts(notify_view=True, global_switch="enable", trap_on=True),
+            address="192.127.32.11", user="u1", skip_firmware_gate=True)
+        self.assertTrue(after_pack2.prereq.ok)
+        self.assertEqual(after_pack2.prereq.detail.get("firmware_gate_override"),
+                         "risk_confirmed")
+        self.assertEqual(list(after_pack2.commands),
+                         ["snmp-agent target-host trap address udp-domain "
+                          "192.127.32.11 params securityname u1 v3 privacy"])
+
+    def test_pack1_fingerprint_unchanged_without_flag(self):
+        # 不传确认位时指纹与历史票据逐字节兼容（豁免只在 True 时编进指纹）
+        base = config_push.fingerprint(switch_ids=[3172], address="192.127.32.11",
+                                       user="u1")
+        self.assertEqual(base, config_push.fingerprint(
+            switch_ids=[3172], address="192.127.32.11", user="u1",
+            risk_confirmed=False))
 
 
 class DryRunRiskGateTests(unittest.TestCase):

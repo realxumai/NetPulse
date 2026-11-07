@@ -40,6 +40,11 @@ TRAP_ALL_OK = """Feature name: RUMNG
 Trap name                       Default switch status   Current switch status
 FMRuMngRuPortLinkDown           on                      on
 FMRuMngRuPortLinkUp             on                      on
+
+Feature name: IFNET
+Trap name                       Default switch status   Current switch status
+linkDown                        off                     on
+linkUp                          off                     on
 """
 
 TARGET_LINE = ("snmp-agent target-host trap address udp-domain 192.127.32.11 "

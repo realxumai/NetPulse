@@ -68,7 +68,9 @@ _USM_MODE_KEYWORDS = frozenset({
 #: `.27` 当前固件。**只认实测过 trap 下发 + 读回 + 真机发出的这一条**。
 TRAP_TESTED_FIRMWARES = frozenset({"V200R024C00SPC500"})
 
-#: 链路 feature 的 `Current` 列必须都是 `on`（V7 §21.6.5 步骤 5）。
+#: 【已退役出闸】2026-11-07 B 落地：前置判据改按固件字典
+#: `fp.link_trap_names_for()`（IFNET linkUp/linkDown）；本常量只剩
+#: `firmware_capability` 的对照展示在用，**不再是任何下发的判据**。
 LINK_FEATURES = ("FMRuMngRuPortLinkUp", "FMRuMngRuPortLinkDown")
 
 #: 两个链路通知的 OID（IF-MIB linkUp/linkDown），view 必须覆盖它们。
@@ -510,10 +512,11 @@ class ConfigPack:
     #: 出现该提示时**才补发应答，非交互固件行为不变。
     confirm_prompt: str | None = None
 
-    def prerequisites(self, facts: DeviceFacts, *, address: str, user: str) -> Prereq:
+    def prerequisites(self, facts: DeviceFacts, *, address: str, user: str,
+                      skip_firmware_gate: bool = False) -> Prereq:
         if (facts.vendor or "").lower() != "huawei":
             return Prereq(False, UNSUPPORTED_VENDOR, {"vendor": facts.vendor})
-        if facts.firmware not in self.tested_firmwares:
+        if not skip_firmware_gate and facts.firmware not in self.tested_firmwares:
             return Prereq(False, FIRMWARE_NOT_TESTED, {
                 "firmware": facts.firmware, "tested": sorted(self.tested_firmwares)})
 
@@ -537,11 +540,20 @@ class ConfigPack:
             return Prereq(False, VIEW_NOT_COVERING_TRAP, {
                 "view": view, "entries": entries, "needs": list(LINK_TRAP_OIDS)})
 
+        # feature 判据按**固件字典**查名（2026-11-07 B 落地，§21.6.10）：
+        # 出站链路事件走 IF-MIB 的 linkUp/linkDown，13 种实测固件都在 `IFNET`
+        # 段；原硬编码 `LINK_FEATURES`（RUMNG 的 FMRuMngRuPortLink*）只在
+        # 2 种固件存在，56 台会被误判 `missing_feature_trap_switch`。
+        names = fp.link_trap_names_for(facts.firmware)
+        if not names:
+            return Prereq(False, MISSING_FEATURE_TRAP_SWITCH, {
+                "firmware": facts.firmware,
+                "reason": "固件字典没有本代的链路 trap 名；不回退硬编码"})
         feature_detail = {}
-        for feature in LINK_FEATURES:
-            state = trap_feature_state(facts.trap_all_text, feature)
+        for name in names:
+            state = trap_feature_state(facts.trap_all_text, name)
             if state is None or state[1].lower() != "on":
-                feature_detail[feature] = state
+                feature_detail[name] = state
         if feature_detail:
             return Prereq(False, MISSING_FEATURE_TRAP_SWITCH, feature_detail)
 
@@ -573,11 +585,22 @@ class ConfigPack:
     def undo_commands(self, address: str, user: str) -> list[str]:
         return undo_commands(address, user, self.form)
 
-    def plan(self, facts: DeviceFacts, *, address: str, user: str) -> PackPlan:
-        """dry-run / apply 共用的逐台计划：前置 → noop → 命令。"""
-        prereq = self.prerequisites(facts, address=address, user=user)
+    def plan(self, facts: DeviceFacts, *, address: str, user: str,
+             skip_firmware_gate: bool = False) -> PackPlan:
+        """dry-run / apply 共用的逐台计划：前置 → noop → 命令。
+
+        `skip_firmware_gate` 只由例外通道使用（`risk_confirmed` 票据显式豁免
+        固件白名单，豁免记录进 detail / 审计）；缺省 False，行为不变。
+        """
+        prereq = self.prerequisites(facts, address=address, user=user,
+                                    skip_firmware_gate=skip_firmware_gate)
         if not prereq.ok:
             return PackPlan(prereq=prereq)
+        if skip_firmware_gate:
+            # 豁免进 detail：审计与票据能看到「这张票跳过了固件白名单」。
+            prereq = Prereq(True, None,
+                            dict(prereq.detail, firmware_gate_override="risk_confirmed"),
+                            target_present=prereq.target_present)
         if prereq.target_present:
             return PackPlan(prereq=prereq, noop_reason=TARGET_PRESENT)
         return PackPlan(
@@ -627,13 +650,14 @@ class LinkTrapPack:
     requires_risk_confirmation: bool = True
     confirm_prompt: str | None = "[Y/N]"
 
-    def _prerequisites(self, facts: DeviceFacts, user: str) -> Prereq:
+    def _prerequisites(self, facts: DeviceFacts, user: str,
+                       skip_firmware_gate: bool = False) -> Prereq:
         """与 trap-target 共享的底座：vendor / 固件白名单 / v3 / usm / group /
         read-view 覆盖 / engineID。**不查** notify-view 与 feature 开关
         （那是本包要补的）。"""
         if (facts.vendor or "").lower() != "huawei":
             return Prereq(False, UNSUPPORTED_VENDOR, {"vendor": facts.vendor})
-        if facts.firmware not in self.tested_firmwares:
+        if not skip_firmware_gate and facts.firmware not in self.tested_firmwares:
             return Prereq(False, FIRMWARE_NOT_TESTED, {
                 "firmware": facts.firmware, "tested": sorted(self.tested_firmwares)})
 
@@ -677,10 +701,14 @@ class LinkTrapPack:
             "global_switch": global_trap_switch_state(facts.config_text),
         })
 
-    def plan(self, facts: DeviceFacts, *, address: str, user: str) -> PackPlan:
-        prereq = self._prerequisites(facts, user)
+    def plan(self, facts: DeviceFacts, *, address: str, user: str,
+             skip_firmware_gate: bool = False) -> PackPlan:
+        prereq = self._prerequisites(facts, user, skip_firmware_gate)
         if not prereq.ok:
             return PackPlan(prereq=prereq)
+        if skip_firmware_gate:
+            prereq = Prereq(True, None, dict(prereq.detail,
+                                             firmware_gate_override="risk_confirmed"))
 
         detail = dict(prereq.detail)
         line: str = detail["group_line"]
