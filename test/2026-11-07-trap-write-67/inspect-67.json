@@ -1,0 +1,58 @@
+{
+  "at": "2026-11-07T11:01:09+00:00",
+  "switch_id": 2819,
+  "firmware": "V200R021C01SPC200",
+  "model": "S5735S-L48P4S-A1",
+  "name": "241.67|4#1F_LT",
+  "conn_timeout": 30,
+  "writes_sent": 0,
+  "commands": [
+    "display current-configuration | include sysname",
+    "display current-configuration",
+    "display saved-configuration | include snmp-agent",
+    "display snmp-agent trap all",
+    "display snmp-agent target-host"
+  ],
+  "login_seconds": 16.55,
+  "sysname_ok": true,
+  "running_sha256": "49a5f47ca65434180a7624e85f7f16325d66743e17f7ab50ca71ff9469e0108c",
+  "running_bytes": 7723,
+  "snmp_lines": [
+    "snmp-agent",
+    "snmp-agent local-engineid 8000DDED033CC786A87C96",
+    "snmp-agent sys-info version v3",
+    "snmp-agent group v3 nms01 privacy read-view HWview",
+    "snmp-agent mib-view included HWview internet",
+    "snmp-agent mib-view included HWview lldpRemEntry",
+    "snmp-agent usm-user v3 u1",
+    "snmp-agent usm-user v3 u1 group nms01",
+    "snmp-agent usm-user v3 u1 authentication-mode sha cipher <REDACTED>",
+    "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher <REDACTED>",
+    "snmp-agent protocol source-status all-interface",
+    "undo snmp-agent protocol source-status ipv6 all-interface"
+  ],
+  "snmp_line_count": 12,
+  "trap_switch_lines": [],
+  "undo_residue_lines": [],
+  "has_target_host_in_config": false,
+  "has_notify_view": false,
+  "saved_trap_switch_lines": [],
+  "saved_has_undo_residue": false,
+  "target_host_empty": true,
+  "trap_all_line_count": 1309,
+  "trap_all_sha256": "bf205a449c2ea7cba6f8b796d56cfe9e8a29321cf251f7f2cc28ca60d5200cb5",
+  "ifnet_link_rows": [
+    {
+      "name": "linkDown",
+      "default": "off",
+      "current": "off"
+    },
+    {
+      "name": "linkUp",
+      "default": "off",
+      "current": "off"
+    }
+  ],
+  "has_help_or_error": false,
+  "verdict": "clean_baseline"
+}

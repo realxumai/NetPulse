@@ -1,0 +1,37 @@
+{
+  "at": "2026-11-07T11:53:05+00:00",
+  "scope": "13 种固件各 1 台；只建连接 + display clock，零配置读改",
+  "product_default_conn_timeout_sec": 15,
+  "firmware_count": 13,
+  "failed_at_default": 1,
+  "recovered_at_30s": 0,
+  "non_timeout_failures": 1,
+  "slow_but_ok_at_default": 5,
+  "failed_firmwares": [
+    "V100R006C05"
+  ],
+  "slow_ok_firmwares": [
+    "V200R019C10SPC500",
+    "V200R020C10SPC500",
+    "V200R021C00SPC100",
+    "V200R021C01SPC200",
+    "V200R021C10SPC600"
+  ],
+  "caveat": "conn_timeout 只约束 SSH transport 建链阶段，总登录耗时可以超过它；上一轮 10/12s 失败、15s 成功即此原因。慢固件在 15s 下是边缘通过，不代表有 15s 的硬余量。",
+  "recommendation": "失败项在 30s 下仍失败（TCP 层不通 / 设备离线），与 conn_timeout 无关；不应据此改默认值。"
+}
+  V100R006C05            n= 3 15s=timeout_or_error 17.00s 30s=timeout_or_error
+  V200R008C00SPC500      n= 1 15s=ok                7.03s 30s=-
+  V200R010C00SPC600      n= 1 15s=ok                7.12s 30s=-
+  V200R011C10SPC600      n= 1 15s=ok               10.20s 30s=-
+  V200R019C00SPC500      n= 3 15s=ok                3.90s 30s=-
+  V200R019C10SPC500      n= 5 15s=ok               16.62s 30s=-
+  V200R020C10SPC500      n= 4 15s=ok               15.12s 30s=-
+  V200R021C00SPC100      n= 3 15s=ok               13.75s 30s=-
+  V200R021C01SPC200      n=26 15s=ok               14.06s 30s=-
+  V200R021C10SPC600      n=20 15s=ok               13.80s 30s=-
+  V200R022C00SPC500      n= 8 15s=ok                4.76s 30s=-
+  V200R024C00SPC500      n= 1 15s=ok                7.85s 30s=-
+  V600R023C00SPC500      n= 1 15s=ok                2.88s 30s=-
+
+留档：test/2026-11-07-firmware-probe/conn-timeout-assessment.json

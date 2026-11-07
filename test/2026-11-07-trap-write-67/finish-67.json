@@ -1,0 +1,66 @@
+{
+  "at": "2026-11-07T11:13:14+00:00",
+  "switch_id": 2819,
+  "firmware": "V200R021C01SPC200",
+  "baseline_sha256": "49a5f47ca65434180a7624e85f7f16325d66743e17f7ab50ca71ff9469e0108c",
+  "writes_sent": 1,
+  "login_seconds": 17.17,
+  "before": {
+    "sha256": "1bb335d5a624e029152b052916476df942aa0243dddbe30fa82dd0143aa5b1c7",
+    "snmp_lines": [
+      "snmp-agent",
+      "snmp-agent local-engineid 8000DDED033CC786A87C96",
+      "snmp-agent sys-info version v3",
+      "snmp-agent group v3 nms01 privacy read-view HWview",
+      "snmp-agent mib-view included HWview internet",
+      "snmp-agent mib-view included HWview lldpRemEntry",
+      "snmp-agent usm-user v3 u1",
+      "snmp-agent usm-user v3 u1 group nms01",
+      "snmp-agent usm-user v3 u1 authentication-mode sha cipher <REDACTED>",
+      "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher <REDACTED>",
+      "undo snmp-agent trap enable feature-name IFNET",
+      "snmp-agent protocol source-status all-interface",
+      "undo snmp-agent protocol source-status ipv6 all-interface"
+    ],
+    "trap_switch_lines": [
+      "undo snmp-agent trap enable feature-name IFNET"
+    ]
+  },
+  "undo_repeat": {
+    "command": "undo snmp-agent trap enable feature-name IFNET",
+    "echo": ""
+  },
+  "after": {
+    "sha256": "1bb335d5a624e029152b052916476df942aa0243dddbe30fa82dd0143aa5b1c7",
+    "snmp_lines": [
+      "snmp-agent",
+      "snmp-agent local-engineid 8000DDED033CC786A87C96",
+      "snmp-agent sys-info version v3",
+      "snmp-agent group v3 nms01 privacy read-view HWview",
+      "snmp-agent mib-view included HWview internet",
+      "snmp-agent mib-view included HWview lldpRemEntry",
+      "snmp-agent usm-user v3 u1",
+      "snmp-agent usm-user v3 u1 group nms01",
+      "snmp-agent usm-user v3 u1 authentication-mode sha cipher <REDACTED>",
+      "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher <REDACTED>",
+      "undo snmp-agent trap enable feature-name IFNET",
+      "snmp-agent protocol source-status all-interface",
+      "undo snmp-agent protocol source-status ipv6 all-interface"
+    ],
+    "trap_switch_lines": [
+      "undo snmp-agent trap enable feature-name IFNET"
+    ]
+  },
+  "hash_unchanged": true,
+  "undo_cannot_undo_undo": true,
+  "saved_trap_lines": [],
+  "zero_residue": false,
+  "residue": [
+    "undo snmp-agent trap enable feature-name IFNET"
+  ],
+  "verdict": "no_zero_residue_form__feature_switch_excluded",
+  "recovery_options": [
+    "不 save 的前提下重启设备 ⇒ 启动配置无 trap 行，running config 回基线",
+    "保留残留行：语义等价（不启用 IFNET trap），但 running config 多 1 行"
+  ]
+}

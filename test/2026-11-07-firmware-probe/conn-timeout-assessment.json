@@ -1,0 +1,185 @@
+{
+  "at": "2026-11-07T11:53:05+00:00",
+  "scope": "13 种固件各 1 台；只建连接 + display clock，零配置读改",
+  "product_default_conn_timeout_sec": 15,
+  "firmware_count": 13,
+  "failed_at_default": 1,
+  "recovered_at_30s": 0,
+  "non_timeout_failures": 1,
+  "slow_but_ok_at_default": 5,
+  "failed_firmwares": [
+    "V100R006C05"
+  ],
+  "slow_ok_firmwares": [
+    "V200R019C10SPC500",
+    "V200R020C10SPC500",
+    "V200R021C00SPC100",
+    "V200R021C01SPC200",
+    "V200R021C10SPC600"
+  ],
+  "caveat": "conn_timeout 只约束 SSH transport 建链阶段，总登录耗时可以超过它；上一轮 10/12s 失败、15s 成功即此原因。慢固件在 15s 下是边缘通过，不代表有 15s 的硬余量。",
+  "recommendation": "失败项在 30s 下仍失败（TCP 层不通 / 设备离线），与 conn_timeout 无关；不应据此改默认值。",
+  "items": [
+    {
+      "firmware": "V100R006C05",
+      "switch_id": 319,
+      "firmware_device_count": 3,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "timeout_or_error",
+        "seconds": 17.0,
+        "error": "NetmikoTimeoutException"
+      },
+      "long_30s": {
+        "conn_timeout": 30,
+        "status": "timeout_or_error",
+        "seconds": 21.05,
+        "error": "NetmikoTimeoutException"
+      }
+    },
+    {
+      "firmware": "V200R008C00SPC500",
+      "switch_id": 821,
+      "firmware_device_count": 1,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 7.03,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R010C00SPC600",
+      "switch_id": 111,
+      "firmware_device_count": 1,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 7.12,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R011C10SPC600",
+      "switch_id": 2876,
+      "firmware_device_count": 1,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 10.2,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R019C00SPC500",
+      "switch_id": 851,
+      "firmware_device_count": 3,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 3.9,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R019C10SPC500",
+      "switch_id": 405,
+      "firmware_device_count": 5,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 16.62,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R020C10SPC500",
+      "switch_id": 340,
+      "firmware_device_count": 4,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 15.12,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R021C00SPC100",
+      "switch_id": 2894,
+      "firmware_device_count": 3,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 13.75,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R021C01SPC200",
+      "switch_id": 2877,
+      "firmware_device_count": 26,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 14.06,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R021C10SPC600",
+      "switch_id": 2808,
+      "firmware_device_count": 20,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 13.8,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R022C00SPC500",
+      "switch_id": 406,
+      "firmware_device_count": 8,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 4.76,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V200R024C00SPC500",
+      "switch_id": 3172,
+      "firmware_device_count": 1,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 7.85,
+        "session_usable": true
+      },
+      "long_30s": null
+    },
+    {
+      "firmware": "V600R023C00SPC500",
+      "switch_id": 407,
+      "firmware_device_count": 1,
+      "default_15s": {
+        "conn_timeout": 15,
+        "status": "ok",
+        "seconds": 2.88,
+        "session_usable": true
+      },
+      "long_30s": null
+    }
+  ]
+}

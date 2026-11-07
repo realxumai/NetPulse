@@ -1,0 +1,8 @@
+重启前：hash=1bb335d5a624 残留=['undo snmp-agent trap enable feature-name IFNET'] saved=[] 护栏={'hash_is_experiment_residue': True, 'only_expected_residue': True, 'saved_clean': True, 'no_target_host': True, 'no_notify_view': True}
+  设备要求 Continue? [y/n]，已答 y（未出现保存提示）
+  reboot fast 回显：reboot fast
+Info: If want to reboot with saving diagnostic information, input 'N' and then execute 'reboot save diagnostic-information'.
+System will reboot! Continue?[Y/N]:
+  TCP 22 恢复（第 24 次探测，299.3s）
+重启后 hash=49a5f47ca654 回基线=True 残留=[] IFNET=[{'name': 'linkDown', 'default': 'off', 'current': 'off'}, {'name': 'linkUp', 'default': 'off', 'current': 'off'}] ⇒ baseline_restored
+留档：test/2026-11-07-trap-write-67/reboot-67.json
