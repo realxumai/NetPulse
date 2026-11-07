@@ -7,7 +7,14 @@
 |---|---|---|
 | `probe-13.json` | 13 种固件各 1 台真机只读普查 | `live_probe` |
 | `probe-retry.json` | 对首轮不可达固件换机补测 | `live_probe` / `unreachable` |
+| `probe-slow.json` | `conn_timeout=30` 复测 2 种「慢登录」固件 | `live_probe` |
 | `backup-matrix.json` | 77 份最新配置备份按固件归类 | `backup_only` |
+
+**2026-11-07 第三轮修订**：前两轮判为「全网段不可达」的 2 种固件，实际是
+`conn_timeout=10/12` 短于其 SSH transport 建链耗时（实测 14.7~17.7s）造成的
+假失联（TCP 22 全通、banner 正常）。`probe-slow.json` 覆盖后 13/13 全为
+`live_probe`，`backup_only` 归零；同时把建链耗时写进每个 profile 的 `connection`，
+供后期设备能力自查 / 命令下发的连接参数消费。
 
 **历史实跑证据**（`HISTORICAL`）单独维护，不混进本轮只读普查：
 `.26` 单变量实验验证过 `notify-view` 追加/正向撤销、交互式全局开关与
@@ -23,6 +30,7 @@ cd /opt/test/NetPulse/backend
 from __future__ import annotations
 
 import json
+import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -37,6 +45,7 @@ from netpulse.firmware_profiles import (  # noqa: E402
 
 FIRST = HERE / "probe-13.json"
 RETRY = HERE / "probe-retry.json"
+SLOW = HERE / "probe-slow.json"
 MATRIX = HERE / "backup-matrix.json"
 OUT = ROOT / "backend" / "netpulse" / "firmware_profiles.json"
 
@@ -54,6 +63,56 @@ COMMON_DRAFTS = {
     "global_trap_enable": "snmp-agent trap enable",
     "undo_global_trap_enable": "snmp-agent trap disable",
 }
+
+#: **写命令风险台账**（跨固件通用的硬事实，逐条指回事故/实验留档）。
+#: 这不是「命令能不能用」的判断，而是「用之前必须知道会发生什么」：
+#: 后期做设备能力自查和按代际下发指令包时，`drafts()` 会把这份台账一起带出，
+#: 避免有人拿 `?` 去探命令、或拿 `undo` 去撤 feature 开关，重演 10-14 事故。
+WRITE_HAZARDS = (
+    {
+        "id": "undo_feature_switch_leaves_residue",
+        "severity": "blocking",
+        "command": "undo snmp-agent trap enable feature-name IFNET",
+        "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果："
+                    "V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 "
+                    "`undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，"
+                    "VRP 全局视图没有「删除某行配置」的操作。",
+        "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），"
+                      "但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。",
+    },
+    {
+        "id": "help_probe_can_execute",
+        "severity": "blocking",
+        "command": "snmp-agent trap enable feature-name ifnet ?",
+        "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；"
+                    "该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作"
+                    "回车**把命令真实下发**了。",
+        "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；"
+                      "命令形态只能从已留档的实测回显或产品模板取。",
+    },
+    {
+        "id": "global_trap_enable_is_interactive",
+        "severity": "caution",
+        "command": "snmp-agent trap enable",
+        "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上"
+                    "弹 `Warning: All switches ... Continue? [Y/N]:`；"
+                    "产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消"
+                    "而 running config 哈希不变（假成功）。",
+        "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态"
+                      "又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。",
+    },
+    {
+        "id": "undo_target_host_shape_differs",
+        "severity": "caution",
+        "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> "
+                   "params securityname <USER>",
+        "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 "
+                    "`securityname <USER>`，不带 `v3 privacy`。",
+        "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 "
+                      "`TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。",
+    },
+)
+
 
 #: 历史实跑证据（不是本轮只读普查）。每条都要能指回留档。
 HISTORICAL: dict[str, dict] = {
@@ -111,8 +170,10 @@ def load_probe_items() -> dict[str, dict]:
     """首轮 + 补测合并：补测成功覆盖首轮不可达；补测仍失败的保留失败记录。"""
     items = {it["firmware"]: it
              for it in json.loads(FIRST.read_text(encoding="utf-8"))["items"]}
-    if RETRY.exists():
-        for it in json.loads(RETRY.read_text(encoding="utf-8"))["items"]:
+    for path in (RETRY, SLOW):
+        if not path.exists():
+            continue
+        for it in json.loads(path.read_text(encoding="utf-8"))["items"]:
             firmware = it["firmware"]
             previous = items.get(firmware)
             if (it["status"] in ("ok", "partial")
@@ -120,6 +181,26 @@ def load_probe_items() -> dict[str, dict]:
                     or previous["status"] not in ("ok", "partial")):
                 items[firmware] = it
     return items
+
+
+def connection_of(item: dict) -> dict:
+    """建链耗时的机器可读结论。**没测过就如实留 `None`，不填产品默认值。**
+
+    产品 `enforce_service.connect()` 默认 `conn_timeout=15`；实测慢固件 14.7~17.7s，
+    正好压在边缘。后期做能力自查 / 命令下发时，调用方应取
+    `min_conn_timeout_for(firmware)` 显式覆盖，别依赖产品默认值。
+    """
+    seconds = item.get("login_seconds")
+    if seconds is None:
+        return {"observed_login_seconds": None, "min_conn_timeout_sec": None,
+                "source": "not_measured",
+                "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，"
+                        "调用方须显式决定 conn_timeout，不许默认回落。"}
+    return {"observed_login_seconds": seconds,
+            "min_conn_timeout_sec": max(30, math.ceil(seconds) + 10),
+            "source": "probe-slow.json",
+            "note": "实测建链慢于产品默认 conn_timeout=15；10/12s 会假失联，"
+                    "能力自查与命令下发须显式给该秒数。"}
 
 
 def version_shape(capabilities: dict) -> str:
@@ -255,6 +336,7 @@ def main() -> int:
             "evidence_level": level,
             "sample": sample,
             "version_shape": version_shape(capabilities) if level == LIVE_PROBE else "",
+            "connection": connection_of(item),
             "read_commands": read_commands,
             "config_dialect": {**dialect, "source": (
                 "live_probe" if capabilities.get("config_dialect") else "backup")},
@@ -267,6 +349,7 @@ def main() -> int:
                 "evidence": historical.get("global_trap_switch", {}).get("evidence"),
             },
             "command_drafts": dict(COMMON_DRAFTS),
+            "write_hazards": [dict(h) for h in WRITE_HAZARDS],
             "verified_writes": historical.get("verified_writes", []),
             "dialect_varies_within_firmware": row["dialect_varies_within_firmware"],
             "notes": notes_for(firmware, level, item, row, capabilities, dialect, link),
@@ -276,12 +359,19 @@ def main() -> int:
         "schema": SCHEMA,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "generated_by": "test/2026-11-07-firmware-probe/build_profiles.py",
-        "sources": ["probe-13.json", "probe-retry.json", "backup-matrix.json"],
+        "sources": ["probe-13.json", "probe-retry.json", "probe-slow.json",
+                    "backup-matrix.json"],
+        "connection_policy": "产品 enforce_service.connect() 默认 conn_timeout=15；"
+                             "V200R019C10SPC500 / V200R020C10SPC500 实测建链 14.7~17.7s，"
+                             "须显式给 ≥30s（见各 profile.connection）。"
+                             "前两轮的 unreachable 是超时误判，不是网络不可达。",
         "time_caveat": "备份证据停在 2026-10-19/10-28；真机普查为 2026-11-07 只读快照，"
                        "结论均带「截至该次读数」，不是「此刻」。",
         "write_command_policy": "所有 command_drafts 均为草案，"
                                 "executable=False / verification_pending=True；"
-                                "第二个指令包未注册，config_pack.PACKS 仍只有 trap-target。",
+                                "第二个指令包未注册，config_pack.PACKS 仍只有 trap-target。"
+                                "write_hazards 中的 blocking 项是历史事故实证的"
+                                "不可逆风险，任何下发设计必须先绕开它们。",
         "profiles": profiles,
     }
     OUT.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")

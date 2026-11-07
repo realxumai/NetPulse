@@ -397,7 +397,7 @@ class TrapListener:
         try:
             normalized = normalize(varbinds)
             if not normalized.ok:
-                self.counters.record(normalized.reason)
+                self.counters.record(normalized.reason, source_ip=source_ip)
                 self._record_event(source_ip, normalized, normalized.reason,
                                    normalized.detail, switch_id=switch_id, meta=meta)
                 return tt.Decision(False, normalized.reason, normalized.detail)
@@ -421,13 +421,13 @@ class TrapListener:
         except Exception as exc:  # noqa: BLE001
             # 归一或判定里冒出异常：**必须记一个结局**，否则对账第 2 条立刻不平。
             log.exception("trap 处理异常，按 undecoded 记")
-            self.counters.record(tt.UNDECODED)
+            self.counters.record(tt.UNDECODED, source_ip=source_ip)
             self._record_event(source_ip, None, tt.UNDECODED,
                                f"{type(exc).__name__}: {exc}",
                                switch_id=switch_id, meta=meta)
             return tt.Decision(False, tt.UNDECODED, f"{type(exc).__name__}: {exc}")
 
-        self.counters.record(decision.reason)
+        self.counters.record(decision.reason, source_ip=source_ip)
         # **每个结局都尝试落一行**（`ignored_type` 由 `should_persist()` 挡掉）：
         # 只落 accepted 的话，「收到了但被抑制」在界面上就与「设备没发」同形。
         self._record_event(source_ip, normalized, decision.reason,

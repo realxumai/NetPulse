@@ -86,6 +86,16 @@ RECENT_LIMIT = 500
 #: 与 `raw[-1] == published_at` 两个约定，插一个键进去会让「最后一个」不再是时刻。
 REGISTRATION_KEY = "netpulse:trap:registration"
 
+#: `ignored_type` 的**按源 IP 分桶**。单独一个键，理由同 `REGISTRATION_KEY`：
+#: 不碰 `mget` 的位置约定。
+#:
+#: 为什么需要：2026-11-07 `.26` 单变量实验里，VTY 登录类通知被白名单判
+#: `ignored_type`，它按设计不落 `trap_events`、也不进 `recent`（否则登录事件会刷屏）。
+#: 于是「设备到底发没发」只能靠 `packets_seen` 猜，而按源 IP 数包时又因为
+#: 一台设备会同时发多条而**误判成多个包**。少的就是这一层：
+#: 总数仍在 `count:ignored_type`，但「哪台设备发了、各发几条」此前完全不可见。
+IGNORED_BY_SOURCE_KEY = "netpulse:trap:ignored_by_source"
+
 
 def usm_counters(snmp_engine) -> dict:
     """读六个 `usmStats*` 的**当前值**（累计，自引擎启动）。
@@ -121,6 +131,9 @@ class TrapCounters:
         #: （`self_loop_dropped`）。单独暴露，因为它回答「防护有没有生效」。
         self.started_at = None
         self.last_trap_at = None
+        #: `ignored_type` 的按源 IP 分桶。**只在内存里**，快照发布时整份写 Redis；
+        #: 它不参与 `reconcile()`（分桶是总数的细分，再算一次就是重复计数）。
+        self._ignored_by_source: dict[str, int] = {}
 
     # —— 写入 ——
 
@@ -134,11 +147,19 @@ class TrapCounters:
         with self._guard:
             self._decoded_ok += 1
 
-    def record(self, result: str) -> None:
-        """记一个**结局**。未知结局按 `undecoded` 记，**不许静默丢弃**。"""
+    def record(self, result: str, *, source_ip: str | None = None) -> None:
+        """记一个**结局**。未知结局按 `undecoded` 记，**不许静默丢弃**。
+
+        `source_ip` 只对 `ignored_type` 额外分桶：这类事件不落 `trap_events`、
+        不进 `recent`，没有分桶就完全看不出是哪台设备在发（2026-11-07 `.26` 实验
+        按源 IP 数包时误判过一次）。**不传 IP 只影响分桶，不影响总数与对账**。
+        """
         with self._guard:
             key = result if result in self._counts else tt.UNDECODED
             self._counts[key] += 1
+            if key == tt.IGNORED_TYPE and source_ip:
+                self._ignored_by_source[source_ip] = (
+                    self._ignored_by_source.get(source_ip, 0) + 1)
 
     def mark_trap_time(self, iso_ts: str) -> None:
         self.last_trap_at = iso_ts
@@ -150,6 +171,7 @@ class TrapCounters:
             counts = dict(self._counts)
             packets_seen = self._packets_seen
             decoded_ok = self._decoded_ok
+            ignored_by_source = dict(self._ignored_by_source)
 
         rejected = packets_seen - decoded_ok
         counted = sum(counts.values())
@@ -160,6 +182,9 @@ class TrapCounters:
             "rejected": rejected,
             "counts": counts,
             "counted": counted,
+            # `ignored_type` 的细分：总数在 counts 里，这里只回答「来自哪台」。
+            # 空 dict 的语义是「上报了、但没有忽略事件」，不是「没上报」。
+            "ignored_by_source": ignored_by_source,
             "self_loop_dropped": counts.get(tt.SELF_LOOP, 0),
             "undecoded": counts.get(tt.UNDECODED, 0),
             "last_trap_at": self.last_trap_at,
@@ -251,6 +276,12 @@ def publish_counts(client, snapshot: dict, *, registration: dict | None = None) 
         pipe.set(f"{COUNT_KEY_PREFIX}:published_at", _now_iso())
         if registration is not None:
             pipe.set(REGISTRATION_KEY, json.dumps(registration, ensure_ascii=False))
+        # 旧版快照（手工构造 / 老进程）没有这个键 ⇒ 不写，读侧保持 `None`，
+        # 与「上报了但一条忽略事件都没有」（`{}`）区分开。
+        if "ignored_by_source" in snapshot:
+            pipe.set(IGNORED_BY_SOURCE_KEY,
+                     json.dumps(snapshot["ignored_by_source"], ensure_ascii=False,
+                                sort_keys=True))
         pipe.execute()
         return True
     except Exception as exc:  # noqa: BLE001
@@ -313,6 +344,8 @@ def read_published(client) -> dict | None:
         # **不许折成 `{'device': 0}`**：那会被读成「一台都注册不上」，
         # 而这正是本项要区分的两件事。
         "registration": read_registration(client),
+        # 同样单独 `get`：`None` = 旧版进程没上报，`{}` = 上报了但没忽略事件。
+        "ignored_by_source": read_ignored_by_source(client),
         "reconcile": reconcile(packets_seen=packets_seen,
                                decoded_ok=decoded_ok, counted=sum(counts.values())),
     }
@@ -340,6 +373,38 @@ def read_registration(client) -> dict | None:
         log.warning("注册摘要不是合法 JSON：%r", raw)
         return None
     return parsed if isinstance(parsed, dict) else None
+
+
+def read_ignored_by_source(client) -> dict | None:
+    """读 `ignored_type` 的按源 IP 分桶。**读不到/脏数据返回 `None`，不返回 `{}`。**
+
+    与 `read_registration` 同口径：单独一次 `get`，不动 `mget` 的位置约定。
+    `None` 与 `{}` 必须分开——前者是「旧进程没这项观测」，后者是
+    「进程在跑、确实一条忽略事件都没收到」，排障时结论相反。
+    """
+    if client is None:
+        return None
+    try:
+        raw = client.get(IGNORED_BY_SOURCE_KEY)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("读忽略事件来源分桶失败：%s", exc)
+        return None
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        log.warning("忽略事件来源分桶不是合法 JSON：%r", raw)
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    out = {}
+    for address, count in parsed.items():
+        try:
+            out[str(address)] = int(count)
+        except (TypeError, ValueError):
+            continue
+    return out
 
 
 def record_ingest(session, summary: dict, *, started_at=None, finished_at=None) -> None:

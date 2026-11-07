@@ -7574,21 +7574,21 @@ undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityna
 不写库），把后两条证伪并沉淀成机器可读字典。执行留档在
 `test/2026-11-07-firmware-probe/NOTES.md`，权威口径以本节为准。
 
-##### 普查事实（13 种 / 77 台，11 种真机实测、2 种仅备份推断）
+##### 普查事实（13 种 / 77 台，**13 种全部真机只读实测**）
 
 | 项 | 实测结果 |
 |---|---|
-| `FMRuMngRuPortLinkUp/Down` | **只在 2 种固件**（`V200R021C10SPC600` 20 台、`V200R024C00SPC500` 1 台）读到，feature 名是 `RUMNG`；**9 种固件（47 台）实测没有这两个名字**，另 2 种（9 台）未验 |
-| 链路通知的通用形态 | **11 种实测固件都有 `IFNET` 段的 `linkUp`/`linkDown`**，Default 一律 `off`；只有 `.27` 被人工开到 Current=`on` |
-| 大小写 | `V600R023C00SPC500`（YunShan）是**全小写 `linkup`/`linkdown`**；`trap_feature_state()` 按 `parts[0] == feature` 精确匹配，`linkUp` 查不到 |
+| `FMRuMngRuPortLinkUp/Down` | **只在 2 种固件**（`V200R021C10SPC600` 20 台、`V200R024C00SPC500` 1 台）读到，feature 名是 `RUMNG`；**11 种固件（56 台）实测没有这两个名字** |
+| 链路通知的通用形态 | **13 种实测固件都有 `IFNET` 段的 `linkUp`/`linkDown`**，Default 一律 `off`；只有 `.27` 被人工开到 Current=`on` |
+| 大小写 | `V600R023C00SPC500`（YunShan）是**全小写 `linkup`/`linkdown`**；`trap_feature_state()` 原按 `parts[0] == feature` 精确匹配会静默失配，本轮已改为**小写比对**（不改门禁，只修解析） |
 | 版本回显 | VRP5 系 `VRP (R) software, Version 5.70/5.160/5.170 (…)`；YunShan 是 `Version 1.23.0.1 (S310 …)`，**没有 VRP 字样** |
 | 配置语法 | securityname 在 `V100R006C05` 是 **`u2`** 且 `usm-user` 省略 `group` 关键字、单行带认证参数、cipher 用 `%@%@`、view 根是 `iso`、行首有缩进；`V600R023` 用 `%+%##` 且多两行 `proxy protocol source-status`；`protocol source-status` 从 R020 起出现 |
 | 组内差异 | `V100R006C05` / `V200R019C00SPC500` / `V200R019C10SPC500` **同固件内部**的 `mib-view` 根、全局开关、缩进都不一致 |
-| 不可达 | `V200R019C10SPC500`（5 台）、`V200R020C10SPC500`（4 台）全部设备 SSH 超时；首轮 + 换机补测全数试完仍不可达，**不许按同代固件补齐** |
+| 连接超时 | `V200R019C10SPC500` / `V200R020C10SPC500` 的 paramiko SSH transport 建链要 **14.7~17.7 秒**：TCP 22 全通、banner 正常，但 `conn_timeout=10/12` 会把它们误判成「全网段不可达」。逐组归因确认**只有 `conn_timeout` 起作用**，`timeout` / `banner_timeout` / `auth_timeout` / `global_delay_factor` 全无效；改 30s 后两台都 `ok`（17.66s / 14.73s）⇒ **13/13 覆盖、`backup_only` 归零** |
 
 ##### 五条硬结论
 
-1. **`LINK_FEATURES` 硬编码覆盖不足**：47 台实测设备上永远判
+1. **`LINK_FEATURES` 硬编码覆盖不足**：56 台实测设备上永远判
    `missing_feature_trap_switch`，即使现场把链路 feature 打开也查不到。
    第二个指令包接入时**必须按固件查字典的 `link_trap_names_for()`**，
    不许继续用这两个常量当全网判据。
@@ -7596,35 +7596,44 @@ undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityna
    字典只给代际默认值，**下发前必须逐台读 running config**；
    `trap_readiness.inspect_config()` 仍是逐台判据的出口。
 3. **能力自查的解析必须按字典名字、且大小写宽容**：YunShan 的小写形态
-   会让现有精确匹配静默失效（返回 `None` 而不是报错）。
-4. **只读命令已按代际验过形状**：6 条 `display` 在 11 种固件上被接受；
+   会让精确匹配静默失效（返回 `None` 而不是报错）；本轮已修
+   `trap_feature_state()` 为小写比对，字典 `self_check()` 同时报 `case_mismatch`。
+4. **只读命令已按代际验过形状**：6 条 `display` 在 13 种固件上被接受；
    `display snmp-agent sys-info version` 有三种回显代际、
    `trap all` 有 27–107 个 feature ⇒ 解析器不许按固定行数或固定表头取。
-5. **本轮没有验证任何写命令**。§21.6.5 步骤 5/6 的门禁判据**不变**，
+   **严禁用 `?` 探命令形态**（参数已完整时 `?` 会直接执行，§15.10.1.1 硬事实 7）。
+5. **连接超时是命令下发的硬前置**：产品 `enforce_service.connect()` 默认
+   `conn_timeout=15` 正好压在慢固件边缘；本轮**未改产品默认值**（会改变全网采集
+   节奏，须单独评估），只在字典 `profile.connection` / `min_conn_timeout_for()`
+   给出 ≥30s 的结论，后期能力自查与下发必须显式传值。
+6. **本轮没有验证任何写命令**。§21.6.5 步骤 5/6 的门禁判据**不变**，
    `config_pack.PACKS` 仍只有 `trap-target`，`TRAP_TESTED_FIRMWARES` 仍 1/77，
    **第二个指令包仍不注册**。
 
 ##### 字典契约（生产模块 `netpulse.firmware_profiles`）
 
 数据文件 `backend/netpulse/firmware_profiles.json` 由
-`test/2026-11-07-firmware-probe/build_profiles.py` 从三份普查留档生成、可重建；
+`test/2026-11-07-firmware-probe/build_profiles.py` 从四份普查留档生成、可重建；
 不含任何管理 IP 与密钥（定位只用 `switch_id`）。
 
 | API | 契约 |
 |---|---|
 | `profile_for(fw)` | **精确串**匹配，无前缀/通配；查不到返回 `None`（与固件白名单同一条纪律） |
-| `link_trap_names_for(fw)` | 本固件实测的链路 trap 名；`backup_only` / 未建档返回**空元组**，调用方必须拒绝，不许回退 `LINK_FEATURES` |
+| `link_trap_names_for(fw)` | 本固件实测的链路 trap 名；未建档返回**空元组**，调用方必须拒绝，不许回退 `LINK_FEATURES` |
 | `self_check(fw, trap_all_text)` | 按字典名字、大小写宽容地解析 `Current` 列；`scope` 明写 `NOT an outbound-readiness verdict` |
-| `drafts()` | 返回写命令草案，**恒** `executable=False` / `verification_pending=True`，不设开关 |
-| `coverage()` | 13 种 / 77 台、11 `live_probe` + 2 `backup_only`、组内不一致的 3 种 |
+| `min_conn_timeout_for(fw)` | 本固件实测所需最小 `conn_timeout`；慢固件给 30，**未测过返回 `None`**，不许悄悄回落产品默认 15 |
+| `drafts()` | 返回写命令草案 + `hazards` / `blocking_hazards`，**恒** `executable=False` / `verification_pending=True`，不设开关 |
+| `coverage()` | 13 种 / 77 台、**13 `live_probe` + 0 `backup_only`**、2 种慢登录、组内不一致的 3 种 |
+| `firmware_capability.capability_report(fw, …)` | 只读能力报告：把 `inspect_config()`（配置前置）、`self_check()`（feature 开关）、`write_hazards`（撤销风险）摆在一起；`checks.feature_switch_reversibility` 恒 `fail`，`verdict` 恒 `inspection_only` |
 
 **证据等级**：`live_probe`（本轮真机只读）/ `backup_only`（只有 10-19/10-28 的
-配置备份）/ `not_tested`。`verified_writes` 单独记**历史实跑**（`.26` 单变量、
-`.27` B4），不与本轮只读普查混为一谈。所有结论带「截至该次读数」，不是「此刻」。
+配置备份；**本轮已归零，但降级分支仍保留**）/ `not_tested`。`verified_writes`
+单独记**历史实跑**（`.26` 单变量、`.27` B4），不与本轮只读普查混为一谈。
+所有结论带「截至该次读数」，不是「此刻」。
 
 ##### 命令清单（能力自查 / 后期下发）
 
-**只读 6 条**（11 种固件实测被接受；2 种未验）：`display version`、
+**只读 6 条**（13 种固件实测被接受）：`display version`、
 `display current-configuration | include snmp-agent`、
 `display snmp-agent sys-info version`、`display snmp-agent local-engineid`、
 `display snmp-agent target-host`、`display snmp-agent trap all`。
@@ -7646,13 +7655,44 @@ undo snmp-agent target-host inform address udp-domain <NAC_IP> params securityna
 - **`<USER>` 不能写死 `u1`**：`V100R006C05` 是 `u2`；下发命令仍由产品模板
   `TRAP_TARGET.commands()` 生成，不手抄。
 
+##### 写命令风险台账（历史事故实证，**不是待验证项**）
+
+`profile.write_hazards` 随 `drafts()` 一起返回，`firmware_capability` 的
+`checks.feature_switch_reversibility` 依此恒判 `fail`。四条都是**已发生过的**事实：
+
+| id | 级别 | 事实与出处 |
+|---|---|---|
+| `undo_feature_switch_leaves_residue` | **blocking** | `test/2026-10-14-trap-readonly/NOTES.md`：`?` 探针误执行 `snmp-agent trap enable feature-name IFNET` 后，`undo` 使原行消失却**多出 `undo …` 这一行**，再 `undo` 无效；VRP 无「删除某行配置」操作 ⇒ running config 无法零残留。启动配置未 save、重启可清除，但生产设备不能为实验重启 |
+| `help_probe_can_execute` | **blocking** | 同上：`trap-name` 可选、帮助给了 `<cr>`，于是 `?` 被当回车把命令**真实下发**。能力自查严禁用 `?` 探可 `<cr>` 执行的命令 |
+| `global_trap_enable_is_interactive` | caution | `.26` 单变量实验：V200R010 弹 `[Y/N]`，产品 `send_config_line()` 答不了 Y，命令被静默取消而哈希不变（假成功） |
+| `undo_target_host_shape_differs` | caution | §21.6.5 三写法对照表：撤销只到 `securityname <USER>`，不带 `v3 privacy` |
+
+⇒ **「`undo` 能否撤销 feature 开关」已被否证**，不是「再验证一遍」的问题：
+要求零残留的第二个指令包**不能包含这条写命令**。`.26` 是目前唯一零残留的
+干净实验台（本轮 `recheck_baseline.py` 复核 running config sha256 仍逐字节等于
+`ae6e9018…`、11 行 SNMP、无 target-host / notify-view、`IFNET = off/off`），
+在它身上重跑只会永久留下同一条残留且得不到新信息 ⇒ **本轮不发写命令**。
+
 ##### 仍未验证（不许外推）
 
-2 种固件（9 台）无真机数据，其草案是同代 VRP5 推断；每种固件只抽 1 台；
-`snmp-agent trap enable feature-name IFNET` 的语法接受度、交互确认、撤销形态、
-以及「打开 feature 后链路事件是否真能出站」**全部未分离**。
-「`notify-view` 已由 `.26` 单变量实测为出站硬阻塞」只覆盖出站那一关，
-**不等于链路事件会发**（§15.10.1.4、§21.6.5 的 11-07 更正框不变）。
+- 每种固件只抽 1 台；同一固件组内语法已证实会变。
+- `snmp-agent trap enable feature-name IFNET` 的**受控**语法接受度、交互确认、
+  以及「打开 feature 后链路事件是否真能出站」仍未分离；撤销形态已否证（上表），
+  不再列为待验证项。
+- 「`notify-view` 已由 `.26` 单变量实测为出站硬阻塞」只覆盖出站那一关，
+  **不等于链路事件会发**（§15.10.1.4、§21.6.5 的 11-07 更正框不变）。
+- 备份证据停在 10-19 / 10-28，真机证据是 11-07 只读快照，均带「截至该次读数」。
+
+##### 可观测性补齐：`ignored_type` 按源 IP 分桶
+
+`.26` 单变量实验暴露：`ignored_type`（VTY 登录类通知）按设计不落 `trap_events`、
+不进 `recent`，于是「哪台设备发过、各发几条」在界面上完全不可见，只能按源 IP
+数 `packets_seen` 而误判。本轮在 `trap_stats.TrapCounters` 加分桶计数，
+经 `snapshot()` → `publish_counts()` → `read_published()` 落到
+`/api/v1/trap/stats` 的 `published.ignored_by_source`；单独一个 Redis 键，
+不碰 `mget` 的位置约定。`None` = 旧进程没上报、`{}` = 上报了但没有忽略事件，
+两者不许折成同一个形状。分桶**不参与 `reconcile()` 对账**（它是总数的细分），
+且不落库、进程重启归零。
 
 ---
 

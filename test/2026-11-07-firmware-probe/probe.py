@@ -28,6 +28,20 @@
    `live_probe`（本轮实测）/ `historical`（历史实跑）/ `backup`（配置备份推断）/
    `not_tested`（未验证）四档。
 
+## 2026-11-07 修订：`conn_timeout=10/12` 会把可达设备误判成不可达
+
+首轮 13 台里有 5 台 `NetmikoTimeoutException`，换机补测后仍剩 2 种固件（9 台）
+被记成「全网段不可达」。随后 TCP 探测显示这 9 台 **22 端口全通且回 SSH banner**，
+于是做了超时参数归因（`test/.../NOTES.md` §7）：对同一台设备逐组试参数，
+**只有 `conn_timeout` 起作用**——`timeout` / `banner_timeout` / `auth_timeout` /
+`global_delay_factor` 全加上也仍在 10.1s 抛 `No existing session`；
+把 `conn_timeout` 提到 25s 后 15.9s 登录成功。
+
+结论：R019C10 / R020C10 这两代设备的 paramiko SSH transport 建链要 **15~17 秒**，
+与网段无关。产品 `enforce_service.connect()` 默认 `conn_timeout=15` 正好压在边缘，
+**后期做设备能力自查或命令下发时必须显式给 ≥30s**，否则会随机假失联。
+本脚本默认已改 30，可用 `--conn-timeout` 覆盖。
+
 ## 安全细节
 
 - 连上先比 `base_prompt` 与台账 `switches.name`，不一致立即断开（防连错设备污染字典）。
@@ -42,6 +56,7 @@ cd /opt/test/NetPulse/backend
 .venv/bin/python ../test/2026-11-07-firmware-probe/probe.py --firmware V200R010C00SPC500  # 单台先验
 .venv/bin/python ../test/2026-11-07-firmware-probe/probe.py                              # 13 种各 1 台
 .venv/bin/python ../test/2026-11-07-firmware-probe/probe.py --all-devices                 # 77 台（默认不跑）
+.venv/bin/python ../test/2026-11-07-firmware-probe/probe.py --conn-timeout 30             # 慢登录固件
 ```
 """
 
@@ -246,7 +261,7 @@ def parse_snmp_config(text: str) -> dict:
     }
 
 
-def probe_one(switch: Switch, keys, *, conn_timeout: int = 10) -> dict:
+def probe_one(switch: Switch, keys, *, conn_timeout: int = 30) -> dict:
     """一台的只读普查。**任何异常都收进结果，不抛出中断整批。**"""
     item: dict = {
         "switch_id": switch.id,
@@ -260,11 +275,15 @@ def probe_one(switch: Switch, keys, *, conn_timeout: int = 10) -> dict:
         "readings": {},
     }
     channel = None
+    item["conn_timeout"] = conn_timeout
+    started = time.monotonic()
     try:
         channel = connect(switch, keys, conn_timeout=conn_timeout)
+        item["login_seconds"] = round(time.monotonic() - started, 2)
     except Exception as exc:  # noqa: BLE001
         item["status"] = "unreachable"
         item["error"] = type(exc).__name__
+        item["login_seconds"] = round(time.monotonic() - started, 2)
         return item
 
     try:
@@ -343,6 +362,9 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--firmware", help="只跑某一种固件（先验用）")
     ap.add_argument("--all-devices", action="store_true", help="跑全部 77 台（默认每种 1 台）")
+    ap.add_argument("--conn-timeout", type=int, default=30,
+                    help="SSH 建链超时秒数；R019C10/R020C10 实测需 15~17s，"
+                         "低于 15 会假失联（缺省 30）")
     ap.add_argument("--out", help="结果 JSON 路径（缺省按 UTC 时间戳生成）")
     args = ap.parse_args()
 
@@ -367,7 +389,7 @@ def main() -> int:
     for index, switch in enumerate(samples, 1):
         log(f"[{index}/{len(samples)}] {switch.firmware_version}  id={switch.id} "
             f"{switch.ip_address} {switch.model} …", end=" ")
-        item = probe_one(switch, keys)
+        item = probe_one(switch, keys, conn_timeout=args.conn_timeout)
         item["firmware_device_count"] = counts.get(switch.firmware_version, 0)
         results.append(item)
         cap = item.get("capabilities", {})

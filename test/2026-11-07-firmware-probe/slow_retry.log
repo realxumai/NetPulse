@@ -1,0 +1,10 @@
+  守卫自检：9/9 条写形态/全文读全部被拦下；白名单 6 条只读命令
+
+V200R019C10SPC500（全网 5 台，改用 conn_timeout=30s）
+  try id=405 241.38|15-3#_ZL … ok login=17.66s
+
+V200R020C10SPC500（全网 4 台，改用 conn_timeout=30s）
+  try id=340 241.42|8#_PenQi … ok login=14.73s
+
+结果留档：test/2026-11-07-firmware-probe/probe-slow.json
+{"ok": 2}

@@ -10,6 +10,55 @@
 
 ## [未发布]
 
+### 2026-11-07 18:25:22 — 13/13 固件实测闭环：超时假失联订正、只读能力自查、撤销否证与 `ignored_type` 分桶
+
+承接上一轮给的三条后续建议，先回查再动手，其中两条旧结论被证据推翻。
+
+**① 「2 种固件全网段不可达」是错的**：这 9 台 TCP 22 全通且回 `SSH-2.0--`
+banner；对 `id=405` 逐组试 netmiko 参数，`timeout=60 + banner_timeout=30 +
+auth_timeout=30 + global_delay_factor=2` 仍在第 10.1 秒抛 `No existing session`，
+只有 `conn_timeout=25` 能成功（15.9s）。⇒ **只有 `conn_timeout` 起作用**，
+这两代设备建 SSH transport 要 15~17 秒，`probe.py` 原先的 10/12s 把它们
+误判成 `unreachable`。改 30s 复测（17.66s / 14.73s，两台都 `ok`）⇒
+**13/13 全 `live_probe`、`backup_only` 归零**，字典已重建。产品
+`enforce_service.connect()` 默认 15s 正好压在边缘，但**本轮不改默认值**
+（会改变全网采集节奏，须单独评估），只在 `profile.connection` 与
+`fp.min_conn_timeout_for()` 给出 ≥30s 的结论交给后期能力自查 / 命令下发。
+
+**② 「逐代验证 `trap enable` 能否撤销」不该重跑**：回查
+`test/2026-10-14-trap-readonly/NOTES.md`，`.27` 事故已完整实证：`?` 探针因
+`trap-name` 可选而**把命令真实执行了** ⇒ `snmp-agent trap enable feature-name
+IFNET` 被接受；随后 `undo` 让原行消失却多出 `undo …` 这一行，再 `undo` 无效，
+VRP 全局视图没有「删除某行配置」操作 ⇒ running config 无法零残留。在唯一
+干净的 `.26` 上重复一次只会永久留下同一条残留、且得不到任何新信息。
+⇒ 本轮 **0 条写命令**，改为 `recheck_baseline.py` 零写入复核（running config
+sha256 仍逐字节等于 `ae6e9018…`、11 行 SNMP、无 target-host / notify-view、
+`IFNET linkUp/linkDown = off/off`，`baseline_intact`），并把 4 条
+`write_hazards`（2 条 blocking）随 `drafts()` 一起返回。
+
+**交付**：
+
+- `firmware_capability.capability_report()`：把 `inspect_config()`（配置前置）、
+  `self_check()`（feature 开关）、`write_hazards`（撤销风险）摆在一起的只读报告；
+  `verdict` 恒 `inspection_only`、`feature_switch_reversibility` 恒 `fail`，
+  **从不给下发许可**。
+- `config_pack.trap_feature_state()` 改小写比对：YunShan 的 `linkup/linkdown`
+  原先会静默返回 `None`，在 `prerequisites()` 里与「feature 不存在」同形。
+- `trap_stats` / `trap_listener`：补 `ignored_type` 按源 IP 分桶，快照写独立
+  Redis 键并在 `/api/v1/trap/stats` 的 `published.ignored_by_source` 读回；
+  `None`（旧进程没上报）与 `{}`（没有忽略事件）分开，不参与对账、不落库。
+- 文档：V7 §21.6.10 订正 13/13、连接参数、写命令风险台账、可观测性；
+  `NOTES.md` 增 §7 超时归因 / §8 撤销否证；PLAN §8 第 4 条回写；
+  `probe.py` / `retry.py` 默认超时改 30s 并留可复跑脚本 `slow_retry.py`。
+
+**刻意不改**：`config_pack.PACKS` 仍只有 `trap-target`、
+`TRAP_TESTED_FIRMWARES` 仍 1/77、`prerequisites()` 门禁不变、
+产品 `connect()` 默认超时不变。第二个指令包**仍不注册**。
+
+验证：新增 25 条单测；全量 `Ran 1306 tests OK (skipped=14)`、0 失败
+（14 条批量写套件因周期采集在跑被既有闸门跳过，非本轮引入）。
+管理 IP 与密钥已脱敏。
+
 ### 2026-11-07 17:24:19 — 固件命令字典：13 种固件只读普查，把「单固件事实」改成按代际查表
 
 用户要求「把各种不同固件对应的命令都记录好，后期做设备能力自查、命令下发都用得到」。

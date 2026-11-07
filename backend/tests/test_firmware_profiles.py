@@ -2,7 +2,8 @@
 
 ## 用例来自 2026-11-07 的只读普查（不是拍脑袋写的形状）
 
-- 13 种固件 / 77 台；**11 种真机实测、2 种 SSH 全网段不可达**（标 `backup_only`）。
+- 13 种固件 / 77 台；**13 种全部真机只读实测**（`backup_only` 归零）。
+  前两轮判「全网段不可达」的 R019C10/R020C10 实为 `conn_timeout` 过短导致的假失联。
 - `FMRuMngRuPortLinkUp/Down` 只在 **2 种**固件（R021C10 / R024）上读到，
   而 `config_pack.LINK_FEATURES` 把它当成全网判据 ⇒ 硬编码覆盖不足。
 - V600R023（YunShan）的链路 trap 名是**全小写** `linkup`/`linkdown`，
@@ -16,6 +17,7 @@
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -25,7 +27,8 @@ from netpulse import firmware_profiles as fp
 LIVE_FW = "V200R010C00SPC600"       # `.26`，单变量实验那台
 YUNSHAN_FW = "V600R023C00SPC500"    # 小写 linkup/linkdown
 R024_FW = "V200R024C00SPC500"       # 唯一在 TRAP_TESTED_FIRMWARES 里的
-BACKUP_FW = "V200R019C10SPC500"     # 全网段不可达，只有备份推断
+SLOW_FW = "V200R019C10SPC500"       # 建链 17.66s，`conn_timeout=10/12` 会假失联
+SLOW_FW_2 = "V200R020C10SPC500"     # 建链 14.73s，同上
 
 VRP5_TRAP_ALL = """Feature name: IFNET
 Trap number : 15
@@ -47,13 +50,16 @@ class DataShapeTests(unittest.TestCase):
         self.assertEqual(fp.SCHEMA, raw["schema"])
         self.assertEqual(13, len(raw["profiles"]))
 
-    def test_evidence_levels_are_11_live_2_backup(self):
+    def test_evidence_levels_are_all_13_live(self):
+        """11/2 → 13/0：TCP 22 全通但建链慢，超时改 30s 后两台都读到了回显。"""
         summary = fp.coverage()
-        self.assertEqual({"live_probe": 11, "backup_only": 2, "not_tested": 0},
+        self.assertEqual({"live_probe": 13, "backup_only": 0, "not_tested": 0},
                          summary["by_evidence"])
         self.assertEqual(77, summary["device_count"])
-        self.assertIn(BACKUP_FW, summary["backup_only_firmwares"])
-        self.assertNotIn(BACKUP_FW, summary["live_firmwares"])
+        self.assertEqual([], summary["backup_only_firmwares"])
+        self.assertIn(SLOW_FW, summary["live_firmwares"])
+        self.assertIn(SLOW_FW_2, summary["live_firmwares"])
+        self.assertEqual([SLOW_FW, SLOW_FW_2], summary["slow_login_firmwares"])
 
     def test_device_counts_match_firmware_distribution(self):
         # 与 switches 表里的真实分布逐项对齐，防生成脚本把数字写死。
@@ -69,7 +75,7 @@ class DataShapeTests(unittest.TestCase):
         self.assertEqual(expected,
                          {fw: p.device_count for fw, p in fp.all_profiles().items()})
 
-    def test_live_profiles_have_link_names_backup_ones_do_not(self):
+    def test_live_profiles_have_link_names_unprobed_ones_do_not(self):
         for fw, profile in fp.all_profiles().items():
             with self.subTest(fw=fw):
                 if profile.evidence_level == fp.LIVE_PROBE:
@@ -113,8 +119,12 @@ class ExactMatchTests(unittest.TestCase):
         self.assertEqual([], result["expected_names"])
         self.assertFalse(result["link_feature_ready"])
 
-    def test_backup_only_self_check_explains_empty_missing(self):
-        result = fp.self_check(BACKUP_FW, VRP5_TRAP_ALL)
+    def test_non_live_self_check_explains_empty_missing(self):
+        """13/13 全实测后字典里没有 backup_only 了，但这条分支仍要钉住：
+        `missing=[]` 的语义是「没查」，不是「全找到了」。用合成 profile 测。
+        """
+        profile = replace(fp.profile_for(SLOW_FW), evidence_level=fp.BACKUP_ONLY)
+        result = profile.self_check(VRP5_TRAP_ALL)
         self.assertEqual(fp.BACKUP_ONLY, result["evidence_level"])
         self.assertEqual([], result["missing"])
         self.assertEqual("firmware_not_live_probed", result["reason"])
@@ -173,7 +183,7 @@ class NoExpansionTests(unittest.TestCase):
         self.assertEqual(frozenset({R024_FW}), cp.TRAP_TESTED_FIRMWARES)
 
     def test_hardcoded_link_features_only_match_two_firmwares(self):
-        # 这正是「按固件代际查表」的理由：硬编码在 11/13 种固件上查不到。
+        # 这正是「按固件代际查表」的理由：13 种里 11 种查不到这两个名字。
         with_product = fp.coverage()["firmwares_with_product_link_features"]
         self.assertEqual(["V200R021C10SPC600", "V200R024C00SPC500"], with_product)
         for fw, profile in fp.all_profiles().items():
@@ -208,6 +218,18 @@ class NoExpansionTests(unittest.TestCase):
                 self.assertNotIn("v3 privacy", commands["undo_target_host"])
                 self.assertIn("securityname <USER>", commands["undo_target_host"])
 
+    def test_blocking_hazards_travel_with_every_draft(self):
+        """拿到命令草案的人必须同时看到「撤销留残留」与「`?` 会真下发」。"""
+        for fw, profile in fp.all_profiles().items():
+            with self.subTest(fw=fw):
+                draft = profile.drafts()
+                self.assertEqual(
+                    {"undo_feature_switch_leaves_residue", "help_probe_can_execute"},
+                    set(draft["blocking_hazards"]))
+                self.assertEqual(4, len(draft["hazards"]))
+                self.assertTrue(all(h["evidence"] and h["conclusion"]
+                                    for h in draft["hazards"]))
+
     def test_undo_global_switch_is_positive_resend_not_undo(self):
         # `.27` 的 `undo ... feature-name IFNET` 留下不可再撤的残留行。
         for fw, profile in fp.all_profiles().items():
@@ -222,10 +244,35 @@ class NoExpansionTests(unittest.TestCase):
             {LIVE_FW, R024_FW},
             {fw for fw, p in fp.all_profiles().items() if p.verified_writes})
 
-    def test_backup_only_notes_admit_inference(self):
-        profile = fp.profile_for(BACKUP_FW)
-        self.assertTrue(any("未经该固件真机验证" in n for n in profile.notes))
-        self.assertEqual(fp.BACKUP_ONLY, profile.evidence_level)
+    def test_no_profile_claims_backup_only_inference(self):
+        """13 种都有真机证据 ⇒ 不许再出现「按同代推断、禁止下发」的免责声明。"""
+        for fw, profile in fp.all_profiles().items():
+            with self.subTest(fw=fw):
+                self.assertEqual(fp.LIVE_PROBE, profile.evidence_level)
+                self.assertFalse(any("未经该固件真机验证" in n for n in profile.notes))
+
+
+class ConnectionTests(unittest.TestCase):
+    """建链耗时是「命令下发」的前置参数，必须能按固件查到，不许外推。"""
+
+    def test_slow_firmwares_need_30_seconds(self):
+        for fw in (SLOW_FW, SLOW_FW_2):
+            with self.subTest(fw=fw):
+                profile = fp.profile_for(fw)
+                self.assertEqual(30, fp.min_conn_timeout_for(fw))
+                self.assertGreaterEqual(profile.connection["observed_login_seconds"], 14)
+                self.assertIn("假失联", profile.connection["note"])
+
+    def test_unmeasured_is_none_not_product_default(self):
+        """没测过 ≠ 产品默认 15s 够用；`None` 要求调用方显式决定。"""
+        self.assertIsNone(fp.min_conn_timeout_for(LIVE_FW))
+        self.assertEqual("not_measured", fp.profile_for(LIVE_FW).connection["source"])
+        self.assertIsNone(fp.min_conn_timeout_for("NOT-PROFILED"))
+
+    def test_policy_is_in_the_data_file(self):
+        raw = json.loads(fp.DATA_FILE.read_text(encoding="utf-8"))
+        self.assertIn("conn_timeout=15", raw["connection_policy"])
+        self.assertIn("probe-slow.json", raw["sources"])
 
 
 if __name__ == "__main__":

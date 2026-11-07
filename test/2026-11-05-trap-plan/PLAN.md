@@ -573,13 +573,21 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
    只读预筛 + 两处解析层真 bug 修复 + 单测，**没有新增任何下发能力**。
    判据与分类见 `backend/netpulse/trap_readiness.py`、V7 §21.6.5 的 11-07 更正框。
    **★ 2026-11-07 17:2x 补：按固件代际的命令已单独成表**——13 种固件各抽 1 台
-   真机只读普查（11 种实测 / 2 种 SSH 全网段不可达标 `backup_only`），
-   产出 `backend/netpulse/firmware_profiles.py` + `.json` 与
+   真机只读普查，产出 `backend/netpulse/firmware_profiles.py` + `.json` 与
    `test/2026-11-07-firmware-probe/NOTES.md`（含 6 条只读命令、8 类写命令草案、
    四条撤销纪律），判据以 V7 §21.6.10 为准。普查同时证伪本条隐含的
    「补 feature 那一行按同一名字查」：`FMRuMngRuPortLinkUp/Down` 只在 2 种固件
-   存在、9 种（47 台）实测没有，YunShan 还是小写 `linkup/linkdown`。
-   **第二个指令包仍不注册**，本轮没有验证任何写命令。
+   存在、11 种（56 台）实测没有，YunShan 还是小写 `linkup/linkdown`。
+   **★ 2026-11-07 18:0x 订正**：前两轮标 `backup_only` 的 2 种固件实为
+   `conn_timeout=10/12` 太短造成的**假失联**（TCP 22 全通、banner 正常；逐组归因
+   确认只有 `conn_timeout` 起作用，实测建链 14.7~17.7s）；30s 复测成功 ⇒
+   **13/13 全实测**，字典已重建。同轮补齐 `min_conn_timeout_for()`（慢固件 ≥30s，
+   产品默认 15s 压在边缘）、`firmware_capability.capability_report()`（配置前置 /
+   feature 开关 / 撤销风险三关只读报告，恒 `inspection_only`）、`write_hazards`
+   台账（`undo … feature-name IFNET` 不可零残留已由 10-14 事故**否证**，不是待验证项）、
+   以及 `trap_stats.ignored_by_source`（补 `.26` 实验暴露的观测空白）。
+   `.26` 零写入复核 running config sha256 仍逐字节等于 `ae6e9018…`。
+   **第二个指令包仍不注册**，门禁与固件白名单未改，本轮 0 条写命令。
 5. **（原 10）全局 `trap enable` 的噪声量级与去向**：今天有 2 个包（10:18:58 / 10:19:03）**不对应任何插拔**
    ⇒ 全局开关让 ARP/STP 等 feature 也往接收端发。本期"只记录不驱动采集"能吞下这个量，
    但**接采集那一轮必须先有 §3.3 的去抖 + 类型过滤**，否则一次批量下发 = 每台几十条通知 × 触发轮询 = 任务风暴。

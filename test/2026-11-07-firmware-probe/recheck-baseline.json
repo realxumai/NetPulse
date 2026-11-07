@@ -1,0 +1,53 @@
+{
+  "at": "2026-11-07T10:10:39+00:00",
+  "switch_id": 111,
+  "firmware": "V200R010C00SPC600",
+  "baseline_sha256": "ae6e9018bdf1f85b75de342a9af871872ef0d468a72a259757437e5d347eea39",
+  "commands": [
+    "display current-configuration",
+    "display snmp-agent target-host",
+    "display snmp-agent trap all"
+  ],
+  "writes_sent": 0,
+  "sysname_ok": true,
+  "running_sha256": "ae6e9018bdf1f85b75de342a9af871872ef0d468a72a259757437e5d347eea39",
+  "running_bytes": 6406,
+  "snmp_lines": [
+    "snmp-agent",
+    "snmp-agent local-engineid 800007DB03C4B8B4546770",
+    "snmp-agent sys-info version v3",
+    "snmp-agent group v3 nms01 privacy read-view HWview",
+    "snmp-agent mib-view included HWview internet",
+    "snmp-agent mib-view included HWview lldpRemEntry",
+    "snmp-agent usm-user v3 u1",
+    "snmp-agent usm-user v3 u1 group nms01",
+    "snmp-agent usm-user v3 u1 authentication-mode sha cipher <REDACTED>",
+    "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher <REDACTED>",
+    "snmp-agent trap disable"
+  ],
+  "snmp_line_count": 11,
+  "trap_switch_lines": [
+    "snmp-agent trap disable"
+  ],
+  "has_target_host_in_config": false,
+  "has_notify_view": false,
+  "target_host_empty": true,
+  "trap_all_sha256": "de03c6bd3ab3bae8924336f05ef8a1d1cf32d1edcb9eab5c1ce989bdc9ba879d",
+  "trap_all_line_count": 853,
+  "ifnet_link_rows": [
+    {
+      "feature": "IFNET",
+      "name": "linkDown",
+      "default": "off",
+      "current": "off"
+    },
+    {
+      "feature": "IFNET",
+      "name": "linkUp",
+      "default": "off",
+      "current": "off"
+    }
+  ],
+  "sha_matches_baseline": true,
+  "verdict": "baseline_intact"
+}

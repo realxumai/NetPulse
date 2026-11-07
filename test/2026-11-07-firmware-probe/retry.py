@@ -9,6 +9,13 @@
 每种固件最多试 `--per-firmware` 台，成功即停；全失败就如实留 `unreachable`，
 字典里该固件标 `evidence_level=backup_only`，**不从同代固件外推**。
 
+**★ 2026-11-07 18:0x 订正**：本脚本留下的 2 种「全数不可达」结论**是错的**。
+TCP 复核显示 9 台 22 端口全通、banner 正常；逐组参数归因确认只有
+`conn_timeout` 起作用（这两代建链要 15~17s），`timeout` / `banner_timeout` /
+`auth_timeout` / `global_delay_factor` 全无效。⇒ 本脚本现在用 30s 复跑，
+真机结果以 `slow_retry.py` / `probe-slow.json` 为准（13/13 全覆盖）。
+`probe-retry.json` 作为「误判是怎么发生的」的原始留档保留，不回改。
+
 ```bash
 cd /opt/test/NetPulse/backend
 .venv/bin/python ../test/2026-11-07-firmware-probe/retry.py
@@ -81,7 +88,7 @@ def main() -> int:
             f" → 候选 {len(candidates)} 台")
         for switch in candidates[:3]:
             log(f"  try id={switch.id} {switch.name} …", end=" ")
-            item = probe_one(switch, keys, conn_timeout=12)
+            item = probe_one(switch, keys, conn_timeout=30)
             item["firmware_device_count"] = counts[firmware]
             attempts.append({"firmware": firmware, "switch_id": switch.id,
                              "status": item["status"], "error": item.get("error")})

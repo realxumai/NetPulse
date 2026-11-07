@@ -35,7 +35,7 @@
 | 值 | 含义 |
 |---|---|
 | `live_probe` | 本轮真机只读普查实测（命令被接受、trap 名与开关读到） |
-| `backup_only` | 真机不可达，只有 `config_backups`（停在 2026-10-19/10-28）的推断 |
+| `backup_only` | 只有 `config_backups`（停在 2026-10-19/10-28）的推断；**本轮 13/13 实测后已归零，降级分支仍保留** |
 | `not_tested` | 未建档 |
 
 `verified_writes` 单独记录**历史实跑**验证过的写命令类别（`.26` 单变量实验、
@@ -87,12 +87,14 @@ class FirmwareProfile:
     evidence_level: str
     sample: dict
     version_shape: str
+    connection: dict
     read_commands: tuple[str, ...]
     config_dialect: dict
     link_traps: dict
     product_link_features: dict
     global_trap_switch: dict
     command_drafts: dict
+    write_hazards: tuple[dict, ...]
     verified_writes: tuple[str, ...]
     dialect_varies_within_firmware: dict
     notes: tuple[str, ...]
@@ -100,6 +102,18 @@ class FirmwareProfile:
     @property
     def is_live(self) -> bool:
         return self.evidence_level == LIVE_PROBE
+
+    def min_conn_timeout(self) -> int | None:
+        """本固件建议的最小 SSH 建链超时（秒）。`None` = **没测过**，不是「用默认值」。
+
+        产品 `enforce_service.connect()` 默认 15s；2026-11-07 实测
+        R019C10 / R020C10 建链要 14.7~17.7s，10/12s 会把 TCP 通畅、banner 正常的
+        设备误判成「不可达」。后期做能力自查 / 命令下发，取本值显式传给
+        `connect(..., conn_timeout=...)`；返回 `None` 时也要显式决定超时，
+        **不许悄悄回落到产品默认值 15**。
+        """
+        value = self.connection.get("min_conn_timeout_sec")
+        return int(value) if value is not None else None
 
     def link_trap_names(self) -> tuple[str, ...]:
         """本固件实测到的链路 trap 名。**替代** `config_pack.LINK_FEATURES` 的硬编码。
@@ -159,6 +173,11 @@ class FirmwareProfile:
             "firmware": self.firmware,
             "commands": dict(self.command_drafts),
             "verified_writes": list(self.verified_writes),
+            # 台账随草案一起走：拿到命令的人必须同时看到「撤销会留残留」
+            # 和「`?` 探针会真下发」这两条 blocking 事实。
+            "hazards": [dict(h) for h in self.write_hazards],
+            "blocking_hazards": [h["id"] for h in self.write_hazards
+                                 if h.get("severity") == "blocking"],
             "executable": False,
             "verification_pending": True,
         }
@@ -187,12 +206,14 @@ def all_profiles() -> dict[str, FirmwareProfile]:
             evidence_level=level,
             sample=raw.get("sample") or {},
             version_shape=raw.get("version_shape", ""),
+            connection=raw.get("connection") or {},
             read_commands=tuple(raw.get("read_commands") or ()),
             config_dialect=raw.get("config_dialect") or {},
             link_traps=raw.get("link_traps") or {},
             product_link_features=raw.get("product_link_features") or {},
             global_trap_switch=raw.get("global_trap_switch") or {},
             command_drafts=raw.get("command_drafts") or {},
+            write_hazards=tuple(raw.get("write_hazards") or ()),
             verified_writes=tuple(raw.get("verified_writes") or ()),
             dialect_varies_within_firmware=(
                 raw.get("dialect_varies_within_firmware") or {}),
@@ -212,6 +233,12 @@ def link_trap_names_for(firmware: str | None) -> tuple[str, ...]:
     """给能力自查用：本固件实测的链路 trap 名；未建档 ⇒ 空元组。"""
     profile = profile_for(firmware)
     return profile.link_trap_names() if profile else ()
+
+
+def min_conn_timeout_for(firmware: str | None) -> int | None:
+    """给设备连接用：本固件实测所需的最小 `conn_timeout`；未建档 / 未测 ⇒ `None`。"""
+    profile = profile_for(firmware)
+    return profile.min_conn_timeout() if profile else None
 
 
 def self_check(firmware: str | None, trap_all_text: str) -> dict:
@@ -242,6 +269,8 @@ def coverage() -> dict:
             fw for fw, p in profiles.items() if p.evidence_level == LIVE_PROBE),
         "backup_only_firmwares": sorted(
             fw for fw, p in profiles.items() if p.evidence_level == BACKUP_ONLY),
+        "slow_login_firmwares": sorted(
+            fw for fw, p in profiles.items() if p.min_conn_timeout() is not None),
         "dialect_varies_within_firmware": sorted(
             fw for fw, p in profiles.items() if p.dialect_varies_within_firmware),
         "firmwares_with_product_link_features": sorted(

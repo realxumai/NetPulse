@@ -278,15 +278,22 @@ def view_covers_trap(config_text: str, view: str) -> tuple[bool, list[str]]:
 
 
 def trap_feature_state(trap_all_text: str, feature: str) -> tuple[str, str] | None:
-    """`display snmp-agent trap all` 的一行 → `(Default, Current)`。
+    """`display snmp-agent trap all` 的一行 → `(Default, Current)`，**均小写**。
 
     表头是 `Trap name / Default switch status / Current switch status`；
     **只认 Current（第三列）**，Default 表示出厂默认，不代表此刻。
+
+    2026-11-07 修：按**小写**比对 trap 名。V600R023（YunShan）把链路行印成
+    全小写 `linkup` / `linkdown`，原先用 `parts[0] == feature` 精确匹配会静默
+    返回 `None`；而 `prerequisites()` 里 `None` 与「feature 不存在」同形，
+    于是设备明明有这个开关，也被判 `missing_feature_trap_switch`。
+    回显列统一小写，调用方照旧判 `== "on"`。
     """
+    wanted = (feature or "").lower()
     for line in _lines(trap_all_text):
         parts = line.split()
-        if len(parts) >= 3 and parts[0] == feature:
-            return parts[1], parts[2]
+        if len(parts) >= 3 and parts[0].lower() == wanted:
+            return parts[1].lower(), parts[2].lower()
     return None
 
 

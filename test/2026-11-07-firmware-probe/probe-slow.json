@@ -1,0 +1,648 @@
+{
+  "probed_at": "2026-11-07T09:47:35.435962+00:00",
+  "script": "backend/../test/2026-11-07-firmware-probe/slow_retry.py",
+  "evidence_level": "live_probe",
+  "note": "前两轮的 unreachable 是 conn_timeout=10/12 太短导致的假失联；本轮 30s 重读，仍是只读白名单。",
+  "conn_timeout": 30,
+  "items": [
+    {
+      "switch_id": 405,
+      "name": "241.38|15-3#_ZL",
+      "ip_address": "<redacted>",
+      "model": "S5720S-28P-LI-AC",
+      "firmware": "V200R019C10SPC500",
+      "status": "ok",
+      "readings": {
+        "version": {
+          "command": "display version",
+          "elapsed_sec": 0.58,
+          "line_count": 15,
+          "sha256": "9b36d4de6ae46b2d3d8a0e18ff9de0c051dbde8aa5a8c871c1a949fa00ed9df8",
+          "suspect_error": false,
+          "excerpt": "Huawei Versatile Routing Platform Software\nVRP (R) software, Version 5.170 (S5720 V200R019C10SPC500)\nCopyright (C) 2000-2020 HUAWEI TECH Co., Ltd.\nHUAWEI S5720S-28P-LI-AC Routing Switch uptime is 6 weeks, 4 days, 6 hours, 53 minutes\n\nES5D2T28S006 0(Master)  : uptime is 6 weeks, 4 days, 6 hours, 52 minutes\nDDR             Memory Size : 512   M bytes\nFLASH Total     Memory Size : 512   M bytes\nFLASH Available Memory Size : 238   M bytes\nPcb           Version   : VER.C\nBootROM       Version   : 0213.0000\nBootLoad      Version   : 0213.0000\nCPLD          Version   : 0109 \nSoftware      Version   : VRP (R) Software, Version 5.170 (V200R019C10SPC500)\nFLASH         Version   : 020b.0a06"
+        },
+        "snmp_config": {
+          "command": "display current-configuration | include snmp-agent",
+          "elapsed_sec": 5.13,
+          "line_count": 10,
+          "sha256": "268f26e3886e2cb30f4a6e4ca000ca143ee59e6c82c41ae47eca3f9560b4ea34",
+          "suspect_error": false,
+          "excerpt": "snmp-agent\nsnmp-agent local-engineid 800007DB0390173F19CE79\nsnmp-agent sys-info version v3\nsnmp-agent group v3 nms01 privacy read-view HWview\nsnmp-agent mib-view included HWview internet\nsnmp-agent mib-view included HWview lldpRemEntry\nsnmp-agent usm-user v3 u1\nsnmp-agent usm-user v3 u1 group nms01\nsnmp-agent usm-user v3 u1 authentication-mode sha <redacted>\nsnmp-agent usm-user v3 u1 privacy-mode aes128 <redacted>"
+        },
+        "sys_info": {
+          "command": "display snmp-agent sys-info version",
+          "elapsed_sec": 0.65,
+          "line_count": 3,
+          "sha256": "eec33938c0998aa822186d0c65f629b5e007b10d2df07c0260e903cb464ca085",
+          "suspect_error": false,
+          "excerpt": "   SNMP version running in the system: \n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable"
+        },
+        "engine_id": {
+          "command": "display snmp-agent local-engineid",
+          "elapsed_sec": 0.64,
+          "line_count": 1,
+          "sha256": "4a42f989c5829b5eca9f41c76a5affe24792e0a45d43c98256d3aecf6fbc360b",
+          "suspect_error": false,
+          "excerpt": "   SNMP local EngineID: 800007DB0390173F19CE79 "
+        },
+        "target_host": {
+          "command": "display snmp-agent target-host",
+          "elapsed_sec": 0.62,
+          "line_count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "suspect_error": false,
+          "excerpt": ""
+        },
+        "trap_all": {
+          "command": "display snmp-agent trap all",
+          "elapsed_sec": 1.89,
+          "line_count": 1181,
+          "sha256": "9715e8fc0f4900eaa150ed30f0ec46fff131a6247cb2972ea6aff5ca4713b08a",
+          "suspect_error": false,
+          "excerpt": "------------------------------------------------------------------------------\nFeature name: INFO                          \nTrap number : 2         \n------------------------------------------------------------------------------\nTrap name                       Default switch status   Current switch status \nhwICLogFileAging                on                      on                  \nhwICLogBufferLose               on                      on                  \n------------------------------------------------------------------------------\nFeature name: TRUNK                         \nTrap number : 4         \n------------------------------------------------------------------------------\nTrap name                       Default switch status   Current switch status \nhwExtLinkDown                   off                     off                 \nhwExtLinkUp                     off                     off                 \nhwExtAllMemberDownNotify        off                     off                 \nhwExtAllMemberDownResume        off                     off                 \n------------------------------------------------------------------------------\nFeature name: ARP                           \n"
+        }
+      },
+      "conn_timeout": 30,
+      "login_seconds": 17.66,
+      "prompt": "241.38|15-3#_ZL",
+      "capabilities": {
+        "config_dialect": {
+          "snmp_line_count": 10,
+          "indented_lines": 0,
+          "usm_user_lines": 4,
+          "usm_single_line_params": false,
+          "usm_explicit_group": true,
+          "security_names": [
+            "u1"
+          ],
+          "group_lines": [
+            "snmp-agent group v3 nms01 privacy read-view HWview"
+          ],
+          "mib_view_roots": [
+            "internet",
+            "lldpRemEntry"
+          ],
+          "global_trap_switch": null,
+          "has_protocol_source_status": false,
+          "has_proxy_source_status": false,
+          "has_target_host": false,
+          "has_notify_view": false,
+          "cipher_dialect": "%^%#"
+        },
+        "trap_features": {
+          "feature_count": 80,
+          "trap_row_count": 711,
+          "features": [
+            "INFO",
+            "TRUNK",
+            "ARP",
+            "ipv6",
+            "rm",
+            "rip",
+            "OSPF",
+            "ospfv3",
+            "l3vpn",
+            "MRM",
+            "PIM",
+            "pim-std",
+            "IGMP",
+            "MLD",
+            "MSDP",
+            "DATASYNC",
+            "PM",
+            "FM",
+            "L2BPTNL",
+            "EOAM-1AG",
+            "MSTP",
+            "VBST",
+            "ERPS",
+            "RRPP",
+            "NTP",
+            "ERROR-DOWN",
+            "VCMP",
+            "L2IF",
+            "HGMP",
+            "EFM",
+            "EOAM-Y1731",
+            "LACP",
+            "EASYOPERATRAP",
+            "SRMTRAP",
+            "ENTITYEXTTRAP",
+            "stack",
+            "SWITHSRVRES",
+            "ENTITYTRAP",
+            "ACLE",
+            "MCAST",
+            "L3MB",
+            "EMDI",
+            "LBDT",
+            "L2IFPPI",
+            "IFPDT",
+            "IFNET",
+            "QOSE",
+            "LINE",
+            "FTP_SERVER",
+            "RMON",
+            "TCP",
+            "IP",
+            "VRRP",
+            "CONFIGURATION",
+            "SYSTEM",
+            "SNMP",
+            "SYSRES",
+            "dhcp",
+            "SECURITYTRAP",
+            "MAD",
+            "MID_HACA",
+            "MID_AAA",
+            "MID_AAA",
+            "radius",
+            "cfgmgr",
+            "MID_AM",
+            "HSB-Trap",
+            "MID_EAPOL",
+            "MID_WEB",
+            "PKI",
+            "IPSEC",
+            "POETRAP",
+            "DLDP",
+            "LLDPTRAP",
+            "uni-vermng",
+            "VFS",
+            "HTTP",
+            "GTL",
+            "ENTITYMIB",
+            "SSPADP"
+          ],
+          "link_named_traps": [
+            {
+              "feature": "TRUNK",
+              "name": "hwExtLinkDown",
+              "default": "off",
+              "current": "off"
+            },
+            {
+              "feature": "TRUNK",
+              "name": "hwExtLinkUp",
+              "default": "off",
+              "current": "off"
+            },
+            {
+              "feature": "stack",
+              "name": "hwStackLinkUp",
+              "default": "on",
+              "current": "on"
+            },
+            {
+              "feature": "stack",
+              "name": "hwStackLinkDown",
+              "default": "on",
+              "current": "on"
+            },
+            {
+              "feature": "IFNET",
+              "name": "linkDown",
+              "default": "off",
+              "current": "off"
+            },
+            {
+              "feature": "IFNET",
+              "name": "linkUp",
+              "default": "off",
+              "current": "off"
+            }
+          ],
+          "product_link_features": {
+            "FMRuMngRuPortLinkUp": null,
+            "FMRuMngRuPortLinkDown": null
+          },
+          "ifnet_section": {
+            "feature": "IFNET",
+            "traps": [
+              {
+                "name": "hwIfMonitorCrcErrorRising",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorCrcErrorResume",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfFlowDown",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfFlowUp",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfNameChange",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfNameChangeResume",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorInputRateRising",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorInputRateResume",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorOutputRateRising",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorOutputRateResume",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwEntityExtCfmOverSlot",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwEntityExtCfmOverCard",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "linkDown",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "linkUp",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwExtInterfaceDelete",
+                "default": "off",
+                "current": "off"
+              }
+            ]
+          }
+        },
+        "version_lines": [
+          "Huawei Versatile Routing Platform Software",
+          "VRP (R) software, Version 5.170 (S5720 V200R019C10SPC500)",
+          "Copyright (C) 2000-2020 HUAWEI TECH Co., Ltd.",
+          "HUAWEI S5720S-28P-LI-AC Routing Switch uptime is 6 weeks, 4 days, 6 hours, 53 minutes",
+          "Pcb           Version   : VER.C",
+          "BootROM       Version   : 0213.0000",
+          "BootLoad      Version   : 0213.0000",
+          "CPLD          Version   : 0109",
+          "Software      Version   : VRP (R) Software, Version 5.170 (V200R019C10SPC500)",
+          "FLASH         Version   : 020b.0a06"
+        ],
+        "engine_id_seen": true,
+        "sys_info": "   SNMP version running in the system: \n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable",
+        "target_host": ""
+      },
+      "firmware_device_count": 5
+    },
+    {
+      "switch_id": 340,
+      "name": "241.42|8#_PenQi",
+      "ip_address": "<redacted>",
+      "model": "S5735-L24P4S-A1",
+      "firmware": "V200R020C10SPC500",
+      "status": "ok",
+      "readings": {
+        "version": {
+          "command": "display version",
+          "elapsed_sec": 0.57,
+          "line_count": 17,
+          "sha256": "01ee356dd6abe2070c07931d1228c4f3c192431ae902c6ea97d14b421f3437c6",
+          "suspect_error": false,
+          "excerpt": "Huawei Versatile Routing Platform Software\nVRP (R) software, Version 5.170 (S5735 V200R020C10SPC500)\nCopyright (C) 2000-2020 HUAWEI TECH Co., Ltd.\nHUAWEI S5735-L24P4S-A1 Routing Switch uptime is 3 weeks, 0 day, 9 hours, 8 minutes\n\nES5D2V28S028 0(Master)  : uptime is 3 weeks, 0 day, 9 hours, 6 minutes\nDDR             Memory Size : 512   M bytes\nFLASH Total     Memory Size : 512   M bytes\nFLASH Available Memory Size : 253   M bytes\nPcb           Version   : VER.A\nBootROM(1st)       Version   : 0000.0000\nBootROM(2nd)       Version   : 0000.00d9\nBootLoad      Version   : 0214.0000\nCPLD          Version   : 0101 \nMCU           Version   : 1.10.2.10\nSoftware      Version   : VRP (R) Software, Version 5.170 (V200R020C10SPC500)\nFLASH         Version   : 0000.0000"
+        },
+        "snmp_config": {
+          "command": "display current-configuration | include snmp-agent",
+          "elapsed_sec": 2.52,
+          "line_count": 12,
+          "sha256": "967ee0dd4e738e734ab599c7a4afe66ccb5644efc545e9d0e18dfdebfae62a54",
+          "suspect_error": false,
+          "excerpt": "snmp-agent\nsnmp-agent local-engineid 800007DB03F09BB85D3160\nsnmp-agent sys-info version v3\nsnmp-agent group v3 nms01 privacy read-view HWview\nsnmp-agent mib-view included HWview internet\nsnmp-agent mib-view included HWview lldpRemEntry\nsnmp-agent usm-user v3 u1\nsnmp-agent usm-user v3 u1 group nms01\nsnmp-agent usm-user v3 u1 authentication-mode sha <redacted>\nsnmp-agent usm-user v3 u1 privacy-mode aes128 <redacted>\nsnmp-agent protocol source-status all-interface\nundo snmp-agent protocol source-status ipv6 all-interface"
+        },
+        "sys_info": {
+          "command": "display snmp-agent sys-info version",
+          "elapsed_sec": 0.67,
+          "line_count": 3,
+          "sha256": "eec33938c0998aa822186d0c65f629b5e007b10d2df07c0260e903cb464ca085",
+          "suspect_error": false,
+          "excerpt": "   SNMP version running in the system: \n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable"
+        },
+        "engine_id": {
+          "command": "display snmp-agent local-engineid",
+          "elapsed_sec": 0.65,
+          "line_count": 1,
+          "sha256": "50815188a98d8294e1d917befc85fded113449e38184573ab553dc51c69faaaa",
+          "suspect_error": false,
+          "excerpt": "   SNMP local EngineID: 800007DB03F09BB85D3160 "
+        },
+        "target_host": {
+          "command": "display snmp-agent target-host",
+          "elapsed_sec": 0.67,
+          "line_count": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "suspect_error": false,
+          "excerpt": ""
+        },
+        "trap_all": {
+          "command": "display snmp-agent trap all",
+          "elapsed_sec": 2.64,
+          "line_count": 1230,
+          "sha256": "72528ee754028daa90fc2f9d75f2f7945bfd0ef9591345bb02875e9e83d5e6ae",
+          "suspect_error": false,
+          "excerpt": "------------------------------------------------------------------------------\nFeature name: INFO                          \nTrap number : 2         \n------------------------------------------------------------------------------\nTrap name                       Default switch status   Current switch status \nhwICLogFileAging                on                      on                  \nhwICLogBufferLose               on                      on                  \n------------------------------------------------------------------------------\nFeature name: TRUNK                         \nTrap number : 4         \n------------------------------------------------------------------------------\nTrap name                       Default switch status   Current switch status \nhwExtLinkDown                   off                     off                 \nhwExtLinkUp                     off                     off                 \nhwExtAllMemberDownNotify        off                     off                 \nhwExtAllMemberDownResume        off                     off                 \n------------------------------------------------------------------------------\nFeature name: ARP                           \n"
+        }
+      },
+      "conn_timeout": 30,
+      "login_seconds": 14.73,
+      "prompt": "241.42|8#_PenQi",
+      "capabilities": {
+        "config_dialect": {
+          "snmp_line_count": 12,
+          "indented_lines": 0,
+          "usm_user_lines": 4,
+          "usm_single_line_params": false,
+          "usm_explicit_group": true,
+          "security_names": [
+            "u1"
+          ],
+          "group_lines": [
+            "snmp-agent group v3 nms01 privacy read-view HWview"
+          ],
+          "mib_view_roots": [
+            "internet",
+            "lldpRemEntry"
+          ],
+          "global_trap_switch": null,
+          "has_protocol_source_status": true,
+          "has_proxy_source_status": false,
+          "has_target_host": false,
+          "has_notify_view": false,
+          "cipher_dialect": "%^%#"
+        },
+        "trap_features": {
+          "feature_count": 78,
+          "trap_row_count": 761,
+          "features": [
+            "INFO",
+            "TRUNK",
+            "ARP",
+            "ipv6",
+            "rm",
+            "rip",
+            "OSPF",
+            "ospfv3",
+            "l3vpn",
+            "MRM",
+            "PIM",
+            "pim-std",
+            "IGMP",
+            "MLD",
+            "MSDP",
+            "BULKSTAT",
+            "DATASYNC",
+            "PM",
+            "FM",
+            "L2BPTNL",
+            "EOAM-1AG",
+            "MSTP",
+            "VBST",
+            "ERPS",
+            "RRPP",
+            "NTP",
+            "ERROR-DOWN",
+            "VCMP",
+            "L2IF",
+            "HGMP",
+            "EFM",
+            "EOAM-Y1731",
+            "LACP",
+            "EASYOPERATRAP",
+            "SRMTRAP",
+            "ENTITYEXTTRAP",
+            "stack",
+            "SWITHSRVRES",
+            "ENTITYTRAP",
+            "ACLE",
+            "MCAST",
+            "L3MB",
+            "EMDI",
+            "LBDT",
+            "L2IFPPI",
+            "IFPDT",
+            "IFNET",
+            "LINE",
+            "FTP_SERVER",
+            "RMON",
+            "TCP",
+            "IP",
+            "VRRP",
+            "CONFIGURATION",
+            "SYSTEM",
+            "SNMP",
+            "SYSRES",
+            "dhcp",
+            "SECURITYTRAP",
+            "MAD",
+            "MID_HACA",
+            "MID_AAA",
+            "radius",
+            "cfgmgr",
+            "MID_AM",
+            "HSB-Trap",
+            "MID_EAPOL",
+            "MID_WEB",
+            "PKI",
+            "IPSEC",
+            "POETRAP",
+            "DLDP",
+            "LLDPTRAP",
+            "SPMTRAP",
+            "VFS",
+            "HTTP",
+            "ENTITYMIB",
+            "SSPADP"
+          ],
+          "link_named_traps": [
+            {
+              "feature": "TRUNK",
+              "name": "hwExtLinkDown",
+              "default": "off",
+              "current": "off"
+            },
+            {
+              "feature": "TRUNK",
+              "name": "hwExtLinkUp",
+              "default": "off",
+              "current": "off"
+            },
+            {
+              "feature": "stack",
+              "name": "hwStackLinkUp",
+              "default": "on",
+              "current": "on"
+            },
+            {
+              "feature": "stack",
+              "name": "hwStackLinkDown",
+              "default": "on",
+              "current": "on"
+            },
+            {
+              "feature": "IFNET",
+              "name": "linkDown",
+              "default": "off",
+              "current": "off"
+            },
+            {
+              "feature": "IFNET",
+              "name": "linkUp",
+              "default": "off",
+              "current": "off"
+            }
+          ],
+          "product_link_features": {
+            "FMRuMngRuPortLinkUp": null,
+            "FMRuMngRuPortLinkDown": null
+          },
+          "ifnet_section": {
+            "feature": "IFNET",
+            "traps": [
+              {
+                "name": "hwIfMonitorCrcErrorRising",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorCrcErrorResume",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfFlowDown",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfFlowUp",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfNameChange",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfNameChangeResume",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorInputRateRising",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorInputRateResume",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorOutputRateRising",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwIfMonitorOutputRateResume",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwEntityExtCfmOverSlot",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwEntityExtCfmOverCard",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "linkDown",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "linkUp",
+                "default": "off",
+                "current": "off"
+              },
+              {
+                "name": "hwExtInterfaceDelete",
+                "default": "off",
+                "current": "off"
+              }
+            ]
+          }
+        },
+        "version_lines": [
+          "Huawei Versatile Routing Platform Software",
+          "VRP (R) software, Version 5.170 (S5735 V200R020C10SPC500)",
+          "Copyright (C) 2000-2020 HUAWEI TECH Co., Ltd.",
+          "HUAWEI S5735-L24P4S-A1 Routing Switch uptime is 3 weeks, 0 day, 9 hours, 8 minutes",
+          "Pcb           Version   : VER.A",
+          "BootROM(1st)       Version   : 0000.0000",
+          "BootROM(2nd)       Version   : 0000.00d9",
+          "BootLoad      Version   : 0214.0000",
+          "CPLD          Version   : 0101",
+          "MCU           Version   : 1.10.2.10",
+          "Software      Version   : VRP (R) Software, Version 5.170 (V200R020C10SPC500)",
+          "FLASH         Version   : 0000.0000"
+        ],
+        "engine_id_seen": true,
+        "sys_info": "   SNMP version running in the system: \n           Polling: SNMPv1:disable, SNMPv2c:disable, SNMPv3:enable\n           Trap   : SNMPv1:disable, SNMPv2c:disable, SNMPv3:disable",
+        "target_host": ""
+      },
+      "firmware_device_count": 4
+    }
+  ],
+  "attempts": [
+    {
+      "firmware": "V200R019C10SPC500",
+      "switch_id": 405,
+      "status": "ok",
+      "error": null,
+      "login_seconds": 17.66
+    },
+    {
+      "firmware": "V200R020C10SPC500",
+      "switch_id": 340,
+      "status": "ok",
+      "error": null,
+      "login_seconds": 14.73
+    }
+  ],
+  "status_counts": {
+    "ok": 2
+  }
+}

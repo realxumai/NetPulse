@@ -590,5 +590,99 @@ class RegistrationPublishTests(unittest.TestCase):
             self.assertIn("registration=", source)
 
 
+class IgnoredBySourceTests(unittest.TestCase):
+    """`ignored_type` 按源 IP 分桶：补上「不落库、不进 recent」留下的观测空白。
+
+    2026-11-07 `.26` 单变量实验里，VTY 登录通知被 `ignored_type` 挡掉后，
+    `trap_events` 与 `recent` 里什么都没有，只能拿 `packets_seen` 猜设备发没发；
+    按源 IP 数包又因为一台设备发多条而误判成「多个包」。总数一直有，
+    缺的是「哪台设备、各几条」这一层。分桶**不参与对账**（它是总数的细分）。
+    """
+
+    @staticmethod
+    def _snapshot(**extra):
+        snap = trap_stats.TrapCounters().snapshot()
+        snap.update(extra)
+        return snap
+
+    def test_counters_bucket_by_source_without_changing_reconcile(self):
+        counters = trap_stats.TrapCounters()
+        for _ in range(3):
+            counters.packet_seen()
+            counters.decoded()
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.1")
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.1")
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.2")
+
+        snap = counters.snapshot()
+        self.assertEqual({"10.0.0.1": 2, "10.0.0.2": 1}, snap["ignored_by_source"])
+        self.assertEqual(3, snap["counts"][tt.IGNORED_TYPE])
+        self.assertEqual(3, snap["counted"])
+        self.assertTrue(snap["reconcile"]["ok"])
+
+    def test_only_ignored_type_is_bucketed(self):
+        counters = trap_stats.TrapCounters()
+        counters.record(tt.ACCEPTED, source_ip="10.0.0.1")
+        counters.record(tt.SUPPRESSED_UPLINK, source_ip="10.0.0.2")
+        counters.record(tt.IGNORED_TYPE)              # 没传 IP：总数仍要加
+        snap = counters.snapshot()
+        self.assertEqual({}, snap["ignored_by_source"])
+        self.assertEqual(1, snap["counts"][tt.IGNORED_TYPE])
+
+    def test_publish_round_trip(self):
+        redis = FakeRedis()
+        bucket = {"10.0.0.1": 2, "10.0.0.2": 1}
+        self.assertTrue(trap_stats.publish_counts(
+            redis, self._snapshot(ignored_by_source=bucket)))
+        self.assertEqual(bucket, trap_stats.read_published(redis)["ignored_by_source"])
+
+    def test_old_snapshot_reads_none_not_empty_dict(self):
+        """旧版进程没写这个键 ⇒ `None`（不知道），不是 `{}`（一条都没忽略）。"""
+        redis = FakeRedis()
+        snap = {"packets_seen": 0, "decoded_ok": 0, "rejected": 0,
+                "counts": {tt.ACCEPTED: 0}}
+        trap_stats.publish_counts(redis, snap)
+        self.assertNotIn(trap_stats.IGNORED_BY_SOURCE_KEY, redis.sets)
+        self.assertIsNone(trap_stats.read_published(redis)["ignored_by_source"])
+
+    def test_empty_bucket_is_reported_as_empty_dict(self):
+        redis = FakeRedis()
+        trap_stats.publish_counts(redis, self._snapshot(ignored_by_source={}))
+        self.assertEqual({}, trap_stats.read_published(redis)["ignored_by_source"])
+
+    def test_garbage_reads_as_none(self):
+        redis = FakeRedis()
+        # 先写一份有效快照：只有计数键、其它全 None 时 read_published 会整体返回 None。
+        trap_stats.publish_counts(redis, self._snapshot(ignored_by_source={}))
+        redis.sets[trap_stats.IGNORED_BY_SOURCE_KEY] = "not-json"
+        self.assertIsNone(trap_stats.read_ignored_by_source(redis))
+        self.assertIsNone(trap_stats.read_published(redis)["ignored_by_source"])
+
+    def test_real_delivery_is_bucketed(self):
+        """不是只测计数器：`handle_varbinds` 那条路径也要把 source_ip 带进去。"""
+        engine_ = engine.SnmpEngine()
+        counters = trap_stats.TrapCounters()
+        listener = tl.TrapListener(engine_, counters=counters, client=None,
+                                   snapshot=Snapshot(), guard=Guard())
+        try:
+            counters.packet_seen()
+            decision = listener.handle_varbinds(
+                varbinds(trap_oid="1.3.6.1.4.1.2011.5.25.207.2.2"), SOURCE)
+            self.assertEqual(tt.IGNORED_TYPE, decision.reason)
+            self.assertEqual({SOURCE: 1}, counters.snapshot()["ignored_by_source"])
+        finally:
+            engine_.close_dispatcher()
+
+    def test_all_three_record_sites_pass_source_ip(self):
+        """三处 `record()` 漏一处就会出现「总数有、来源空」，且不会报错。"""
+        import inspect
+        import re
+
+        source = inspect.getsource(tl.TrapListener.handle_varbinds)
+        self.assertEqual(3, source.count("self.counters.record("))
+        self.assertEqual(3, len(re.findall(
+            r"self\.counters\.record\([^)]*source_ip=source_ip", source)))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,14 +1,16 @@
 {
   "schema": "netpulse.firmware_profiles/1",
-  "generated_at": "2026-11-07T09:26:03.665793+00:00",
+  "generated_at": "2026-11-07T10:26:30.098432+00:00",
   "generated_by": "test/2026-11-07-firmware-probe/build_profiles.py",
   "sources": [
     "probe-13.json",
     "probe-retry.json",
+    "probe-slow.json",
     "backup-matrix.json"
   ],
+  "connection_policy": "产品 enforce_service.connect() 默认 conn_timeout=15；V200R019C10SPC500 / V200R020C10SPC500 实测建链 14.7~17.7s，须显式给 ≥30s（见各 profile.connection）。前两轮的 unreachable 是超时误判，不是网络不可达。",
   "time_caveat": "备份证据停在 2026-10-19/10-28；真机普查为 2026-11-07 只读快照，结论均带「截至该次读数」，不是「此刻」。",
-  "write_command_policy": "所有 command_drafts 均为草案，executable=False / verification_pending=True；第二个指令包未注册，config_pack.PACKS 仍只有 trap-target。",
+  "write_command_policy": "所有 command_drafts 均为草案，executable=False / verification_pending=True；第二个指令包未注册，config_pack.PACKS 仍只有 trap-target。write_hazards 中的 blocking 项是历史事故实证的不可逆风险，任何下发设计必须先绕开它们。",
   "profiles": {
     "V100R006C05": {
       "family": "VRP5 legacy (S2700)",
@@ -20,6 +22,12 @@
         "probed": true
       },
       "version_shape": "VRP (R) software, Version 5.70 (S2700 V100R006C05)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -92,6 +100,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {
         "mib_view_roots": [
@@ -129,6 +167,12 @@
         "probed": true
       },
       "version_shape": "VRP (R) software, Version 5.160 (S5700 V200R008C00SPC500)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -202,6 +246,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {},
       "notes": [
@@ -221,6 +295,12 @@
         "probed": true
       },
       "version_shape": "VRP (R) software, Version 5.170 (S5720 V200R010C00SPC600)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -294,6 +374,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [
         "target_host",
         "undo_target_host",
@@ -322,6 +432,12 @@
         "probed": true
       },
       "version_shape": "VRP (R) software, Version 5.170 (S5700 V200R011C10SPC600)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -392,6 +508,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {},
       "notes": [
@@ -412,6 +558,12 @@
         "probed": true
       },
       "version_shape": "VRP (R) software, Version 5.170 (S5735 V200R019C00SPC500)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -482,6 +634,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {
         "mib_view_roots": [
@@ -504,14 +686,27 @@
     "V200R019C10SPC500": {
       "family": "VRP5",
       "device_count": 5,
-      "evidence_level": "backup_only",
+      "evidence_level": "live_probe",
       "sample": {
         "switch_id": 405,
         "model": "S5720S-28P-LI-AC",
-        "probed": false
+        "probed": true
       },
-      "version_shape": "",
-      "read_commands": [],
+      "version_shape": "VRP (R) software, Version 5.170 (S5720 V200R019C10SPC500)",
+      "connection": {
+        "observed_login_seconds": 17.66,
+        "min_conn_timeout_sec": 30,
+        "source": "probe-slow.json",
+        "note": "实测建链慢于产品默认 conn_timeout=15；10/12s 会假失联，能力自查与命令下发须显式给该秒数。"
+      },
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
       "config_dialect": {
         "snmp_line_count": 10,
         "indented_lines": 0,
@@ -534,21 +729,33 @@
         "has_target_host": false,
         "has_notify_view": false,
         "cipher_dialect": "%^%#",
-        "source": "backup"
+        "source": "live_probe"
       },
       "link_traps": {
         "feature": "IFNET",
-        "names": [],
-        "states": {},
-        "name_case": "unknown",
-        "source": "not_probed"
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
       },
       "product_link_features": {
-        "present": null,
+        "present": false,
         "names": [],
         "feature": [],
         "states": {},
-        "source": "not_probed"
+        "source": "live_probe"
       },
       "global_trap_switch": {
         "configured": null,
@@ -565,6 +772,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {
         "global_trap_switch": [
@@ -584,8 +821,8 @@
         ]
       },
       "notes": [
-        "本固件真机 SSH 不可达（首轮 + 换机补测全部 NetmikoTimeoutException），只有截至 2026-10-19 的配置备份推断；**命令草案是按同代 VRP5 推断，未经该固件真机验证，禁止直接下发**。",
-        "通用只读命令清单见 probe.py READ_COMMANDS，但不可假定在本固件被接受",
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
         "**同固件内部语法不一致**（global_trap_switch, mib_view_roots）：字典只给代际默认值，下发前必须逐台读 running config。",
         "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
         "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
@@ -594,86 +831,19 @@
     "V200R020C10SPC500": {
       "family": "VRP5",
       "device_count": 4,
-      "evidence_level": "backup_only",
+      "evidence_level": "live_probe",
       "sample": {
         "switch_id": 340,
         "model": "S5735-L24P4S-A1",
-        "probed": false
-      },
-      "version_shape": "",
-      "read_commands": [],
-      "config_dialect": {
-        "snmp_line_count": 12,
-        "indented_lines": 0,
-        "usm_user_lines": 4,
-        "usm_single_line_params": false,
-        "usm_explicit_group": true,
-        "security_names": [
-          "u1"
-        ],
-        "group_lines": [
-          "snmp-agent group v3 nms01 privacy read-view HWview"
-        ],
-        "mib_view_roots": [
-          "internet",
-          "lldpRemEntry"
-        ],
-        "global_trap_switch": null,
-        "has_protocol_source_status": true,
-        "has_proxy_source_status": false,
-        "has_target_host": false,
-        "has_notify_view": false,
-        "cipher_dialect": "%^%#",
-        "source": "backup"
-      },
-      "link_traps": {
-        "feature": "IFNET",
-        "names": [],
-        "states": {},
-        "name_case": "unknown",
-        "source": "not_probed"
-      },
-      "product_link_features": {
-        "present": null,
-        "names": [],
-        "feature": [],
-        "states": {},
-        "source": "not_probed"
-      },
-      "global_trap_switch": {
-        "configured": null,
-        "interactive_confirm": null,
-        "evidence": null
-      },
-      "command_drafts": {
-        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
-        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
-        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
-        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
-        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
-        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
-        "global_trap_enable": "snmp-agent trap enable",
-        "undo_global_trap_enable": "snmp-agent trap disable"
-      },
-      "verified_writes": [],
-      "dialect_varies_within_firmware": {},
-      "notes": [
-        "本固件真机 SSH 不可达（首轮 + 换机补测全部 NetmikoTimeoutException），只有截至 2026-10-19 的配置备份推断；**命令草案是按同代 VRP5 推断，未经该固件真机验证，禁止直接下发**。",
-        "通用只读命令清单见 probe.py READ_COMMANDS，但不可假定在本固件被接受",
-        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
-        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
-      ]
-    },
-    "V200R021C00SPC100": {
-      "family": "VRP5",
-      "device_count": 3,
-      "evidence_level": "live_probe",
-      "sample": {
-        "switch_id": 2894,
-        "model": "S500-32ST4X",
         "probed": true
       },
-      "version_shape": "VRP (R) software, Version 5.170 (S500-32ST4X V200R021C00SPC100)",
+      "version_shape": "VRP (R) software, Version 5.170 (S5735 V200R020C10SPC500)",
+      "connection": {
+        "observed_login_seconds": 14.73,
+        "min_conn_timeout_sec": 30,
+        "source": "probe-slow.json",
+        "note": "实测建链慢于产品默认 conn_timeout=15；10/12s 会假失联，能力自查与命令下发须显式给该秒数。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -747,6 +917,164 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
+      "verified_writes": [],
+      "dialect_varies_within_firmware": {},
+      "notes": [
+        "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
+        "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
+        "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+      ]
+    },
+    "V200R021C00SPC100": {
+      "family": "VRP5",
+      "device_count": 3,
+      "evidence_level": "live_probe",
+      "sample": {
+        "switch_id": 2894,
+        "model": "S500-32ST4X",
+        "probed": true
+      },
+      "version_shape": "VRP (R) software, Version 5.170 (S500-32ST4X V200R021C00SPC100)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
+      "read_commands": [
+        "display version",
+        "display current-configuration | include snmp-agent",
+        "display snmp-agent sys-info version",
+        "display snmp-agent local-engineid",
+        "display snmp-agent target-host",
+        "display snmp-agent trap all"
+      ],
+      "config_dialect": {
+        "snmp_line_count": 12,
+        "indented_lines": 0,
+        "usm_user_lines": 4,
+        "usm_single_line_params": false,
+        "usm_explicit_group": true,
+        "security_names": [
+          "u1"
+        ],
+        "group_lines": [
+          "snmp-agent group v3 nms01 privacy read-view HWview"
+        ],
+        "mib_view_roots": [
+          "internet",
+          "lldpRemEntry"
+        ],
+        "global_trap_switch": null,
+        "has_protocol_source_status": true,
+        "has_proxy_source_status": false,
+        "has_target_host": false,
+        "has_notify_view": false,
+        "cipher_dialect": "%^%#",
+        "source": "live_probe"
+      },
+      "link_traps": {
+        "feature": "IFNET",
+        "names": [
+          "linkDown",
+          "linkUp"
+        ],
+        "states": {
+          "linkDown": {
+            "default": "off",
+            "current": "off"
+          },
+          "linkUp": {
+            "default": "off",
+            "current": "off"
+          }
+        },
+        "name_case": "CamelCase",
+        "source": "live_probe"
+      },
+      "product_link_features": {
+        "present": false,
+        "names": [],
+        "feature": [],
+        "states": {},
+        "source": "live_probe"
+      },
+      "global_trap_switch": {
+        "configured": null,
+        "interactive_confirm": null,
+        "evidence": null
+      },
+      "command_drafts": {
+        "enable_link_traps": "snmp-agent trap enable feature-name IFNET",
+        "undo_link_traps": "undo snmp-agent trap enable feature-name IFNET",
+        "notify_view": "<GROUP_LINE> notify-view <VIEW>",
+        "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
+        "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
+        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "global_trap_enable": "snmp-agent trap enable",
+        "undo_global_trap_enable": "snmp-agent trap disable"
+      },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {},
       "notes": [
@@ -766,6 +1094,12 @@
         "probed": true
       },
       "version_shape": "VRP (R) software, Version 5.170 (S5735 V200R021C01SPC200)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -839,6 +1173,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {},
       "notes": [
@@ -858,6 +1222,12 @@
         "probed": true
       },
       "version_shape": "VRP (R) software, Version 5.170 (S5735 V200R021C10SPC600)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -947,6 +1317,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {},
       "notes": [
@@ -966,6 +1366,12 @@
         "probed": true
       },
       "version_shape": "VRP (R) software, Version 5.170 (S6730 V200R022C00SPC500)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -1039,6 +1445,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {},
       "notes": [
@@ -1058,6 +1494,12 @@
         "probed": true
       },
       "version_shape": "VRP (R) software, Version 5.170 (S5735 V200R024C00SPC500)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -1147,6 +1589,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [
         "target_host",
         "undo_target_host"
@@ -1173,6 +1645,12 @@
         "probed": true
       },
       "version_shape": "Version 1.23.0.1 (S310 V600R023C00SPC500)",
+      "connection": {
+        "observed_login_seconds": null,
+        "min_conn_timeout_sec": null,
+        "source": "not_measured",
+        "note": "该固件的普查留档未记录建链耗时；15s 默认值未在其上验证，调用方须显式决定 conn_timeout，不许默认回落。"
+      },
       "read_commands": [
         "display version",
         "display current-configuration | include snmp-agent",
@@ -1246,6 +1724,36 @@
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
+      "write_hazards": [
+        {
+          "id": "undo_feature_switch_leaves_residue",
+          "severity": "blocking",
+          "command": "undo snmp-agent trap enable feature-name IFNET",
+          "evidence": "test/2026-10-14-trap-readonly/NOTES.md §事故一 / 处置结果：V200R024C00SPC500 上正向命令被接受；`undo` 后原行消失但多出 `undo …` 这一行，再发一次 `undo` 回显为空、无任何效果，VRP 全局视图没有「删除某行配置」的操作。",
+          "conclusion": "running config 无法零残留；启动配置未 save（重启后残留消失），但生产交换机不能为做实验重启。⇒ 要求零残留时该命令不可用。"
+        },
+        {
+          "id": "help_probe_can_execute",
+          "severity": "blocking",
+          "command": "snmp-agent trap enable feature-name ifnet ?",
+          "evidence": "同一留档 §事故一：VRP 的 `?` 只在还有必填参数没给时才打印帮助；该命令的 `trap-name` 可选、帮助里给了 `<cr>`，于是 `?` 被当作回车**把命令真实下发**了。",
+          "conclusion": "能力自查**严禁用 `?` 探可 `<cr>` 执行的命令**；命令形态只能从已留档的实测回显或产品模板取。"
+        },
+        {
+          "id": "global_trap_enable_is_interactive",
+          "severity": "caution",
+          "command": "snmp-agent trap enable",
+          "evidence": "test/2026-11-07-trap-single-var/NOTES.md §3.1：V200R010 上弹 `Warning: All switches ... Continue? [Y/N]:`；产品 `NetmikoChannel.send_config_line()` 答不了 Y，命令被静默取消而 running config 哈希不变（假成功）。",
+          "conclusion": "裸形态全局打开所有 trap，绝不能发；带 feature-name 的精确形态又受上一条残留风险约束。撤销一律正向下发原值 `trap disable`。"
+        },
+        {
+          "id": "undo_target_host_shape_differs",
+          "severity": "caution",
+          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
+        }
+      ],
       "verified_writes": [],
       "dialect_varies_within_firmware": {},
       "notes": [
