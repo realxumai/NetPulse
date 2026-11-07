@@ -123,6 +123,16 @@ class FirmwareProfile:
         """
         return tuple(self.link_traps.get("names") or ())
 
+    def link_trap_feature(self) -> str | None:
+        """本固件链路 trap 所属的 feature 名（如 `IFNET`），下发
+        `snmp-agent trap enable feature-name <FEATURE>` 时用。
+
+        2026-11-07 普查：13 种实测固件这一列都是 `IFNET`；只有 `.27` 那台
+        （R024）另有 feature `RUMNG` 下的 `FMRuMngRuPortLink*`。未建档返回 None。
+        """
+        value = self.link_traps.get("feature")
+        return str(value) if value else None
+
     def self_check(self, trap_all_text: str) -> dict:
         """用本固件的实测名字解析一份 `display snmp-agent trap all` 回显。
 
@@ -233,6 +243,12 @@ def link_trap_names_for(firmware: str | None) -> tuple[str, ...]:
     """给能力自查用：本固件实测的链路 trap 名；未建档 ⇒ 空元组。"""
     profile = profile_for(firmware)
     return profile.link_trap_names() if profile else ()
+
+
+def link_trap_feature_for(firmware: str | None) -> str | None:
+    """给指令包用：本固件链路 trap 的 feature 名；未建档 ⇒ None，调用方必须拒绝。"""
+    profile = profile_for(firmware)
+    return profile.link_trap_feature() if profile else None
 
 
 def min_conn_timeout_for(firmware: str | None) -> int | None:

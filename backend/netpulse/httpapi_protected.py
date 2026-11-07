@@ -215,6 +215,11 @@ async def trap_target_dry_run_ui(request: Request, username: str = Depends(requi
         keys=state.keys,
         now=now,
         ip_source=request.client.host if request.client else None,
+        # B 例外通道（2026-11-07 拍板）：可选选包 + 显式风险确认。
+        # 缺省仍是 trap-target；需要确认的包不带 `risk_confirmed` 会被 400，
+        # 确认记录进票据与审计，界面/调用方必须有意为之。
+        pack_id=body.get("pack") or "trap-target",
+        risk_confirmed=body.get("risk_confirmed") is True,
     )
     return {"code": 0, "message": "ok", "data": data}
 

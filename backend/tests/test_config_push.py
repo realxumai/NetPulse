@@ -250,8 +250,8 @@ class FakeDevice:
     def read_facts(self):
         return self.facts
 
-    def send_config_line(self, command):
-        self.sent.append(command)
+    def send_config_line(self, command, *, confirm_prompt=None):
+        self.sent.append((command, confirm_prompt))
         if self.on_send is not None:
             self.on_send(self)
         return self.echo

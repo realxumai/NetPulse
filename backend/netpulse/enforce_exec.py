@@ -336,7 +336,8 @@ class NetmikoChannel:
     def _timing(self, cmd: str, read_timeout: float = 6) -> str:
         return str(self.conn.send_command_timing(cmd, read_timeout=read_timeout))
 
-    def send_config_line(self, command: str) -> str:
+    def send_config_line(self, command: str, *, confirm_prompt: str | None = None,
+                         confirm_answer: str = "Y") -> str:
         """进入**系统视图**下发一条全局配置（不是接口视图）。
 
         `trap destination` 是全局命令，不能复用 `send_config(port_name, …)`——
@@ -344,13 +345,23 @@ class NetmikoChannel:
         **不用 `send_command`**（它等的是用户视图提示符），
         **不用 `dev.enable()`**（已是 privilege 15 时它直接返回、并没有进视图）。
         进视图必须校验回显含 `Enter system view`。
+
+        `confirm_prompt`（2026-11-07 新增，B 例外通道配套）：老 VRP（V200R010）的
+        `snmp-agent trap enable/disable` 会在**同一个 system-view 会话里**弹
+        `Warning: … Continue? [Y/N]:`，不答 `Y` 命令被静默取消、配置一个字节不变
+        （假成功，`.26` 单变量实验 §3.1 实测）。传了 `confirm_prompt` 时，**只有
+        回显里真出现了这个提示才补发应答**——非交互固件（R021C01 实测 feature-name
+        形态直接被接受）走同一条代码路径、行为不变，不猜固件。
         """
         out = self._timing("system-view", read_timeout=4)
         if "Enter system view" not in out:
             self._timing("return", read_timeout=3)
             raise ValueError(f"进系统视图失败：{out.strip()[:200]}")
         try:
-            return self._timing(command, read_timeout=self.read_timeout)
+            text = self._timing(command, read_timeout=self.read_timeout)
+            if confirm_prompt and confirm_prompt in text:
+                text += "\n" + self._timing(confirm_answer, read_timeout=self.read_timeout)
+            return text
         finally:
             self._timing("return", read_timeout=3)
             self._timing("return", read_timeout=3)

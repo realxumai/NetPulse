@@ -188,7 +188,11 @@ class NoExpansionTests(unittest.TestCase):
     """**修解析绝不能扩大下发面**。这组是本次改动的安全边界。"""
 
     def test_second_pack_is_still_not_registered(self):
-        self.assertEqual(set(cp.PACKS), {"trap-target"})
+        # 2026-11-07 B 拍板：`snmp-link-trap` 已注册（例外通道 = 逐台票据 +
+        # risk_confirmed）。**这条钉的是「注册表不因本模块的解析修复而扩大」**：
+        # 注册表仍只有这两个包，且解析层修复（本文件覆盖的别名/语法）没有
+        # 偷偷给任何包增加下发能力。
+        self.assertEqual(set(cp.PACKS), {"trap-target", "snmp-link-trap"})
 
     def test_missing_notify_view_still_refused_after_the_fix(self):
         """主力机型修好别名/语法后，缺 `notify-view` 仍必须 `refused`。"""

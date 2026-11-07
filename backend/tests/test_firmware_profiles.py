@@ -179,7 +179,10 @@ class NoExpansionTests(unittest.TestCase):
     """字典是参考数据，不是下发能力。这组用例防止它被当成第二个指令包。"""
 
     def test_registry_still_has_only_trap_target(self):
-        self.assertEqual(["trap-target"], sorted(cp.PACKS))
+        # 2026-11-07 B 拍板后注册表为两个包；字典仍然只是参考数据，
+        # **字典里的写命令草案不因为注册而自动变成可下发**——
+        # `snmp-link-trap` 的命令只从实测形态出，且必须过 risk_confirmed 闸门。
+        self.assertEqual(["snmp-link-trap", "trap-target"], sorted(cp.PACKS))
         self.assertEqual(frozenset({R024_FW}), cp.TRAP_TESTED_FIRMWARES)
 
     def test_hardcoded_link_features_only_match_two_firmwares(self):

@@ -619,6 +619,19 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
    **A. 维持门禁、人工逐台；B. 放宽门禁批量下发；C. 不铺开**。
    若选 B，需要先在 V7 §21.6.5 给 blocking hazard 开一个显式的例外通道
    （逐台票据 + 风险确认字段），不许悄悄改 `executable` 语义。
+   **★ 2026-11-07 22:1x 用户拍板：选 B，试点台 `.26`（坚持；三张底牌已摊明并接受）。**
+   同轮落地：`snmp-link-trap` 包注册（`config_pack.PACKS` 第 2 项）、例外通道
+   （dry-run/apply 双闸 `risk_confirmed` + 指纹绑定 + 审计记录）、产品通道
+   交互应答（`send_config_line(confirm_prompt=…)`，**只在回显真出现提示才答 Y**）。
+   `.26` 形态按字典：全局开关翻转（交互 Y，`.26` 五次验证切换与零残留撤销）+
+   `notify-view` 逐字追加（同）+ feature 级 `enable feature-name IFNET`
+   （**该代接受性未验证**——readback 门禁兜底，Current 没变 on 就 failed 不假成功）。
+   撤销命令只收录实测过的正向形态（`trap disable` + 原 group 行），
+   feature 级撤销不收录（语义回滚靠全局 disable，零残留靠重启——B 接受）。
+   **试点已知的三个未验证点（apply 前必读）**：① pack-1 `undo target-host`
+   在 V200R010 未实测；② feature-name enable 在 V200R010 未实测（可能被拒/
+   可能交互/可能被全局 disable 行压制）；③ feature-name enable 与全局
+   `trap disable` 行并存的行为未实测。试点本身就是验证这些点。
    `ifLastChange`（§8 第 11 条）作为「端口变过」的替代信号，相对收益因此上升。
 5. **（原 10）全局 `trap enable` 的噪声量级与去向**：今天有 2 个包（10:18:58 / 10:19:03）**不对应任何插拔**
    ⇒ 全局开关让 ARP/STP 等 feature 也往接收端发。本期"只记录不驱动采集"能吞下这个量，

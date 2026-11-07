@@ -7318,6 +7318,29 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
 
 任务名 `trap_target_apply`，进 `ops` 队列。
 
+> **##### B 例外通道（2026-11-07 22:1x 用户拍板「选 B」，试点 `.26`）**
+>
+> 前提事实（§21.6.10 风险台账）：feature 开关写命令族**开启即时生效、无需 save/重启**；
+> 但撤销留残留（两代固件实证），零残留恢复只剩重启。B = **接受该风险，把它变成显式的
+> 逐台例外，而不是改掉 `executable` 语义**。机制（都已实现并有单测）：
+> 1. **按包闸门**：`config_pack.PACKS` 新增 `snmp-link-trap`（`requires_risk_confirmation=True`）。
+>    该包 dry-run **必须**带 `risk_confirmed: true`，否则 `400 risk_confirmation_required`；
+>    确认位进**指纹**（同一台确认前/后是两张票）、进**票据**、进**审计**。
+> 2. **apply 纵深防御**：`request_apply` 与 `_apply_one` 各自复核票据里的
+>    `risk_confirmed`——不是经例外通道建的票不许 apply。
+> 3. **白名单不互推**：`snmp-link-trap` 的固件白名单是**本包命令形态有写证据**的
+>    {`V200R010C00SPC600`（`.26` 五次零残留实验）、`V200R021C01SPC200`（`.67` 受控实测）}；
+>    pack 1（trap-target）的白名单 {R024} 不变。一台在哪个包里可发，只看**那个包**的证据。
+> 4. **撤销命令只收录实测过的正向形态**：`.26` 形态 = `snmp-agent trap disable`
+>    （全局开关翻转 + 撤销均零残留）+ 正向重下发原 group 行；feature 级 enable
+>    **没有已验证的撤销形态，不进 undo**——语义回滚靠全局 disable，零残留靠重启。
+> 5. **交互应答是通道能力**：`send_config_line(confirm_prompt=…)` 只在回显里真出现
+>    提示（如 `[Y/N]`）才补发应答；非交互固件走同一条代码路径、行为不变，不猜固件。
+> 6. **readback 门禁兜底未验证形态**：V200R010 的 feature 级 enable 接受性未实测，
+>    apply 后重读 `trap all`，Current 没变 on 就 `failed readback_mismatch`，不假成功。
+> 7. 本通道**不放宽**其它门禁：sysname 比对、per-host 锁、Redis 写拒绝、
+>    `MAX_SWITCHES_PER_TICKET`、`save` 默认不勾，全部照旧。
+
 **批次形态照 SolarWinds NCM**——"勾选节点 → Execute Script 敲 CLI"，不做配置文件上传、不走 SNMP SET（目的地址在 VRP 上没有对应的可写 MIB 叶；`ifLinkUpDownTrapEnable` = `1.3.6.1.2.1.31.1.1.14` 只能启用通知，指定不了地址，且很多设备上是 `not-accessible`）。
 
 **限速必须按 §2.2 算，不能写死常数。** 77 台串行 SSH 每台数秒，整批会把这些设备的 per-host 锁占满，进而让 `last_collect_time` 超过 `2 × P` 误报 `collect_stale`（§4.5）。做法：**每批台数取「让批内单台持锁时间之和不超过一个 P」的上限**，批间让出一个采集周期，确保任何一台连续错过采集的轮数不超过 1。并发上限另有一个全局值，参照 SolarWinds 的 `Simultaneous Downloads/Uploads = 25` 但**只作粗闸**，真正的闸是上面那个 P 预算。

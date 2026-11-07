@@ -64,7 +64,7 @@ def enabled() -> bool:
 
 
 def fingerprint(*, switch_ids: list[int], address: str, user: str,
-                pack: cp.ConfigPack = PACK) -> str:
+                pack: cp.ConfigPack = PACK, risk_confirmed: bool = False) -> str:
     payload = {
         "pack": pack.id,
         "form": pack.form,
@@ -72,6 +72,10 @@ def fingerprint(*, switch_ids: list[int], address: str, user: str,
         "address": address.strip(),
         "user": user.strip(),
     }
+    # **只有需要风险确认的包才把确认位编进指纹**：同一台设备「确认前」与
+    # 「确认后」是两张票；trap-target 不需要确认，指纹保持与历史票据兼容。
+    if getattr(pack, "requires_risk_confirmation", False):
+        payload["risk_confirmed"] = bool(risk_confirmed)
     raw = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
@@ -147,10 +151,15 @@ class DeviceSession:
             live_engine_id=self.read_engine_id(),
         )
 
-    def send_config_line(self, command: str) -> str:
-        """下发一条全局命令。视图错误是 `ValueError`，连接错误是 `DeviceReadError`。"""
+    def send_config_line(self, command: str, *,
+                         confirm_prompt: str | None = None) -> str:
+        """下发一条全局命令。视图错误是 `ValueError`，连接错误是 `DeviceReadError`。
+
+        `confirm_prompt` 透传给通道：回显里真出现该提示才补发应答（B 例外通道，
+        V200R010 的交互式开关），非交互固件行为不变。
+        """
         try:
-            return self.channel.send_config_line(command)
+            return self.channel.send_config_line(command, confirm_prompt=confirm_prompt)
         except ValueError:
             raise
         except Exception as exc:  # noqa: BLE001
@@ -253,15 +262,28 @@ def _normalize_inputs(ticket_id, switch_ids, address, user):
 
 def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
             switch_ids, address: str, user: str, keys, now: datetime,
-            ip_source: str | None = None, reader=None) -> dict:
+            ip_source: str | None = None, reader=None,
+            pack_id: str = PACK_ID, risk_confirmed: bool = False) -> dict:
     """只读走查：逐台读现状、跑前置，写 `planned` / `noop` / `refused`。
 
     `reader` 只给测试注入用（生产必须走 `read_device`）；它不改变任何判据。
+    `pack_id`（2026-11-07，B 例外通道）：按注册表选包；需要风险确认的包
+    **必须**显式 `risk_confirmed=True`，否则 400——不悄悄放行。
     """
     if not enabled():
         raise ApiError(409, "config_push_disabled")
+    try:
+        pack = cp.get_pack(pack_id)
+    except ValueError as exc:
+        raise ApiError(400, "pack") from exc
+    if pack.requires_risk_confirmation and not risk_confirmed:
+        raise ApiError(400, "risk_confirmation_required", {
+            "pack": pack.id,
+            "next": ("本包含撤销形态受限的写命令。确认回滚语义（正向下发原值，"
+                     "零残留需重启）后，带 `risk_confirmed: true` 重试；确认记录进审计。")})
     ticket_id, ids, address, user = _normalize_inputs(ticket_id, switch_ids, address, user)
-    digest = fingerprint(switch_ids=ids, address=address, user=user)
+    digest = fingerprint(switch_ids=ids, address=address, user=user,
+                         pack=pack, risk_confirmed=risk_confirmed)
     reader = reader or (lambda switch: read_device(switch, keys))
 
     with Session(engine) as session:
@@ -298,20 +320,20 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
                                    detail={"error": type(exc).__name__}))
                 continue
 
-            result = PACK.prerequisites(facts, address=address, user=user)
-            if not result.ok:
+            result = pack.plan(facts, address=address, user=user)
+            if not result.prereq.ok:
                 items.append(_item(switch.id, switch.name, switch.ip_address, "refused",
-                                   reason=result.code, detail=result.detail))
+                                   reason=result.prereq.code, detail=result.prereq.detail))
                 continue
-            if result.target_present:
+            if result.noop_reason:
                 items.append(_item(switch.id, switch.name, switch.ip_address, "noop",
-                                   reason=cp.TARGET_PRESENT, detail=result.detail))
+                                   reason=result.noop_reason, detail=result.prereq.detail))
                 continue
             items.append(_item(
                 switch.id, switch.name, switch.ip_address, "planned",
-                detail=result.detail,
-                commands=PACK.commands(address, user),
-                undo=PACK.undo_commands(address, user)))
+                detail=result.prereq.detail,
+                commands=list(result.commands),
+                undo=list(result.undo_commands)))
 
         summary = {
             "planned": sum(1 for item in items if item["state"] == "planned"),
@@ -320,8 +342,8 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
         }
         plan = {
             "ticket_id": ticket_id,
-            "pack": PACK.id,
-            "form": PACK.form,
+            "pack": pack.id,
+            "form": pack.form,
             "target_address": address,
             "security_name": user,
             "dry_run_digest": digest,
@@ -330,25 +352,31 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
             "items": items,
             "summary": summary,
         }
+        if pack.requires_risk_confirmation:
+            # 进票据与审计：这张票是在「撤销形态受限」被显式确认后创建的。
+            plan["risk_confirmed"] = True
         body = json.dumps(plan, ensure_ascii=False)
         row.op_state = "planned"
         row.response_status = 200
         row.response_body = body
+        audit_detail = {
+            "pack": pack.id,
+            "form": pack.form,
+            "target_address": address,
+            "security_name": user,
+            "dry_run_digest": digest,
+            "summary": summary,
+            "items": [
+                {"switch_id": item["switch_id"], "state": item["state"],
+                 "reason": item["reason"]}
+                for item in items
+            ],
+        }
+        if pack.requires_risk_confirmation:
+            audit_detail["risk_confirmed"] = True
         _audit(
             session, client_name, "trap_target_dry_run", "trap_target", ticket_id,
-            {
-                "pack": PACK.id,
-                "form": PACK.form,
-                "target_address": address,
-                "security_name": user,
-                "dry_run_digest": digest,
-                "summary": summary,
-                "items": [
-                    {"switch_id": item["switch_id"], "state": item["state"],
-                     "reason": item["reason"]}
-                    for item in items
-                ],
-            },
+            audit_detail,
             now,
             ip_source,
         )
@@ -425,6 +453,14 @@ def request_apply(engine, *, client_id: int, client_name: str, ticket_id, digest
         plan = json.loads(row.response_body or "{}")
         if not any(item.get("state") == "planned" for item in plan.get("items", [])):
             raise ApiError(409, "nothing_to_apply")
+        # 纵深防御：需要风险确认的包，票据里必须带着 dry-run 时的确认位。
+        # 没有就说明票据不是经例外通道创建的，不许 apply。
+        try:
+            apply_pack = cp.get_pack(plan.get("pack") or PACK_ID)
+        except ValueError as exc:
+            raise ApiError(409, "ticket") from exc
+        if apply_pack.requires_risk_confirmation and not plan.get("risk_confirmed"):
+            raise ApiError(409, "risk_confirmation_required")
 
         # 条件更新防止两个 apply 同时入队。`rowcount != 1` 说明被别人先拿走了。
         updated = session.execute(
@@ -580,19 +616,24 @@ def _apply_one(session: Session, row: ApiIdempotency, plan: dict, item: dict, *,
     renewer.track(switch_id)
     dev = None
     before_sha = None
+    # 票据里带包 id：apply 不再写死 trap-target（B 例外通道，pack 2 复用同一张票流程）。
+    pack = cp.get_pack(plan.get("pack") or PACK_ID)
+    commands_sent: list[str] = []
     try:
         dev = (session_factory or (lambda sw: DeviceSession(sw, keys)))(switch)
         facts = dev.read_facts()
         before_sha = checksum_of(facts.config_text)
-        result = PACK.prerequisites(facts, address=address, user=user)
-        if not result.ok:
-            _apply_item(item, "refused", reason=result.code, detail=result.detail,
+        result = pack.plan(facts, address=address, user=user)
+        if not result.prereq.ok:
+            _apply_item(item, "refused", reason=result.prereq.code,
+                        detail=result.prereq.detail,
                         before_sha=before_sha, startup_saved=False)
             return
-        if result.target_present:
-            # 票据 planned 之后、apply 之前有人补上了目标：这一台没有可写的动作。
+        if result.noop_reason:
+            # 票据 planned 之后、apply 之前有人把配置补齐了：这一台没有可写的动作。
             # 记 `noop` 而不是 `applied`——`applied` 必须意味着设备接受了本包的命令。
-            _apply_item(item, "noop", reason=cp.TARGET_PRESENT, detail=result.detail,
+            _apply_item(item, "noop", reason=result.noop_reason,
+                        detail=result.prereq.detail,
                         commands_sent=[], undo_commands=[], before_sha=before_sha,
                         after_sha=before_sha, startup_saved=False)
             return
@@ -601,38 +642,44 @@ def _apply_one(session: Session, row: ApiIdempotency, plan: dict, item: dict, *,
                         before_sha=before_sha, startup_saved=False)
             return
 
-        command = PACK.commands(address, user)[0]
-        echo = dev.send_config_line(command)
-        feedback = parse_cli_feedback(echo)
-        if lock.renew_failed(switch_id):
-            _apply_item(item, "failed", reason="lock_renew_failed",
-                        detail={"cli_ok": feedback.ok, "feedback_errors": list(feedback.errors)},
-                        commands_sent=[command], before_sha=before_sha, startup_saved=False)
-            return
-        if not feedback.ok:
-            _apply_item(item, "failed", reason="cli_error",
-                        detail={"feedback_errors": list(feedback.errors),
-                                "feedback_lines": list(feedback.error_lines)},
-                        commands_sent=[command], before_sha=before_sha, startup_saved=False)
-            return
+        # 逐条下发（pack 2 最多三条：notify-view 追加 / 全局开关 / feature 开关），
+        # 每条都过 CLI feedback 门禁；需要交互确认的包由 pack.confirm_prompt 声明，
+        # 通道只在回显里真出现提示时才应答。
+        for command in result.commands:
+            echo = dev.send_config_line(command, confirm_prompt=pack.confirm_prompt)
+            commands_sent.append(command)
+            feedback = parse_cli_feedback(echo)
+            if lock.renew_failed(switch_id):
+                _apply_item(item, "failed", reason="lock_renew_failed",
+                            detail={"cli_ok": feedback.ok,
+                                    "feedback_errors": list(feedback.errors)},
+                            commands_sent=list(commands_sent), before_sha=before_sha,
+                            startup_saved=False)
+                return
+            if not feedback.ok:
+                _apply_item(item, "failed", reason="cli_error",
+                            detail={"feedback_errors": list(feedback.errors),
+                                    "feedback_lines": list(feedback.error_lines)},
+                                commands_sent=list(commands_sent), before_sha=before_sha,
+                                startup_saved=False)
+                return
 
-        readback = dev.read_targets()
-        ok, readback_detail = PACK.readback_verdict(readback, address=address, user=user)
+        readback_ok, readback_detail = pack.readback_ok(dev, address=address, user=user)
         after_sha = before_sha
         try:
             after_sha = checksum_of(dev.read_config())
         except Exception:  # noqa: BLE001 —— 读回失败不改变已写入的事实
             pass
-        if not ok:
+        if not readback_ok:
             _apply_item(item, "failed", reason="readback_mismatch",
                         detail={"readback": readback_detail},
-                        commands_sent=[command], before_sha=before_sha,
+                        commands_sent=list(commands_sent), before_sha=before_sha,
                         after_sha=after_sha, startup_saved=False)
             return
         _apply_item(item, "applied", reason=None,
-                    detail={"readback_matched": readback_detail.get("matched")},
-                    commands_sent=[command],
-                    undo_commands=PACK.undo_commands(address, user),
+                    detail={"readback": readback_detail},
+                    commands_sent=list(commands_sent),
+                    undo_commands=list(result.undo_commands),
                     before_sha=before_sha, after_sha=after_sha, startup_saved=False)
     except DeviceReadError as exc:
         _apply_item(item, "failed", reason=exc.code, detail=exc.detail,

@@ -10,6 +10,32 @@
 
 ## [未发布]
 
+### 2026-11-07 22:58:54 — B 拍板落地：第二个指令包 `snmp-link-trap` 注册，例外通道与交互应答实现（试点 `.26`）
+
+用户拍板选 B、试点台 `.26`（id=111 / V200R010C00SPC600；三张底牌——pack-1 白名单不含
+R010、交互式 Y、零残留基线将消失——已摊明并接受）。本轮交付：
+
+- **`snmp-link-trap` 包**（`config_pack.py`）：把链路 trap 的设备侧三块前置
+  （`notify-view` / 全局开关 / feature 开关）补到指定台。命令按台现算、逐字追加
+  group 行；前置查「还缺什么」（与 pack 1 的「缺即拒绝」相反）；固件白名单
+  {R010, R021C01} = 本包命令形态有写证据的代际，与 pack 1 的 {R024} 不互推。
+  撤销命令**只收录实测过的正向形态**（`trap disable` + 原 group 行，均为 `.26`
+  五次零残留验证；feature 级撤销不收录，语义回滚靠全局 disable、零残留靠重启）。
+- **例外通道**：`requires_risk_confirmation=True` 的包 dry-run 必须
+  `risk_confirmed=true`（400 否决）；确认位进指纹（确认前后是两张票）、票据、审计；
+  `request_apply` 与 `_apply_one` 各自复核（纵深防御）。白名单、sysname、
+  per-host 锁、Redis 写拒绝等其余门禁全部不变。
+- **通道交互应答**：`NetmikoChannel.send_config_line(confirm_prompt=…)` 只在回显
+  真出现提示才补发 Y（V200R010 实测非交互形态直接通过的同一路径、行为不变）。
+- **dry-run/apply 流程 plan 化**：`pack.plan()` 统一「前置 → noop → 命令」，apply
+  支持多命令逐条 feedback 门禁；读回门禁按包分派（pack 2 = 重读三份原文重跑
+  plan，noop 才算成功——Current 没变 on 就 `readback_mismatch` 不假成功）。
+  会话端点接受可选 `pack` / `risk_confirmed`，缺省行为不变。
+- 已知未验证点（试点即验证，见 PLAN §8）：feature-name enable 在 V200R010 的
+  接受性/交互性/与全局 disable 行并存行为；pack-1 `undo target-host` 在该代。
+- 单测：新增 `tests.test_config_pack_link_trap` 17 条；更新三处注册表 ratchet；
+  全量回归 **1323 条 OK（skipped=14，既有闸门）**。
+
 ### 2026-11-07 22:08:46 — 更正 21:20 后果评估：feature 开关开启即时生效、无需重启，「重启窗口」不是开启路径（PLAN §8）
 
 用户追问「开启 ifnet 开关是不是要 save 并重启才生效」暴露了 21:20 评估里的表述错误：
