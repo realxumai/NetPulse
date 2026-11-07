@@ -246,9 +246,24 @@
     3 台 `needs_view_setup`（851/853/2876，连 `read-view` 都没有）/ 0 台已配**；
     另有 3 台老 VRP（319/820/822）`usm-user` 省略 `group` 关键字、用户名是 `u2`、
     视图写 `iso`，产品代码原先两处都误判，已修并单测钉住。
-    **第二个指令包仍不注册**（`config_pack.PACKS` 只有 `trap-target`）：「只补一行就能发」
-    从未单变量验证过（V7 §15.10.1.4 的「未分离」），预筛草稿恒带
-    `executable=False` / `verification_pending=True`，**不是下发许可**。
+    **第二个指令包仍不注册**（`config_pack.PACKS` 只有 `trap-target`）：
+    「未分离」这条理由 **2026-11-07 16:22 已解除**——用户授权 `.26`（`id=111`）做真机测试，
+    C/A/B/D 四阶段单变量对照 `packets_seen` 增量 `C=0 / A=0 / B=+2 / D=0`，
+    设备侧 `display trapbuffer` 证明 A/B/D 三阶段都产生了 VTY 登录/登出通知
+    ⇒ 实测 `notify-view` 是**出站这一关**的硬阻塞（V7 §15.10.1.4 更正框、
+    `test/2026-11-07-trap-single-var/NOTES.md`）。
+    **但卡点换成三条更硬的，仍不许写成「照此一行即可」**：老固件的链路事件叫
+    `IFNET` 下的 `linkDown`/`linkUp`（Default/Current 都 off）、没有
+    `FMRuMngRuPortLink*`，而 `config_pack.LINK_FEATURES` 硬编码的正是后者；
+    V200R010 的全局 `trap enable/disable` 是**交互式**（`Continue? [Y/N]`），
+    产品 `NetmikoChannel.send_config_line()` 答不了 `Y` 会**静默取消且 running config 哈希不变**；
+    `TRAP_TESTED_FIRMWARES` 仍 **1/77** ⇒ 要做的是**按固件代际的多行指令包**。
+    预筛草稿恒带 `executable=False` / `verification_pending=True`，**不是下发许可**。
+    **判据坑**：`ignored_type` 只进全局计数（`recent_push` 仅 `accepted` 才调），
+    按 `netpulse:trap:recent` 里的源 IP 数包会把「设备发了」读成「设备没发」；
+    计数快照每 10 秒发布一次，做阶段对照两端要各等 >10 秒，并用空白/回退对照。
+    **`.26` 是干净的写入实验台**：V7 §十五明写 `.27` 不宜再做写入实验；
+    `.26` 五次实跑 running config sha256 每次精确回到 `ae6e9018…`，不碰端口、不 save。
     **回填后必须重启 `netpulse-trap-listener`**：USM 注册只在 `main()` 里算一次，快照刷新不会重算它。
     **「注册上几台」现可从 `GET /api/v1/trap/stats` 的 `data.published.registration` 读到**
     （Redis `netpulse:trap:registration`，2026-11-07 接线；此前只在 journald 里，

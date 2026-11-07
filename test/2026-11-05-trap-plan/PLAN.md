@@ -540,6 +540,13 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
    在 `.27` 上做单变量分离要么撤不动（留不可再撤的 `undo` 行）、要么要撤掉人工补的行
    ⇒ **落点是「不分离也能开工」**：§4.2 前置检查两样都查实（`notify-view` + feature `Current`），
    把归因问题降级成"不影响正确性"。**但 V7 §15.10.1.4 回写时必须如实写「未分离」**，不许写成已判定。
+   **★ 2026-11-07 16:22 已闭合**：用户授权 `.26`（`id=111` / V200R010）做真机测试，
+   `test/2026-11-07-trap-single-var/single_var.py` 跑 C/A/B/D 四阶段单变量对照，
+   `packets_seen` 增量 `C=0 / A=0 / B=+2 / D=0`，设备侧 trapbuffer 证明三阶段
+   都产生了 VTY 登录/登出通知 ⇒ **`notify-view` 是出站这一关的硬阻塞**，旁证升为实测。
+   边界照 §15.10.1.4 更正框：探针不是链路事件、全局 enable 被固定为满足故仍未分离、
+   只覆盖 1 台 1 种固件。**「只补一行即可」的禁令不撤销**，理由换成老固件
+   feature 名不兼容、全局开关交互式、白名单 1/77。
 4. **（原 11，建议排进 B1，成本极低）在册 77 台里有多少台缺 `notify-view`**——决定 §21.6 的**收益面**：
    全网都缺 ⇒ 单独"下发 trap destination"毫无意义（配了也不发），前置检查会大批 `refused`。
    **★ 11-06 13:20 已普查（只读，未连设备）：收益面是 0，且它把 `refused` 变成了主路径。**
@@ -551,9 +558,11 @@ undo snmp-agent target-host {inform|trap} address udp-domain <NAC_IP> params sec
    ⇒ 准确表述是「**截至最后一份备份，全网 0 台具备出站资格**」，**不许写成「此刻」**。
    ⇒ 两条后果：① **`refused missing_notify_view` 是主路径、`planned` 是 `.27` 那个特例**，
    与 §6 第 1 条的测试权重相反，已在该条更正；
-   ② **「只补 group 那一行就够」从未在任何设备上验证过**（`.27` 是 `notify-view` 与全局 `trap enable` 同时加，
-   §8 第 3 条的未分离问题）⇒ 给 76 台开补偿草稿这件事**本身还缺一条已验证路径**，
-   不许在界面或文档里写成「照此一行即可」。
+   ② **「只补 group 那一行就够」不成立**：出站那一关的 `notify-view` 已由 §8 第 3 条的
+   单变量对照实测为硬阻塞，但**出站通 ≠ 链路事件会发**——老固件的
+   `IFNET` / `linkDown`/`linkUp` 默认 off、名字与 `config_pack.LINK_FEATURES` 不兼容、
+   全局开关交互式、白名单 1/77 ⇒ 第二个指令包要做的是按固件代际的多行包，
+   **不许在界面或文档里写成「照此一行即可」**。
    **★ 2026-11-07 14:2x 复核：连「只缺这一个参数」也不成立，一并撤销。**
    `python -m netpulse.trap_readiness` 对同 77 份备份逐台解析（空转、不连设备、不写库）：
    **74 台 `one_line_candidate`**（视图层够）、**3 台 `needs_view_setup`**

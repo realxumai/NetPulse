@@ -1,0 +1,40 @@
+{
+  "at": "2026-11-07T07:50:57+00:00",
+  "switch_id": 111,
+  "ip": "192.127.241.26",
+  "firmware": "V200R010C00SPC600",
+  "engine_id": "800007DB03C4B8B4546770",
+  "before_sha": "ae6e9018bdf1f85b75de342a9af871872ef0d468a72a259757437e5d347eea39",
+  "target_address": "192.127.32.11",
+  "security_name": "u1",
+  "view": "HWview",
+  "group_line": "snmp-agent group v3 nms01 privacy read-view HWview",
+  "notify_view_command": "snmp-agent group v3 nms01 privacy read-view HWview notify-view HWview",
+  "phase_a": {
+    "label": "A",
+    "new_packets": 0,
+    "trap_types": []
+  },
+  "phase_b": {
+    "label": "B",
+    "new_packets": 0,
+    "trap_types": []
+  },
+  "after_sha": "ae6e9018bdf1f85b75de342a9af871872ef0d468a72a259757437e5d347eea39",
+  "restored": true,
+  "snmp_lines_after": [
+    "snmp-agent",
+    "snmp-agent local-engineid 800007DB03C4B8B4546770",
+    "snmp-agent sys-info version v3",
+    "snmp-agent group v3 nms01 privacy read-view HWview",
+    "snmp-agent mib-view included HWview internet",
+    "snmp-agent mib-view included HWview lldpRemEntry",
+    "snmp-agent usm-user v3 u1",
+    "snmp-agent usm-user v3 u1 group nms01",
+    "snmp-agent usm-user v3 u1 authentication-mode sha cipher <REDACTED>",
+    "snmp-agent usm-user v3 u1 privacy-mode aes128 cipher <REDACTED>",
+    "snmp-agent trap disable"
+  ],
+  "verdict": "inconclusive",
+  "note": "两阶段都 0 包，出站路径另有阻塞，不作结论（不许写成「补一行没用」）"
+}

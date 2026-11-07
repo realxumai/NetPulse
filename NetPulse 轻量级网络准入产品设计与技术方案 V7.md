@@ -6350,6 +6350,43 @@ System will reboot! Continue?[Y/N]:
 > （`notify-view` + feature `Current`），把归因问题降级成不影响正确性。
 > **不许把本节读成「已判定 `notify-view` 是唯一阻塞」**，更不许据此写成
 > 「只补 group 一行即可」——§21.6.5 的 11-07 更正框另查出 3 台连 view 都要先建。
+>
+> ✅ **2026-11-07 16:22 已分离，上段「本期不分离」作废**（证据与边界见
+> `test/2026-11-07-trap-single-var/NOTES.md`）：改在独立设备 `.26`（`id=111` /
+> `192.127.241.26` / V200R010C00SPC600）上做 **C/A/B/D 四阶段单变量对照**——
+> `target-host`（产品模板）与全局 `snmp-agent trap enable` 固定为满足，
+> **唯一变量**是 group 行末尾的 ` notify-view HWview`：
+>
+> | 阶段 | notify-view | 动作 | `packets_seen` 增量 |
+> |---|---|---|---|
+> | C | 无 | 空等（背景） | 0 |
+> | A | 无 | 一次 SSH 登录/登出 | 0 |
+> | B | **有** | 一次 SSH 登录/登出 | **+2** |
+> | D | 无（已回退） | 一次 SSH 登录/登出 | 0 |
+>
+> 设备侧 `display trapbuffer` 证明 **A/B/D 三阶段都产生了** `VTYUSERLOGIN` +
+> `VTYUSERLOGOUT` 各一条（16:19:37/41、16:20:33/37、16:21:29/33），
+> ⇒ 排除「A/D 设备没产生事件」与「恰好是 `.27` 的包」两个替代解释。
+> **`notify-view` 是「出站」这一关的硬阻塞**，11-06 那条旁证由推测升为独立设备实测。
+> 五次实跑 running config sha256 每次精确回到 `ae6e9018…`，不碰端口、不 save、零残留。
+>
+> **但「不许写成只补一行即可」的禁令继续有效，理由比分离前更硬**：
+> ① 探针是 VTY 类通知（`ignored_type`），**不是链路事件**；全局 `trap enable`
+> 在本实验中被固定为满足，**「全局开关是否也必要」仍未分离**，不许写成
+> 「只有 `notify-view` 必要」；
+> ② `.26` 这类老固件的 `IFNET` feature 下 `linkDown`/`linkUp` 是
+> **Default=off / Current=off**，且 `display snmp-agent trap all` 里**根本没有**
+> `FMRuMngRuPortLinkUp/Down`；而 `config_pack.LINK_FEATURES` 硬编码的正是后两个名字
+> ⇒ 补了 `notify-view` 也不会发链路 trap，`prerequisites()` 还永远判
+> `missing_feature_trap_switch`；
+> ③ 全网 13 种固件，`TRAP_TESTED_FIRMWARES` 仍只有 **1/77**；
+> ④ V200R010 的全局 `trap enable/disable` 是**交互式**（`Continue? [Y/N]`），
+> 产品 `NetmikoChannel.send_config_line()` 答不了 `Y` 会**静默取消且哈希不变**
+> （本轮第一次实跑就中招）。
+> ⇒ **第二个指令包仍不注册**，但要做的是「按固件代际的多行指令包」，不是补一行。
+> 另记一个可观测性缺口：`ignored_type` 只有全局计数、没有按源 IP 读数
+> （`recent_push` 仅 `accepted` 才调），所以「某台设备到底发没发」界面上答不了，
+> 本轮靠设备侧 trapbuffer 绕过，不是通用判据。
 
 **② 上一轮排除的六项之外，本轮又排掉四项**
 
@@ -7320,9 +7357,16 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
    > 2026-11-07 已修正并用单测钉住；**修判据没有扩大下发面**——缺 `notify-view` 仍
    > `refused`，老 VRP 仍被固件白名单挡在第一道闸。
    >
-   > **结论仍是「第二个指令包不能开工」**：「只补 group 一行就能让设备发 trap」
-   > 从未单变量验证过（`.27` 是 `notify-view` 与全局 `trap enable` 同时加，
-   > §15.10.1.4 记的「未分离」），而全局开关与 feature `Current` 列本来就不在配置备份里。
+   > **结论仍是「第二个指令包不能开工」**，但「未分离」这条理由
+   > **2026-11-07 16:22 已解除**：在 `.26` 上做完 C/A/B/D 单变量对照，
+   > `notify-view` 已被证实是**出站这一关**的硬阻塞（§15.10.1.4 更正框，
+   > `test/2026-11-07-trap-single-var/NOTES.md`）。**卡点换成三条更硬的**：
+   > ① 老固件的链路事件叫 `IFNET` 下的 `linkDown`/`linkUp`（默认 off），
+   > 没有 `FMRuMngRuPortLink*`，而 `config_pack.LINK_FEATURES` 硬编码的正是后者；
+   > ② V200R010 的全局 `trap enable` 是交互式，产品 `send_config_line()` 答不了
+   > `Y` 会静默取消；③ `TRAP_TESTED_FIRMWARES` 仍 1/77。
+   > ⇒ 要做的是「**按固件代际的多行指令包**」，不是补一行。
+   > 另外全局开关与 feature `Current` 列本来就不在配置备份里，只读预筛答不了它们。
    > 所以本轮交付是**只读预筛 + 两处解析误判的修复**，不是下发能力；
    > `config_pack.PACKS` 仍只有 `trap-target`，预筛产出的草稿恒带
    > `executable=False` / `verification_pending=True`。**时效口径不变**：以上都是

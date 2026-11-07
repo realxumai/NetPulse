@@ -10,6 +10,66 @@
 
 ## [未发布]
 
+### 2026-11-07 16:30:23 — `.26` 真机单变量分离：`notify-view` 是出站硬阻塞，「未分离」闭合；第二个指令包的卡点改为固件代际
+
+用户执行了上一轮留的重启（`netpulse-api` / `netpulse-maintenance-worker` 均 15:28:56 起、
+`active`），并授权 **`.27` 之外再用 `241.26` 做真机测试**。本轮只做了验证与留档，
+**没有改任何生产代码、没有注册第二个指令包、没有改动周期采集或数据库**。
+
+**核心结论：V7 §15.10.1.4 记的「`notify-view` 与全局 `trap enable` 未分离」已解除。**
+11-06 让 `.27` 发出来的是两行同时加，无法判定谁是真阻塞；`.27` 又带着不可再撤的
+`undo … feature-name IFNET` 残留行，V7 §十五明写不宜再做写入实验。
+`.26`（`id=111` / `192.127.241.26` / **V200R010C00SPC600**）是 §15.9.1 做过
+`shutdown`+`undo` 复测的第二固件，配置里 `snmp-agent trap disable` 是显式行、
+无 target-host、无 notify-view、接收端零包 ⇒ 干净起点。
+
+`test/2026-11-07-trap-single-var/single_var.py` 把 `target-host`（产品模板）与
+全局 `trap enable` 固定为满足，**唯一变量**是 group 行末尾的 ` notify-view HWview`；
+出站探针是一次 SSH 登录/登出，**不下发 `shutdown`、不插拔、不中断业务、不 `save`**：
+
+| 阶段 | notify-view | 动作 | `packets_seen` 增量 |
+|---|---|---|---|
+| C | 无 | 空等 | 0 |
+| A | 无 | 一次 SSH 登录/登出 | 0 |
+| B | **有** | 一次 SSH 登录/登出 | **+2** |
+| D | 无（已回退） | 一次 SSH 登录/登出 | 0 |
+
+设备侧 `display trapbuffer` 在 A（16:19:37/41）、B（16:20:33/37）、D（16:21:29/33）
+三阶段**都**记了 `VTYUSERLOGIN`+`VTYUSERLOGOUT` ⇒ 排除「A/D 设备没产生事件」
+与「恰好是 `.27` 的包」两个替代解释。判读 `notify_view_required`。
+五次实跑 running config sha256 每次精确回到 `ae6e9018…`，撤销后独立再读一次：
+SNMP 11 行 / `target-host` 空 / `trap disable` 在 / group 行无 notify-view，**零残留**。
+
+**途中定位两处判据失误，都写进代码注释**：
+1. V200R010 的 `snmp-agent trap enable/disable` 是**交互式**（`Continue? [Y/N]`），
+   产品 `NetmikoChannel.send_config_line()` 发完命令立即两次 `return` 退出视图，
+   答不了 `Y` ⇒ 命令被**静默取消且 running config 哈希不变**（第一次实跑就中招）。
+   脚本自己实现进/退视图只为答 `Y`，并在预置后读回确认开关行变成 `… enable`。
+2. **`recent` 数不到这类包**：`recent_push` 只在 `_remember()` 里、仅 `accepted` 才调，
+   `ignored_type` 被 `trap_events.should_persist()` 排除，只进全局计数。
+   改用 `packets_seen` + 空白/回退对照；计数快照每 10 秒发布，阶段两端各等 12 秒，
+   并把写/撤配置触发的 `DATASYNC_CFGCHANGE` 排除在游标之外。
+   ⇒ 顺带定位一个**产品可观测性缺口**：`ignored_type` 没有按源 IP 的读数，
+   「某台设备到底发没发」界面上答不了；本轮靠设备侧 trapbuffer 绕过，不是通用判据。
+
+**结论边界（不许外推）**：探针是 VTY 类通知、**不是链路事件**；全局 `trap enable`
+被固定为满足，**「全局开关是否也必要」仍未分离**；只覆盖 1 台 1 种固件。
+只读取证另查出决定性的固件代际差异：`.26` 的 `display snmp-agent trap all` 里
+链路事件在 `IFNET` feature 下叫 `linkDown`/`linkUp`（**Default/Current 都 off**），
+**根本没有** `FMRuMngRuPortLinkUp/Down`，而 `config_pack.LINK_FEATURES` 硬编码的
+正是后两个名字 ⇒ 老固件上 `prerequisites()` 永远判 `missing_feature_trap_switch`；
+全网 13 种固件、`TRAP_TESTED_FIRMWARES` 仍 **1/77**。
+
+⇒ **第二个指令包仍不注册**，但理由从「归因未分离」升级为：补 `notify-view` 确实解出站，
+老固件还压着三道闸（交互式全局开关、代际不同的链路 feature、白名单 1/77），
+要做的是**按固件代际的多行指令包**，不是「补一行」。V7 §21.6.5 的禁令不撤销。
+
+**交付**：`test/2026-11-07-trap-single-var/`（`single_var.py` 默认只读预演、
+`--confirm YES` 才写、`finally` 强制逆序撤销 + 哈希回归、撤销失败重连兜底；
+`NOTES.md`；4 份 `result-*.json`，SNMP 行的 cipher 一律打码）。
+口径回写 V7 §15.10.1.4 更正框、V7 §21.6.5、PLAN §8 第 3/4 条、AGENTS、CHANGELOG。
+**本轮无生产代码改动 ⇒ 不需要重启任何 unit**。
+
 ### 2026-11-07 15:20:21 — ifLastChange 接线前的只读评估：修换算器的 K 缺口，撤销「逐台 K 分布」提法；全量回归补齐 5 处既有红
 
 **先说结论：接线仍未开工，且上一轮推荐的「用已有样本算逐台 K 分布」这个提法作废。**
