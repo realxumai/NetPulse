@@ -22,8 +22,9 @@
 | 6 | `netpulse-enforce-worker` | systemd | `ENFORCE_MODE=off` + `ENFORCE_DISPATCH=inline`（本机现状）时它本来就空转，**停了无影响**；只有 `apply` + `celery` 才需要它 |
 | 7 | `netpulse-beat` | systemd | **什么都不投**：采集完全停，维护班车也停 |
 | 8 | `netpulse-trap-listener`（可选） | systemd，**故意不在 `netpulse.sh` 的 `SERVICES` 数组里**（本机 2026-11-06 19:27 已安装并 `enable`） | trap 事件不收；**不影响采集** |
+| 9 | `netpulse-ops-worker` | systemd（2026-11-07 起**在** `SERVICES` 里） | `trap-target:apply` 一直停在 `applying`：消息进了 `ops` 队列但没人消费，**API 侧没有任何错误**（见 §5.8） |
 
-**一句话**：3–7 是一个整体（脚本里的 `SERVICES`），8 是唯一例外，1–2 是外部依赖。
+**一句话**：3–7 与 9 是一个整体（脚本里的 `SERVICES`），8 是唯一例外（单独管）。
 
 **启动顺序**（3→7 的顺序已由 systemd 的 `After=` 与就绪门编码，1–2 必须人工确认）：
 
@@ -35,7 +36,7 @@ Redis 6379 ─┴→ netpulse-api ─→ worker / maintenance / enforce / beat
 - **api 的就绪门只等 5236，不等 Redis**：Redis 不可用时读可降级、写必须拒绝（V7 §2.4），这时界面更要开着让人看见「采样过期 / 停摆」。把可降级的依赖做成启动前置条件，等于自己把它升级成致命的。
 - **worker / beat / maintenance / enforce 的就绪门等 6379**：broker 断了它们无事可做，而 Celery 自带重连会让 `systemctl status` 永远 `active`——「进程活着但零轮次」正是最难查的形态，让就绪门退 1 反而可见。
 
-**整机重启时谁负责把它们拉回来**（这是 §2.1 的前提）：`docker.service` 是 `enabled`，两个容器按各自的 restart policy 回来；5 个 `enabled` 的 unit（含 trap-listener）由 systemd 回来，`enforce-worker` **不会**回来（`disabled`）。两种 restart policy 不等价：`always` 无论怎么停都会拉回来，`unless-stopped` 尊重人工 `stop`——**这个差别在 §6 会咬人**。
+**整机重启时谁负责把它们拉回来**（这是 §2.1 的前提）：`docker.service` 是 `enabled`，两个容器按各自的 restart policy 回来；6 个 `enabled` 的 unit（含 trap-listener 与 ops-worker）由 systemd 回来，`enforce-worker` **不会**回来（`disabled`）。两种 restart policy 不等价：`always` 无论怎么停都会拉回来，`unless-stopped` 尊重人工 `stop`——**这个差别在 §6 会咬人**。
 
 ---
 

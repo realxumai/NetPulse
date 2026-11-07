@@ -44,7 +44,7 @@ ENV_FILE=/etc/netpulse.env
 # 它要单独管：先在 `/etc/netpulse.env` 里显式写 `TRAP_LISTENER_ENABLED=1`，
 # 再 `sudo systemctl enable --now netpulse-trap-listener`。
 # 数组加不加由人工另行拍板——**别顺手加**，加了就等于替运维做了这个决定。
-SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-maintenance-worker netpulse-beat)
+SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-maintenance-worker netpulse-beat netpulse-ops-worker)
 
 while [ $# -gt 0 ]; do
     case "$1" in

@@ -10,6 +10,50 @@
 
 ## [未发布]
 
+### 2026-11-07 10:02:15 — `netpulse-ops-worker` 正式入 `SERVICES`，RUNBOOK 全景改 9 项
+
+**改动**：`scripts/netpulse.sh` 的 `SERVICES` 加 `netpulse-ops-worker`（`status`/`start`/
+`stop`/`restart` 从此统一管理它）；`RUNBOOK.md` §1 表格补第 9 行（少了它的症状 = apply 一直
+`applying`、API 侧无错误）、「3–7 是一个整体」改成「3–7 与 9」、「5 个 enabled 的 unit」改「6 个」。
+
+**为什么**：部署脚本末尾那条「若希望 `netpulse.sh` 管它就把 SERVICES 加一项」是**可选项**，
+但可选项的代价是「运维按 RUNBOOK 的 `restart` 做完，`ops` worker 还是旧代码」——这正是
+RUNBOOK §4「改了什么 → 重启什么」最想避免的形态。它现在与其余 5 个 unit 同等常驻，就不该例外。
+
+**安全性**：`netpulse.sh` 对**没装**的 unit 本来就有 `[ -f … ] || return 1` 分支（不算故障），
+所以别的机器没装 ops worker 时 `status` 不会误报。
+
+### 2026-11-07 09:58:40 — B4 首次实跑完成：`ops` worker 上线、`.27` 走通 dry-run → apply → undo
+
+**部署（P1）**：`netpulse-ops-worker` 于 09:40:01 起 `active`/`enabled`，banner 只有
+`[queues] .> ops`；`CONFIG_PUSH_ENABLED=1` 写入 `/etc/netpulse.env`，API 09:40:13 重启
+（端点从 `409` 变 `401 bearer`，说明开关读到了）。签发 `client_id=2575` 两个临时 Token，
+带 `ops:trap-target` 的能进业务分支，不带的打同一端点 **`403 scope`**——scope 真在卡。
+
+**实跑（B4，设备 `id=3172` / `.27` / `V200R024C00SPC500`）**：
+- 票据 `…-01`（`192.127.32.11`/`u1`）→ **`noop/target_present`**（设备已有完全相同一行），
+  `task_runs` 零行，`api_idempotency` 一行 `planned/200`，审计 `trap_target_dry_run`。
+- 三条负向判据真端点验过：全 noop → `409 nothing_to_apply`、缺 `confirm` → `400 confirm`、
+  digest 不符 → `409 fingerprint`。
+- 因全 noop 挡住 apply，**没有去删基线那行**（中途会处于「无 target-host」状态），
+  改用**诱饵地址** `192.127.32.99`：dry-run `planned` → apply `202` → worker 26.46 秒
+  `applied`（`startup_saved=false`、`before_sha 2640e3ed…` → `after_sha c1dbb505…`）。
+  设备读回出现 `Target-host NO. 2`，`NO. 1` 未变。
+- 幂等重放：同票据再 apply 回放原结果，`task_runs` 仍 1 行、设备侧条目数仍 1，**未二次入队**。
+- 撤销：用产品模板 `undo_commands` + `send_config_line` 撤掉诱饵，读回诱饵消失、基线 `.11`
+  仍在，**running config 哈希精确回到 `before_sha`**（`2640e3ed…`）——这是最硬的一条，
+  前两条只看 `target-host` 段，看不出别处被动过。
+
+**自激环这轮没观测到，且原因是顺序正确**：`self_loop_dropped=0`，但
+`packets_seen=20 = ignored_type 16 + accepted 3 + debounce 1`，16 条是本轮反复 SSH 登录
+`.27` 产生的 VTY 类通知——它们**不在白名单**，在 `decide()` 第一步就被记 `ignored_type`，
+根本到不了自激判据（与 V7 §21.6 第 0 条「先过滤、再抑制」一致）。**所以自激判据仍未实测**，
+不要拿这个 0 写成「已验证」。
+
+**新增文件**：`test/2026-11-07-trap-b4/` —— `ops_call.py`（带 HMAC 的外部调用器）、
+`undo_decoy.py`（产品模板撤销 + 三条判据）、`NOTES.md`（全程留档与判据）。
+Token 明文只落 `backend/.runtime/ops-check-tokens.txt`（0600，已被 `.gitignore` 忽略）。
+
 ### 2026-11-07 09:41:20 — `deploy-ops-worker.sh` 在受限环境里自杀式卡住；RUNBOOK 补 §5.8
 
 **改动**（脚本 + 文档）：
