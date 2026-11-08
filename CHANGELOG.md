@@ -10,6 +10,15 @@
 
 ## [未发布]
 
+### 2026-11-08 10:12:02 — 修复外部 HMAC 端点漏传 `pack` / `risk_confirmed`（B 例外通道收口）
+
+- `POST /api/v1/external/ops/trap-target:dry-run` 此前不认识请求体里的 `pack` 与
+  `risk_confirmed`，恒按 `trap-target` 判——外部调用方传了也会被静默忽略
+  （2026-11-08 上午 `.26` 试点实测暴露：pack-2 请求得到 pack-1 的
+  `firmware_not_tested` 拒绝）。现与会话端点同口径透传；apply 侧本就靠
+  `dry_run_digest` 绑定，无需改。
+- 相关套件 59 条 OK。
+
 ### 2026-11-07 23:19:45 — `snmp-link-trap` 在 `.26` 真机 dry-run 通过；`LINK_FEATURES` 硬编码退役出闸
 
 - **例外通道补第二种用法**：`risk_confirmed` 可显式豁免**任何包**的固件白名单

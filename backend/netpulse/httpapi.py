@@ -1167,6 +1167,11 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             keys=master_keys,
             now=now,
             ip_source=request.client.host if request.client else None,
+            # B 例外通道（2026-11-07 拍板）：外部端点与会话端点同口径——可选选包
+            # + 显式风险确认。缺省仍是 trap-target；需要确认的包不带
+            # `risk_confirmed` 会被 400，确认位进指纹 / 票据 / 审计。
+            pack_id=body.get("pack") or "trap-target",
+            risk_confirmed=body.get("risk_confirmed") is True,
         )
         return {"code": 0, "message": "ok", "data": data}
 
