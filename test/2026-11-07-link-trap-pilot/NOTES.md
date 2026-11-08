@@ -120,3 +120,41 @@ undo（票据内记录，未执行）：`snmp-agent trap disable` + 原 group �
 - `dry-run-26-pilot2.json` / `apply-26-pack2-result.json` —— pack-2 票据；
 - `dry-run-26-target2.json` / `apply-26-target-result.json` —— pack-1 票据；
 - `inspect_26.py` / `inspect-26.json` —— 只读复核探针与结果。
+
+---
+
+# 2026-11-08 10:47：端到端闭环——真实链路事件落库 ✓
+
+**前置**：用户 10:39 重启 api（外部端点修复 `8b14366` 生效，走 `ops_call.py` 实测
+HTTP 200 且 pack 正确识别）；用户授权 access 口 shutdown/undo shutdown。
+
+**选口**：唯一 oper=up 的 user 口 `GigabitEthernet0/0/48`（weixiujian，5 个 MAC，
+PORT_IFINDEX=52）；空口 oper=down、shutdown 不改变链路状态、不产生 trap；
+uplink（317 MAC）不碰。中断窗口 ~10 秒。
+
+## 结果（link_event_26.py，留档 link-event-26.json）
+
+- shutdown → **`trap_events` id=27：`link_down`，PORT_IFINDEX=52，
+  PORT_NAME=GigabitEthernet0/0/48，accepted**；
+- undo shutdown → **id=28：`link_up`，同口，accepted**；
+- 口恢复 up/up（流量 14%→12%）；IFNET 开关全程 Current=on 未受影响。
+
+**端到端链路完整**：设备（R010，notify-view + 全局开 + IFNET on + target-host）
+→ 宿主机 162 → 虚机 4162 → USM 解码 → 白名单 accept → `trap_events`。
+
+## ignored_type 模式钉死（谜包归因）
+
+- 验证期间 `ignored_type` 8→10→12：**每次链路状态变化，`.26` 发 1 条 IFNET
+  trap（accepted）+ 2 条其它类型（ignored）**——疑似华为链路变化伴生通知
+  （如恢复原因类 / 扩展 IF MIB），listener 不记 OID 无法点名；
+- 昨晚那 2 个谜包大概率同模式（当时 .26 无 target-host 的前提存疑，
+  不再深挖）；**改进项确认成立且升级**：listener 对 ignored_type 记最近 N 条
+  OID + 来源（有界结构），否则每次试点/排查都在猜。
+
+## 试点结论
+
+`snmp-link-trap` + `trap-target` 两包在 `.26`（V200R010）上全链路可用，
+第二个指令包的「例外通道 + 交互应答 + 多命令读回门禁 + 顺序约束」全部真机验证。
+推广到全网前待办：① ignored_type OID 明细；② R010 上 `undo target-host` 形态
+仅由产品模板生成、未实测（pack-1 undo 在 R024 实测过）；③ 其余固件代际的
+Y 交互 / 开关形态按字典逐代核。

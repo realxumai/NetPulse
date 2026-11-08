@@ -1,0 +1,54 @@
+{
+ "at": "2026-11-08T02:46:46+00:00",
+ "switch_id": 111,
+ "port": "GigabitEthernet0/0/48",
+ "writes_sent": 2,
+ "authorized_by": "user 2026-11-08 10:40 access 口授权",
+ "base_event_id": 26,
+ "counts_before": {
+  "packets_seen": 8,
+  "decoded_ok": 8,
+  "accepted": 0,
+  "ignored_type": 8
+ },
+ "oper_before": "GigabitEthernet0/0/48       up    up       14.13%  0.48%          0          0",
+ "shutdown_echo": "",
+ "counts_after_down": {
+  "packets_seen": 11,
+  "decoded_ok": 11,
+  "accepted": 1,
+  "ignored_type": 10
+ },
+ "undo_echo": "",
+ "counts_after_up": {
+  "packets_seen": 14,
+  "decoded_ok": 14,
+  "accepted": 2,
+  "ignored_type": 12
+ },
+ "oper_after": "GigabitEthernet0/0/48       up    up       12.00%  0.41%          0          0",
+ "ifnet_trap_rows": [
+  "linkDown                        off                     on",
+  "linkUp                          off                     on"
+ ],
+ "new_trap_events": [
+  {
+   "ID": "27",
+   "RECEIVED_AT": "2026-11-08 02:46:59.047302",
+   "EVENT_TYPE": "link_down",
+   "PORT_IFINDEX": "52",
+   "PORT_NAME": "GigabitEthernet0/0/48",
+   "OUTCOME": "accepted",
+   "REASON": "link_down"
+  },
+  {
+   "ID": "28",
+   "RECEIVED_AT": "2026-11-08 02:47:27.271781",
+   "EVENT_TYPE": "link_up",
+   "PORT_IFINDEX": "52",
+   "PORT_NAME": "GigabitEthernet0/0/48",
+   "OUTCOME": "accepted",
+   "REASON": "link_up"
+  }
+ ]
+}

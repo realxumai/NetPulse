@@ -10,6 +10,16 @@
 
 ## [未发布]
 
+### 2026-11-08 10:48:51 — `.26` 试点端到端闭环：真实 link_down/link_up 落 `trap_events`（accepted）
+
+- 授权范围内对 G0/0/48（weixiujian，唯一 oper=up user 口，ifIndex=52）执行
+  `shutdown → undo shutdown`（中断 ~10 秒）：`trap_events` id=27 `link_down`、
+  id=28 `link_up`，均 accepted、端口名解析正确；口恢复 up/up，IFNET 开关未受影响。
+- **ignored_type 模式钉死**：每次链路变化 `.26` 发 1 条 IFNET trap（accepted）
+  + 2 条伴生其它类型（ignored）；listener 不记 OID，点名列为改进项。
+- 外部端点修复（`8b14366`）经宿主机重启 api 后实测生效（pack 正确识别）。
+- 留档 `link_event_26.py` / `link-event-26.json`。
+
 ### 2026-11-08 10:32:47 — `.26` 试点 apply 闭环：pack-2 / pack-1 双 applied，配置面三件套+target-host 全部真机在位
 
 - pack-2（`snmp-link-trap`）apply **48.9 秒 applied**：notify-view 追加、全局
