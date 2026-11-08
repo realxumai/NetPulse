@@ -322,6 +322,65 @@ _TRAP_DRAFT_MAP = {
 }
 
 
+def remediation_from_templates(code: str, firmware: str | None,
+                               missing: list[str] | None,
+                               index: dict) -> dict | None:
+    """修复参考的**查表优先**路径：`config_templates` 表（§30.6 双层）。
+
+    `index` 形如 `(firmware, capability_code) → [行 dict]`（端点从
+    `config_templates.template_index()` 转换，只含 enabled 行）。规则：
+
+    - trap：**全部缺件**都查到模板行才用表（partial-hit 会漏件，宁可回退字典）；
+    - 非 trap：缺件是整个能力，`(固件, 能力)` 有任意 enabled 行即用；
+    - 查不到 → 返回 None，调用方回退 §30.5 的字典/同固件备份逻辑。
+
+    模板行的 `hazard_note` / `write_verified` / `evidence_level` 原样随行——
+    表侧的可维护性**不豁免**证据纪律：write_verified=0 的行恒不可直接执行。
+    """
+    rows = index.get((firmware or "", code)) or []
+    if not rows:
+        return None
+    by_key = {row["item_key"]: row for row in rows}
+
+    def _item(piece: str, row: dict) -> dict:
+        return {"missing": piece, "command": row["command"],
+                "undo": row.get("undo_command"),
+                "evidence_level": row.get("evidence_level"),
+                "write_verified": bool(row.get("write_verified")),
+                "hazard": row.get("hazard_note"),
+                "source_detail": row.get("source_detail")}
+
+    if code == "trap_send":
+        pieces = missing or []
+        picked: list[tuple[str, dict]] = []
+        for piece in pieces:
+            key = "target_host" if piece.startswith("target-host") \
+                else (_TRAP_DRAFT_MAP.get(piece) or (None,))[0]
+            row = by_key.get(key) if key else None
+            if row is None:
+                return None          # 有一件没模板 → 整体回退，不给出半套
+            picked.append((piece, row))
+        items = [_item(piece, row) for piece, row in picked]
+    else:
+        items = [_item(_ITEM_LABELS.get(row["item_key"], row["item_key"]), row)
+                 for row in rows]
+    all_verified = all(item["write_verified"] for item in items) if items else False
+    return {"source": "config_templates", "profiled": True,
+            "items": items, "hazards": [], "blocking_hazards": [],
+            "executable": False,
+            "verification_pending": not all_verified,
+            "undo_note": "模板行随行警示见各条说明；撤销形态未逐固件实测前恒存疑，"
+                         "要求零残留时不可用。"}
+
+
+#: 非 trap 缺件的人话标签（模板 items 的 `missing` 展示用）。
+_ITEM_LABELS = {
+    "loghost": "loghost 目的地址",
+    "timezone": "时区行",
+    "ntp_server": "NTP 服务器",
+}
+
+
 def cause_for(code: str, state: str, historical_texts: list[str]) -> str | None:
     """残缺/无的成因线索：历史备份里该能力是否判出过「具备」。
 

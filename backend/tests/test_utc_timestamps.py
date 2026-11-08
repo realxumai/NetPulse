@@ -49,6 +49,10 @@ EXPECTED_DEFAULT_COLUMNS = {
     # 缓冲批量写会让两者差最多 1 秒，合成一列就再也分不出「延迟」与「时钟」。
     ("trap_events", "received_at"),
     ("trap_events", "created_at"),
+    # 第 31 张表（2026-11-08，§30.6 配置模板库）。种子导入与人工修订都走
+    # Python 侧 UTC；DDL 里的 DB 侧默认只是非应用写入的兜底。
+    ("config_templates", "created_at"),
+    ("config_templates", "updated_at"),
 }
 
 

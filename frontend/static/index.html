@@ -1639,22 +1639,26 @@
                   </el-tag>
                 </div>
                 <template v-if="capDrawer.cap && capDrawer.cap.remediation">
-                  <template v-if="capDrawer.cap.remediation.source === 'firmware_dictionary'">
-                    <template v-if="capDrawer.cap.remediation.profiled">
-                      <h4 class="cap-rem-title">修复参考（缺的件 → 固件字典命令记录）</h4>
-                      <div v-for="item in capDrawer.cap.remediation.items" :key="item.missing" class="cap-rem-item">
-                        <div class="hint">缺 {{ item.missing }}：</div>
-                        <div class="mono cap-rem-cmd">{{ item.command }}</div>
-                        <div v-if="item.undo" class="mono cap-rem-undo">撤销参考：{{ item.undo }}</div>
-                      </div>
-                      <el-alert type="warning" :closable="false" class="page-hint"
-                        title="命令来自固件命令字典（代际默认值），恒不可直接执行；同固件内部语法存在分叉，下发前必须逐台读 running config 核对形态。"></el-alert>
-                      <el-alert type="warning" :closable="false" class="page-hint"
-                        :title="capDrawer.cap.remediation.undo_note"></el-alert>
-                      <el-alert type="info" :closable="false" class="page-hint"
-                        title="下发入口：交换机 → trap 下发（dry-run → apply 人工闸门）；不在实测白名单的固件需走例外流程逐台评估。"></el-alert>
-                    </template>
-                    <el-alert v-else type="info" :closable="false" class="page-hint"
+                  <!-- 模板库与字典共用命令条渲染；模板库行自带来源/验证标记。 -->
+                  <template v-if="(capDrawer.cap.remediation.source === 'firmware_dictionary' && capDrawer.cap.remediation.profiled) || capDrawer.cap.remediation.source === 'config_templates'">
+                    <h4 class="cap-rem-title">修复参考（{{ capRemSourceText(capDrawer.cap.remediation) }}）</h4>
+                    <div v-for="item in capDrawer.cap.remediation.items" :key="item.missing + item.command" class="cap-rem-item">
+                      <div class="hint">缺 {{ item.missing }}<template v-if="item.evidence_level">（{{ item.evidence_level }}<template v-if="item.write_verified"> · 写已验证</template><template v-else> · 写未验证</template>）</template>：</div>
+                      <div class="mono cap-rem-cmd">{{ item.command }}</div>
+                      <div v-if="item.undo" class="mono cap-rem-undo">撤销参考：{{ item.undo }}</div>
+                      <div v-if="item.hazard" class="cap-rem-undo">{{ item.hazard }}</div>
+                    </div>
+                    <el-alert type="warning" :closable="false" class="page-hint"
+                      :title="capDrawer.cap.remediation.source === 'config_templates'
+                        ? '命令来自配置模板库，写形态未逐台验证；下发前必须逐台读 running config 核对形态，占位符按目标设备核实。'
+                        : '命令来自固件命令字典（代际默认值），恒不可直接执行；同固件内部语法存在分叉，下发前必须逐台读 running config 核对形态。'"></el-alert>
+                    <el-alert type="warning" :closable="false" class="page-hint"
+                      :title="capDrawer.cap.remediation.undo_note"></el-alert>
+                    <el-alert v-if="capDrawer.code === 'trap_send'" type="info" :closable="false" class="page-hint"
+                      title="下发入口：交换机 → trap 下发（dry-run → apply 人工闸门）；不在实测白名单的固件需走例外流程逐台评估。"></el-alert>
+                  </template>
+                  <template v-else-if="capDrawer.cap.remediation.source === 'firmware_dictionary'">
+                    <el-alert type="info" :closable="false" class="page-hint"
                       title="固件字典未收录该固件的命令记录，无法给出修复参考（不许按同系外推）；需先补录字典。"></el-alert>
                   </template>
                   <template v-else>

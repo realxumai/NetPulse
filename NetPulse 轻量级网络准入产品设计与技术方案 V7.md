@@ -9429,3 +9429,21 @@ api 需重启才有该端点（前端静态文件即时生效，但页面依赖�
 实现：`switch_capability.cause_for() / trap_remediation() / peer_reference_for()`；端点一次取**全部**备份（当前 82 份 / 447KB，全内存无压力）——最新份判能力、历史份归因，最新备份集同时构成同固件具备样本池；响应每能力新增 `cause` 与 `remediation` 两键。抽屉加归因标签（lost=warning 色）与修复参考块（命令行 mono 展示 + 三层警示：代际默认/撤销残留/闸门入口）。测试 21→29 条。
 
 真库冒烟（2026-11-08 第二轮）：归因 trap never 3 / unknown 74；**时区 lost 1**（历史备份判过 ok、现已无时区行——归因第一单即抓到真实丢失样本，修复参考给的就是丢失前原值 `clock timezone BJ add 08:00:00`）；trap 修复参考 77/77 全字典映射（含 blocking hazards）；syslog/时区/NTP 同固件参考 27 条、无参考 8 条。
+
+### 30.6 配置模板库（第 31 张表，2026-11-08 双层拍板）
+
+用户指出：既然要做配置下发，模板要有**专用的表**，且后续要把 NTP/时区/syslog 都纳入。拍板**双层**：
+
+| 层 | 载体 | 职责 | 维护方式 |
+|---|---|---|---|
+| 证据底账 | `firmware_profiles.json`（不变） | 记录实测证据、撤销残留否证、连接参数；恒 `executable=False` | 代码管理，普查脚本可重建 |
+| 可下发模板 | **`config_templates` 表**（`sql/dm8/022`） | 按固件 × 能力 × 缺件键存正/撤销命令模板、占位符、证据标记；运营可维护，纳入 NTP/时区/syslog 不用发版 | 种子导入 + 界面编辑（Phase B 带审计） |
+
+- **粒度与唯一键**：`(firmware_version, capability_code, item_key)` 唯一——同一把钥匙只有一把锁，人工修订走 UPDATE 不加行。`firmware_version` 精确匹配（同字典纪律，无前缀通配）。
+- **证据纪律不豁免**：`write_verified=1` 才表示写形态真机验证过，种子导入行恒 0；`hazard_note`（撤销残留、语法分叉）随行展示；`source` 三值 `firmware_dictionary / peer_backup / manual` 可溯，`created_by` 记录入人。
+- **种子导入**（`python -m netpulse.config_templates [--dry-run]`）：① 字典 13 固件 trap 家族 4 键 = 52 行（evidence=live_probe）；② 同固件具备设备最新备份的真实行参数化（IP→`<IP>`、时区名→`<NAME>`）= syslog/时区/NTP，每固件每能力一条（evidence=backup_only）。幂等规则：不存在 INSERT、同源内容变 UPDATE、**manual 行绝不覆盖**、异源冲突只计数不动行。首导 84 行（52+32），重导全 unchanged。
+- **查询端点**：`GET /api/v1/config-templates?capability_code=&firmware_version=`（只读，证据字段随行）。
+- **能力页接入**：修复参考**查表优先**——trap 全部缺件都有模板行才用表（partial-hit 会漏件，宁可回退字典）；非 trap 有 enabled 行即用；查不到回退 §30.5。抽屉按来源标注并逐行展示 `write_verified` 与 hazard。
+- **边界**：表只存形态不存值（占位符下发时按台填）；下发闸门不放松（dry-run→apply、逐台读 running config）；Phase B 把「可下发按钮 → dry-run 预填」与模板编辑/审计一起做，通用参数化指令包届时按能力注册。
+
+真库冒烟（2026-11-08 第三轮）：模板 84 行；修复参考来源分布 trap 77 台全 `config_templates`、ntp/syslog/时区 26 台 `config_templates`、时区 lost 1 台仍 `backup_history`（其固件无具备样本，用自己的历史原值）。

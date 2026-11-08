@@ -4,6 +4,27 @@
 
 维护规则见 `AGENTS.md` 的「变更日志维护」章节。**每次修改项目文件后必须同步更新本文件。**
 
+### 2026-11-08 14:45:36 — 配置模板库落地：第 31 张表 `config_templates` + 种子导入 + 能力页查表优先（§30.6）
+
+- 用户问「有没有专用表存不同固件的配置模板，以后要把 NTP/时区/syslog 都纳入」——
+  拍板**双层**：`firmware_profiles.json` 仍是证据底账（代码管理、普查可重建、恒
+  executable=False，不动）；新建 `config_templates` 表存**可下发模板**，运营可维护、
+  改模板不发版。
+- DDL `sql/dm8/022_config_templates.sql`（已在达梦执行）：固件×能力×缺件键唯一，
+  `write_verified`/`hazard_note`/`source`（dictionary / peer_backup / manual）/
+  `created_by` 随行——「可维护」不豁免证据纪律。
+- 种子 `netpulse/config_templates.py`（CLI `--dry-run` 幂等）：字典 13 固件 trap 家族
+  52 行 + 同固件具备备份真实行参数化（IP→`<IP>`、时区名→`<NAME>`）32 行 = 84 行落库；
+  manual 行绝不覆盖、异源冲突不动行、同源重导=修正。修了一个 bug：peer 采样原按
+  「每台」取样本导致同固件重复行撞唯一键，改为每固件每能力一条。
+- 查询端点 `GET /api/v1/config-templates`（只读、可按能力/固件过滤）；能力页修复参考
+  **查表优先**（trap 全件命中才用表，否则回退 §30.5 字典/同固件备份），抽屉逐行展示
+  write_verified 与 hazard。新增 `switch_capability.remediation_from_templates()`。
+- 测试 +12 条（收割/幂等/查表优先/端点）；单测 41 条绿。真库冒烟：修复参考来源
+  trap 77 台全模板库、非 trap 26 台模板库 + 1 台本机历史。全量回归见下一条目。
+
+---
+
 ### 2026-11-08 14:16:50 — 能力自检第二轮：残缺归因（丢失 vs 未配置过）+ 修复参考从固件命令记录生成（§30.5）
 
 - 用户指出的缺口：残缺可能是**配置丢失**也可能是**从未配置过**，只看最新备份分不开；

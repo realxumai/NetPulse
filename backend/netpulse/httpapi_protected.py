@@ -347,6 +347,20 @@ async def switch_capability_list(request: Request):
             if backup is not None and sw.firmware_version:
                 peers_by_fw.setdefault(sw.firmware_version, []).append(
                     (sw.name, backup.content))
+        # 配置模板库（§30.6 双层）：enabled 行建索引，修复参考查表优先、
+        # 字典/同固件备份回退。模板表百行级，一次全取。
+        from netpulse.config_templates import template_index
+
+        tpl_index = {
+            key: [{"item_key": t.item_key, "command": t.command,
+                   "undo_command": t.undo_command,
+                   "evidence_level": t.evidence_level,
+                   "write_verified": bool(t.write_verified),
+                   "source_detail": t.source_detail,
+                   "hazard_note": t.hazard_note}
+                  for t in rows_]
+            for key, rows_ in template_index(session).items()
+        }
 
         rows = []
         summary = {"total": len(switches), "online": 0, "stale_backup": 0,
@@ -374,18 +388,24 @@ async def switch_capability_list(request: Request):
                 # 「具备」没有——线索不是定论，前端要注明。
                 cap_json["cause"] = sc.cause_for(
                     code, cap.state, historical.get(sw.id, []))
-                # 修复参考：只对残缺/无给。trap 走固件字典（按缺失件映射），
-                # 其余能力用本机历史/同固件具备设备的真实备份行。
+                # 修复参考：只对残缺/无给。**查表优先**（config_templates，
+                # 全件命中才用）；否则 trap 走固件字典、其余走本机历史/
+                # 同固件具备设备的真实备份行。
                 if cap.state in (sc.PARTIAL, sc.NONE):
                     if code == "trap_send":
-                        cap_json["remediation"] = sc.trap_remediation(
-                            cap_json["detail"].get("missing") or [],
-                            sw.firmware_version)
+                        missing = cap_json["detail"].get("missing") or []
+                        cap_json["remediation"] = (
+                            sc.remediation_from_templates(
+                                code, sw.firmware_version, missing, tpl_index)
+                            or sc.trap_remediation(missing, sw.firmware_version))
                     else:
-                        cap_json["remediation"] = sc.peer_reference_for(
-                            code, sw.firmware_version,
-                            peers_by_fw.get(sw.firmware_version, []),
-                            own_historical=historical.get(sw.id, []))
+                        cap_json["remediation"] = (
+                            sc.remediation_from_templates(
+                                code, sw.firmware_version, None, tpl_index)
+                            or sc.peer_reference_for(
+                                code, sw.firmware_version,
+                                peers_by_fw.get(sw.firmware_version, []),
+                                own_historical=historical.get(sw.id, [])))
                 else:
                     cap_json["remediation"] = None
                 caps[code] = cap_json
@@ -410,3 +430,54 @@ async def switch_capability_list(request: Request):
         "summary": summary,
         "rows": rows,
     }}
+
+
+# —— 配置模板库（§30.6 双层，2026-11-08）——
+#
+# **只读**：种子导入走 CLI（`python -m netpulse.config_templates`），编辑
+# （Phase B 与下发预填一起）会带审计。这里给页面/工具按固件与能力查模板，
+# 证据字段（evidence_level / write_verified / hazard_note / source）必须随行——
+# 「可维护」不豁免「可溯」。
+
+
+@protected.get("/api/v1/config-templates")
+async def config_template_list(request: Request):
+    from sqlalchemy import select
+
+    from netpulse.models import ConfigTemplate
+
+    clauses = []
+    capability = request.query_params.get("capability_code")
+    firmware = request.query_params.get("firmware_version")
+    if capability:
+        clauses.append(ConfigTemplate.capability_code == capability)
+    if firmware:
+        clauses.append(ConfigTemplate.firmware_version == firmware)
+    only_enabled = request.query_params.get("enabled") != "all"
+
+    stmt = select(ConfigTemplate).order_by(
+        ConfigTemplate.capability_code, ConfigTemplate.firmware_version,
+        ConfigTemplate.item_key)
+    if clauses:
+        stmt = stmt.where(*clauses)
+    if only_enabled:
+        stmt = stmt.where(ConfigTemplate.enabled == True)  # noqa: E712 —— 达梦不认 `IS 1`
+
+    with Session(request.app.state.engine) as session:
+        rows = [{
+            "id": t.id,
+            "firmware_version": t.firmware_version,
+            "capability_code": t.capability_code,
+            "item_key": t.item_key,
+            "command": t.command,
+            "undo_command": t.undo_command,
+            "placeholders": t.placeholders,
+            "evidence_level": t.evidence_level,
+            "write_verified": bool(t.write_verified),
+            "source": t.source,
+            "source_detail": t.source_detail,
+            "hazard_note": t.hazard_note,
+            "enabled": bool(t.enabled),
+        } for t in session.scalars(stmt)]
+    return {"code": 0, "message": "ok", "data": {
+        "total": len(rows), "rows": rows}}

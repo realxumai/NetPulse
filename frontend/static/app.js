@@ -4066,6 +4066,7 @@ createApp({
     // 字典是代际默认值，备份行是别的设备/别的时点的真实行，照抄前都要核实。
     function capRemSourceText(rem) {
       if (!rem) return ""
+      if (rem.source === "config_templates") return "配置模板库"
       if (rem.source === "firmware_dictionary") {
         return rem.profiled ? "固件命令字典（代际默认值，未逐固件写验证）"
                             : "固件字典未收录该固件的命令记录（不许按同系外推）"

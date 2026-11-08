@@ -663,3 +663,56 @@ class TrapEvent(Base):
     msg_id = Column(BigInteger)
     sys_uptime_ticks = Column(BigInteger)
     created_at = Column(DateTime(timezone=True), default=utcnow)
+
+
+class ConfigTemplate(Base):
+    """固件配置模板（第 31 张表，V7 §30.6，2026-11-08 双层拍板）。
+
+    字典 `firmware_profiles.json` 是**证据底账**（代码管理、普查可重建、恒
+    executable=False）；本表存**可下发模板**，初始值从字典与同固件具备备份
+    导入，运营可维护——纳入 NTP/时区/syslog 之后不再需要发版才能改模板。
+    粒度：固件 × 能力 × 缺件键，唯一索引强制一行一把锁，人工修订走 UPDATE。
+
+    证据纪律：`write_verified=1` 才表示**写形态**真机验证过，字典与备份导入
+    的行恒 0（字典是只读普查、备份只是文本证据）；`hazard_note` 随行带撤销
+    残留等警示。下发闸门不因本表放松：dry-run→apply、逐台读 running config。
+    """
+
+    __tablename__ = "config_templates"
+    id = Column(BigInteger().with_variant(Integer, "sqlite"),
+                primary_key=True, autoincrement=True)
+    #: 精确匹配 `switches.firmware_version`（同宽 VARCHAR(32)），无前缀通配。
+    firmware_version = Column(String(32), nullable=False)
+    #: trap_send / syslog_center / clock_timezone / ntp_server（§30.1 判据码）。
+    capability_code = Column(String(30), nullable=False)
+    #: 缺件键：notify_view / enable_link_traps / global_trap_enable / target_host /
+    #: loghost / timezone / ntp_server。trap 的 missing 文案 → 键的映射在
+    #: `switch_capability._TRAP_DRAFT_MAP`，改文案必须两边同步。
+    item_key = Column(String(60), nullable=False)
+    #: 正向下发形态，占位符 `<XXX>` 由下发时按台填（表里只存形态不存值）。
+    command = Column(String(1500), nullable=False)
+    #: 撤销参考。**不许默认可用**——残留风险看 `hazard_note`，逐固件实测前恒存疑。
+    undo_command = Column(String(1500))
+    #: 逗号分隔占位符名（NAC_IP,USER,...），给下发预填表单用。
+    placeholders = Column(String(300))
+    #: live_probe / backup_only / manual（与固件字典同一套语义）。
+    evidence_level = Column(String(20), nullable=False)
+    #: 该写形态真机验证过 =1；导入行恒 0。
+    write_verified = Column(Boolean, nullable=False, default=False)
+    #: firmware_dictionary / peer_backup / manual——值怎么来的必须可溯。
+    source = Column(String(30), nullable=False)
+    #: 来源设备名 / 普查说明 / 录入说明。
+    source_detail = Column(String(300))
+    #: 随行警示（撤销残留、同固件语法分叉等），展示时必须带出。
+    hazard_note = Column(String(900))
+    enabled = Column(Boolean, nullable=False, default=True)
+    #: manual 行记录录入人；导入行 system。
+    created_by = Column(String(150))
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (
+        Index("ux_config_templates", firmware_version, capability_code, item_key,
+              unique=True),
+        Index("idx_config_templates_fw", firmware_version, capability_code),
+    )
