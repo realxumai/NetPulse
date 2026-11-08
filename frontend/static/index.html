@@ -61,6 +61,7 @@
           <a :class="{ on: page === 'devices' }" href="#devices">终端台账</a>
           <a :class="{ on: page === 'events' }" href="#events">告警</a>
           <a :class="{ on: page === 'trap' }" href="#trap">trap 事件</a>
+          <a :class="{ on: page === 'capabilities' }" href="#capabilities">能力自检</a>
           <a :class="{ on: page === 'policies' }" href="#policies">策略</a>
           <a :class="{ on: page === 'blocks' }" href="#blocks">阻断记录</a>
           <a :class="{ on: page === 'audits' }" href="#audits">审计</a>
@@ -1530,6 +1531,113 @@
                 </el-table-column>
               </el-table>
             </el-card>
+          </section>
+
+          <!-- 设备能力自检（§26，2026-11-08）：判据全部来自最新配置备份的**离线解析**，
+               页面加载不连设备。四态语义（用户拍板）：残缺 = 有部分命令但使能不完整
+               （纯配置维度）；可下发 = 叠加角标（动作维度，只有 trap 有指令包）。
+               备份超龄整行降「无备份」——旧备份说它具备，设备此刻可能已经变了。 -->
+          <section v-show="page === 'capabilities'" class="stack">
+            <el-card shadow="never">
+              <template #header>设备能力自检 <span class="count">{{ capRows.length }}</span></template>
+              <el-alert :title="'判据来自每台最新一份配置备份的离线解析（不连设备）；备份超龄（>' + (capData.backup_stale_days || 7) + ' 天）只红显时效、不隐藏读数；' +
+                (capData.receive_address ? 'trap「具备」要求 target-host 指向 ' + capData.receive_address : 'TRAP_RECEIVE_ADDRESS 未配置：trap 按「配了 target-host 即具备（指向未核）」降级判定')"
+                type="info" :closable="false" class="page-hint"></el-alert>
+              <div class="table-tools">
+                <el-select v-model="capFilter.trapState" style="width: 170px" clearable placeholder="trap 能力：全部" @change="loadCapabilities">
+                  <el-option label="具备" value="ok"></el-option>
+                  <el-option label="残缺" value="partial"></el-option>
+                  <el-option label="无" value="none"></el-option>
+                  <el-option label="无备份" value="no_backup"></el-option>
+                  <el-option label="仅看可下发" value="pushable"></el-option>
+                </el-select>
+                <el-select v-model="capFilter.firmware" style="width: 200px" clearable filterable placeholder="固件：全部" @change="loadCapabilities">
+                  <el-option v-for="fw in capFirmwares" :key="fw" :label="fw" :value="fw"></el-option>
+                </el-select>
+                <el-input v-model="capFilter.query" style="width: 200px" clearable placeholder="搜名称 / IP"></el-input>
+                <el-button @click="loadCapabilities">刷新</el-button>
+              </div>
+              <div class="table-tools">
+                <el-tag size="small" effect="plain">在册 {{ capSummary.total || 0 }}</el-tag>
+                <el-tag size="small" type="success" effect="plain">在线 {{ capSummary.online || 0 }}</el-tag>
+                <el-tag size="small" :type="(capSummary.total - capSummary.online) > 0 ? 'danger' : 'info'" effect="plain">失联 {{ (capSummary.total || 0) - (capSummary.online || 0) }}</el-tag>
+                <el-tag size="small" :type="capSummary.stale_backup > 0 ? 'warning' : 'info'" effect="plain">备份超龄/缺失 {{ capSummary.stale_backup || 0 }}（>{{ capData.backup_stale_days || 7 }} 天）</el-tag>
+                <el-tag size="small" type="primary" effect="plain">trap 可下发 {{ capSummary.pushable || 0 }}</el-tag>
+                <el-tag size="small" type="info" effect="plain">trap 具备 {{ (capSummary.trap && capSummary.trap.ok) || 0 }} · 残缺 {{ (capSummary.trap && capSummary.trap.partial) || 0 }} · 无 {{ (capSummary.trap && capSummary.trap.none) || 0 }}</el-tag>
+              </div>
+              <el-empty v-if="!capRows.length" description="还没有在册交换机"></el-empty>
+              <el-table v-else :data="capRowsView" size="small">
+                <el-table-column label="交换机" min-width="200">
+                  <template #default="scope">
+                    <b>{{ scope.row.name }}</b>
+                    <div class="hint mono">{{ scope.row.ip_address }}</div>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="firmware" label="固件" width="150">
+                  <template #default="scope">{{ scope.row.firmware || "—" }}</template>
+                </el-table-column>
+                <el-table-column label="在线" width="90">
+                  <template #default="scope">
+                    <el-tag v-if="scope.row.online" size="small" type="success" effect="plain">在线</el-tag>
+                    <el-tag v-else size="small" type="danger" effect="plain">失联</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="备份时间" width="150">
+                  <template #default="scope">
+                    <span :class="{ 'cap-stale': scope.row.backup_stale }">{{ fmtTime(scope.row.backup_at) }}</span>
+                    <div v-if="scope.row.backup_stale" class="hint">超龄，能力读数不可当真</div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="trap 发送" min-width="170">
+                  <template #default="scope">
+                    <el-button size="small" link :class="'cap-btn-' + scope.row.capabilities.trap_send.state"
+                      @click="openCapDrawer(scope.row, 'trap_send')">
+                      {{ capStateLabel(scope.row.capabilities.trap_send) }}<span v-if="scope.row.capabilities.trap_send.pushable" class="cap-push"> ·可下发</span>
+                    </el-button>
+                  </template>
+                </el-table-column>
+                <!-- syslog / 时区 / NTP：产品没有这三类指令包，按钮只开证据抽屉。
+                     「预留下发入口但禁用」按 2026-11-08 拍板——角标位留给以后真做了包再用。 -->
+                <el-table-column label="syslog 中心" min-width="150">
+                  <template #default="scope">
+                    <el-button size="small" link :class="'cap-btn-' + scope.row.capabilities.syslog_center.state"
+                      @click="openCapDrawer(scope.row, 'syslog_center')">{{ scope.row.capabilities.syslog_center.summary }}</el-button>
+                  </template>
+                </el-table-column>
+                <el-table-column label="时区" min-width="130">
+                  <template #default="scope">
+                    <el-button size="small" link :class="'cap-btn-' + scope.row.capabilities.clock_timezone.state"
+                      @click="openCapDrawer(scope.row, 'clock_timezone')">{{ scope.row.capabilities.clock_timezone.summary }}</el-button>
+                  </template>
+                </el-table-column>
+                <el-table-column label="NTP 校时" min-width="150">
+                  <template #default="scope">
+                    <el-button size="small" link :class="'cap-btn-' + scope.row.capabilities.ntp_server.state"
+                      @click="openCapDrawer(scope.row, 'ntp_server')">{{ scope.row.capabilities.ntp_server.summary }}</el-button>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-card>
+            <el-drawer v-model="capDrawer.visible" :title="capDrawer.title" size="460px">
+              <template v-if="capDrawer.row">
+                <p class="hint">判据来自 {{ fmtTime(capDrawer.row.backup_at) }} 的配置备份{{ capDrawer.row.backup_stale ? "（已超龄，读数带时效、不代表设备此刻）" : "" }}，不是设备此刻。</p>
+                <el-descriptions :column="1" border size="small">
+                  <el-descriptions-item v-for="(value, key) in capDrawer.evidence" :key="key" :label="capDetailLabel(key)">
+                    <template v-if="Array.isArray(value)">
+                      <div v-if="value.length"><span v-for="item in value" :key="item" class="cap-chip mono">{{ item }}</span></div>
+                      <span v-else class="hint">（无）</span>
+                    </template>
+                    <span v-else :class="{ 'cap-ok-text': value === true }">{{ value === true ? "是" : value === false ? "否" : value }}</span>
+                  </el-descriptions-item>
+                </el-descriptions>
+                <el-alert v-if="capDrawer.cap && capDrawer.cap.pushable" type="primary" :closable="false" class="page-hint"
+                  title="可下发：该固件在指令包实测白名单内，缺的件可由产品下发补齐。下发入口（dry-run 预填）随后续版本接入，当前可先在「交换机 → trap 下发」页手动发起。"></el-alert>
+                <el-alert v-else-if="capDrawer.code === 'trap_send' && capDrawer.cap && !capDrawer.cap.pushable && capDrawer.cap.state !== 'ok'" type="warning" :closable="false" class="page-hint"
+                  title="该固件不在任何指令包的实测白名单内，产品不可下发；如需变更走现场人工，或按例外流程逐台评估。"></el-alert>
+                <el-alert v-else-if="capDrawer.code !== 'trap_send'" type="info" :closable="false" class="page-hint"
+                  title="该能力暂无指令包，产品不做下发（按 2026-11-08 拍板预留入口、保持禁用）。"></el-alert>
+              </template>
+            </el-drawer>
           </section>
 
           <section v-show="page === 'blocks'" class="stack">

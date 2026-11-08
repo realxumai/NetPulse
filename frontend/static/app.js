@@ -377,6 +377,13 @@ createApp({
     // 筛选结果超 200 条时静默截断；不提示的话表头计数会被读成总数。
     // 同白名单页 whiteTruncated 的形态。
     const blockTruncated = ref(false)
+    // —— 设备能力自检页（§26，2026-11-08）——
+    // 判据全部在后端离线算好（读最新配置备份），本页不做任何文本解析；
+    // 「可下发」是叠加在残缺/无上的动作角标，不是第四个并列状态。
+    const capData = ref({ receive_address: null, backup_stale_days: 7, summary: {} })
+    const capRows = ref([])
+    const capFilter = ref({ trapState: "", firmware: "", query: "" })
+    const capDrawer = ref({ visible: false, row: null, code: "", cap: null, title: "", evidence: {} })
     // —— trap 事件页（V7 §3.2 / §3.4，第 30 张表 trap_events，2026-11-06）——
     // 列表走服务端分页：`trapTotal` 是**过滤后的全集条数**，不是这一页的条数。
     // 健康条与列表是两条接口（/trap/stats 读 Redis 快照，/trap/events 读库），
@@ -1589,6 +1596,7 @@ createApp({
       trap: { group: "准入", title: "trap 事件", lead: "交换机发来的 trap，落库后的原样记录。这一页只读：不连设备、不催采集。列表为空时先看顶部健康条——「接收端没上报」「一个包没收到」「收到了没解开」是三件不同的事。" },
       policies: { group: "准入", title: "策略", lead: "同一范围同时只能有一条启用策略。保存和停用都不连接交换机。动作升级用改动作，不要停用再新建——那会换掉 scope_key，审计上分不清是升级还是换了策略。" },
       blocks: { group: "准入", title: "阻断记录", lead: "只有真正下发过的记录才在这里，dry_run 不写库。解除由服务端读设备后比对快照：配置一致才标释放，不一致只给补偿草稿，不发恢复命令。三个布尔分开看——mark_released 是「配置已一致」，released 是「库里真改了」，sendable 是「草稿能不能照抄」。" },
+      capabilities: { group: "运维", title: "设备能力自检", lead: "判据来自每台最新一份配置备份的离线解析，页面加载不连设备。残缺 = 有部分命令但使能不完整（配置维度）；可下发 = 缺的件产品有指令包能补（动作角标，当前只有 trap）。备份超龄只红显时效、不隐藏读数——读数带时效，不是设备此刻。" },
       audits: { group: "系统", title: "审计", lead: "记录谁在什么时候改了登记、白名单和副本数。口令原文不会出现在这里。" },
       wizard: { group: "系统", title: "采集副本", lead: "W_init 按单次 15 秒占位预填，不是建议副本数。三批 Load 已齐。按 P=60 计，建议副本数是中位数 19，三批对应 15 / 19 / 28。勾选确认后才写入 COLLECT_REPLICAS。应用不会自己启停容器。" },
     }
@@ -2012,6 +2020,7 @@ createApp({
           await loadTrapEvents()
         }
         if (page.value === "blocks") await loadBlockRecords()
+        if (page.value === "capabilities") await loadCapabilities()
         if (page.value === "topology") {
           // 下拉要能选到所有在册交换机，所以这一页也要交换机清单。
           if (!switches.value.length) switches.value = (await api("/api/v1/switches")).data
@@ -3987,6 +3996,76 @@ createApp({
       }
     }
 
+    async function loadCapabilities() {
+      error.value = ""
+      try {
+        const body = await api("/api/v1/switch-capabilities")
+        capData.value = body.data || {}
+        capRows.value = (capData.value && capData.value.rows) || []
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    const capFirmwares = computed(() => {
+      const set = new Set(capRows.value.map((row) => row.firmware).filter(Boolean))
+      return Array.from(set).sort()
+    })
+
+    const capRowsView = computed(() => capRows.value.filter((row) => {
+      const f = capFilter.value
+      const cap = row.capabilities && row.capabilities.trap_send
+      if (f.trapState === "pushable" && !(cap && cap.pushable)) return false
+      if (f.trapState && f.trapState !== "pushable" && (!cap || cap.state !== f.trapState)) return false
+      if (f.firmware && row.firmware !== f.firmware) return false
+      if (f.query) {
+        const q = f.query.toLowerCase()
+        if (!(row.name || "").toLowerCase().includes(q) && !(row.ip_address || "").includes(q)) return false
+      }
+      return true
+    }))
+
+    function capStateLabel(cap) {
+      if (!cap) return "—"
+      if (cap.state === "no_backup") return "无备份"
+      return cap.summary || "—"
+    }
+
+    const _capDetailLabels = {
+      target_hosts: "target-host 实际指向",
+      notify_view: "notify-view（视图名）",
+      view_covers_trap: "视图覆盖链路 OID",
+      global_switch: "全局 trap 开关",
+      ifnet_feature_on: "IFNET 链路开关",
+      feature_lines: "feature 开关行",
+      missing: "缺的件",
+      receive_address: "NetPulse 接收地址",
+      receive_address_configured: "接收地址已配置",
+      loghost_ips: "loghost 目的 IP",
+      source_line_only: "仅有通道行未指 IP",
+      timezone: "时区行读数",
+      ntp_servers: "NTP 服务器",
+    }
+    function capDetailLabel(key) {
+      return _capDetailLabels[key] || key
+    }
+
+    function openCapDrawer(row, code) {
+      const cap = row.capabilities && row.capabilities[code]
+      if (!cap) return
+      capDrawer.value = {
+        visible: true,
+        row,
+        code,
+        cap,
+        title: (row.name || row.switch_id) + " · " +
+          ({ trap_send: "trap 发送", syslog_center: "syslog 中心",
+             clock_timezone: "时区", ntp_server: "NTP 校时" }[code] || code),
+        // 抽屉给全量证据（receive_address 帮运维核对指向）。
+        evidence: { ...(cap.detail || {}) },
+      }
+    }
+
     async function releaseBlock(row) {
       error.value = ""
       notice.value = ""
@@ -4241,6 +4320,9 @@ createApp({
       snmpVersions, authProtocols, privProtocols, derivedLevel,
       devices, events, policies, policyForm, policyPorts, onPolicySwitchChange,
       audits, currentReplicas, switchForm, whiteForm, wizard, retire,
+      // 设备能力自检页（§26，2026-11-08）
+      capData, capRows, capRowsView, capFirmwares, capFilter, capDrawer,
+      loadCapabilities, capStateLabel, capDetailLabel, openCapDrawer,
       whiteEdit, whiteEditVisible, openWhiteEdit, saveWhiteEdit,
       // 白名单查询条件 / 排序 / 分页（2026-10-26）
       whiteQuery, whiteStatusFilter, whiteSourceFilter, whiteLocatedFilter,

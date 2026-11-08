@@ -9371,3 +9371,44 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 | D8 | 整改记录落点 | **新表 `port_remediation`**，不复用 `block_records` |
 | D9 | 闲置阈值 `N` | 建议 **30 天**（现场设备按班次开关机，30 天足够覆盖长假与项目周期；Netdisco 的 `expire_nodes` 是 90 天，可作上限参照） |
 | D10 | 巡检任务形态与出口 | 每日一次只读任务；结果**先只进设备状态页/报表**，是否作为 §27 摘要的信息类条目**单独拍板** |
+
+---
+
+## 三十、 设备能力自检页面（2026-11-08 定案并实现 Phase 1）
+
+### 30.0 定案表
+
+| # | 决策 | 定案 |
+|---|---|---|
+| D1 | 判据来源 | **只读最新一份配置备份（`max(id)` 口径）离线解析**，页面加载**绝不连设备**。在线 = `last_collect_time` 在 10 分钟窗口内（`ONLINE_WINDOW_SEC=600` > 2×P；全局采集停摆时全体掉线是真实信号） |
+| D2 | 四态语义（用户拍板） | **配置维度与动作维度分离**：`具备`=关键命令齐且使能完整；`残缺`=**有部分命令但有缺失、使能不完整**（纯配置维度，与固件无关）；`无`=一条相关命令都没有；`可下发`=**叠加在残缺/无上的动作角标**——缺的件恰好是产品指令包能推的（固件在实测白名单内）。主标签永远是配置真相；固件字典更新后角标自动跟、状态不动 |
+| D3 | trap「具备」口径（用户拍板） | target-host **必须指向 NetPulse**（env `TRAP_RECEIVE_ADDRESS`，未配置时降级「配了即具备（指向未核）」并在响应/detail 如实标注）。指向别处 = trap 发给别人，按残缺 |
+| D4 | syslog/时区/NTP 下发性（用户拍板） | **预留下发入口但禁用**——产品没有这三类指令包，`pushable` 恒假，不暗示能推 |
+| D5 | 备份超龄（实现时改） | **照常判、红显时效，不隐藏读数**。全网备份可能普遍超龄（当前就停在 10-28），「整行降无备份」会让整个页面没用。`no_backup` 只留给真没有备份的行；超龄行红显备份时间、抽屉警告「读数带时效，不是设备此刻」 |
+| D6 | 判据出口 | 判据函数进产品代码 `netpulse/switch_capability.py`（可单测钉死），**不落在 test/ 或前端**；trap 判据复用 `trap_readiness.inspect_config` / `config_pack` 的解析器，白名单并集直接读 `PACKS`——不许另抄一份口径 |
+
+### 30.1 能力判据矩阵
+
+| 能力 | 判据（备份原文行） | 具备 | 残缺 | 无 |
+|---|---|---|---|---|
+| trap 发送 | `snmp-agent target-host / group…notify-view / mib-view / trap enable(/disable) / trap enable feature-name IFNET` | 三件套齐 + target-host 指向 NetPulse（+视图覆盖链路 OID + 全局不在 disable） | 有部分 snmp-agent 配置但缺件（缺 notify-view / target-host / IFNET on，或指向别处）；detail 列缺件清单 | 无任何 snmp-agent trap 相关行 |
+| syslog 中心 | `info-center loghost <ip>` | 有目的 IP（显示个数） | 仅有 `loghost source …` 通道行、未指 IP | 无 loghost 行 |
+| 时区 | `clock timezone <名> add|minus HH:MM:SS` | offset = +08:00 | 有行但 offset ≠ +08:00:00（summary 印实际偏移） | 无时区行 |
+| NTP 校时 | `ntp-service unicast-server <ip>` | 有服务器（显示个数） | 有 ntp-service 行（如只有 ipv6 disable）但未指服务器 | 无 ntp 行 |
+
+IFNET 缺行 = off（13 种实测固件 Default 全 off，§21.6.10 硬结论 1）；全局开关缺行 = VRP 缺省开，detail 如实标 `default`。
+
+### 30.2 实现落点（Phase 1，2026-11-08）
+
+- 后端：`netpulse/switch_capability.py`（判据）+ `GET /api/v1/switch-capabilities`（挂 `httpapi_protected`，统一鉴权；一次查询取 77 台 + 最新备份，响应含 `receive_address` / 汇总 / 逐台 `capabilities{code:{state,pushable,summary,detail}}`）。
+- 前端：`frontend/static/`「能力自检」页——列表（名称/IP/固件/在线/备份时间/四能力按钮）、汇总条、固件与 trap 状态筛选、按钮 → **证据抽屉**（备份原文读数 + 缺件清单 + 不可下发原因）；trap `可下发` 抽屉给提示（dry-run 预填入口 Phase 2 接入，Phase 1 走既有下发页手动发起）。
+- 测试：`tests/test_switch_capability.py` 21 条（判据边界 + 端点层）。
+- 达梦注意：`Switch.is_active == True`（`IS 1` 语法错），与 `collect_health` 同口径。
+
+### 30.3 Phase 2（未做）
+
+「可下发」按钮直达下发流程：预选该台、按包拆步（**先 pack-2 后 pack-1** 的顺序约束在 UI 固化）、dry-run 预填 `risk_confirmed`——不新增下发通路，只是入口。
+
+### 30.4 上线注意
+
+api 需重启才有该端点（前端静态文件即时生效，但页面依赖端点）。真库首轮判据分布（2026-11-08 冒烟）：trap 77 残缺 / 可下发 28；syslog 51 具备 26 无；时区 71 具备 6 无；NTP 73 具备 + 1 残缺 + 3 无；**在册 77 / 在线窗口内 3 / 备份全部超龄（最新 10-28）**——在线与备份时效是该页面要如实暴露的第一层事实，不是页面故障。

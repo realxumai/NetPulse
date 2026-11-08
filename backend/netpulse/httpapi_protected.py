@@ -297,3 +297,78 @@ async def trap_target_ticket(request: Request, ticket_id: str,
             "result": body,
         }
     return {"code": 0, "message": "ok", "data": data}
+
+
+# —— 设备能力自检（§26，2026-11-08）——
+#
+# **只读**：一次查询取在册设备 + 各自最新一份配置备份（`max(id)` 口径，同
+# `trap_readiness.audit_all`），判据在 `switch_capability` 里离线算。
+# 页面加载**不连设备**：在线 = `last_collect_time` 在窗口内（全局采集停摆时
+# 全体掉线是真实信号），能力读数的时效由 `backup_at` 展示，超龄整行降
+# 「无备份」——旧备份说它具备，设备此刻可能已经变了。
+
+
+@protected.get("/api/v1/switch-capabilities")
+async def switch_capability_list(request: Request):
+    from datetime import timedelta
+
+    from sqlalchemy import func, select
+
+    from netpulse import switch_capability as sc
+    from netpulse.db import iso, utcnow
+    from netpulse.models import ConfigBackup, Switch
+
+    state = request.app.state
+    now = utcnow()
+    with Session(state.engine) as session:
+        switches = session.scalars(
+            select(Switch).where(Switch.is_active == True)  # noqa: E712 —— 达梦不认 `IS 1`
+            .order_by(Switch.id)).all()
+        newest = (select(ConfigBackup.switch_id,
+                         func.max(ConfigBackup.id).label("bid"))
+                  .group_by(ConfigBackup.switch_id).subquery())
+        backups = {row.switch_id: row for row in session.scalars(
+            select(ConfigBackup).join(newest, ConfigBackup.id == newest.c.bid))}
+
+        rows = []
+        summary = {"total": len(switches), "online": 0, "stale_backup": 0,
+                   "trap": {sc.OK: 0, sc.PARTIAL: 0, sc.NONE: 0, sc.NO_BACKUP: 0},
+                   "pushable": 0}
+        for sw in switches:
+            backup = backups.get(sw.id)
+            judged = sc.judge(
+                backup.content if backup is not None else None,
+                firmware=sw.firmware_version,
+                backup_at=backup.created_at if backup is not None else None,
+                now=now,
+            )
+            online = bool(sw.last_collect_time) and \
+                (now - sw.last_collect_time) <= timedelta(seconds=sc.ONLINE_WINDOW_SEC)
+            if online:
+                summary["online"] += 1
+            if judged["backup_stale"] or backup is None:
+                # 汇总的「备份超龄」= 超龄或缺备份——两种都意味着读数带时效。
+                summary["stale_backup"] += 1
+            caps = {code: sc.capability_json(cap)
+                    for code, cap in judged["capabilities"].items()}
+            summary["trap"][caps["trap_send"]["state"]] += 1
+            if caps["trap_send"]["pushable"]:
+                summary["pushable"] += 1
+            rows.append({
+                "switch_id": sw.id,
+                "name": sw.name,
+                "ip_address": sw.ip_address,
+                "firmware": sw.firmware_version,
+                "online": online,
+                "last_collect_at": iso(sw.last_collect_time),
+                "backup_at": iso(judged["backup_at"]),
+                "backup_stale": judged["backup_stale"],
+                "capabilities": caps,
+            })
+    return {"code": 0, "message": "ok", "data": {
+        "receive_address": sc.receive_address(),
+        "online_window_sec": sc.ONLINE_WINDOW_SEC,
+        "backup_stale_days": sc.BACKUP_STALE_DAYS,
+        "summary": summary,
+        "rows": rows,
+    }}

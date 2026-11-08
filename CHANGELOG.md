@@ -4,7 +4,21 @@
 
 维护规则见 `AGENTS.md` 的「变更日志维护」章节。**每次修改项目文件后必须同步更新本文件。**
 
-格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。时间戳格式为 `YYYY-MM-DD HH:mm:ss`（本机时间，24 小时制），**精确到秒，不使用纯日期**。
+### 2026-11-08 12:10:31 — 设备能力自检页面 Phase 1：四态判据后端 + 前端页面（§30）
+
+- 新增 `netpulse/switch_capability.py` + `GET /api/v1/switch-capabilities`（统一鉴权、只读、不连设备）；
+  前端新增「能力自检」页（列表 + 汇总条 + 筛选 + 证据抽屉）。判据全部来自最新配置备份离线解析。
+- 四态语义按用户拍板钉死：**残缺 = 有部分命令但使能不完整（纯配置维度）**；
+  **可下发 = 叠加在残缺/无上的动作角标**（固件在指令包实测白名单内，白名单并集直接读
+  `PACKS` 不另抄口径）；trap 具备要求 target-host 指向 NetPulse（env
+  `TRAP_RECEIVE_ADDRESS`，未配置降级「配了即具备（指向未核）」并如实标注）；
+  syslog/时区/NTP 预留下发入口但禁用（无指令包）。
+- 备份超龄（D5）：照常判、红显时效、不隐藏读数——真库全网备份停在 10-28，
+  「整行降无备份」会让页面没用；`no_backup` 只留给真没有备份的行。
+- 测试 21 条（判据边界 + 端点层）；`test_frontend_b4` 的 fmtTime 计数 ratchet 8→9。
+  真库冒烟：trap 77 残缺 / 可下发 28；syslog 51/26；时区 71/6；NTP 73+1+3；
+  在线窗口内 3、备份全部超龄——页面如实暴露，不是故障。全量回归 1346 绿。
+- api 需重启才有该端点。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。时间戳格式为 `YYYY-MM-DD HH:mm:ss`（本机时间，24 小时制），**精确到秒，不使用纯日期**。
 
 ---
 

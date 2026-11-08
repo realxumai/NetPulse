@@ -473,3 +473,14 @@ button, input, textarea { font-family: inherit; }
 .st-hist-label { font-size: 10px; color: var(--np-mute); }
 .st-events { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
 .st-events li { padding: 3px 0; border-bottom: 1px dashed var(--np-line); }
+
+/* —— 设备能力自检（§26，2026-11-08）—— */
+/* 四态配色与项目里既有 tag 语义一致：具备=绿、残缺=橙、无=灰、无备份=红。 */
+.cap-btn-ok { color: #2f9e64; }
+.cap-btn-partial { color: #e3a33c; }
+.cap-btn-none { color: var(--np-mute, #909399); }
+.cap-btn-no_backup { color: #d9534f; }
+.cap-push { color: #1668dc; font-weight: 600; }
+.cap-stale { color: #d9534f; }
+.cap-chip { display: inline-block; margin: 1px 6px 1px 0; padding: 0 6px; background: var(--np-line, #e9ebef); border-radius: 3px; font-size: 12px; }
+.cap-ok-text { color: #2f9e64; }

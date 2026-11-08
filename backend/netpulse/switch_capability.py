@@ -1,0 +1,273 @@
+"""设备能力自检（2026-11-08，§26）。
+
+**离线判据模块**：只读一份配置备份原文，判一台交换机四类能力的状态。
+不连设备、不发命令、不写库——页面加载时批量调用的是「最新一份备份」，
+备份的时效问题由调用方用 `backup_at` 展示，本模块只对文本负责。
+
+四态语义（2026-11-08 用户拍板，**配置维度与动作维度分离**）：
+
+- `ok`（具备）：该能力的关键命令齐且使能完整；
+- `partial`（残缺）：**有部分命令但有缺失、使能不完整**——纯配置维度，与固件无关；
+- `none`（无）：一条相关命令都没有；
+- `pushable`（可下发）：**不是并列状态，是叠加在 `partial` / `none` 上的动作角标**
+  ——缺的件恰好是产品指令包能推的（固件在实测白名单内）。列表主标签永远是
+  设备的真实配置状态；固件字典更新后角标自动跟着变，状态本身不动。
+
+trap「具备」的口径（2026-11-08 用户拍板）：target-host **必须指向 NetPulse**
+（`TRAP_RECEIVE_ADDRESS`，未配置时降级为「配了即具备（指向未核）」并在 detail 里
+如实标注）。指向别处 = trap 发给了别人，NetPulse 收不到，按残缺算。
+
+syslog / 时区 / NTP **没有指令包**，`pushable` 恒为假——产品不暗示能推。
+"""
+from __future__ import annotations
+
+import os
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+
+from netpulse import config_pack as cp
+from netpulse import trap_readiness as tr
+
+#: NetPulse 自己的 trap 接收地址。缺省未配置 ⇒ 「指向」无法判定，
+#: trap 具备降级为「配了 target-host 即具备（指向未核）」，调用方要展示这一点。
+RECEIVE_ADDRESS_ENV = "TRAP_RECEIVE_ADDRESS"
+
+#: 备份超过这个天数，能力读数不许当真（整行降为「无备份」态）。
+BACKUP_STALE_DAYS = 7
+
+#: 在线判据窗口：`last_collect_time` 距今在这个窗口内算在线。
+#: 周期 P 默认 90 秒（逐设备可更长），10 分钟 > 2×P；全局采集停摆时
+#: 所有台都会掉出窗口——那是真实信号，不是误报。
+ONLINE_WINDOW_SEC = 600
+
+OK = "ok"
+PARTIAL = "partial"
+NONE = "none"
+NO_BACKUP = "no_backup"
+
+CAP_CODES = ("trap_send", "syslog_center", "clock_timezone", "ntp_server")
+
+#: trap 指令包的固件白名单并集（与 `config_pack.PACKS` 同源，不许另抄一份口径）。
+_TRAP_PUSHABLE_FW = frozenset(
+    fw
+    for pack in cp.PACKS.values()
+    for fw in pack.tested_firmwares
+)
+
+_TARGET_HOST_RX = re.compile(
+    r"^\s*snmp-agent\s+target-host\s+.*?address\s+udp-domain\s+(\S+)", re.IGNORECASE)
+_LOGHOST_RX = re.compile(r"^\s*info-center\s+loghost\s+(\d{1,3}(?:\.\d{1,3}){3})")
+_LOGHOST_ANY_RX = re.compile(r"^\s*info-center\s+loghost\b")
+_TIMEZONE_RX = re.compile(
+    r"^\s*clock\s+timezone\s+\S+\s+(add|minus)\s+(\d{1,2}):(\d{2}):(\d{2})", re.IGNORECASE)
+_NTP_SERVER_RX = re.compile(r"^\s*ntp-service\s+unicast-server\s+(\S+)")
+_NTP_ANY_RX = re.compile(r"^\s*ntp-service\b")
+_GLOBAL_TRAP_ON_RX = re.compile(r"^\s*snmp-agent\s+trap\s+enable\s*$")
+_GLOBAL_TRAP_OFF_RX = re.compile(r"^\s*snmp-agent\s+trap\s+disable\s*$")
+_FEATURE_TRAP_RX = re.compile(
+    r"^\s*snmp-agent\s+trap\s+enable\s+feature-name\s+(\S+)", re.IGNORECASE)
+
+
+def receive_address() -> str | None:
+    """NetPulse 的 trap 接收地址（env 配置，未配置返回 None）。"""
+    value = (os.environ.get(RECEIVE_ADDRESS_ENV) or "").strip()
+    return value or None
+
+
+@dataclass(frozen=True)
+class Capability:
+    """一类能力的判据结果。`detail` 给证据抽屉（原文行 / IP 列表 / 缺件清单）。"""
+    code: str
+    state: str                     # ok / partial / none / no_backup
+    pushable: bool = False         # 只有 trap 可能真
+    summary: str = ""              # 按钮上的短文案（如 "具备 ×3" / "缺 notify-view"）
+    detail: dict = field(default_factory=dict)
+
+
+def parse_target_hosts(config_text: str) -> list[str]:
+    """配置里全部 `snmp-agent target-host` 的地址（去重保序）。"""
+    out: list[str] = []
+    for line in (config_text or "").splitlines():
+        match = _TARGET_HOST_RX.match(line)
+        if match and match.group(1) not in out:
+            out.append(match.group(1))
+    return out
+
+
+def parse_loghosts(config_text: str) -> tuple[list[str], bool]:
+    """`(loghost IP 列表, 是否出现 loghost 关键词)`。
+
+    `info-center loghost source Vlanif…` 是源接口绑定不是目的地址；
+    只有这类行没有 IP 时算残缺。
+    """
+    ips: list[str] = []
+    any_line = False
+    for line in (config_text or "").splitlines():
+        if _LOGHOST_ANY_RX.match(line):
+            any_line = True
+        match = _LOGHOST_RX.match(line)
+        if match and match.group(1) not in ips:
+            ips.append(match.group(1))
+    return ips, any_line
+
+
+def parse_timezone(config_text: str) -> dict | None:
+    """第一条 `clock timezone` 行的 `(名称, 符号, 偏移分钟)`；没有该行返回 None。"""
+    for line in (config_text or "").splitlines():
+        match = _TIMEZONE_RX.match(line)
+        if match:
+            sign = 1 if match.group(1).lower() == "add" else -1
+            offset = sign * (int(match.group(2)) * 60 + int(match.group(3)))
+            return {"name": match.group(0).split()[2], "offset_min": offset}
+    return None
+
+
+def parse_ntp(config_text: str) -> tuple[list[str], bool]:
+    """`(NTP 服务器列表, 是否出现 ntp-service 关键词)`。"""
+    servers: list[str] = []
+    any_line = False
+    for line in (config_text or "").splitlines():
+        if _NTP_ANY_RX.match(line):
+            any_line = True
+        match = _NTP_SERVER_RX.match(line)
+        if match and match.group(1) not in servers:
+            servers.append(match.group(1))
+    return servers, any_line
+
+
+def _trap_parts(config_text: str) -> dict:
+    """trap 三件套 + 全局开关的离线读数。IFNET 缺行 = off（13 种实测固件 Default 全 off）。"""
+    text = config_text or ""
+    hosts = parse_target_hosts(text)
+    feature_on = False
+    feature_lines: list[str] = []
+    for line in text.splitlines():
+        match = _FEATURE_TRAP_RX.match(line)
+        if match:
+            feature_lines.append(line.strip())
+            if match.group(1).upper() == "IFNET":
+                feature_on = True
+    global_switch = "default"
+    if _GLOBAL_TRAP_OFF_RX.search(text):
+        global_switch = "disable"
+    elif _GLOBAL_TRAP_ON_RX.search(text):
+        global_switch = "enable"
+    inspection = tr.inspect_config(text)
+    return {
+        "target_hosts": hosts,
+        "notify_view": inspection.get("notify_view"),
+        "view_covers_trap": bool(inspection.get("view_covers_trap")),
+        "global_switch": global_switch,
+        "ifnet_feature_on": feature_on,
+        "feature_lines": feature_lines,
+        "snmp_any": bool(
+            hosts or feature_lines or "snmp-agent" in text),
+    }
+
+
+def trap_capability(config_text: str, *, firmware: str | None = None) -> Capability:
+    """trap 发送能力。**离线**：三件套判据全部来自备份原文。"""
+    parts = _trap_parts(config_text)
+    receive = receive_address()
+    missing: list[str] = []
+    if not parts["view_covers_trap"]:
+        missing.append("notify-view")
+    if parts["global_switch"] == "disable":
+        missing.append("全局开关在 disable")
+    if not parts["ifnet_feature_on"]:
+        missing.append("IFNET 开关")
+    if not parts["target_hosts"]:
+        missing.append("target-host")
+    elif receive and receive not in parts["target_hosts"]:
+        # 指向别处：NetPulse 收不到，等同缺 target-host（detail 里写清实际指向）。
+        missing.append(f"target-host 未指向 NetPulse（现为 {', '.join(parts['target_hosts'])}）")
+
+    detail = {**{k: v for k, v in parts.items() if k != "snmp_any"},
+              "missing": missing, "receive_address": receive,
+              "receive_address_configured": bool(receive)}
+    if not missing:
+        return Capability("trap_send", OK, summary="具备",
+                          detail=detail)
+
+    pushable = (firmware or "") in _TRAP_PUSHABLE_FW
+    summary = "缺 " + "、".join(missing[:2]) + (" 等" if len(missing) > 2 else "")
+    if not parts["snmp_any"]:
+        return Capability("trap_send", NONE, pushable=pushable,
+                          summary="无", detail=detail)
+    return Capability("trap_send", PARTIAL, pushable=pushable,
+                      summary=summary, detail=detail)
+
+
+def syslog_capability(config_text: str) -> Capability:
+    """syslog 日志中心：`info-center loghost <ip>` 的目的地址。"""
+    ips, any_line = parse_loghosts(config_text)
+    detail = {"loghost_ips": ips, "source_line_only": any_line and not ips}
+    if ips:
+        return Capability("syslog_center", OK,
+                          summary=f"具备 ×{len(ips)}", detail=detail)
+    if any_line:
+        return Capability("syslog_center", PARTIAL,
+                          summary="有通道行未指 IP", detail=detail)
+    return Capability("syslog_center", NONE, summary="无", detail=detail)
+
+
+def timezone_capability(config_text: str) -> Capability:
+    """时区：`clock timezone` 行，具备=+08:00（东八）。"""
+    parsed = parse_timezone(config_text)
+    detail = {"timezone": parsed}
+    if parsed is None:
+        return Capability("clock_timezone", NONE, summary="无", detail=detail)
+    if parsed["offset_min"] == 480:
+        return Capability("clock_timezone", OK,
+                          summary="具备 +08:00", detail=detail)
+    sign = "+" if parsed["offset_min"] >= 0 else "-"
+    minutes = abs(parsed["offset_min"])
+    return Capability("clock_timezone", PARTIAL,
+                      summary=f"残缺 {sign}{minutes // 60:02d}:{minutes % 60:02d}",
+                      detail=detail)
+
+
+def ntp_capability(config_text: str) -> Capability:
+    """NTP 校时：`ntp-service unicast-server` 的服务器列表。"""
+    servers, any_line = parse_ntp(config_text)
+    detail = {"ntp_servers": servers}
+    if servers:
+        return Capability("ntp_server", OK,
+                          summary=f"具备 ×{len(servers)}", detail=detail)
+    if any_line:
+        return Capability("ntp_server", PARTIAL,
+                          summary="有 ntp 行未指服务器", detail=detail)
+    return Capability("ntp_server", NONE, summary="无", detail=detail)
+
+
+def judge(config_text: str | None, *, firmware: str | None,
+          backup_at: datetime | None, now: datetime) -> dict:
+    """一台设备的全部能力判据。
+
+    **备份缺失 → 整行 `no_backup`**（没有任何文本可判）。备份**超龄不再隐藏读数**
+    （2026-11-08 改：全网备份可能普遍超龄，藏掉等于整个页面没用）——照常判，
+    `backup_stale` 标记由调用方红显备份时间、在抽屉里警告「读数带时效」。
+    """
+    stale = (backup_at is not None
+             and now - backup_at > timedelta(days=BACKUP_STALE_DAYS))
+    if backup_at is None:
+        caps = {code: Capability(code, NO_BACKUP, summary="无备份") for code in CAP_CODES}
+    else:
+        text = config_text or ""
+        caps = {
+            "trap_send": trap_capability(text, firmware=firmware),
+            "syslog_center": syslog_capability(text),
+            "clock_timezone": timezone_capability(text),
+            "ntp_server": ntp_capability(text),
+        }
+    return {
+        "capabilities": caps,
+        "backup_stale": stale,
+        "backup_at": backup_at,
+    }
+
+
+def capability_json(cap: Capability) -> dict:
+    return {"code": cap.code, "state": cap.state, "pushable": cap.pushable,
+            "summary": cap.summary, "detail": cap.detail}
