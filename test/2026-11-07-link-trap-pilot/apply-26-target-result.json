@@ -1,0 +1,84 @@
+{
+ "ticket_id": "pilot-target-26-dryrun-2",
+ "op_state": "applied",
+ "response_status": 200,
+ "created_at": "2026-11-08T02:17:42Z",
+ "result": {
+  "ticket_id": "pilot-target-26-dryrun-2",
+  "pack": "trap-target",
+  "form": "trap",
+  "target_address": "192.127.32.11",
+  "security_name": "u1",
+  "dry_run_digest": "01a5b4355845e0fed89dd8e5f2d245d15b8775378612062cf722dd00b95887f2",
+  "op_state": "applied",
+  "created_at": "2026-11-08T02:17:42Z",
+  "items": [
+   {
+    "switch_id": 111,
+    "name": "241.26|4#3F_ICN",
+    "ip_address": "192.127.241.26",
+    "state": "applied",
+    "reason": null,
+    "reason_text": "",
+    "detail": {
+     "readback": {
+      "blocks": [
+       {
+        "ip-address": "192.127.32.11",
+        "source interface": "-",
+        "vpn instance": "-",
+        "security name": "u1",
+        "port": "162",
+        "type": "trap",
+        "version": "v3",
+        "level": "Privacy",
+        "nms type": "NMS",
+        "with ext-vb": "No"
+       }
+      ],
+      "expected": {
+       "address": "192.127.32.11",
+       "user": "u1",
+       "form": "trap"
+      },
+      "matched": {
+       "ip-address": "192.127.32.11",
+       "source interface": "-",
+       "vpn instance": "-",
+       "security name": "u1",
+       "port": "162",
+       "type": "trap",
+       "version": "v3",
+       "level": "Privacy",
+       "nms type": "NMS",
+       "with ext-vb": "No"
+      }
+     }
+    },
+    "commands": [
+     "snmp-agent target-host trap address udp-domain 192.127.32.11 params securityname u1 v3 privacy"
+    ],
+    "undo_commands": [
+     "undo snmp-agent target-host trap address udp-domain 192.127.32.11 params securityname u1"
+    ],
+    "commands_sent": [
+     "snmp-agent target-host trap address udp-domain 192.127.32.11 params securityname u1 v3 privacy"
+    ],
+    "before_sha": "fa24e6e87897151d773b349bc7f1979262106a069c7e33b9ae4d0815954b25a4",
+    "after_sha": "d9543045106b3c98e5f80b3e93579fde164304084a16d75a7f88d3f25660a09c",
+    "startup_saved": false,
+    "duration_sec": 24.062
+   }
+  ],
+  "summary": {
+   "planned": 0,
+   "noop": 0,
+   "refused": 0,
+   "applied": 1,
+   "failed": 0
+  },
+  "risk_confirmed": true,
+  "finished_at": "2026-11-08T02:18:36Z",
+  "duration_sec": 24.101
+ }
+}

@@ -1,0 +1,39 @@
+{
+ "ticket_id": "pilot-target-26-dryrun-2",
+ "pack": "trap-target",
+ "form": "trap",
+ "target_address": "192.127.32.11",
+ "security_name": "u1",
+ "dry_run_digest": "01a5b4355845e0fed89dd8e5f2d245d15b8775378612062cf722dd00b95887f2",
+ "op_state": "planned",
+ "created_at": "2026-11-08T02:17:42Z",
+ "items": [
+  {
+   "switch_id": 111,
+   "name": "241.26|4#3F_ICN",
+   "ip_address": "192.127.241.26",
+   "state": "planned",
+   "reason": null,
+   "reason_text": "",
+   "detail": {
+    "group": "nms01",
+    "view": "HWview",
+    "engine_id": "800007DB03C4B8B4546770",
+    "target_present": false,
+    "firmware_gate_override": "risk_confirmed"
+   },
+   "commands": [
+    "snmp-agent target-host trap address udp-domain 192.127.32.11 params securityname u1 v3 privacy"
+   ],
+   "undo_commands": [
+    "undo snmp-agent target-host trap address udp-domain 192.127.32.11 params securityname u1"
+   ]
+  }
+ ],
+ "summary": {
+  "planned": 1,
+  "noop": 0,
+  "refused": 0
+ },
+ "risk_confirmed": true
+}

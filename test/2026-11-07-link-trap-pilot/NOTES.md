@@ -52,3 +52,71 @@ $ snmp-agent trap enable feature-name IFNET  # 该代接受性未验证——rea
 - `dry_run_26.py`：pack-2 dry-run 脚本（与 HTTP 端点同一函数路径）
 - `dry-run-26.json`：pack-2 planned 票据原文
 - `dry-run-26-target.json`：pack-1 refused 票据原文（顺序约束证据）
+
+---
+
+# 2026-11-08 上午：apply 闭环（接上文，状态更新：**不再停在 apply 前**）
+
+用户宿主机 10:03 重启 api + ops-worker（新代码生效）。执行序列全部走产品代码
+路径（会话端点 + ops worker），不是脚本直连设备：
+
+## 一、执行序列与结果
+
+| 步骤 | 票据 | 结果 |
+|---|---|---|
+| pack-2 dry-run（会话端点） | `pilot-link-26-dryrun-2` | planned；digest `c84cdb6d…` |
+| pack-2 apply | 同上 | **applied**，48.9s，`risk_confirmed=true` 进票据与审计 |
+| pack-1 dry-run（会话端点，豁免白名单） | `pilot-target-26-dryrun-2` | planned；detail 含 `firmware_gate_override: risk_confirmed` |
+| pack-1 apply | 同上 | **applied**，读回 target-host 块匹配 |
+
+（外部 HMAC 端点今晨暴露一个缺口：不认识请求体 `pack`/`risk_confirmed`，恒按
+trap-target 判——已修（提交 `8b14366`），见 CHANGELOG 2026-11-08 10:12:02。
+本试点改走会话端点，不受影响。）
+
+三条下发命令（pack-2）：
+
+```
+snmp-agent group v3 nms01 privacy read-view HWview notify-view HWview
+snmp-agent trap enable                     ← R010 弹 [Y/N]，产品通道 confirm_prompt 实测答上
+snmp-agent trap enable feature-name IFNET
+```
+
+undo（票据内记录，未执行）：`snmp-agent trap disable` + 原 group 行。
+
+## 二、设备端复核（inspect_26.py，只读）
+
+- `display snmp-agent target-host`：**192.127.32.11 / u1 / v3 Privacy 在位**；
+- `display snmp-agent trap all`（本地解析 IFNET 段）：**linkDown/linkUp：Default=off，Current=on**；
+- pack-2 读回门禁：`notify_view_present=true`、`global_switch=enable`、`feature_names_off=[]`；
+- `display trapbuffer`：**空**。
+
+## 三、listener 观测与一个未解之谜
+
+- 重启后计数：`packets_seen=2 / decoded_ok=2 / ignored_type=2 / accepted=0`；
+- `ignored_by_source`：`{"192.127.241.26": 2}`——**`.26` 的包到达 listener 且
+  v3 解码成功**（USM / engineID / UDP 路径全通；端口疑虑解除：宿主机
+  UDP/162 → 虚机:4162 的转发 V7 §21.6.9 早已存在）；
+- **类型不可考**：`ignored_type` 按设计不落 `trap_events`/`recent`/无日志，
+  设备端 trapbuffer 也是空 ⇒ 这 2 个包「从哪来、什么 OID」暂无法归因
+  （时间窗在 pack-2 完成后、pack-1 之前，设备当时无 target-host 却发出
+  可解码通知，反直觉）。
+- **改进项（未做）**：listener 对 `ignored_type` 记最近 N 条 OID/来源明细
+  （有界结构防刷屏），否则试点期每个 ignored 都是谜。
+
+## 四、闭环判据与剩余动作
+
+**已闭合**：配置面三件套 + target-host 全部在位（读回 + 设备端双确认）；
+`[Y/N]` 交互应答、多命令 plan 化、例外通道、豁免审计全部真机工作。
+
+**剩余动作**：
+1. **真实链路事件验证**：需物理拔插 `.26` 任一在用网线（或指定可安全
+   shutdown/undo shutdown 的端口）——预期 `link_down` + `link_up` 落
+   `trap_events`（accepted）。未做，等现场。
+2. **api 再重启一次**：外部端点修复 `8b14366` 未进 10:03 的服务；
+   宿主机执行 `sudo systemctl restart netpulse-api`。
+
+## 五、文件
+
+- `dry-run-26-pilot2.json` / `apply-26-pack2-result.json` —— pack-2 票据；
+- `dry-run-26-target2.json` / `apply-26-target-result.json` —— pack-1 票据；
+- `inspect_26.py` / `inspect-26.json` —— 只读复核探针与结果。

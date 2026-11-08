@@ -10,6 +10,21 @@
 
 ## [未发布]
 
+### 2026-11-08 10:32:47 — `.26` 试点 apply 闭环：pack-2 / pack-1 双 applied，配置面三件套+target-host 全部真机在位
+
+- pack-2（`snmp-link-trap`）apply **48.9 秒 applied**：notify-view 追加、全局
+  `trap enable`（**R010 的 `[Y/N]` 交互确认由产品通道 `confirm_prompt` 实测答上**）、
+  IFNET feature on；读回门禁 `all_configured=true`。`risk_confirmed=true`
+  进指纹 / 票据 / 审计。
+- pack-1（`trap-target`）apply **applied**：`risk_confirmed` 豁免固件白名单
+  （detail 记 `firmware_gate_override`），读回 target-host 块匹配。
+- 设备端只读复核（`inspect_26.py`）：target-host / IFNET `Current=on` 双确认；
+  `display trapbuffer` 空。
+- listener：`.26` 包到达且 v3 解码成功（`ignored_by_source` 有它，端口疑虑
+  解除——§21.6.9 的 162→4162 转发在位）；2 个 `ignored_type` 类型不可考，
+  「ignored_type 记 OID 明细」列为改进项。
+- 剩余：真实链路事件验证（等现场拔插）；api 再重启一次吃进 `8b14366`。
+
 ### 2026-11-08 10:12:02 — 修复外部 HMAC 端点漏传 `pack` / `risk_confirmed`（B 例外通道收口）
 
 - `POST /api/v1/external/ops/trap-target:dry-run` 此前不认识请求体里的 `pack` 与
