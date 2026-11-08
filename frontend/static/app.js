@@ -1596,7 +1596,7 @@ createApp({
       trap: { group: "准入", title: "trap 事件", lead: "交换机发来的 trap，落库后的原样记录。这一页只读：不连设备、不催采集。列表为空时先看顶部健康条——「接收端没上报」「一个包没收到」「收到了没解开」是三件不同的事。" },
       policies: { group: "准入", title: "策略", lead: "同一范围同时只能有一条启用策略。保存和停用都不连接交换机。动作升级用改动作，不要停用再新建——那会换掉 scope_key，审计上分不清是升级还是换了策略。" },
       blocks: { group: "准入", title: "阻断记录", lead: "只有真正下发过的记录才在这里，dry_run 不写库。解除由服务端读设备后比对快照：配置一致才标释放，不一致只给补偿草稿，不发恢复命令。三个布尔分开看——mark_released 是「配置已一致」，released 是「库里真改了」，sendable 是「草稿能不能照抄」。" },
-      capabilities: { group: "运维", title: "设备能力自检", lead: "判据来自每台最新一份配置备份的离线解析，页面加载不连设备。残缺 = 有部分命令但使能不完整（配置维度）；可下发 = 缺的件产品有指令包能补（动作角标，当前只有 trap）。备份超龄只红显时效、不隐藏读数——读数带时效，不是设备此刻。" },
+      capabilities: { group: "运维", title: "设备能力自检", lead: "判据来自每台最新一份配置备份的离线解析，页面加载不连设备。残缺 = 有部分命令但使能不完整（配置维度）；可下发 = 缺的件产品有指令包能补（动作角标，当前只有 trap）。残缺会附成因线索（配置丢失 / 未配置过 / 不可考，按历史备份归因）与修复参考（trap 走固件命令字典、其余取同固件具备设备的真实备份行）——参考恒不可直接执行，下发必须走 dry-run → apply 闸门。备份超龄只红显时效、不隐藏读数。" },
       audits: { group: "系统", title: "审计", lead: "记录谁在什么时候改了登记、白名单和副本数。口令原文不会出现在这里。" },
       wizard: { group: "系统", title: "采集副本", lead: "W_init 按单次 15 秒占位预填，不是建议副本数。三批 Load 已齐。按 P=60 计，建议副本数是中位数 19，三批对应 15 / 19 / 28。勾选确认后才写入 COLLECT_REPLICAS。应用不会自己启停容器。" },
     }
@@ -4050,6 +4050,33 @@ createApp({
       return _capDetailLabels[key] || key
     }
 
+    // —— 残缺归因 + 修复参考（2026-11-08 第二轮拍板）——
+    // 归因只是**线索不是定论**：历史备份自己也停更了，「从未出现」只是
+    // 「现有留档里从未出现」，所以 unknown 之外也要带上这层限定。
+    const _CAP_CAUSE_TEXT = {
+      lost: "疑似配置丢失：历史备份里判出过「具备」",
+      never: "未配置过：现有历史备份里从未判出过「具备」",
+      unknown: "历史不可考：没有更早的备份可以比对",
+    }
+    function capCauseText(cause) {
+      return _CAP_CAUSE_TEXT[cause] || cause
+    }
+
+    // 修复参考的来源说明。三种来源都**不可直接执行**（executable=false）：
+    // 字典是代际默认值，备份行是别的设备/别的时点的真实行，照抄前都要核实。
+    function capRemSourceText(rem) {
+      if (!rem) return ""
+      if (rem.source === "firmware_dictionary") {
+        return rem.profiled ? "固件命令字典（代际默认值，未逐固件写验证）"
+                            : "固件字典未收录该固件的命令记录（不许按同系外推）"
+      }
+      if (rem.source === "backup_history") return "本机更早的备份（丢失前原值）"
+      if (rem.source === "peer_backup") {
+        return "同固件设备「" + rem.reference_switch + "」的备份"
+      }
+      return rem.source
+    }
+
     function openCapDrawer(row, code) {
       const cap = row.capabilities && row.capabilities[code]
       if (!cap) return
@@ -4323,6 +4350,7 @@ createApp({
       // 设备能力自检页（§26，2026-11-08）
       capData, capRows, capRowsView, capFirmwares, capFilter, capDrawer,
       loadCapabilities, capStateLabel, capDetailLabel, openCapDrawer,
+      capCauseText, capRemSourceText,
       whiteEdit, whiteEditVisible, openWhiteEdit, saveWhiteEdit,
       // 白名单查询条件 / 排序 / 分页（2026-10-26）
       whiteQuery, whiteStatusFilter, whiteSourceFilter, whiteLocatedFilter,

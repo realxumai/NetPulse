@@ -301,18 +301,17 @@ async def trap_target_ticket(request: Request, ticket_id: str,
 
 # —— 设备能力自检（§26，2026-11-08）——
 #
-# **只读**：一次查询取在册设备 + 各自最新一份配置备份（`max(id)` 口径，同
-# `trap_readiness.audit_all`），判据在 `switch_capability` 里离线算。
-# 页面加载**不连设备**：在线 = `last_collect_time` 在窗口内（全局采集停摆时
-# 全体掉线是真实信号），能力读数的时效由 `backup_at` 展示，超龄整行降
-# 「无备份」——旧备份说它具备，设备此刻可能已经变了。
+# **只读**：一次查询取在册设备 + 全部配置备份（最新一份判能力、历史份做残缺
+# 归因与修复参考，见 `switch_capability`）。页面加载**不连设备**：在线 =
+# `last_collect_time` 在窗口内（全局采集停摆时全体掉线是真实信号），备份超龄
+# 照常判、`backup_stale` 交前端红显时效——不隐藏读数。
 
 
 @protected.get("/api/v1/switch-capabilities")
 async def switch_capability_list(request: Request):
     from datetime import timedelta
 
-    from sqlalchemy import func, select
+    from sqlalchemy import select
 
     from netpulse import switch_capability as sc
     from netpulse.db import iso, utcnow
@@ -324,11 +323,30 @@ async def switch_capability_list(request: Request):
         switches = session.scalars(
             select(Switch).where(Switch.is_active == True)  # noqa: E712 —— 达梦不认 `IS 1`
             .order_by(Switch.id)).all()
-        newest = (select(ConfigBackup.switch_id,
-                         func.max(ConfigBackup.id).label("bid"))
-                  .group_by(ConfigBackup.switch_id).subquery())
-        backups = {row.switch_id: row for row in session.scalars(
-            select(ConfigBackup).join(newest, ConfigBackup.id == newest.c.bid))}
+        # 一次取全部备份（当前全网 82 份 / 447KB，全内存无压力），按 id 升序
+        # 走一遍：每台**最大 id** 那份是「最新备份」（与 max(id) join 同口径），
+        # 其余是历史备份——归因（丢失 vs 未配置过）只用它们。
+        all_backups = session.scalars(
+            select(ConfigBackup).order_by(ConfigBackup.id)).all()
+        backups: dict = {}
+        historical: dict = {}
+        for backup in all_backups:
+            kept = backups.get(backup.switch_id)
+            if kept is None or backup.id > kept.id:
+                if kept is not None:
+                    historical.setdefault(backup.switch_id, []).append(kept.content)
+                backups[backup.switch_id] = backup
+            else:
+                historical.setdefault(backup.switch_id, []).append(backup.content)
+        # 同固件具备样本（修复参考用）：固件 → [(设备名, 最新备份原文)]。
+        # 自己也在列表里，但当前文本判 partial/none 时不可能通过 OK 探针，
+        # 不会把设备自己的现状当成「同固件样本」回灌。
+        peers_by_fw: dict = {}
+        for sw in switches:
+            backup = backups.get(sw.id)
+            if backup is not None and sw.firmware_version:
+                peers_by_fw.setdefault(sw.firmware_version, []).append(
+                    (sw.name, backup.content))
 
         rows = []
         summary = {"total": len(switches), "online": 0, "stale_backup": 0,
@@ -349,8 +367,28 @@ async def switch_capability_list(request: Request):
             if judged["backup_stale"] or backup is None:
                 # 汇总的「备份超龄」= 超龄或缺备份——两种都意味着读数带时效。
                 summary["stale_backup"] += 1
-            caps = {code: sc.capability_json(cap)
-                    for code, cap in judged["capabilities"].items()}
+            caps = {}
+            for code, cap in judged["capabilities"].items():
+                cap_json = sc.capability_json(cap)
+                # 归因：残缺/无才给（配置丢失 vs 未配置过），按历史备份判过
+                # 「具备」没有——线索不是定论，前端要注明。
+                cap_json["cause"] = sc.cause_for(
+                    code, cap.state, historical.get(sw.id, []))
+                # 修复参考：只对残缺/无给。trap 走固件字典（按缺失件映射），
+                # 其余能力用本机历史/同固件具备设备的真实备份行。
+                if cap.state in (sc.PARTIAL, sc.NONE):
+                    if code == "trap_send":
+                        cap_json["remediation"] = sc.trap_remediation(
+                            cap_json["detail"].get("missing") or [],
+                            sw.firmware_version)
+                    else:
+                        cap_json["remediation"] = sc.peer_reference_for(
+                            code, sw.firmware_version,
+                            peers_by_fw.get(sw.firmware_version, []),
+                            own_historical=historical.get(sw.id, []))
+                else:
+                    cap_json["remediation"] = None
+                caps[code] = cap_json
             summary["trap"][caps["trap_send"]["state"]] += 1
             if caps["trap_send"]["pushable"]:
                 summary["pushable"] += 1

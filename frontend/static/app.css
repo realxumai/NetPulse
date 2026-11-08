@@ -484,3 +484,8 @@ button, input, textarea { font-family: inherit; }
 .cap-stale { color: #d9534f; }
 .cap-chip { display: inline-block; margin: 1px 6px 1px 0; padding: 0 6px; background: var(--np-line, #e9ebef); border-radius: 3px; font-size: 12px; }
 .cap-ok-text { color: #2f9e64; }
+/* 残缺归因 + 修复参考（2026-11-08 第二轮）：命令行块可换行，撤销行灰显降级。 */
+.cap-rem-title { margin: 12px 0 6px; font-size: 13px; font-weight: 600; }
+.cap-rem-item { margin-bottom: 8px; }
+.cap-rem-cmd { margin: 2px 0; padding: 4px 8px; background: var(--np-line, #e9ebef); border-radius: 4px; font-size: 12px; word-break: break-all; white-space: pre-wrap; }
+.cap-rem-undo { color: var(--np-mute, #909399); font-size: 12px; word-break: break-all; }

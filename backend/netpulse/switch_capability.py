@@ -18,6 +18,12 @@ trap「具备」的口径（2026-11-08 用户拍板）：target-host **必须指
 如实标注）。指向别处 = trap 发给了别人，NetPulse 收不到，按残缺算。
 
 syslog / 时区 / NTP **没有指令包**，`pushable` 恒为假——产品不暗示能推。
+
+第二轮（2026-11-08 用户拍板）：残缺要**归因**（配置丢失 vs 未配置过，
+看历史备份判过「具备」没有）；修复不能只靠备份还原，要按缺的件从**已知
+固件版本的配置命令记录**里找参考下发——trap 走固件字典 `command_drafts`，
+syslog/时区/NTP 用本机历史或同固件具备设备的真实备份行。线索恒只读参考，
+`executable=False`，不改变四态本身。
 """
 from __future__ import annotations
 
@@ -271,3 +277,124 @@ def judge(config_text: str | None, *, firmware: str | None,
 def capability_json(cap: Capability) -> dict:
     return {"code": cap.code, "state": cap.state, "pushable": cap.pushable,
             "summary": cap.summary, "detail": cap.detail}
+
+
+# —— 残缺归因与修复参考（2026-11-08 第二轮拍板）——
+#
+# 残缺有两种成因：**配置丢失**（曾配过，后来没了）与**未配置过**（一直没有）。
+# 只看最新一份备份分不开这两者；修复也不能「从备份还原」了事（备份本身可能
+# 停更、且整份还原会覆盖无关变更）——要按缺的件，从**已知固件版本的配置命令
+# 记录**里找对应条目做定点下发。两条线索都只是**参考**，不改变四态本身，
+# 也绝不在产品里暗示「一键修复」。
+
+CAUSE_LOST = "lost"          # 历史备份判出过「具备」→ 疑似配置丢失
+CAUSE_NEVER = "never"        # 有历史备份但从未具备 → 未配置过
+CAUSE_UNKNOWN = "unknown"    # 没有更早备份可比 → 历史不可考
+
+CAUSE_LABELS = {
+    CAUSE_LOST: "疑似配置丢失",
+    CAUSE_NEVER: "未配置过",
+    CAUSE_UNKNOWN: "历史不可考",
+}
+
+#: 「历史上曾具备」的判据 = 历史文本用**同一套判据函数**判出 ok。
+#: 复用而不是另写一套关键词，保证归因口径与当前读数永远一致。
+_OK_PROBES = {
+    "trap_send": lambda text: trap_capability(text).state == OK,
+    "syslog_center": lambda text: syslog_capability(text).state == OK,
+    "clock_timezone": lambda text: timezone_capability(text).state == OK,
+    "ntp_server": lambda text: ntp_capability(text).state == OK,
+}
+
+#: 非 trap 能力的**原文行**提取（修复参考直接给可照抄的配置行形态）。
+_LINE_PROBES = {
+    "syslog_center": _LOGHOST_RX,
+    "clock_timezone": _TIMEZONE_RX,
+    "ntp_server": _NTP_SERVER_RX,
+}
+
+#: trap 缺件 → 固件字典 `command_drafts` 的键。键名必须与 `trap_capability`
+#: 产出的 missing 文案**逐字对应**，漏一个映射就少给一条修复参考。
+_TRAP_DRAFT_MAP = {
+    "notify-view": ("notify_view", "undo_notify_view"),
+    "IFNET 开关": ("enable_link_traps", "undo_link_traps"),
+    "全局开关在 disable": ("global_trap_enable", "undo_global_trap_enable"),
+}
+
+
+def cause_for(code: str, state: str, historical_texts: list[str]) -> str | None:
+    """残缺/无的成因线索：历史备份里该能力是否判出过「具备」。
+
+    只对 `partial` / `none` 给归因；`ok` 与 `no_backup` 返回 None（无从谈起）。
+    **这是线索不是定论**：历史备份自己也停更了，「从未出现」只是「现有
+    留档里从未出现」。调用方（前端）必须把这一点展示出来。
+    """
+    if state in (OK, NO_BACKUP) or code not in _OK_PROBES:
+        return None
+    if not historical_texts:
+        return CAUSE_UNKNOWN
+    ever_ok = any(_OK_PROBES[code](text) for text in historical_texts)
+    return CAUSE_LOST if ever_ok else CAUSE_NEVER
+
+
+def trap_remediation(missing: list[str], firmware: str | None) -> dict:
+    """trap 缺件的修复参考：按缺失件映射固件字典 `command_drafts`。
+
+    字典恒 `executable=False / verification_pending=True`，本函数**原样透传**
+    这两个标记与全部 `write_hazards`——拿到命令的人必须同时看到「撤销留残留」。
+    未建档固件返回 `profiled=False`（不许按同系外推，纪律同 `firmware_profiles`）。
+    """
+    from netpulse import firmware_profiles as fp
+
+    if fp.profile_for(firmware) is None:
+        return {"source": "firmware_dictionary", "profiled": False,
+                "reason": "firmware_not_profiled", "items": [],
+                "executable": False, "verification_pending": True}
+    drafts = fp.profile_for(firmware).drafts()
+    commands = drafts["commands"]
+    items: list[dict] = []
+    for piece in missing:
+        if piece.startswith("target-host"):
+            keys = ("target_host", "undo_target_host")
+        else:
+            keys = _TRAP_DRAFT_MAP.get(piece)
+        if not keys or keys[0] not in commands:
+            continue
+        items.append({"missing": piece, "command": commands[keys[0]],
+                      "undo": commands.get(keys[1])})
+    return {"source": "firmware_dictionary", "profiled": True,
+            "items": items, "hazards": drafts["hazards"],
+            "blocking_hazards": drafts["blocking_hazards"],
+            "executable": False, "verification_pending": True,
+            "undo_note": "撤销命令存在已实证的残留风险（见 hazards），"
+                         "要求零残留时不可用；恢复基线的可靠手段是不 save 重启。"}
+
+
+def peer_reference_for(code: str, firmware: str | None,
+                       peers: list[tuple[str, str]],
+                       own_historical: list[str] | None = None) -> dict | None:
+    """非 trap 能力的修复参考：从**已知固件版本的真实配置**里找对应记录。
+
+    查找顺序：① 本机更早的备份（配置丢失时，丢失前的原值就是正确的恢复值）；
+    ② 同固件、该能力判出「具备」的其他设备的最新备份（同代固件的真实行，
+    语法形态已经被该固件验证过）。都查不到返回 None——字典没收录这些命令，
+    也不许凭标准语法编造。参考行里的 IP/参数属于来源设备，照抄前必须核实。
+    """
+    line_rx = _LINE_PROBES.get(code)
+    if line_rx is None or not _OK_PROBES.get(code):
+        return None
+    candidates: list[tuple[str, str, list[str]]] = []
+    for text in (own_historical or []):
+        candidates.append(("backup_history", "", [text]))
+    candidates.extend(("peer_backup", name, [text]) for name, text in peers)
+    for source, name, texts in candidates:
+        for text in texts:
+            if not _OK_PROBES[code](text):
+                continue
+            lines = [ln.strip() for ln in text.splitlines() if line_rx.match(ln)]
+            if lines:
+                return {"source": source, "evidence": "backup_only",
+                        "reference_switch": name or None,
+                        "reference_lines": lines,
+                        "executable": False, "verification_pending": True}
+    return None

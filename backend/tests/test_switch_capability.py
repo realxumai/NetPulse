@@ -169,6 +169,80 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(set(data), {"code", "state", "pushable", "summary", "detail"})
 
 
+class CauseAndRemediationTests(unittest.TestCase):
+    """残缺归因（丢失 vs 未配置过）+ 修复参考（字典 / 同固件真实行）。
+
+    2026-11-08 第二轮拍板：残缺有两种成因，只看最新备份分不开；修复不靠
+    「从备份还原」，要按缺的件从已知固件版本配置命令里找记录定点下发。
+    """
+
+    def test_cause_lost_when_history_was_ok(self):
+        # 历史上 syslog 判过 ok → 现在残缺归「疑似配置丢失」。
+        self.assertEqual(
+            sc.cause_for("syslog_center", sc.PARTIAL, [_26_CONFIG]),
+            sc.CAUSE_LOST)
+
+    def test_cause_never_when_history_never_ok(self):
+        self.assertEqual(
+            sc.cause_for("ntp_server", sc.NONE, ["sysname foo"]),
+            sc.CAUSE_NEVER)
+
+    def test_cause_unknown_without_history(self):
+        self.assertEqual(sc.cause_for("trap_send", sc.PARTIAL, []),
+                         sc.CAUSE_UNKNOWN)
+
+    def test_cause_none_for_ok_and_no_backup(self):
+        self.assertIsNone(sc.cause_for("ntp_server", sc.OK, ["whatever"]))
+        self.assertIsNone(sc.cause_for("trap_send", sc.NO_BACKUP, []))
+
+    def test_trap_remediation_maps_missing_pieces(self):
+        # .26 基线形态：缺 notify-view / IFNET 开关 / target-host 未指向。
+        with patch.dict("os.environ", {"TRAP_RECEIVE_ADDRESS": "192.127.32.11"}):
+            cap = sc.trap_capability(_26_CONFIG, firmware=_R010)
+        rem = sc.trap_remediation(cap.detail["missing"], _R010)
+        self.assertTrue(rem["profiled"])
+        self.assertFalse(rem["executable"])            # 恒不可执行
+        self.assertTrue(rem["verification_pending"])
+        self.assertTrue(rem["hazards"])                # 台账随草案走
+        mapped = {item["missing"] for item in rem["items"]}
+        self.assertIn("notify-view", mapped)
+        self.assertIn("IFNET 开关", mapped)
+        self.assertTrue(any(m.startswith("target-host") for m in mapped))
+        by_missing = {item["missing"]: item for item in rem["items"]}
+        enable = by_missing["IFNET 开关"]
+        self.assertEqual(enable["command"],
+                         "snmp-agent trap enable feature-name IFNET")
+        self.assertEqual(enable["undo"],
+                         "undo snmp-agent trap enable feature-name IFNET")
+        self.assertIn("残留", rem["undo_note"])         # 撤销残留警示必须随行
+
+    def test_trap_remediation_unprofiled_firmware_refuses(self):
+        rem = sc.trap_remediation(["notify-view"], "V999R999")
+        self.assertFalse(rem["profiled"])
+        self.assertEqual(rem["reason"], "firmware_not_profiled")
+        self.assertEqual(rem["items"], [])
+
+    def test_peer_reference_prefers_own_history_then_peer(self):
+        # 同固件没有样本时退不出去；先找本机历史（丢失前的原值）。
+        lost_line = "ntp-service unicast-server 192.127.8.9"
+        rem = sc.peer_reference_for("ntp_server", _R010, [],
+                                    own_historical=[lost_line])
+        self.assertEqual(rem["source"], "backup_history")
+        self.assertEqual(rem["reference_lines"], [lost_line])
+        self.assertFalse(rem["executable"])
+        # 本机历史没有 → 同固件具备设备的最新备份行。
+        peer = sc.peer_reference_for(
+            "clock_timezone", _R010, [("另一台", _26_CONFIG)])
+        self.assertEqual(peer["source"], "peer_backup")
+        self.assertEqual(peer["reference_switch"], "另一台")
+        self.assertTrue(peer["reference_lines"][0].startswith("clock timezone"))
+
+    def test_peer_reference_none_when_no_sample(self):
+        self.assertIsNone(
+            sc.peer_reference_for("syslog_center", _R010,
+                                  [("空台", "sysname foo")]))
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -250,6 +324,15 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(ghost_caps["trap_send"]["state"], sc.NO_BACKUP)
         self.assertFalse(ghost_caps["trap_send"]["pushable"])
         self.assertFalse(by_id[self.ghost_id]["online"])
+        # 归因 + 修复参考：只有一份备份（无历史）→ unknown；trap 残缺
+        # 给出字典修复参考（R010 已建档）。
+        self.assertEqual(live_caps["trap_send"]["cause"], sc.CAUSE_UNKNOWN)
+        self.assertEqual(live_caps["ntp_server"]["cause"], None)   # 具备不归因
+        rem = live_caps["trap_send"]["remediation"]
+        self.assertTrue(rem["profiled"])
+        self.assertFalse(rem["executable"])
+        self.assertTrue(rem["items"])
+        self.assertIsNone(live_caps["ntp_server"]["remediation"])
 
     def setUp(self):
         from netpulse.models import Base

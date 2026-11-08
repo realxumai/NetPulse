@@ -1630,6 +1630,43 @@
                     <span v-else :class="{ 'cap-ok-text': value === true }">{{ value === true ? "是" : value === false ? "否" : value }}</span>
                   </el-descriptions-item>
                 </el-descriptions>
+                <!-- 残缺归因 + 修复参考（2026-11-08 第二轮拍板）：残缺/无才给。
+                     归因是线索不是定论；修复参考恒不可直接执行，下发走闸门。 -->
+                <div v-if="capDrawer.cap && capDrawer.cap.cause" class="page-hint">
+                  <el-tag size="small" effect="plain"
+                    :type="capDrawer.cap.cause === 'lost' ? 'warning' : 'info'">
+                    {{ capCauseText(capDrawer.cap.cause) }}
+                  </el-tag>
+                </div>
+                <template v-if="capDrawer.cap && capDrawer.cap.remediation">
+                  <template v-if="capDrawer.cap.remediation.source === 'firmware_dictionary'">
+                    <template v-if="capDrawer.cap.remediation.profiled">
+                      <h4 class="cap-rem-title">修复参考（缺的件 → 固件字典命令记录）</h4>
+                      <div v-for="item in capDrawer.cap.remediation.items" :key="item.missing" class="cap-rem-item">
+                        <div class="hint">缺 {{ item.missing }}：</div>
+                        <div class="mono cap-rem-cmd">{{ item.command }}</div>
+                        <div v-if="item.undo" class="mono cap-rem-undo">撤销参考：{{ item.undo }}</div>
+                      </div>
+                      <el-alert type="warning" :closable="false" class="page-hint"
+                        title="命令来自固件命令字典（代际默认值），恒不可直接执行；同固件内部语法存在分叉，下发前必须逐台读 running config 核对形态。"></el-alert>
+                      <el-alert type="warning" :closable="false" class="page-hint"
+                        :title="capDrawer.cap.remediation.undo_note"></el-alert>
+                      <el-alert type="info" :closable="false" class="page-hint"
+                        title="下发入口：交换机 → trap 下发（dry-run → apply 人工闸门）；不在实测白名单的固件需走例外流程逐台评估。"></el-alert>
+                    </template>
+                    <el-alert v-else type="info" :closable="false" class="page-hint"
+                      title="固件字典未收录该固件的命令记录，无法给出修复参考（不许按同系外推）；需先补录字典。"></el-alert>
+                  </template>
+                  <template v-else>
+                    <h4 class="cap-rem-title">修复参考（{{ capRemSourceText(capDrawer.cap.remediation) }}）</h4>
+                    <div v-for="line in capDrawer.cap.remediation.reference_lines" :key="line" class="mono cap-rem-cmd">{{ line }}</div>
+                    <el-alert type="info" :closable="false" class="page-hint"
+                      title="参考行来自配置备份（backup 证据，未经写验证）；行内 IP/参数属于来源设备，照抄前必须按目标设备核实。产品暂无该能力指令包，不做自动下发。"></el-alert>
+                  </template>
+                </template>
+                <el-alert v-else-if="capDrawer.cap && capDrawer.cap.state !== 'ok' && capDrawer.cap.state !== 'no_backup' && capDrawer.code !== 'trap_send'"
+                  type="info" :closable="false" class="page-hint"
+                  title="字典未收录该能力命令，同固件也没有具备样本——修复参考待字典补录。"></el-alert>
                 <el-alert v-if="capDrawer.cap && capDrawer.cap.pushable" type="primary" :closable="false" class="page-hint"
                   title="可下发：该固件在指令包实测白名单内，缺的件可由产品下发补齐。下发入口（dry-run 预填）随后续版本接入，当前可先在「交换机 → trap 下发」页手动发起。"></el-alert>
                 <el-alert v-else-if="capDrawer.code === 'trap_send' && capDrawer.cap && !capDrawer.cap.pushable && capDrawer.cap.state !== 'ok'" type="warning" :closable="false" class="page-hint"
