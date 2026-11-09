@@ -4025,6 +4025,12 @@ createApp({
       }
     }
 
+    // 汇总条读的数（在册/在线/超龄/可下发/trap 四态）。**必须来自端点 summary**，
+    // 别在模板里逐行现算：一处漏定义整页就渲染不出来（2026-11-09 事故——
+    // `capSummary` 只在模板里用、setup 里没定义，`summary.total` 抛
+    // TypeError，渲染在汇总条那行中断，页面只剩页头导语）。
+    const capSummary = computed(() => (capData.value && capData.value.summary) || {})
+
     const capFirmwares = computed(() => {
       const set = new Set(capRows.value.map((row) => row.firmware).filter(Boolean))
       return Array.from(set).sort()
@@ -4108,7 +4114,11 @@ createApp({
           ({ trap_send: "trap 发送", syslog_center: "syslog 中心",
              clock_timezone: "时区", ntp_server: "NTP 校时" }[code] || code),
         // 抽屉给全量证据（receive_address 帮运维核对指向）。
-        evidence: { ...(cap.detail || {}) },
+        // **嵌套对象不进证据表**：`push`（缺件 → 指令包的映射）在下面有专门的
+        // 结构化区块，原样塞进 descriptions 会渲染成一串 JSON（2026-11-09 实测）。
+        evidence: Object.fromEntries(
+          Object.entries(cap.detail || {}).filter(
+            ([, v]) => v === null || typeof v !== "object" || Array.isArray(v))),
       }
     }
 
@@ -4415,7 +4425,7 @@ createApp({
       devices, events, policies, policyForm, policyPorts, onPolicySwitchChange,
       audits, currentReplicas, switchForm, whiteForm, wizard, retire,
       // 设备能力自检页（§26，2026-11-08）
-      capData, capRows, capRowsView, capFirmwares, capFilter, capDrawer,
+      capData, capRows, capRowsView, capFirmwares, capSummary, capFilter, capDrawer,
       loadCapabilities, capStateLabel, capDetailLabel, openCapDrawer,
       capCauseText, capRemSourceText,
       whiteEdit, whiteEditVisible, openWhiteEdit, saveWhiteEdit,
@@ -4499,7 +4509,7 @@ createApp({
       statusPageSize, statusCurrentPage, onStatusSortChange,
       // 探测时效与采集时间
       probeAge, fmtCollect, collectStale, eventLabel, savePolicy, disablePolicy, changePolicyAction,
-      addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, fmtTime, loadPorts, addWhite, toggleWhite, preview,
+      addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, probeReasonText, fmtTime, loadPorts, addWhite, toggleWhite, preview,
       confirmReplicas,
     }
   },

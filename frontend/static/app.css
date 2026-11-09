@@ -481,6 +481,9 @@ button, input, textarea { font-family: inherit; }
 .cap-btn-none { color: var(--np-mute, #909399); }
 .cap-btn-no_backup { color: #d9534f; }
 .cap-push { color: #1668dc; font-weight: 600; }
+/* 角标独占一行（2026-11-09）：挤在「残缺 缺 …」后面会被列宽裁掉，「部分」两个字
+   恰恰是最要紧的信息。这里只负责换行与缩进，不抢按钮的点击区。 */
+.cap-push-line { margin-top: 2px; }
 .cap-stale { color: #d9534f; }
 .cap-chip { display: inline-block; margin: 1px 6px 1px 0; padding: 0 6px; background: var(--np-line, #e9ebef); border-radius: 3px; font-size: 12px; }
 .cap-ok-text { color: #2f9e64; }

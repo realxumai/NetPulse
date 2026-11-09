@@ -1620,12 +1620,22 @@
                     <div v-if="scope.row.backup_stale" class="hint">超龄，能力读数不可当真</div>
                   </template>
                 </el-table-column>
-                <el-table-column label="trap 发送" min-width="170">
+                <el-table-column label="trap 发送" min-width="190">
                   <template #default="scope">
                     <el-button size="small" link :class="'cap-btn-' + scope.row.capabilities.trap_send.state"
                       @click="openCapDrawer(scope.row, 'trap_send')">
-                      {{ capStateLabel(scope.row.capabilities.trap_send) }}<span v-if="scope.row.capabilities.trap_send.pushable" class="cap-push"> ·{{ capPushScope(scope.row.capabilities.trap_send) === 'partial' ? '部分可下发' : '可下发' }}</span>
+                      {{ capStateLabel(scope.row.capabilities.trap_send) }}
                     </el-button>
+                    <!-- 角标独占一行：挤在状态后面会被列宽裁成「部分可…」，
+                         而「部分」正是必须让人看见的那个字（2026-11-09 实测）。 -->
+                    <div v-if="scope.row.capabilities.trap_send.pushable" class="cap-push-line">
+                      <el-tag size="small" effect="plain"
+                        :type="capPushScope(scope.row.capabilities.trap_send) === 'partial' ? 'warning' : 'primary'"
+                        @click="openCapDrawer(scope.row, 'trap_send')"
+                        style="cursor: pointer">
+                        {{ capPushScope(scope.row.capabilities.trap_send) === 'partial' ? '部分可下发' : '可下发' }}
+                      </el-tag>
+                    </div>
                   </template>
                 </el-table-column>
                 <!-- syslog / 时区 / NTP：产品没有这三类指令包，按钮只开证据抽屉。
