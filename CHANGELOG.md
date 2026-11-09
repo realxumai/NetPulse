@@ -4,6 +4,20 @@
 
 维护规则见 `AGENTS.md` 的「变更日志维护」章节。**每次修改项目文件后必须同步更新本文件。**
 
+### 2026-11-09 08:48:06 — 修：能力自检页在桌面端**点不到**（只进了 quick-nav）
+
+- 用户重启 api 后反馈「网页中没找到能力页」。排查：服务在 8080、静态文件已是
+  最新（`curl /` 里 4 处「能力自检」、`app.js` 有 `capGotoTrapPush`），排除缓存。
+- 真因：`能力自检` 只加进了 `<nav class="quick-nav">`，而 `.quick-nav` 在
+  `app.css:214` 是 `display: none`，只在窄屏媒体查询里显示；桌面端走的是
+  `el-menu`，14 项里没有它 ⇒ 桌面上**没有任何入口**，只能手输 `#capabilities`。
+- 修：`el-menu` 新增「运维」子菜单装 `设备能力自检`，与 `pageMeta.capabilities.group
+  ="运维"` 对齐；`default-openeds` 补 `ops`。
+- 加 ratchet `backend/tests/test_ui_nav.py`（5 条）：每个 `<section v-show>` 与
+  `pageMeta` 键都必须能在桌面菜单里点到；菜单项反过来不许指向不存在的页面；
+  `quick-nav` 不要求全覆盖（`credentials` 历来不在），但不许有幽灵目标；
+  另钉一条「capabilities 两处导航都在」的复现用例。修前该测试会红。
+
 ### 2026-11-09 08:26:38 — 「可下发」接成动作入口（Phase B 第一段，§30.7）+ 修正 pushable 虚报
 
 - 用户重启 api 后要求继续。先验生产：api 08:09:31 起、`/api/v1/config-templates`

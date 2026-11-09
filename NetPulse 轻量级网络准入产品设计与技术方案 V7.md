@@ -9401,13 +9401,15 @@ IFNET 缺行 = off（13 种实测固件 Default 全 off，§21.6.10 硬结论 1�
 ### 30.2 实现落点（Phase 1，2026-11-08）
 
 - 后端：`netpulse/switch_capability.py`（判据）+ `GET /api/v1/switch-capabilities`（挂 `httpapi_protected`，统一鉴权；一次查询取 77 台 + 最新备份，响应含 `receive_address` / 汇总 / 逐台 `capabilities{code:{state,pushable,summary,detail}}`）。
-- 前端：`frontend/static/`「能力自检」页——列表（名称/IP/固件/在线/备份时间/四能力按钮）、汇总条、固件与 trap 状态筛选、按钮 → **证据抽屉**（备份原文读数 + 缺件清单 + 不可下发原因）；trap `可下发` 抽屉给提示（dry-run 预填入口 Phase 2 接入，Phase 1 走既有下发页手动发起）。
-- 测试：`tests/test_switch_capability.py` 21 条（判据边界 + 端点层）。
+- 前端：`frontend/static/`「能力自检」页——列表（名称/IP/固件/在线/备份时间/四能力按钮）、汇总条、固件与 trap 状态筛选、按钮 → **证据抽屉**（备份原文读数 + 缺件清单 + 不可下发原因）；trap `可下发` 抽屉给提示（dry-run 预填入口 Phase 2 接入，Phase 1 走既有下发页手动发起）。**入口必须在桌面 `el-menu` 里挂一项**（菜单「运维 → 设备能力自检」，2026-11-09 补）：`<nav class="quick-nav">` 在桌面宽度是 `display:none`，只放那里等于没有入口——`tests/test_ui_nav.py` 已把「每个 section 都能从桌面菜单点到」钉成 ratchet。
+- 测试：`tests/test_switch_capability.py` 21 条（判据边界 + 端点层）；`tests/test_ui_nav.py` 5 条（导航可达性）。
 - 达梦注意：`Switch.is_active == True`（`IS 1` 语法错），与 `collect_health` 同口径。
 
-### 30.3 Phase 2（未做）
+### 30.3 Phase 2（2026-11-09 已做，见 §30.7）
 
-「可下发」按钮直达下发流程：预选该台、按包拆步（**先 pack-2 后 pack-1** 的顺序约束在 UI 固化）、dry-run 预填 `risk_confirmed`——不新增下发通路，只是入口。
+原计划：「可下发」按钮直达下发流程——预选该台、按包拆步（**先 pack-2 后 pack-1** 的顺序约束在 UI 固化）、dry-run 预填 `risk_confirmed`，不新增下发通路，只是入口。
+
+落地时发现白名单**互不相交**（`trap-target`={R024}、`snmp-link-trap`={R010,R021C01}），所以顺序约束在当前白名单下用不到，只作为 `push_route().order` 的固定口径保留；一旦某代固件进两个白名单就自动生效。
 
 ### 30.4 上线注意
 

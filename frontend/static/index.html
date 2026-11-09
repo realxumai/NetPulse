@@ -67,7 +67,7 @@
           <a :class="{ on: page === 'audits' }" href="#audits">审计</a>
           <a :class="{ on: page === 'wizard' }" href="#wizard">采集副本</a>
         </nav>
-        <el-menu :key="page" :default-active="page" :default-openeds="['asset','access','system']" @select="go">
+        <el-menu :key="page" :default-active="page" :default-openeds="['asset','access','ops','system']" @select="go">
           <el-sub-menu index="asset">
             <template #title>资产</template>
             <el-menu-item index="credentials">凭证档案</el-menu-item>
@@ -85,6 +85,14 @@
             <el-menu-item index="trap">trap 事件</el-menu-item>
             <el-menu-item index="policies">策略</el-menu-item>
             <el-menu-item index="blocks">阻断记录</el-menu-item>
+          </el-sub-menu>
+          <!-- 运维（2026-11-09）：能力自检页 11-08 上线时**只加进了 quick-nav**，
+               而 quick-nav 在桌面宽度是 `display:none`（app.css:214），桌面端菜单
+               里没有它 ⇒ 页面上根本点不到。分组名跟 `pageMeta.capabilities.group`
+               对齐，别再只改一处。 -->
+          <el-sub-menu index="ops">
+            <template #title>运维</template>
+            <el-menu-item index="capabilities">设备能力自检</el-menu-item>
           </el-sub-menu>
           <el-sub-menu index="system">
             <template #title>系统</template>
