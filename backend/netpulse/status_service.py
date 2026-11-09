@@ -433,6 +433,39 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
     return {"summary": summary, "switches": rows}
 
 
+def reach_of(status: "SwitchStatusModel | None", *, now: datetime,
+             threshold_sec: int, paused: bool = False) -> tuple[str, str, int | None]:
+    """状态样本 → `(reach, freshness, age_sec)`，**设备状态页与能力自检页共用**。
+
+    为什么必须共用：能力自检页原来自个儿按 `switches.last_collect_time` 判「在线」，
+    而那是**配置采集**的节奏（现场 77 台里 73 台超过一天才采一次），于是同一时刻
+    状态页显示 76 台在线、能力页显示 4 台在线（2026-11-09 用户发现）。「在线」只有
+    一个定义：状态探测最近一次答话的结果，外加这份样本有多旧。
+
+    `reach` 回答「最后一次答话是什么状态」，**不受陈旧影响**；`freshness` 回答
+    「这个结论有多旧」。两者不许互相覆盖——过期≠失联，界面必须能说「不知道」。
+    """
+    observed = _aware(status.observed_at) if status else None
+    age_sec = None
+    if observed is not None:
+        age_sec = max(0, int((_naive(now) - _naive(observed)).total_seconds()))
+    stale = bool(status is None or observed is None
+                 or age_sec > max(1, int(threshold_sec)))
+    if paused:
+        reach = "paused"
+    elif status is None:
+        reach = "never"
+    else:
+        reach = status.state or "unknown"
+    if observed is None:
+        freshness = "never"
+    elif stale:
+        freshness = "stale"
+    else:
+        freshness = "fresh"
+    return reach, freshness, age_sec
+
+
 def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
          threshold_sec: int, stalled: bool, availability: dict,
          flapping: bool) -> dict:
@@ -444,30 +477,12 @@ def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
     `test/2026-11-03-schedule-stale-copy/NOTES.md`）。
     """
     paused = bool(switch.collect_paused)
-    observed = _aware(status.observed_at) if status else None
-    stale = bool(
-        status is None or observed is None
-        or (_naive(now) - _naive(observed)).total_seconds() > max(1, int(threshold_sec))
-    )
     # ---- 两个正交维度（2026-11-04）----------------------------------------
-    # `reach` 回答「这台设备最后一次答话时是什么状态」，**不受陈旧影响**；
-    # `freshness` 回答「这个结论有多旧」。两者不许互相覆盖：`display_state`
-    # 那条互斥链保留只为兼容旧前端与既有筛选，新界面按这两列渲染。
-    if paused:
-        reach = "paused"
-    elif status is None:
-        reach = "never"
-    else:
-        reach = status.state or "unknown"
-    age_sec = None
-    if observed is not None:
-        age_sec = max(0, int((_naive(now) - _naive(observed)).total_seconds()))
-    if status is None or observed is None:
-        freshness = "never"
-    elif stale:
-        freshness = "stale"
-    else:
-        freshness = "fresh"
+    # `reach` / `freshness` 的判法抽在 `reach_of` 里，与能力自检页共用一套口径。
+    reach, freshness, age_sec = reach_of(
+        status, now=now, threshold_sec=threshold_sec, paused=paused)
+    stale = freshness != "fresh"
+    observed = _aware(status.observed_at) if status else None
     if stalled:
         display = "stale"
     elif paused:

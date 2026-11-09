@@ -1572,7 +1572,7 @@
           <section v-show="page === 'capabilities'" class="stack">
             <el-card shadow="never">
               <template #header>设备能力自检 <span class="count">{{ capRows.length }}</span></template>
-              <el-alert :title="'判据来自每台最新一份配置备份的离线解析（不连设备）；备份超龄（>' + (capData.backup_stale_days || 7) + ' 天）只红显时效、不隐藏读数；' +
+              <el-alert :title="'在线读「设备状态」页同一份状态探测样本（state=online 且样本未过期，过期显示「未知」而不是失联）；能力判据来自每台最新一份配置备份的离线解析（不连设备）；备份超龄（>' + (capData.backup_stale_days || 7) + ' 天）只红显时效、不隐藏读数；' +
                 (capData.receive_address ? 'trap「具备」要求 target-host 指向 ' + capData.receive_address : 'TRAP_RECEIVE_ADDRESS 未配置：trap 按「配了 target-host 即具备（指向未核）」降级判定')"
                 type="info" :closable="false" class="page-hint"></el-alert>
               <div class="table-tools">
@@ -1592,7 +1592,10 @@
               <div class="table-tools">
                 <el-tag size="small" effect="plain">在册 {{ capSummary.total || 0 }}</el-tag>
                 <el-tag size="small" type="success" effect="plain">在线 {{ capSummary.online || 0 }}</el-tag>
-                <el-tag size="small" :type="(capSummary.total - capSummary.online) > 0 ? 'danger' : 'info'" effect="plain">失联 {{ (capSummary.total || 0) - (capSummary.online || 0) }}</el-tag>
+                <el-tag size="small" :type="capSummary.offline > 0 ? 'danger' : 'info'" effect="plain">失联 {{ capSummary.offline || 0 }}</el-tag>
+                <!-- 「状态未知」= 状态探测样本过期或从未采到。**不是失联**：
+                     采样过期时说设备掉线是在编造结论（2026-11-09）。 -->
+                <el-tag v-if="capSummary.status_unknown" size="small" type="warning" effect="plain">状态未知 {{ capSummary.status_unknown }}</el-tag>
                 <el-tag size="small" :type="capSummary.stale_backup > 0 ? 'warning' : 'info'" effect="plain">备份超龄/缺失 {{ capSummary.stale_backup || 0 }}（>{{ capData.backup_stale_days || 7 }} 天）</el-tag>
                 <el-tag size="small" type="primary" effect="plain">trap 可下发 {{ capSummary.pushable || 0 }}（含部分）</el-tag>
                 <el-tag size="small" type="info" effect="plain">trap 具备 {{ (capSummary.trap && capSummary.trap.ok) || 0 }} · 残缺 {{ (capSummary.trap && capSummary.trap.partial) || 0 }} · 无 {{ (capSummary.trap && capSummary.trap.none) || 0 }}</el-tag>
@@ -1611,7 +1614,12 @@
                 <el-table-column label="在线" width="90">
                   <template #default="scope">
                     <el-tag v-if="scope.row.online" size="small" type="success" effect="plain">在线</el-tag>
-                    <el-tag v-else size="small" type="danger" effect="plain">失联</el-tag>
+                    <el-tag v-else-if="scope.row.status_fresh" size="small" type="danger" effect="plain">失联</el-tag>
+                    <el-tooltip v-else
+                      :content="scope.row.status_at ? '最后一次状态采样 ' + fmtTime(scope.row.status_at) + '（已过期，不代表此刻）' : '从未采到状态样本'"
+                      placement="top">
+                      <el-tag size="small" type="info" effect="plain">未知</el-tag>
+                    </el-tooltip>
                   </template>
                 </el-table-column>
                 <el-table-column label="备份时间" width="150">

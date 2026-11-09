@@ -93,13 +93,10 @@ class TrapCapabilityTests(unittest.TestCase):
         self.assertEqual(cap.state, sc.NONE)
         self.assertTrue(cap.pushable)           # 无·可下发：三件全缺但固件可推
 
-    def test_pushable_firmware_set_follows_pack_registry(self):
-        # 白名单并集来自 PACKS，不许另抄口径。
-        self.assertEqual(sc._TRAP_PUSHABLE_FW,
-                         {fw for p in __import__("netpulse.config_pack", fromlist=["PACKS"]).PACKS.values()
-                          for fw in p.tested_firmwares})
-        with self._env():
-            self.assertTrue(sc.trap_capability(_26_CONFIG, firmware=_R024).pushable)
+    def test_pushable_has_no_union_whitelist_shortcut(self):
+        # 「固件在任一白名单里」的并集口径已在 §30.7 被否证（R024 缺 notify-view
+        # 时一件都补不了却显示可下发），常量随之下线——留着只会被人再用一次。
+        self.assertFalse(hasattr(sc, "_TRAP_PUSHABLE_FW"))
 
 
 class NonTrapCapabilityTests(unittest.TestCase):
@@ -373,17 +370,23 @@ class EndpointTests(unittest.TestCase):
     def _seed(self, engine):
         from sqlalchemy.orm import Session as OrmSession
 
-        from netpulse.models import ConfigBackup, Switch
+        from netpulse.models import ConfigBackup, Switch, SwitchStatusModel
 
         from netpulse.db import utcnow
         with OrmSession(engine) as session:
+            # `last_collect_time` 故意设成 3 天前：**在线不许再看它**（那是配置采集
+            # 的节奏）。live 在线只由状态探测样本决定。
             live = Switch(name="4#3F_ICN", ip_address="192.127.241.26",
                           firmware_version=_R010,
-                          last_collect_time=utcnow())
+                          last_collect_time=utcnow() - timedelta(days=3))
             ghost = Switch(name="5#1F_ICN", ip_address="192.127.241.14",
-                           firmware_version=_R010)
+                           firmware_version=_R010,
+                           last_collect_time=utcnow())
             session.add_all([live, ghost])
             session.flush()
+            session.add(SwitchStatusModel(
+                switch_id=live.id, observed_at=utcnow(), state="online",
+                state_since=utcnow()))
             session.add(ConfigBackup(switch_id=live.id, content=_26_CONFIG,
                                      created_at=utcnow()))
             session.commit()
@@ -410,8 +413,21 @@ class EndpointTests(unittest.TestCase):
         data = _json.loads(body)["data"]
         self.assertEqual(data["summary"]["total"], 2)
         self.assertEqual(data["summary"]["online"], 1)
+        self.assertEqual(data["summary"]["offline"], 0)
+        self.assertEqual(data["summary"]["status_unknown"], 1)   # 从未采到
         self.assertEqual(data["summary"]["stale_backup"], 1)
         by_id = {row["switch_id"]: row for row in data["rows"]}
+        # live 的 last_collect_time 是 3 天前，但状态探测新鲜 → 仍算在线。
+        # **这条就是 2026-11-09 那次口径分裂的回归钉子**（能力页原来只看采集节奏）。
+        self.assertTrue(by_id[self.live_id]["online"])
+        self.assertEqual(by_id[self.live_id]["reach"], "online")
+        self.assertTrue(by_id[self.live_id]["status_fresh"])
+        self.assertIsNotNone(by_id[self.live_id]["status_at"])
+        # ghost 的 last_collect_time 是刚才，但没有状态样本 → 不知道，不叫在线。
+        self.assertFalse(by_id[self.ghost_id]["online"])
+        self.assertEqual(by_id[self.ghost_id]["reach"], "never")
+        self.assertFalse(by_id[self.ghost_id]["status_fresh"])
+        self.assertIsNone(by_id[self.ghost_id]["status_at"])
         live_caps = by_id[self.live_id]["capabilities"]
         # .26 基线形态：残缺（缺 notify-view 等）、固件在白名单 → 可下发角标真
         self.assertEqual(live_caps["trap_send"]["state"], sc.PARTIAL)
@@ -430,6 +446,71 @@ class EndpointTests(unittest.TestCase):
         self.assertFalse(rem["executable"])
         self.assertTrue(rem["items"])
         self.assertIsNone(live_caps["ntp_server"]["remediation"])
+
+    def test_stale_status_is_unknown_not_offline(self):
+        """状态样本过期 = 不知道，不许算进「失联」。"""
+        import json as _json
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+        from netpulse import httpapi_protected
+        from netpulse.models import SwitchStatusModel
+        from sqlalchemy.orm import Session as OrmSession
+
+        with OrmSession(self.engine) as session:
+            row = session.query(SwitchStatusModel).filter_by(switch_id=self.live_id).one()
+            row.observed_at = _dt.now(_tz.utc) - _td(days=1)
+            session.commit()
+        app = self._app(self.engine)
+        with mock.patch.object(httpapi_protected, "user_from_session",
+                               return_value=mock.Mock(username="alice")):
+            status, _, body = call(app, method="GET",
+                                   path="/api/v1/switch-capabilities",
+                                   headers={"authorization": "Bearer t"})
+        self.assertEqual(status, 200)
+        data = _json.loads(body)["data"]
+        by_id = {row["switch_id"]: row for row in data["rows"]}
+        live = by_id[self.live_id]
+        self.assertFalse(live["online"])
+        self.assertFalse(live["status_fresh"])
+        self.assertEqual(live["reach"], "online")     # 最后一次答话仍是可达
+        self.assertIsNotNone(live["status_age_sec"])
+        self.assertEqual(data["summary"]["online"], 0)
+        self.assertEqual(data["summary"]["offline"], 0)        # 过期≠失联
+        self.assertEqual(data["summary"]["status_unknown"], 2)
+
+    def test_threshold_comes_from_collect_freshness(self):
+        """阈值与设备状态页同一个数（`2 × max(P, 实测轮长)`），不另写窗口。"""
+        import json as _json
+
+        from netpulse import httpapi_protected
+
+        app = self._app(self.engine)
+        with mock.patch.object(httpapi_protected, "user_from_session",
+                               return_value=mock.Mock(username="alice")):
+            status, _, body = call(app, method="GET",
+                                   path="/api/v1/switch-capabilities",
+                                   headers={"authorization": "Bearer t"})
+        data = _json.loads(body)["data"]
+        self.assertIn("status_window_sec", data)
+        self.assertGreaterEqual(data["status_window_sec"], 60)
+        self.assertNotIn("online_window_sec", data)   # 采集窗口口径已退役
+
+    def test_online_definition_is_shared_with_status_page(self):
+        """在线判据必须与「设备状态」页同源（同一把尺子），不许各写各的。
+
+        2026-11-09 用户对出来：状态页 76 在线、能力页 4 在线。成因是后者按
+        `last_collect_time`（配置采集节奏）判在线。这条把「共用 reach_of」钉住。
+        """
+        import inspect
+
+        from netpulse import httpapi_protected, status_service
+
+        src = inspect.getsource(httpapi_protected.switch_capability_list)
+        self.assertIn("st.reach_of", src)
+        self.assertNotIn("ONLINE_WINDOW_SEC", src)
+        self.assertIn("def reach_of", inspect.getsource(status_service))
+        # 阈值也必须是 `freshness()` 算的那个（与状态页横幅同一个数）。
+        self.assertIn("status_threshold", src)
 
     def setUp(self):
         from netpulse.models import Base

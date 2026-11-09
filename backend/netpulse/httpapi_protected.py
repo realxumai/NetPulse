@@ -302,20 +302,26 @@ async def trap_target_ticket(request: Request, ticket_id: str,
 # —— 设备能力自检（§26，2026-11-08）——
 #
 # **只读**：一次查询取在册设备 + 全部配置备份（最新一份判能力、历史份做残缺
-# 归因与修复参考，见 `switch_capability`）。页面加载**不连设备**：在线 =
-# `last_collect_time` 在窗口内（全局采集停摆时全体掉线是真实信号），备份超龄
-# 照常判、`backup_stale` 交前端红显时效——不隐藏读数。
+# 归因与修复参考，见 `switch_capability`）。页面加载**不连设备**。
+#
+# 「在线」只有一个定义，与「设备状态」页同源：读状态探测写入的 `switch_status`
+# （`state == online` 且样本未过期，判法共用 `status_service.reach_of`）。
+# 2026-11-09 之前这里按 `switches.last_collect_time` 判——那是**配置采集**的节奏
+# （现场 73/77 台超过一天才采一次），同一时刻状态页 76 台在线、本页只有 4 台。
+# 过期样本不叫失联：`reach` 说「最后一次答话是什么状态」，`freshness` 说这份
+# 结论有多旧，两页都必须能把「不知道」说出来。
 
 
 @protected.get("/api/v1/switch-capabilities")
 async def switch_capability_list(request: Request):
-    from datetime import timedelta
-
     from sqlalchemy import select
 
+    from netpulse import status_service as st
     from netpulse import switch_capability as sc
+    from netpulse.collect_health import freshness
     from netpulse.db import iso, utcnow
-    from netpulse.models import ConfigBackup, Switch
+    from netpulse.models import ConfigBackup, Switch, SwitchStatusModel
+    from netpulse.stores import DEFAULT_COLLECT_PERIOD_SEC, configured_period
 
     state = request.app.state
     now = utcnow()
@@ -323,6 +329,15 @@ async def switch_capability_list(request: Request):
         switches = session.scalars(
             select(Switch).where(Switch.is_active == True)  # noqa: E712 —— 达梦不认 `IS 1`
             .order_by(Switch.id)).all()
+        # 在线口径（与设备状态页同一把尺子，见上方注释）：状态探测样本 + 统一阈值。
+        # 阈值取 `freshness()` 算好的那一个，逐行过期与状态页横幅才不会各说各话。
+        store = getattr(state, "replicas", None)
+        period_sec = (configured_period(store) if store is not None
+                      else DEFAULT_COLLECT_PERIOD_SEC)
+        status_threshold = int(freshness(session, now, period_sec=period_sec)
+                               .get("threshold_sec") or 2 * period_sec)
+        statuses = {row.switch_id: row for row in session.scalars(
+            select(SwitchStatusModel))}
         # 一次取全部备份（当前全网 82 份 / 447KB，全内存无压力），按 id 升序
         # 走一遍：每台**最大 id** 那份是「最新备份」（与 max(id) join 同口径），
         # 其余是历史备份——归因（丢失 vs 未配置过）只用它们。
@@ -363,7 +378,8 @@ async def switch_capability_list(request: Request):
         }
 
         rows = []
-        summary = {"total": len(switches), "online": 0, "stale_backup": 0,
+        summary = {"total": len(switches), "online": 0, "offline": 0,
+                   "status_unknown": 0, "stale_backup": 0,
                    "trap": {sc.OK: 0, sc.PARTIAL: 0, sc.NONE: 0, sc.NO_BACKUP: 0},
                    "pushable": 0}
         for sw in switches:
@@ -374,10 +390,19 @@ async def switch_capability_list(request: Request):
                 backup_at=backup.created_at if backup is not None else None,
                 now=now,
             )
-            online = bool(sw.last_collect_time) and \
-                (now - sw.last_collect_time) <= timedelta(seconds=sc.ONLINE_WINDOW_SEC)
+            # 在线 = 状态探测说可达 **且** 样本没过期；采样过期不是失联（那是
+            # 「不知道」），不能拿它去填「失联」那一格。
+            reach, status_fresh, status_age = st.reach_of(
+                statuses.get(sw.id), now=now, threshold_sec=status_threshold,
+                paused=bool(sw.collect_paused))
+            online = reach == sc.STATUS_ONLINE and status_fresh == "fresh"
+            status_known = status_fresh == "fresh"
             if online:
                 summary["online"] += 1
+            elif status_known:
+                summary["offline"] += 1
+            else:
+                summary["status_unknown"] += 1
             if judged["backup_stale"] or backup is None:
                 # 汇总的「备份超龄」= 超龄或缺备份——两种都意味着读数带时效。
                 summary["stale_backup"] += 1
@@ -418,6 +443,13 @@ async def switch_capability_list(request: Request):
                 "ip_address": sw.ip_address,
                 "firmware": sw.firmware_version,
                 "online": online,
+                # 在线/失联/未知三分：`reach` 是最后一次答话的状态，`status_fresh`
+                # 说这份结论新不新。界面不许把「过期」画成「失联」。
+                "reach": reach,
+                "status_fresh": status_known,
+                "status_at": iso(statuses[sw.id].observed_at)
+                if sw.id in statuses else None,
+                "status_age_sec": status_age,
                 "last_collect_at": iso(sw.last_collect_time),
                 "backup_at": iso(judged["backup_at"]),
                 "backup_stale": judged["backup_stale"],
@@ -425,7 +457,9 @@ async def switch_capability_list(request: Request):
             })
     return {"code": 0, "message": "ok", "data": {
         "receive_address": sc.receive_address(),
-        "online_window_sec": sc.ONLINE_WINDOW_SEC,
+        #: 状态样本的过期阈值（秒），与「设备状态」页横幅同一个数。
+        #: 旧字段 `online_window_sec` 是采集窗口，已随在线口径统一而退役。
+        "status_window_sec": status_threshold,
         "backup_stale_days": sc.BACKUP_STALE_DAYS,
         "summary": summary,
         "rows": rows,

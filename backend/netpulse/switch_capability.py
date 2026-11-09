@@ -42,10 +42,11 @@ RECEIVE_ADDRESS_ENV = "TRAP_RECEIVE_ADDRESS"
 #: 备份超过这个天数，能力读数不许当真（整行降为「无备份」态）。
 BACKUP_STALE_DAYS = 7
 
-#: 在线判据窗口：`last_collect_time` 距今在这个窗口内算在线。
-#: 周期 P 默认 90 秒（逐设备可更长），10 分钟 > 2×P；全局采集停摆时
-#: 所有台都会掉出窗口——那是真实信号，不是误报。
-ONLINE_WINDOW_SEC = 600
+#: 在线判据：**状态探测**（`switch_status`）最近一次答话为 `online`，且样本未过期。
+#: 2026-11-09 之前这里按 `switches.last_collect_time` 判，那是**配置采集**的节奏
+#: （现场 73/77 台超过一天才采一次），于是同一时刻设备状态页 76 台在线、能力页
+#: 4 台在线。两页必须同一把尺子，判法共用 `status_service.reach_of()`。
+STATUS_ONLINE = "online"
 
 OK = "ok"
 PARTIAL = "partial"
@@ -53,13 +54,6 @@ NONE = "none"
 NO_BACKUP = "no_backup"
 
 CAP_CODES = ("trap_send", "syslog_center", "clock_timezone", "ntp_server")
-
-#: trap 指令包的固件白名单并集（与 `config_pack.PACKS` 同源，不许另抄一份口径）。
-_TRAP_PUSHABLE_FW = frozenset(
-    fw
-    for pack in cp.PACKS.values()
-    for fw in pack.tested_firmwares
-)
 
 #: 缺失件前缀 → 覆盖它的指令包。**顺序即建议下发顺序**：
 #: `snmp-link-trap` 补 notify-view / 全局开关 / IFNET 开关，`trap-target`
