@@ -9447,3 +9447,29 @@ api 需重启才有该端点（前端静态文件即时生效，但页面依赖�
 - **边界**：表只存形态不存值（占位符下发时按台填）；下发闸门不放松（dry-run→apply、逐台读 running config）；Phase B 把「可下发按钮 → dry-run 预填」与模板编辑/审计一起做，通用参数化指令包届时按能力注册。
 
 真库冒烟（2026-11-08 第三轮）：模板 84 行；修复参考来源分布 trap 77 台全 `config_templates`、ntp/syslog/时区 26 台 `config_templates`、时区 lost 1 台仍 `backup_history`（其固件无具备样本，用自己的历史原值）。
+
+### 30.7 「可下发」接成动作入口（Phase B 第一段，2026-11-09）
+
+用户上一轮拍板双层模板库后要求继续。Phase B 里风险最低、承诺最明确的一段先做：**能力页的「可下发」角标不只是标签，点了要能到这台设备的下发对话框**（§30.4 那句「下发入口随后续版本接入」在此兑现）。
+
+**① 先修了一个虚报**：`pushable` 原口径是「固件出现在**任一**指令包白名单里」（并集）。真库一算就露馅——`trap-target` 白名单只有 `V200R024C00SPC500`，`snmp-link-trap` 只有 `V200R010C00SPC600` / `V200R021C01SPC200`，**没有固件同时在两个包里**。R024 只在 pack 1 白名单，缺 `notify-view` 时 pack 1 会 `refused`、pack 2 又不认这个固件，那台按并集口径却显示「可下发」。
+
+新口径：**`pushable = 缺的件真被某个包覆盖`**（存在至少一个缺失项落在该固件白名单内的包里）。真库（2026-11-09）：77 台里 28 台可下发 = `snmp-link-trap` 27 台 + `trap-target` 1 台，其余 49 台一件都补不了（缺 `target-host` 的 76 台中绝大多数固件不在 pack 1 白名单）。计数与旧的 28 巧合相同，但**构成完全不同**——旧口径是「固件在某个白名单里」，新口径是「这个缺件有包能补」。
+
+**② `push_route(missing, firmware)` 契约**（`switch_capability`）：
+
+- 缺失件按前缀映射到包：`notify-view` / `全局开关` / `IFNET 开关` → `snmp-link-trap`；`target-host`（含「未指向 NetPulse（现为 …）」变体）→ `trap-target`；
+- `firmware` 不在该包 `tested_firmwares` 内的项进 `uncovered`，**不许预选**（点下去只会拿 `firmware_not_tested`，这个拒绝应该在人点之前就说清）；
+- 返回 `{packs:[{id, items, requires_risk_confirmation}], order, uncovered}`，`order` 恒按 `snmp-link-trap → trap-target` 排——`.26` 真机实证：缺 notify-view 时 pack 1 直接 `refused`；
+- 挂进 `trap_send` 的 `detail.push`，与 `PACKS` 白名单同源，不另抄口径。
+
+**③ 界面**：
+
+- 列表角标：`uncovered` 非空时写「**部分可下发**」，不满成一句「可下发」；汇总条同注「（含部分）」；
+- 抽屉新增「下发（缺的件 → 指令包）」块，逐包列出补哪些件、补不了的项单独红字列出，按钮「去下发（预填这台）」；
+- 按钮切到「交换机」页并打开既有下发对话框（对话框是 `switches` section 的子节点，不切页会跟着隐藏）；包按 `order[0]` 预选，接收地址预填 `TRAP_RECEIVE_ADDRESS`；
+- 对话框新增「指令包」选择：选 `snmp-link-trap` 时**必须勾风险确认**（feature 级 enable 的撤销在两代固件上都留残留，零残留只能靠不保存重启），未勾则前端直接拦下并说清原因——不靠后端 400 兜底；该包不显示接收地址（本包不碰 target-host），预览文案也改成「按缺件逐条生成」；
+- 两个包都缺时提示先跑 `snmp-link-trap`、跑完回本页再点一次（一次只能跑一个包）。
+
+**④ 未做（Phase B 剩余）**：模板编辑 UI + 审计（表已建好，编辑入口仍只有 CLI 种子）；通用参数化指令包（syslog/时区/NTP 仍无下发通路，`pushable` 恒假）。
+

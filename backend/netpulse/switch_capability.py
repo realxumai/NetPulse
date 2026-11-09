@@ -61,6 +61,52 @@ _TRAP_PUSHABLE_FW = frozenset(
     for fw in pack.tested_firmwares
 )
 
+#: 缺失件前缀 → 覆盖它的指令包。**顺序即建议下发顺序**：
+#: `snmp-link-trap` 补 notify-view / 全局开关 / IFNET 开关，`trap-target`
+#: 只补 target-host 且**要求前三项已就绪**（`.26` 真机实证：缺 notify-view 时
+#: pack 1 直接 `refused`）——两件都缺就必须先 pack 2 后 pack 1。
+#: 前缀匹配而非全等：`target-host` 还有「未指向 NetPulse（现为 …）」的变体。
+_PUSH_ROUTES = (
+    ("notify-view", "snmp-link-trap"),
+    ("全局开关", "snmp-link-trap"),
+    ("IFNET 开关", "snmp-link-trap"),
+    ("target-host", "trap-target"),
+)
+_PUSH_ORDER = ("snmp-link-trap", "trap-target")
+
+
+def push_route(missing: list[str], firmware: str | None) -> dict:
+    """把缺失件映射到「哪个包能补」，供界面预选下发入口。
+
+    只认 `PACKS[id].tested_firmwares` 内的固件：不在白名单的包**不许预选**，
+    否则人点下去只会拿到 `firmware_not_tested`——那个拒绝在点之前就该说清。
+    映射到包但不属任何包、或固件不在该包白名单的项进 `uncovered`，界面按
+    「产品补不了，走现场人工/例外流程」展示，不暗示能推。
+    """
+    fw = firmware or ""
+    buckets: dict[str, list[str]] = {}
+    uncovered: list[str] = []
+    for item in missing:
+        pack_id = next((pid for prefix, pid in _PUSH_ROUTES
+                        if item.startswith(prefix)), None)
+        if pack_id is None or fw not in cp.PACKS[pack_id].tested_firmwares:
+            uncovered.append(item)
+            continue
+        buckets.setdefault(pack_id, []).append(item)
+    order = [pid for pid in _PUSH_ORDER if pid in buckets]
+    return {
+        "packs": [{
+            "id": pid,
+            "items": buckets[pid],
+            # `snmp-link-trap` 的 feature 级 enable 撤销留残留（B 已接受），
+            # 票据必须显式 `risk_confirmed`；界面据此要求勾确认。
+            "requires_risk_confirmation": bool(
+                getattr(cp.PACKS[pid], "requires_risk_confirmation", False)),
+        } for pid in order],
+        "order": order,
+        "uncovered": uncovered,
+    }
+
 _TARGET_HOST_RX = re.compile(
     r"^\s*snmp-agent\s+target-host\s+.*?address\s+udp-domain\s+(\S+)", re.IGNORECASE)
 _LOGHOST_RX = re.compile(r"^\s*info-center\s+loghost\s+(\d{1,3}(?:\.\d{1,3}){3})")
@@ -191,12 +237,18 @@ def trap_capability(config_text: str, *, firmware: str | None = None) -> Capabil
 
     detail = {**{k: v for k, v in parts.items() if k != "snmp_any"},
               "missing": missing, "receive_address": receive,
-              "receive_address_configured": bool(receive)}
+              "receive_address_configured": bool(receive),
+              # 缺的件归哪个包、什么顺序——界面预选下发入口用，与
+              # `config_pack.PACKS` 白名单同源（不在白名单的项进 uncovered）。
+              "push": push_route(missing, firmware)}
     if not missing:
         return Capability("trap_send", OK, summary="具备",
                           detail=detail)
 
-    pushable = (firmware or "") in _TRAP_PUSHABLE_FW
+    # **可下发 = 缺的件真被某个包覆盖**，不是「固件出现在任一白名单里」。
+    # 并集口径会虚报：R024 只在 trap-target 白名单，缺 notify-view 时
+    # pack 1 会 refused、pack 2 又不认这个固件——那台不该显示可下发。
+    pushable = bool(detail["push"]["order"])
     summary = "缺 " + "、".join(missing[:2]) + (" 等" if len(missing) > 2 else "")
     if not parts["snmp_any"]:
         return Capability("trap_send", NONE, pushable=pushable,

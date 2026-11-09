@@ -489,3 +489,5 @@ button, input, textarea { font-family: inherit; }
 .cap-rem-item { margin-bottom: 8px; }
 .cap-rem-cmd { margin: 2px 0; padding: 4px 8px; background: var(--np-line, #e9ebef); border-radius: 4px; font-size: 12px; word-break: break-all; white-space: pre-wrap; }
 .cap-rem-undo { color: var(--np-mute, #909399); font-size: 12px; word-break: break-all; }
+/* 补不了的项（Phase B，2026-11-09）：红色是提醒不是报警——这些缺件本来就不该点。 */
+.cap-rem-warn { color: #d9534f; }

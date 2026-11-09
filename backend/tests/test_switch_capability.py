@@ -243,6 +243,103 @@ class CauseAndRemediationTests(unittest.TestCase):
                                   [("空台", "sysname foo")]))
 
 
+class PushRouteTests(unittest.TestCase):
+    """缺件 → 指令包的映射（Phase B：可下发角标接成动作入口）。
+
+    口径：**可下发 = 缺的件真被某个包覆盖**。并集白名单会虚报——只在
+    trap-target 白名单的固件（如 R024）缺 notify-view 时产品补不了。
+    真实白名单（2026-11-09）：`trap-target` = {R024}，
+    `snmp-link-trap` = {R010, R021C01}——**没有固件同时在两个包里**
+    （.26 上 pack-1 走的是例外通道，不进白名单）。
+    """
+
+    def _env(self, address="192.127.32.11"):
+        return patch.dict("os.environ", {"TRAP_RECEIVE_ADDRESS": address})
+
+    def test_order_is_link_trap_first_when_both_needed(self):
+        # 白名单里没有固件同时在两包，用假包集钉死顺序口径：feature 开关的包
+        # 必须在前（.26 实证：缺 notify-view 时 pack 1 直接 refused）。
+        import types
+
+        fake = {
+            "snmp-link-trap": types.SimpleNamespace(
+                tested_firmwares=frozenset({_R010}),
+                requires_risk_confirmation=True),
+            "trap-target": types.SimpleNamespace(
+                tested_firmwares=frozenset({_R010}),
+                requires_risk_confirmation=False),
+        }
+        with patch.dict(sc.cp.PACKS, fake, clear=True):
+            route = sc.push_route(
+                ["notify-view", "IFNET 开关", "target-host"], _R010)
+        self.assertEqual(route["order"], ["snmp-link-trap", "trap-target"])
+        by_id = {p["id"]: p for p in route["packs"]}
+        self.assertEqual(by_id["snmp-link-trap"]["items"],
+                         ["notify-view", "IFNET 开关"])
+        self.assertEqual(by_id["trap-target"]["items"], ["target-host"])
+        self.assertEqual(route["uncovered"], [])
+        # feature 级 enable 撤销留残留 ⇒ 该包票据必须显式风险确认。
+        self.assertTrue(by_id["snmp-link-trap"]["requires_risk_confirmation"])
+        self.assertFalse(by_id["trap-target"]["requires_risk_confirmation"])
+
+    def test_target_host_variant_prefix_matches(self):
+        # 「未指向 NetPulse（现为 …）」是 target-host 的变体，不许漏映射。
+        route = sc.push_route(
+            ["target-host 未指向 NetPulse（现为 10.9.9.9）"], _R024)
+        self.assertEqual(route["order"], ["trap-target"])
+
+    def test_firmware_outside_pack_whitelist_goes_uncovered(self):
+        # R023 不在任何包白名单：一件都不可下发，不许预选。
+        route = sc.push_route(["notify-view", "target-host"], _R023)
+        self.assertEqual(route["order"], [])
+        self.assertEqual(route["uncovered"], ["notify-view", "target-host"])
+
+    def test_r010_link_gap_pushable_but_target_host_not(self):
+        # R010 只在 snmp-link-trap 白名单：feature 类可推，target-host 不可推
+        # （pack 1 白名单里没有这一代）——两种项必须分开算。
+        route = sc.push_route(["notify-view", "target-host"], _R010)
+        self.assertEqual(route["order"], ["snmp-link-trap"])
+        self.assertEqual(route["uncovered"], ["target-host"])
+
+    def test_r024_not_pushable_when_only_gap_is_notify_view(self):
+        # R024 只在 trap-target 白名单：target-host 已就绪、只剩 notify-view
+        # 时没有任何包能补 —— 并集口径会说「可下发」，那是虚报。
+        config = _26_CONFIG.replace(
+            "10.9.9.9", "192.127.32.11").replace(
+            "snmp-agent trap disable", "snmp-agent trap enable")
+        with self._env():
+            cap = sc.trap_capability(config, firmware=_R024)
+        self.assertEqual(cap.state, sc.PARTIAL)
+        self.assertIn("notify-view", cap.detail["missing"])
+        self.assertNotIn("target-host", cap.detail["missing"])
+        self.assertEqual(cap.detail["push"]["order"], [])
+        self.assertFalse(cap.pushable)
+
+    def test_r024_pushable_when_target_host_is_the_gap(self):
+        # 同一代固件：缺的是 target-host（pack 1 能补）→ 可下发。
+        config = _26_CONFIG.replace(
+            "privacy read-view HWview",
+            "privacy read-view HWview notify-view HWview").replace(
+            "snmp-agent trap disable", "snmp-agent trap enable")
+        with self._env():
+            cap = sc.trap_capability(config, firmware=_R024)
+        self.assertEqual(cap.detail["push"]["order"], ["trap-target"])
+        self.assertTrue(cap.pushable)
+
+    def test_ok_device_has_empty_route(self):
+        config = _26_CONFIG.replace(
+            "snmp-agent trap disable", "snmp-agent trap enable").replace(
+            "10.9.9.9", "192.127.32.11").replace(
+            "privacy read-view HWview", "privacy read-view HWview notify-view HWview") \
+            + "\nsnmp-agent mib-view included HWview 1.3.6.1" \
+            + "\nsnmp-agent trap enable feature-name IFNET"
+        with self._env():
+            cap = sc.trap_capability(config, firmware=_R010)
+        self.assertEqual(cap.state, sc.OK)
+        self.assertFalse(cap.pushable)
+        self.assertEqual(cap.detail["push"]["order"], [])
+
+
 if __name__ == "__main__":
     unittest.main()
 

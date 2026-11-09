@@ -828,17 +828,35 @@
                   一条配置命令都不发。读完给计划，看过才允许下发。
                 </p>
                 <el-form label-position="top" @submit.prevent="trapPushDryRun">
-                  <el-form-item label="接收端地址（本机 NAC 的 IP）">
+                  <el-form-item label="指令包（决定这次补哪一块）">
+                    <el-select v-model="trapPushPack" style="width: 100%">
+                      <el-option label="trap-target：补 target-host（要求 notify-view / IFNET 开关已就绪）"
+                                 value="trap-target"></el-option>
+                      <el-option label="snmp-link-trap：补 notify-view / 全局开关 / IFNET 开关（必须在下发 target-host 之前）"
+                                 value="snmp-link-trap"></el-option>
+                    </el-select>
+                  </el-form-item>
+                  <el-form-item v-if="trapPushPack === 'snmp-link-trap'" label="风险确认">
+                    <el-checkbox v-model="trapPushRisk">
+                      我知道 feature 级开关的撤销在两代固件上都留残留（目前只有「不保存重启」能清零）
+                    </el-checkbox>
+                  </el-form-item>
+                  <el-form-item v-if="trapPushPack === 'trap-target'" label="接收端地址（本机 NAC 的 IP）">
                     <el-input v-model="trapPushAddress" placeholder="例如 192.127.32.11"></el-input>
                   </el-form-item>
                   <el-form-item label="securityname（必须与设备上的 usm-user 一致）">
                     <el-input v-model="trapPushUser" placeholder="u1"></el-input>
                   </el-form-item>
                 </el-form>
-                <p class="hint">
+                <p class="hint" v-if="trapPushPack === 'trap-target'">
                   目的端口固定 162，版本与级别由本包固定为 <b>v3 / privacy</b>（与设备侧实测一致）。
                   设备缺 <code>notify-view</code> 时这里会判「拒绝下发」——那是正确拒绝，不是故障：
-                  补 group 不在这个包里，界面只给指路文案与草稿。
+                  补 group 不在这个包里，先去跑 <code>snmp-link-trap</code>。
+                </p>
+                <p class="hint" v-else>
+                  本包不改 target-host，也不重写 group 行原有的 <code>privacy</code> / <code>read-view</code>；
+                  它只把缺的那几块补上。补完之后<strong>回到能力自检页再跑一次</strong>，
+                  缺 target-host 的台还要再走一次 <code>trap-target</code>。
                 </p>
               </template>
 
@@ -865,8 +883,14 @@
                 </el-table>
                 <template v-if="trapPushCommandsText(trapPushPlan)">
                   <p class="hint" style="margin-top: 12px">
-                    将要下发的命令（<b>只有这一条</b>，全局配置；不含 <code>trap enable</code>，
-                    也不改 group / view）：
+                    <template v-if="trapPushPack === 'trap-target'">
+                      将要下发的命令（<b>只有这一条</b>，全局配置；不含 <code>trap enable</code>，
+                      也不改 group / view）：
+                    </template>
+                    <template v-else>
+                      将要下发的命令（<b>按缺件逐条生成</b>：只补缺的那几块，缺就不发；
+                      不重写 group 行原有的 privacy / read-view）：
+                    </template>
                   </p>
                   <pre class="config-view">{{ trapPushCommandsText(trapPushPlan) }}</pre>
                 </template>
@@ -1536,7 +1560,7 @@
           <!-- 设备能力自检（§26，2026-11-08）：判据全部来自最新配置备份的**离线解析**，
                页面加载不连设备。四态语义（用户拍板）：残缺 = 有部分命令但使能不完整
                （纯配置维度）；可下发 = 叠加角标（动作维度，只有 trap 有指令包）。
-               备份超龄整行降「无备份」——旧备份说它具备，设备此刻可能已经变了。 -->
+               备份超龄只红显时效、不隐藏读数（2026-11-08 改）。 -->
           <section v-show="page === 'capabilities'" class="stack">
             <el-card shadow="never">
               <template #header>设备能力自检 <span class="count">{{ capRows.length }}</span></template>
@@ -1562,7 +1586,7 @@
                 <el-tag size="small" type="success" effect="plain">在线 {{ capSummary.online || 0 }}</el-tag>
                 <el-tag size="small" :type="(capSummary.total - capSummary.online) > 0 ? 'danger' : 'info'" effect="plain">失联 {{ (capSummary.total || 0) - (capSummary.online || 0) }}</el-tag>
                 <el-tag size="small" :type="capSummary.stale_backup > 0 ? 'warning' : 'info'" effect="plain">备份超龄/缺失 {{ capSummary.stale_backup || 0 }}（>{{ capData.backup_stale_days || 7 }} 天）</el-tag>
-                <el-tag size="small" type="primary" effect="plain">trap 可下发 {{ capSummary.pushable || 0 }}</el-tag>
+                <el-tag size="small" type="primary" effect="plain">trap 可下发 {{ capSummary.pushable || 0 }}（含部分）</el-tag>
                 <el-tag size="small" type="info" effect="plain">trap 具备 {{ (capSummary.trap && capSummary.trap.ok) || 0 }} · 残缺 {{ (capSummary.trap && capSummary.trap.partial) || 0 }} · 无 {{ (capSummary.trap && capSummary.trap.none) || 0 }}</el-tag>
               </div>
               <el-empty v-if="!capRows.length" description="还没有在册交换机"></el-empty>
@@ -1592,7 +1616,7 @@
                   <template #default="scope">
                     <el-button size="small" link :class="'cap-btn-' + scope.row.capabilities.trap_send.state"
                       @click="openCapDrawer(scope.row, 'trap_send')">
-                      {{ capStateLabel(scope.row.capabilities.trap_send) }}<span v-if="scope.row.capabilities.trap_send.pushable" class="cap-push"> ·可下发</span>
+                      {{ capStateLabel(scope.row.capabilities.trap_send) }}<span v-if="scope.row.capabilities.trap_send.pushable" class="cap-push"> ·{{ capPushScope(scope.row.capabilities.trap_send) === 'partial' ? '部分可下发' : '可下发' }}</span>
                     </el-button>
                   </template>
                 </el-table-column>
@@ -1671,10 +1695,27 @@
                 <el-alert v-else-if="capDrawer.cap && capDrawer.cap.state !== 'ok' && capDrawer.cap.state !== 'no_backup' && capDrawer.code !== 'trap_send'"
                   type="info" :closable="false" class="page-hint"
                   title="字典未收录该能力命令，同固件也没有具备样本——修复参考待字典补录。"></el-alert>
-                <el-alert v-if="capDrawer.cap && capDrawer.cap.pushable" type="primary" :closable="false" class="page-hint"
-                  title="可下发：该固件在指令包实测白名单内，缺的件可由产品下发补齐。下发入口（dry-run 预填）随后续版本接入，当前可先在「交换机 → trap 下发」页手动发起。"></el-alert>
-                <el-alert v-else-if="capDrawer.code === 'trap_send' && capDrawer.cap && !capDrawer.cap.pushable && capDrawer.cap.state !== 'ok'" type="warning" :closable="false" class="page-hint"
-                  title="该固件不在任何指令包的实测白名单内，产品不可下发；如需变更走现场人工，或按例外流程逐台评估。"></el-alert>
+                <template v-if="capDrawer.code === 'trap_send' && capDrawer.cap && capDrawer.cap.pushable">
+                  <h4 class="cap-rem-title">下发（缺的件 → 指令包）</h4>
+                  <div v-for="pack in capPushRoute(capDrawer.cap).packs" :key="pack.id" class="cap-rem-item">
+                    <div class="hint">{{ capPushPackName(pack.id) }}</div>
+                    <div v-for="item in pack.items" :key="item" class="mono cap-rem-cmd">{{ item }}</div>
+                  </div>
+                  <p v-if="capPushRoute(capDrawer.cap).uncovered.length" class="hint cap-rem-warn">
+                    补不了：{{ capPushRoute(capDrawer.cap).uncovered.join("、") }}——固件不在能覆盖这些项的指令包实测白名单内，
+                    产品不做下发，只能现场人工或按例外流程逐台评估。
+                  </p>
+                  <p v-if="capPushRoute(capDrawer.cap).order.length > 1" class="hint">
+                    两个包都缺：<b>先 snmp-link-trap，再 trap-target</b>（缺 notify-view 时 trap-target 会直接拒绝）。
+                    一次只能跑一个包，跑完回到本页再点一次。
+                  </p>
+                  <el-button type="primary" size="small" @click="capGotoTrapPush">去下发（预填这台）</el-button>
+                  <el-alert type="info" :closable="false" class="page-hint"
+                    title="会切到「交换机」页打开下发对话框，包里已选好、地址预填为 NetPulse 接收地址；先 dry-run 预览，看过再 apply。默认不保存启动配置（重启失效）。"></el-alert>
+                </template>
+                <el-alert v-else-if="capDrawer.code === 'trap_send' && capDrawer.cap && capDrawer.cap.state !== 'ok'"
+                  type="warning" :closable="false" class="page-hint"
+                  title="缺的件没有指令包能补（固件不在覆盖这些项的白名单内），产品不做下发；如需变更走现场人工，或按例外流程逐台评估。"></el-alert>
                 <el-alert v-else-if="capDrawer.code !== 'trap_send'" type="info" :closable="false" class="page-hint"
                   title="该能力暂无指令包，产品不做下发（按 2026-11-08 拍板预留入口、保持禁用）。"></el-alert>
               </template>

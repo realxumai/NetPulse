@@ -1596,7 +1596,7 @@ createApp({
       trap: { group: "准入", title: "trap 事件", lead: "交换机发来的 trap，落库后的原样记录。这一页只读：不连设备、不催采集。列表为空时先看顶部健康条——「接收端没上报」「一个包没收到」「收到了没解开」是三件不同的事。" },
       policies: { group: "准入", title: "策略", lead: "同一范围同时只能有一条启用策略。保存和停用都不连接交换机。动作升级用改动作，不要停用再新建——那会换掉 scope_key，审计上分不清是升级还是换了策略。" },
       blocks: { group: "准入", title: "阻断记录", lead: "只有真正下发过的记录才在这里，dry_run 不写库。解除由服务端读设备后比对快照：配置一致才标释放，不一致只给补偿草稿，不发恢复命令。三个布尔分开看——mark_released 是「配置已一致」，released 是「库里真改了」，sendable 是「草稿能不能照抄」。" },
-      capabilities: { group: "运维", title: "设备能力自检", lead: "判据来自每台最新一份配置备份的离线解析，页面加载不连设备。残缺 = 有部分命令但使能不完整（配置维度）；可下发 = 缺的件产品有指令包能补（动作角标，当前只有 trap）。残缺会附成因线索（配置丢失 / 未配置过 / 不可考，按历史备份归因）与修复参考（trap 走固件命令字典、其余取同固件具备设备的真实备份行）——参考恒不可直接执行，下发必须走 dry-run → apply 闸门。备份超龄只红显时效、不隐藏读数。" },
+      capabilities: { group: "运维", title: "设备能力自检", lead: "判据来自每台最新一份配置备份的离线解析，页面加载不连设备。残缺 = 有部分命令但使能不完整（配置维度）；可下发 = 缺的件产品有指令包能补（动作角标，当前只有 trap）。残缺会附成因线索（配置丢失 / 未配置过 / 不可考，按历史备份归因）与修复参考（模板库优先，回退固件命令字典 / 同固件具备设备的真实备份行）——参考恒不可直接执行，下发必须走 dry-run → apply 闸门。抽屉里「去下发」会按缺件预选指令包并预填接收地址；缺件里有补不了的项时角标写「部分可下发」，不会含糊成一句「可下发」。备份超龄只红显时效、不隐藏读数。" },
       audits: { group: "系统", title: "审计", lead: "记录谁在什么时候改了登记、白名单和副本数。口令原文不会出现在这里。" },
       wizard: { group: "系统", title: "采集副本", lead: "W_init 按单次 15 秒占位预填，不是建议副本数。三批 Load 已齐。按 P=60 计，建议副本数是中位数 19，三批对应 15 / 19 / 28。勾选确认后才写入 COLLECT_REPLICAS。应用不会自己启停容器。" },
     }
@@ -3047,6 +3047,12 @@ createApp({
     // 那个勾是「我知道这会改设备运行配置、而且不保存」的唯一落点。
     // **不勾就不发**，别用「默认勾上」换点击次数。
     const trapPushAck = ref(false)
+    //: 选包（Phase B，2026-11-09）。**缺省仍是 trap-target**，与后端一致；
+    //: 能力页「去下发」会按缺件预选，见 `capGotoTrapPush`。
+    const trapPushPack = ref("trap-target")
+    //: `snmp-link-trap` 的 feature 级 enable 撤销留残留（B 拍板已接受），
+    //: 票据必须显式 `risk_confirmed`——这个勾是它唯一的界面落点。
+    const trapPushRisk = ref(false)
 
     const TRAP_PUSH_LAST = "netpulse.trapPush.last"
     // 单台下发 B4 实测 26.46 秒；2 秒一问、60 次 = 2 分钟，够跑完还留了余量。
@@ -3061,12 +3067,17 @@ createApp({
       }
     }
 
-    function openTrapPush(row) {
+    function openTrapPush(row, opts) {
       if (!row) return
+      const options = opts || {}
       const last = trapPushLast()
       trapPushRow.value = row
-      trapPushAddress.value = last.target_address || ""
+      trapPushAddress.value = options.address || last.target_address || ""
       trapPushUser.value = last.security_name || "u1"
+      // 预选包只在调用方明确给出时生效（能力页按缺件算出来），
+      // 手动入口维持 trap-target——别让人在不知情的情况下换包。
+      trapPushPack.value = options.pack || "trap-target"
+      trapPushRisk.value = false
       trapPushStage.value = "form"
       trapPushPlan.value = null
       trapPushResult.value = null
@@ -3091,6 +3102,11 @@ createApp({
 
     async function trapPushDryRun() {
       if (!trapPushRow.value) return
+      // 需要风险确认的包，没勾就不走查：后端会 400，前端先拦住并说清为什么。
+      if (trapPushPack.value !== "trap-target" && !trapPushRisk.value) {
+        trapPushError.value = "这个指令包要求显式风险确认（feature 级开关的撤销会留残留），先勾下面的确认框。"
+        return
+      }
       trapPushBusy.value = true
       trapPushError.value = ""
       try {
@@ -3100,6 +3116,8 @@ createApp({
             switch_ids: [trapPushRow.value.id],
             target_address: trapPushAddress.value.trim(),
             security_name: trapPushUser.value.trim(),
+            pack: trapPushPack.value,
+            risk_confirmed: trapPushPack.value !== "trap-target" && trapPushRisk.value,
           }),
         })
         const data = body.data || {}
@@ -4094,6 +4112,54 @@ createApp({
       }
     }
 
+    // ---- 可下发 → 下发入口（Phase B，2026-11-09）----
+    //
+    // 「可下发」不是一个好看的角标，它是一条路：点了必须能到**这台设备**的
+    // 下发对话框，而且包要按缺件选好。三条纪律：
+    //   ① 只预选**固件白名单内**的包（后端 `push_route` 已按 `PACKS` 算好）；
+    //   ② 两个包都缺时先 `snmp-link-trap`（`.26` 实证：缺 notify-view 时
+    //      pack 1 直接 refused），完成后让人回来再跑下一个包；
+    //   ③ 补不了的项（`uncovered`）必须写在按钮旁边，不能让人以为点完就齐了。
+    function capPushRoute(cap) {
+      const detail = (cap && cap.detail) || {}
+      return detail.push || { packs: [], order: [], uncovered: [] }
+    }
+
+    //: `full` = 缺的件全都能补；`partial` = 只能补一部分（角标要写「部分」）。
+    function capPushScope(cap) {
+      const route = capPushRoute(cap)
+      if (!route.order || !route.order.length) return "none"
+      return (route.uncovered && route.uncovered.length) ? "partial" : "full"
+    }
+
+    function capPushPackName(id) {
+      return {
+        "snmp-link-trap": "snmp-link-trap（补 notify-view / 全局开关 / IFNET 开关）",
+        "trap-target": "trap-target（补 target-host）",
+      }[id] || id
+    }
+
+    function capGotoTrapPush() {
+      const drawer = capDrawer.value
+      if (!drawer || !drawer.row) return
+      const route = capPushRoute(drawer.cap)
+      const packId = (route.order && route.order[0]) || ""
+      if (!packId) return
+      const row = switches.value.find((item) => item.id === drawer.row.switch_id) || {
+        id: drawer.row.switch_id,
+        name: drawer.row.name,
+        ip_address: drawer.row.ip_address,
+      }
+      // 对话框挂在「交换机」页里（`v-show` 的 section 之子），先切页再开，
+      // 否则弹层跟着隐藏的 section 一起不可见。
+      location.hash = "switches"
+      capDrawer.value = { ...drawer, visible: false }
+      openTrapPush(row, {
+        pack: packId,
+        address: (capData.value && capData.value.receive_address) || "",
+      })
+    }
+
     async function releaseBlock(row) {
       error.value = ""
       notice.value = ""
@@ -4389,6 +4455,8 @@ createApp({
       trapPushVisible, trapPushStage, trapPushRow, trapPushAddress, trapPushUser,
       trapPushBusy, trapPushError, trapPushPlan, trapPushTicket, trapPushResult,
       trapPushPollLeft, trapPushAck, openTrapPush, closeTrapPush, trapPushDryRun,
+      trapPushPack, trapPushRisk, capPushRoute, capPushScope, capPushPackName,
+      capGotoTrapPush,
       trapPushApply, trapPushRefresh, trapPushItemText, trapPushSummaryText,
       trapPushUndoText, trapPushStartupText, trapPushCommandsText, copyText,
       // trap 事件页

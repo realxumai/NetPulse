@@ -4,6 +4,26 @@
 
 维护规则见 `AGENTS.md` 的「变更日志维护」章节。**每次修改项目文件后必须同步更新本文件。**
 
+### 2026-11-09 08:26:38 — 「可下发」接成动作入口（Phase B 第一段，§30.7）+ 修正 pushable 虚报
+
+- 用户重启 api 后要求继续。先验生产：api 08:09:31 起、`/api/v1/config-templates`
+  与 `/api/v1/switch-capabilities` 均 401（路由在位）、日志无异常；签发临时会话实测，
+  77 行 / 模板 84 行 / 修复参考 trap 77 台走模板库。
+- **修虚报**：`pushable` 原取「固件在任一指令包白名单里」的并集，但两包白名单
+  互不相交（`trap-target`={R024}、`snmp-link-trap`={R010,R021C01}），R024 缺
+  notify-view 时其实一件都补不了却显示可下发。改为「缺的件真被某个包覆盖」。
+- 新增 `switch_capability.push_route(missing, firmware)`：缺件按前缀映射到包
+  （notify-view/全局开关/IFNET→snmp-link-trap，target-host→trap-target），
+  不在该包白名单的进 `uncovered` 不许预选；`order` 恒 link-trap 在前（.26 实证）。
+  挂进 `trap_send.detail.push`，与 `PACKS` 同源。
+- 前端：角标在 `uncovered` 非空时写「部分可下发」；抽屉加「下发（缺的件 → 指令包）」
+  块与「去下发（预填这台）」按钮（切到交换机页再开既有对话框，对话框是该 section
+  的子节点）；对话框加指令包选择 + `snmp-link-trap` 的风险确认勾（未勾前端直接拦，
+  不靠后端 400），该包不显示接收地址、预览文案改为「按缺件逐条生成」。
+- 真库：可下发 28 台 = link-trap 27 + trap-target 1，49 台一件都补不了（缺
+  target-host 的 76 台中多数固件不在 pack 1 白名单）——计数与旧口径巧合相同、
+  构成完全不同。单测 +7（能力自检 29→36），全量回归 1373 条 OK（skipped=14）。
+
 ### 2026-11-08 14:45:36 — 配置模板库落地：第 31 张表 `config_templates` + 种子导入 + 能力页查表优先（§30.6）
 
 - 用户问「有没有专用表存不同固件的配置模板，以后要把 NTP/时区/syslog 都纳入」——
