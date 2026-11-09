@@ -1696,22 +1696,27 @@
                   type="info" :closable="false" class="page-hint"
                   title="字典未收录该能力命令，同固件也没有具备样本——修复参考待字典补录。"></el-alert>
                 <template v-if="capDrawer.code === 'trap_send' && capDrawer.cap && capDrawer.cap.pushable">
-                  <h4 class="cap-rem-title">下发（缺的件 → 指令包）</h4>
-                  <div v-for="pack in capPushRoute(capDrawer.cap).packs" :key="pack.id" class="cap-rem-item">
-                    <div class="hint">{{ capPushPackName(pack.id) }}</div>
-                    <div v-for="item in pack.items" :key="item" class="mono cap-rem-cmd">{{ item }}</div>
-                  </div>
-                  <p v-if="capPushRoute(capDrawer.cap).uncovered.length" class="hint cap-rem-warn">
-                    补不了：{{ capPushRoute(capDrawer.cap).uncovered.join("、") }}——固件不在能覆盖这些项的指令包实测白名单内，
-                    产品不做下发，只能现场人工或按例外流程逐台评估。
-                  </p>
-                  <p v-if="capPushRoute(capDrawer.cap).order.length > 1" class="hint">
-                    两个包都缺：<b>先 snmp-link-trap，再 trap-target</b>（缺 notify-view 时 trap-target 会直接拒绝）。
-                    一次只能跑一个包，跑完回到本页再点一次。
-                  </p>
-                  <el-button type="primary" size="small" @click="capGotoTrapPush">去下发（预填这台）</el-button>
-                  <el-alert type="info" :closable="false" class="page-hint"
-                    title="会切到「交换机」页打开下发对话框，包里已选好、地址预填为 NetPulse 接收地址；先 dry-run 预览，看过再 apply。默认不保存启动配置（重启失效）。"></el-alert>
+                  <template v-if="capPushRoute(capDrawer.cap).order.length">
+                    <h4 class="cap-rem-title">下发（缺的件 → 指令包）</h4>
+                    <div v-for="pack in capPushRoute(capDrawer.cap).packs" :key="pack.id" class="cap-rem-item">
+                      <div class="hint">{{ capPushPackName(pack.id) }}</div>
+                      <div v-for="item in pack.items" :key="item" class="mono cap-rem-cmd">{{ item }}</div>
+                    </div>
+                    <p v-if="capPushRoute(capDrawer.cap).uncovered.length" class="hint cap-rem-warn">
+                      补不了：{{ capPushRoute(capDrawer.cap).uncovered.join("、") }}——固件不在能覆盖这些项的指令包实测白名单内，
+                      产品不做下发，只能现场人工或按例外流程逐台评估。
+                    </p>
+                    <p v-if="capPushRoute(capDrawer.cap).order.length > 1" class="hint">
+                      两个包都缺：<b>先 snmp-link-trap，再 trap-target</b>（缺 notify-view 时 trap-target 会直接拒绝）。
+                      一次只能跑一个包，跑完回到本页再点一次。
+                    </p>
+                    <el-button type="primary" size="small" @click="capGotoTrapPush">去下发（预填这台）</el-button>
+                    <el-alert type="info" :closable="false" class="page-hint"
+                      title="会切到「交换机」页打开下发对话框，包里已选好、地址预填为 NetPulse 接收地址；先 dry-run 预览，看过再 apply。默认不保存启动配置（重启失效）。"></el-alert>
+                  </template>
+                  <!-- 后端没返回映射时**不给按钮**：空入口点下去毫无反应，比不给更糟。 -->
+                  <el-alert v-else type="warning" :closable="false" class="page-hint"
+                    title="可下发角标为真，但后端没有返回缺件→指令包的映射——多半是 API 还没重启加载新代码。重启 netpulse-api 后再看，别在这里手动去下发页猜包。"></el-alert>
                 </template>
                 <el-alert v-else-if="capDrawer.code === 'trap_send' && capDrawer.cap && capDrawer.cap.state !== 'ok'"
                   type="warning" :closable="false" class="page-hint"
