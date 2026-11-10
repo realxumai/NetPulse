@@ -47,13 +47,33 @@ const messages = {
   // trap 下发（P3，V7 §21.6.4）。**这几条都不是设备故障**，别让人去查交换机。
   config_push_disabled: "配置下发开关没开（CONFIG_PUSH_ENABLED=0）。dry-run 与 apply 都会拒绝，先由运维在 /etc/netpulse.env 打开并重启 API。",
   switch_ids: "先勾选一台交换机。",
-  ticket: "找不到这张票据。可能是换了浏览器，或这次走查本来就没成功。",
+  ticket: "找不到这张票据。可能是换了浏览器，或这次只读预演本来就没成功。",
   nothing_to_apply: "这张票里没有一台需要下发（全是 noop 或 refused），没有可执行的命令。",
-  fingerprint: "票据和这次的走查结果对不上：换了地址、用户或设备就会被判成另一张票。重新走一次走查。",
+  fingerprint: "票据和这次的预演结果对不上：换了地址、用户或设备就会被判成另一张票。重新预演一次。",
   in_progress: "这张票正在下发中，等它跑完再看结果。",
   ticket_state: "这张票的状态不允许再下发。",
-  dry_run_digest: "缺走查摘要，先点「走查」拿到计划再来。",
+  dry_run_digest: "缺预演摘要，先点「只读预演」拿到计划再来。",
   ops_enqueue: "入队失败（ops 队列不可用），票已退回 planned，可以重试。",
+  // §30.13（2026-11-09）：后端 `config_pack.validate_target()` 把内部字段名当
+  // 错误码抛（`ValueError("target_address")` → `ApiError(400, "target_address")`）。
+  // 这几个以前没登记，界面就原样印出英文标签，用户完全不知道该做什么。
+  target_address: "接收端地址没填或不是合法 IPv4。可在「设备能力自检」页顶部的「trap 接收地址」里设一次，之后会自动预填；临时手填也行，要填本机 NAC 接收 trap 的 IPv4（例如 192.127.32.11）。",
+  // §30.14（2026-11-09）：网页设置接收地址的四个错误码。它们都**不是设备故障**，
+  // 别让人查交换机或去改 /etc；settings_audit_failed 尤其要说清「地址其实已经生效」。
+  settings_confirm: "保存接收地址需要先在弹窗里确认；没有确认就不会写入。",
+  receive_address: "接收地址不是可用的 IPv4：要四段 0–255、无前导零，且不能是回环 / 未指定 / 多播 / 广播地址。请填本机 NAC 上设备能到达的那张网卡的 IPv4。",
+  settings_write_failed: "接收地址没写进配置文件（目录权限或磁盘问题），设置没有生效。请查看服务端日志。",
+  settings_audit_failed: "接收地址已经写入并生效，但审计记录写库失败。请检查数据库与 audit_logs 表，别重复点保存。",
+  security_name: "securityname 不合法：只能是 1–64 位字母、数字、点、下划线或连字符，且必须与设备上的 usm-user 一致。",
+  ticket_id: "票据编号不合法。关掉对话框重新发起一次只读预演即可。",
+  pack: "指令包名称不认识。刷新页面重试；如果一直出现，说明前端与 API 版本不一致。",
+  form: "trap 报文形态不合法，本产品只接受 trap（不支持 inform）。",
+  risk_confirmation_required: "这个指令包涉及 feature 级开关，它的撤销形态在两代固件上都留残留，必须先勾选风险确认才能读计划。只读预演不会发任何写命令，但计划里可能含写命令，所以这一步仍要你确认。",
+  // 一键备份（§30.10）：这几条说的是「这次没开始」，不是设备故障。
+  batch_running: "已有一个批量备份正在进行，等它跑完再点。",
+  batch_not_found: "找不到这个批次（API 可能重启过），进度已清空。",
+  no_online_switch: "当前没有判为在线的交换机，一台都没备份。",
+  batch_internal: "备份过程出错（见服务端日志）。",
 }
 
 // 把服务端 message 翻成人话。**data 一并传进来**，因为有些错误码光看 code
@@ -75,6 +95,17 @@ function explain(code, data) {
     return (data.next || "一次最多 " + data.limit + " 台。")
   }
   return messages[code] || code || "请求失败"
+}
+
+// IPv4 格式校验（段数 4、无前导零、每段 ≤255），对齐后端 `ipaddress.ip_address`。
+// §30.14 抽成一处：下发对话框的 trap-target 地址与本页「trap 接收地址」设置卡
+// 用的是同一把尺子，别让「网页存下了、走查却说地址非法」这种自相矛盾出现。
+// 注意这里只管**格式**：回环 / 多播 / 未指定等「不是接收端」的语义由后端
+// `app_settings.normalize_address()` 拒，文案在 `receive_address` 里说全。
+function ipv4Valid(value) {
+  const parts = String(value == null ? "" : value).trim().split(".")
+  return parts.length === 4 && parts.every(
+    (part) => /^\d{1,3}$/.test(part) && String(Number(part)) === part && Number(part) <= 255)
 }
 
 // ---- 端口面板的共用部分（V7 §二十五）----
@@ -381,6 +412,18 @@ createApp({
     // 判据全部在后端离线算好（读最新配置备份），本页不做任何文本解析；
     // 「可下发」是叠加在残缺/无上的动作角标，不是第四个并列状态。
     const capData = ref({ receive_address: null, backup_stale_days: 7, summary: {} })
+    // —— trap 接收地址（§30.14，2026-11-09）——
+    // 网页设置 > 环境变量 > 未配置。设置卡要能说清「现在这个值哪来的」，
+    // 否则运维改了 /etc/netpulse.env 却发现没变化，会去查一个根本没坏的地方。
+    const trapAddr = ref({ address: null, source: "unset", stored_address: null,
+      env_address: null, env_conflict: false, warning: null,
+      updated_at: null, updated_by: null })
+    const trapAddrSupported = ref(true)   // 旧 API 没有这两个端点 → 404/405
+    const trapAddrInput = ref("")
+    const trapAddrBusy = ref(false)
+    const trapAddrError = ref("")
+    const trapAddrNotice = ref("")
+    const TRAP_ADDR_API = "/api/v1/settings/trap-receive-address"
     const capRows = ref([])
     const capFilter = ref({ trapState: "", firmware: "", query: "" })
     const capDrawer = ref({ visible: false, row: null, code: "", cap: null, title: "", evidence: {} })
@@ -1743,15 +1786,24 @@ createApp({
         // 所以先认 detail，再认 message，最后才回落。
         const detail = body && body.detail;
         if (detail !== undefined && detail !== null) {
-          throw new Error(
+          const err = new Error(
             typeof detail === "string"
               ? detail
               // 422 的 detail 是对象数组，逐条拼成人话
               : (Array.isArray(detail) ? detail.map((d) => d.msg).join("；") : JSON.stringify(detail))
           );
+          err.status = response.status   // §30.14：旧 API 的 404/405 靠它识别
+          throw err
         }
-        // data 一起传下去：后端把定位信息放在那儿（见 explain 的说明）
-        throw new Error(explain(body && body.message, body && body.data))
+        // data 一起传下去：后端把定位信息放在那儿（见 explain 的说明）。
+        // 同时在异常上保留服务端原始 code：同一个码在不同上下文含义不同，
+        // §30.13 的过渡态要靠它区分「API 还是旧进程」与「真的没填地址」。
+        const err = new Error(explain(body && body.message, body && body.data))
+        err.code = body && body.message
+        // §30.14：404/405 的 `detail` 是字符串，没有 code。设置卡要靠状态码
+        // 区分「API 还是旧进程、端点不存在」与「这次请求真的失败了」。
+        err.status = response.status
+        throw err
       }
       return body
     }
@@ -1998,6 +2050,8 @@ createApp({
         }
         if (page.value === "ports" && portSwitchId.value) await loadPorts()
         if (page.value === "backups" && backupSwitchId.value) await loadBackups()
+        // 一键备份：进页面就接回最近批次（F5 / 切页回来不丢进度）。
+        if (page.value === "backups") await loadBatchCurrent()
         if (page.value === "whitelists") {
           // 固定传上限：取回条数等于上限，就说明后面可能还有，页面要提示
           // 「筛选只作用于已载入部分」——不能默默少显示几万条里的后一半。
@@ -3037,7 +3091,15 @@ createApp({
     const trapPushStage = ref("form")     // form | preview | sending | done
     const trapPushRow = ref(null)
     const trapPushAddress = ref("")
-    const trapPushUser = ref("u1")
+    // §30.16：securityname 不再默认 `u1`。`u1` 只是文档里的示例，真实设备上
+    // 没有这个账号时 dry-run 会直接 `usm_user_missing`——而那一步已经连上设备了。
+    // 预填取**交换机台账**的 SNMPv3 用户名（`switches.snmp_v3_user`，轮询在用的那个），
+    // 没有才回落到上次用过的值。台账里是 `u2` 就填 `u2`，大小写照抄（VRP 区分大小写）。
+    const trapPushUser = ref("")
+    const trapPushUserSource = ref("")
+    //: 这台设备最新配置备份里出现过的 usm-user（后端 `config_pack.usm_users()`）。
+    //: 只作候选，**不是判据**：真值仍由 dry-run 对设备原文逐行核对。
+    const trapPushUserCandidates = ref([])
     const trapPushBusy = ref(false)
     const trapPushError = ref("")
     const trapPushPlan = ref(null)
@@ -3053,6 +3115,20 @@ createApp({
     //: `snmp-link-trap` 的 feature 级 enable 撤销留残留（B 拍板已接受），
     //: 票据必须显式 `risk_confirmed`——这个勾是它唯一的界面落点。
     const trapPushRisk = ref(false)
+    // §30.12：能力自检抽屉对「固件不在白名单」的台只开放只读预演。
+    // 这条 flag 是**纯前端护栏**：后端 `config_push` 的闸门一道没动，
+    // apply 也在这里提前拦掉，免得预演结果碰巧带 plan 就能点确认。
+    const trapPushReadonly = ref(false)
+    //: §30.15：`push` = 按缺件去下发；`verify` = 连设备核对（只读预演）。
+    //: 两者用同一个对话框，但文案要分开——否则「说好只核对」的地方会冒出
+    //: 一个下发确认框，正是这次用户被绕晕的那种体验。
+    const trapPushIntent = ref("push")
+    //: §30.16：下发完的两件后续事，各自独立——重读设备核对、把运行配置存成启动配置。
+    //: 结果只活在这个弹层里，不污染页面上的 `notice` / `error`（弹层一关就该消失）。
+    const trapPushVerifyData = ref(null)
+    const trapPushVerifyBusy = ref(false)
+    const trapPushSaveData = ref(null)
+    const trapPushSaveBusy = ref(false)
 
     const TRAP_PUSH_LAST = "netpulse.trapPush.last"
     // 单台下发 B4 实测 26.46 秒；2 秒一问、60 次 = 2 分钟，够跑完还留了余量。
@@ -3073,11 +3149,24 @@ createApp({
       const last = trapPushLast()
       trapPushRow.value = row
       trapPushAddress.value = options.address || last.target_address || ""
-      trapPushUser.value = last.security_name || "u1"
+      const registered = String(row.snmp_user || row.v3_user || "").trim()
+      trapPushUserCandidates.value = (row.trap_users || []).slice()
+      if (options.security_name) {
+        trapPushUser.value = options.security_name
+        trapPushUserSource.value = "调用方指定"
+      } else if (registered) {
+        trapPushUser.value = registered
+        trapPushUserSource.value = "交换机台账的 SNMPv3 用户名"
+      } else {
+        trapPushUser.value = last.security_name || ""
+        trapPushUserSource.value = last.security_name ? "上次使用过的值" : ""
+      }
       // 预选包只在调用方明确给出时生效（能力页按缺件算出来），
       // 手动入口维持 trap-target——别让人在不知情的情况下换包。
       trapPushPack.value = options.pack || "trap-target"
       trapPushRisk.value = false
+      trapPushReadonly.value = !!options.readonly
+      trapPushIntent.value = options.intent || (options.readonly ? "verify" : "push")
       trapPushStage.value = "form"
       trapPushPlan.value = null
       trapPushResult.value = null
@@ -3085,6 +3174,8 @@ createApp({
       trapPushError.value = ""
       trapPushAck.value = false
       trapPushPollLeft.value = 0
+      trapPushVerifyData.value = null
+      trapPushSaveData.value = null
       trapPushVisible.value = true
     }
 
@@ -3107,6 +3198,15 @@ createApp({
         trapPushError.value = "这个指令包要求显式风险确认（feature 级开关的撤销会留残留），先勾下面的确认框。"
         return
       }
+      // §30.13：需要写 target-host 的包先在前端把地址说清楚，别让用户撞一个
+      // 只有字段名的 400。判据对齐后端 ipaddress.ip_address（段数 4、无前导零、
+      // 每段 ≤255）。snmp-link-trap 不写地址，界面也没有地址框，不检查。
+      if (trapPushPack.value === "trap-target") {
+        if (!ipv4Valid(trapPushAddress.value)) {
+          trapPushError.value = explain("target_address")
+          return
+        }
+      }
       trapPushBusy.value = true
       trapPushError.value = ""
       try {
@@ -3117,7 +3217,7 @@ createApp({
             target_address: trapPushAddress.value.trim(),
             security_name: trapPushUser.value.trim(),
             pack: trapPushPack.value,
-            risk_confirmed: trapPushPack.value !== "trap-target" && trapPushRisk.value,
+            risk_confirmed: !!trapPushRisk.value,
           }),
         })
         const data = body.data || {}
@@ -3134,13 +3234,27 @@ createApp({
           }))
         } catch (exc) { /* 隐私模式写不进去，不影响下发 */ }
       } catch (exc) {
-        trapPushError.value = exc.message
+        // §30.13 过渡态：前端读磁盘即时生效、后端要重启。旧 API 的
+        // `_normalize_inputs` 对所有包强制校验 IPv4，`snmp-link-trap` 明明
+        // 不需要地址、界面也没有地址框，却会回 `target_address`。这时不能把
+        // 人话文案「请填接收端地址」给用户——他找不到那个框。直接点明是
+        // 旧进程、要重启。新 API 不会返回这个码，重启后此分支自动失效。
+        if (trapPushPack.value !== "trap-target" && exc.code === "target_address") {
+          trapPushError.value = "选的是 snmp-link-trap 包，它不需要接收端地址；旧版 API 仍在强制校验这个参数。请在宿主机重启 netpulse-api 后再预演（前端已是新版）。"
+        } else {
+          trapPushError.value = exc.message
+        }
       } finally {
         trapPushBusy.value = false
       }
     }
 
     async function trapPushApply() {
+      // §30.16：这里**只**看「有没有勾确认」。旧实现在这里还叠了
+      // `trapPushReadonly`，于是从「连设备核对」进来、预演真的算出可下发项时，
+      // 按钮是灰的、点也不动，界面还不说为什么——用户当场就卡住了。
+      // 真正的闸门不在前端：后端 `request_apply` 要票据状态 `planned`、
+      // 指纹一致、`confirm:true`，需要风险确认的包还要求票据里带确认位。
       if (!trapPushPlan.value || !trapPushAck.value) return
       trapPushBusy.value = true
       trapPushError.value = ""
@@ -3159,6 +3273,198 @@ createApp({
         trapPushError.value = exc.message
         trapPushBusy.value = false
       }
+    }
+
+    // §30.16：下发后重读设备核对。**只读**——它调的是 `:verify`，后端只跑
+    // `display` 三条命令。结论按「这张包的目标」判：trap-target 看 target-host
+    // 是否指向本机接收地址；snmp-link-trap 看 notify-view / 全局开关 / 链路
+    // 通知开关（后者取设备 trap all 的 Current 列，不是离线备份）。
+    async function trapPushVerify() {
+      if (!trapPushTicket.value) return
+      trapPushVerifyBusy.value = true
+      trapPushError.value = ""
+      try {
+        const body = await api("/api/v1/ops/trap-target:verify", {
+          method: "POST",
+          body: JSON.stringify({ ticket_id: trapPushTicket.value }),
+        })
+        trapPushVerifyData.value = body.data || {}
+      } catch (exc) {
+        // §30.16：前端读磁盘即时生效、后端要重启。旧进程上这两个端点还不存在，
+        // FastAPI 回的是 `{"detail":"Not Found"}`——不翻译的话红条里只有一句英文。
+        trapPushError.value = (exc.status === 404 || exc.status === 405)
+          ? "服务端还没加载这个端点（404/405）。前端已是新版，请在宿主机重启 netpulse-api 后再核对。"
+          : exc.message
+      } finally {
+        trapPushVerifyBusy.value = false
+      }
+    }
+
+    // 这次下发里「设备运行配置上确实有我们要的那份配置」的那一台。
+    // `applied` = 这一次写的；`noop` = 设备已就绪，**可能是上一次写成功了、
+    // 只是票记错了**（§30.17 的 241.21：写进去了、票记 failed，重试变 noop），
+    // 也可能别人刚配过。两种都该让人能保存——`save` 是独立的持久化动作，
+    // 判据是「设备上的运行配置要不要落 flash」，与「这一次写没写」无关。
+    // 只排除 `refused` / `planned` / `failed`：那三种没有可保存的依据。
+    function trapPushSavableItem() {
+      const resultItems = (trapPushResult.value && trapPushResult.value.result
+        && trapPushResult.value.result.items) || []
+      // 还没下发（结果页不存在）时看预演那一份：预演里 `noop` 同样是
+      // 「这台就绪、没有要写的动作」，而「运行配置要不要落 flash」问的是同一件事。
+      // 没有它，241.21 这种「写过一次、票记失败、重试变 noop」的台就没有保存入口。
+      const planItems = (trapPushPlan.value && trapPushPlan.value.items) || []
+      const items = resultItems.length ? resultItems : planItems
+      return items.find((item) => item.state === "applied" || item.state === "noop") || null
+    }
+
+    // 保存区那句话按状态分岔：对 `noop` 说「这次写进去了」是假的。
+    function trapPushSaveHint() {
+      const target = trapPushSavableItem()
+      if (!target) return ""
+      if (target.state === "noop") {
+        return "这台现在没有要写的动作（设备已就绪）。但「运行配置有没有落 flash」"
+          + "这一页说不了——现场就出现过「写成功了、票记失败、设备重启后配置又丢了」。"
+          + "要让它重启后仍然生效，让设备执行一次 save 即可"
+          + "（只写 flash，不改运行配置；成功与否只认设备回显，另记一条审计）。"
+      }
+      return "这次已经写进运行配置，但<b>没有保存到启动配置</b>——设备重启后就没了。"
+        + "要让它在重启后仍然生效，让设备执行一次 save 即可"
+        + "（只写 flash，不改运行配置；成功与否只认设备回显，另记一条审计）。"
+    }
+
+    // §30.16：`save` 是独立的写操作（写 flash 的启动配置），必须单独确认。
+    async function trapPushSaveStartup() {
+      const target = trapPushSavableItem()
+      if (!target) return
+      const prompt = "把 " + (target.name || target.ip_address)
+        + " 当前的运行配置保存为启动配置？\n\n"
+        + "这会把设备当前的运行配置（含已生效的 trap 设置）写进 flash，重启后仍然生效。\n"
+        + "保存本身不改变运行配置；但它是这台设备的一次持久化写，"
+        + "且保存之后再撤销需要手工下发撤销命令。"
+      if (!window.confirm(prompt)) return
+      trapPushSaveBusy.value = true
+      trapPushError.value = ""
+      try {
+        const body = await api("/api/v1/ops/trap-target:save", {
+          method: "POST",
+          body: JSON.stringify({
+            switch_id: target.switch_id,
+            ticket_id: trapPushTicket.value,
+            confirm: true,
+          }),
+        })
+        trapPushSaveData.value = body.data || {}
+        if (trapPushSaveData.value.saved) {
+          // 后端已把票据里的 startup_saved 置真；本地这份快照同步改掉，
+          // 于是「重启后会丢」那条警示立刻消失，不用等人刷新页面。
+          target.startup_saved = true
+        }
+      } catch (exc) {
+        trapPushError.value = (exc.status === 404 || exc.status === 405)
+          ? "服务端还没加载保存端点（404/405）。前端已是新版，请在宿主机重启 netpulse-api 后再保存；运行配置已下发，不受影响。"
+          : exc.message
+      } finally {
+        trapPushSaveBusy.value = false
+      }
+    }
+
+    // 核对项的一句话说明。**不把 JSON 丢给人看**：`detail` 的结构是给机器
+    // 判读用的，这里只挑那一项「期望 vs 实际」。
+    function trapPushCheckText(check) {
+      const detail = (check && check.detail) || null
+      if (!detail) return ""
+      if (check.key === "target_host") {
+        const has = (detail.target_hosts || []).join("、")
+        return "期望 " + (detail.expected || "—") + "；设备现有 "
+          + (has || "未配置 target-host")
+      }
+      if (check.key === "link_feature") {
+        const states = detail.states || {}
+        const parts = Object.keys(states).map((name) => {
+          const state = states[name]
+          return name + "=" + (state ? "默认 " + state[0] + " / 当前 " + state[1] : "未读出")
+        })
+        return parts.join("；") || "固件字典没有本代的链路 trap 名"
+      }
+      const missing = detail.missing || []
+      return missing.length ? "缺：" + missing.join("、") : ""
+    }
+
+    // §30.18（2026-11-10 `241.21`）：**「本包不用发命令」不等于「trap 送得到」**。
+    // `snmp-link-trap` 不管 target-host（那是 trap-target 的职责），所以预演说
+    // 「无需下发」时，设备上可能一条 target-host 都没有——那人去设备上找接收地址
+    // 是找不到的，而两份读数又都没错。后端在 `item.warnings` 里把这句话带回来，
+    // 这里原样显示，不做二次判断。
+    function trapPushWarnings(data) {
+      if (!data) return []
+      const items = data.items || (data.result && data.result.items) || []
+      const lines = []
+      items.forEach((item) => {
+        ;(item.warnings || []).forEach((text) => {
+          const who = item.name || item.ip_address || ""
+          lines.push(who ? who + "：" + text : text)
+        })
+      })
+      return lines
+    }
+
+    // §30.18：预演被判 `firmware_not_tested`（固件不在本包白名单）时，**这条拒绝
+    // 本身就是对的**——没有本代的下发/撤销实测证据。但现场确实有必须写的时候：
+    // 例外通道已在后端存在（票据级 `risk_confirmed` + 指纹 + 审计 + apply 两处复核），
+    // 过去界面只把 `risk_confirmed` 发给 `snmp-link-trap`，于是 `trap-target` 在
+    // 白名单外的固件上**没有入口**（241.21 就卡在这：缺 target-host，却只能看着
+    // 「连设备核对」说无需下发）。现在给一个只在被拒之后才出现的确认入口。
+    function trapPushNeedsException(plan) {
+      const items = (plan && plan.items) || []
+      return items.some((item) => item.reason === "firmware_not_tested")
+        && !trapPushRisk.value
+    }
+
+    async function trapPushRetryException() {
+      trapPushRisk.value = true
+      await trapPushDryRun()
+    }
+
+    function trapPushVerifyTitle(data) {
+      if (!data) return ""
+      const items = data.items || []
+      const bad = items.filter((item) => !item.ok)
+      if (data.all_ok) {
+        if (trapPushWarnings(data).length) {
+          // 三项全过但送不到：不能让人把「通过」读成「已经通了」。
+          return "这张票要的核对项此刻都成立（" + data.verified_at
+            + "）；但 trap 仍然送不到本机，看下面的警示。"
+        }
+        return "核对通过：设备此刻的读数与这张票的目标一致（" + data.verified_at + "）。"
+      }
+      return "核对不符：" + bad.map((item) => item.name || item.ip_address).join("、")
+        + " 现在与这张票的目标对不上，看下面逐项读数。"
+    }
+
+    function trapPushSaveText() {
+      const data = trapPushSaveData.value
+      if (!data) return ""
+      const who = data.name || data.ip_address
+      if (data.saved) {
+        // **两种依据必须说出来，别把「回显确认」和「配置复核」拉平**：
+        // `V100R006C05` 这代固件保存成功只回
+        // `Now saving the current configuration to the slot 0 .`，
+        // 一个 `successfully` 都没有（2026-11-10 现场，241.21）。
+        if (data.basis === "saved_config") {
+          return "已保存启动配置（" + who + "，耗时 " + data.elapsed_sec
+            + " 秒）。设备回显里没有成功字样，改用启动配置复核："
+            + "启动配置与运行配置的 snmp 段一致。"
+        }
+        return "已保存启动配置（" + who + "，耗时 " + data.elapsed_sec
+          + " 秒）。设备重启后这条配置仍然生效。"
+      }
+      if (data.reason === "save_unconfirmed") {
+        return "没判出保存结果：" + who + " 的回显既没有成功也没有失败字样，"
+          + "启动配置与运行配置的 snmp 段也对不上。运行配置不受影响，"
+          + "但重启后仍会丢——再点一次保存，或人工在设备上执行 save 后核对。"
+      }
+      return "保存失败：" + (data.reason || "设备没有回成功字样")
+        + "。运行配置不受影响，但重启后仍会丢；请看下面的设备回显。"
     }
 
     // 轮询票状态。**不做乐观更新**：`applying` 阶段界面上什么都没有，
@@ -3350,6 +3656,154 @@ createApp({
         backupOpen.value = true
       } catch (exc) {
         error.value = exc.message
+      }
+    }
+
+    // —— 配置备份「一键备份」（§30.10，2026-11-09）——
+    //
+    // 后端 202 返回 batch_id，SSH 全在后台线程里跑；这里每秒拉一次快照。
+    // 三个纪律：① 并发上限由后端 clamp 到 1..8，界面写的数只是请求值，不是权威；
+    // ② 轮询必须成对注销（onUnmounted 里 stopBatchPoll），且换批次要丢掉旧回包；
+    // ③ F5 之后靠 /current 把在跑的批次接回来，进度不因为刷新而消失。
+    const BATCH_POLL_MS = 1000
+    const batchConcurrency = ref(4)
+    const batchTask = ref(null)
+    const batchScope = ref(null)
+    const batchStarting = ref(false)
+    const batchOnlyFailed = ref(false)
+    let batchPollTimer = null
+
+    const batchBusy = computed(() => batchStarting.value
+      || Boolean(batchTask.value && batchTask.value.state === "running"))
+    const batchPercent = computed(() => {
+      const task = batchTask.value
+      return task && task.total ? Math.round(task.done / task.total * 100) : 0
+    })
+    // el-progress 的 status 只认 success / exception / warning；进行中传 undefined。
+    const batchProgressStatus = computed(() => {
+      const task = batchTask.value
+      if (!task || task.state !== "finished") return ""
+      return task.failed ? "exception" : "success"
+    })
+    const batchElapsedText = computed(() => ageText(
+      (batchTask.value && batchTask.value.elapsed_sec) || 0))
+    const batchStatusText = computed(() => {
+      const task = batchTask.value
+      if (!task) return "尚未开始"
+      if (task.state === "running") return "正在备份在线设备 …"
+      return "已完成：新存 " + task.stored + " 台，配置未变 " + task.unchanged
+        + " 台，失败 " + task.failed + " 台"
+    })
+    const batchScopeText = computed(() => {
+      const scope = (batchTask.value && batchTask.value.scope) || batchScope.value
+      if (!scope) return "正在读取当前在线设备 …"
+      const ex = scope.excluded || {}
+      return "发起时在册 " + scope.in_register + " 台 / 在线 " + scope.online
+        + " 台 / 跳过 " + scope.skipped + " 台（失联 " + (ex.offline || 0)
+        + "、状态未知 " + (ex.status_unknown || 0)
+        + "、采集暂停 " + (ex.paused || 0)
+        + "、非华为或已停用 " + (ex.inactive_or_non_huawei || 0)
+        + "）。状态样本过期阈值 " + scope.threshold_sec + " 秒。"
+    })
+    const batchRows = computed(() => {
+      const task = batchTask.value
+      if (!task) return []
+      const items = task.items || []
+      return batchOnlyFailed.value
+        ? items.filter((item) => item.state === "failed") : items
+    })
+
+    function batchStateText(state) {
+      return ({ pending: "排队中", running: "读取中", stored: "已存",
+        unchanged: "未变", failed: "失败" })[state] || state
+    }
+    function batchTone(state) {
+      if (state === "failed") return "danger"
+      if (state === "running") return "warning"
+      if (state === "stored") return "success"
+      return "info"
+    }
+    function batchItemText(item) {
+      if (item.state === "stored") return "已存新备份（" + (item.size_bytes || 0) + " 字节）"
+      if (item.state === "unchanged") return "配置与上一份相同，没有再存"
+      if (item.state === "running") return "正在 SSH 读取当前配置 …"
+      if (item.state === "pending") return "排队中，等前面的设备读完"
+      // 设备类原因复用全局 messages（设备不可达 / sysname 不符 / 没读完 …）。
+      const known = messages[item.code]
+      if (known) return known
+      if (item.message) return "服务端异常：" + item.message
+      return item.code || "失败"
+    }
+
+    function stopBatchPoll() {
+      if (batchPollTimer) {
+        clearTimeout(batchPollTimer)
+        batchPollTimer = null
+      }
+    }
+
+    async function batchPoll() {
+      stopBatchPoll()
+      const id = batchTask.value && batchTask.value.batch_id
+      if (!id) return
+      try {
+        const body = await api("/api/v1/config-backups:batch/" + encodeURIComponent(id))
+        // 换了批次就把迟到的旧回包丢掉，别用上一批的进度盖住新批次。
+        if (!batchTask.value || batchTask.value.batch_id !== id) return
+        batchTask.value = body.data
+      } catch (exc) {
+        error.value = exc.message
+        return   // 不无限重试：错误留在页面上，「刷新进度」按钮可手动恢复
+      }
+      if (batchTask.value.state === "running") {
+        batchPollTimer = setTimeout(batchPoll, BATCH_POLL_MS)
+      } else {
+        notice.value = batchStatusText.value
+        if (backupSwitchId.value) await loadBackups()
+      }
+    }
+
+    async function loadBatchCurrent() {
+      try {
+        const body = await api("/api/v1/config-backups:batch/current")
+        const data = body.data || {}
+        if (data.scope) batchScope.value = data.scope
+        if (data.task) {
+          batchTask.value = data.task
+          if (data.task.state === "running") batchPoll()
+          else stopBatchPoll()
+        } else {
+          // API 重启后内存里的批次会一并消失：清空，别挂一个永远「进行中」的壳。
+          batchTask.value = null
+          stopBatchPoll()
+        }
+      } catch (exc) {
+        error.value = exc.message
+      }
+    }
+
+    async function startBatchBackup() {
+      error.value = ""
+      notice.value = ""
+      batchStarting.value = true
+      try {
+        const body = await api("/api/v1/config-backups:batch", {
+          method: "POST",
+          body: JSON.stringify({ concurrency: batchConcurrency.value }),
+        })
+        batchTask.value = body.data
+        notice.value = "已开始：本次备份 " + body.data.total + " 台在线设备，并发上限 "
+          + body.data.concurrency + " 台。"
+        batchPoll()
+      } catch (exc) {
+        // 409 batch_running 时服务端已有在跑的批次：直接接上去显示它的进度，
+        // 不让人对着一句错误再点一次。其它错误照常露出文案。
+        await loadBatchCurrent()
+        if (!batchTask.value || batchTask.value.state !== "running") {
+          error.value = exc.message
+        }
+      } finally {
+        batchStarting.value = false
       }
     }
 
@@ -3866,6 +4320,34 @@ createApp({
 
     const trapAcceptedCount = computed(() => trapCountOf("accepted"))
     const trapIgnoredCount = computed(() => trapCountOf("ignored_type"))
+
+    // 非链路事件的**OID 明细**（§30.23）。只有 listener 新版进程才会上报；
+    // `null` = 旧版本没这项观测，`{}` = 上报了但一条都没忽略——两者不许同形。
+    // 拍平成数组并按条数降序：模板里 `v-for` 不该自己去排序，
+    // 而且「最多的那一类」就是排查时第一眼要看的。
+    const trapIgnoredByOid = computed(() => {
+      const published = trapPublished.value
+      if (!published) return []
+      const bucket = published.ignored_by_oid
+      if (!bucket || typeof bucket !== "object") return []
+      return Object.keys(bucket)
+        .map((oid) => {
+          const item = bucket[oid] || {}
+          const sources = item.sources && typeof item.sources === "object" ? item.sources : {}
+          const sourceList = Object.keys(sources)
+            .map((ip) => ip + "×" + sources[ip])
+            .sort()
+          return { oid, count: Number(item.count) || 0, sources: sourceList }
+        })
+        .sort((a, b) => b.count - a.count || a.oid.localeCompare(b.oid))
+    })
+    // 「有没有上报过这一项」与「上报了但为空」必须分开说，否则旧进程的
+    // 「没有数据」会被读成「没有事件」（同 `published === null` 那条纪律）。
+    const trapIgnoredByOidReported = computed(() => {
+      const published = trapPublished.value
+      return !!(published && published.ignored_by_oid !== null
+                && published.ignored_by_oid !== undefined)
+    })
     const trapSuppressedCount = computed(
       () => TRAP_SUPPRESSED.reduce((sum, name) => sum + trapCountOf(name), 0))
 
@@ -3896,6 +4378,10 @@ createApp({
       if (!row || !row.event_type) return "未识别"
       if (row.event_type === "link_up") return "链路 up"
       if (row.event_type === "link_down") return "链路 down"
+      // 设备实体故障（§30.24）：同一条 OID 承载光功率/温度/电源等多种告警，
+      // 具体是什么只看「原因」列的设备原文——标签只负责分出「这类不是链路变了」。
+      if (row.event_type === "entity_fault") return "设备告警"
+      if (row.event_type === "entity_resume") return "告警恢复"
       return "其他"
     }
 
@@ -3903,6 +4389,8 @@ createApp({
       if (!row || row.outcome !== "accepted") return "info"
       if (row.event_type === "link_down") return "danger"
       if (row.event_type === "link_up") return "success"
+      if (row.event_type === "entity_fault") return "danger"
+      if (row.event_type === "entity_resume") return "success"
       return "info"
     }
 
@@ -4023,6 +4511,83 @@ createApp({
       } catch (exc) {
         error.value = exc.message
       }
+      // §30.14：能力页刷新时顺带把设置卡的来源也刷新一次。独立 try/catch
+      // 在下面那个函数里——设置端点读不到不该连带把整页标成加载失败。
+      await loadTrapAddressSettings()
+    }
+
+    // —— trap 接收地址设置卡（§30.14）——
+    const trapAddrSourceText = computed(() => {
+      if (!trapAddrSupported.value) return "接口不可用"
+      const source = (trapAddr.value || {}).source
+      return source === "web" ? "网页设置" : source === "env" ? "环境变量" : "未配置"
+    })
+
+    const trapAddrWarningText = computed(() => {
+      const s = trapAddr.value || {}
+      const parts = []
+      if (s.warning === "stored_invalid") parts.push("网页设置文件里的地址不是合法 IPv4，已忽略，当前按环境变量/未配置判定。")
+      if (s.warning === "corrupt") parts.push("设置文件不是合法 JSON，已忽略。")
+      if (s.warning === "unreadable") parts.push("设置文件读不到，已忽略。")
+      if (s.warning === "env_invalid") parts.push("环境变量 TRAP_RECEIVE_ADDRESS 不是合法 IPv4，已忽略。")
+      if (s.env_conflict) parts.push("环境变量里另有一个地址且与网页设置不同；生效的是网页设置。")
+      return parts.join(" ")
+    })
+
+    async function loadTrapAddressSettings() {
+      try {
+        const body = await api(TRAP_ADDR_API)
+        trapAddr.value = body.data || {}
+        trapAddrSupported.value = true
+        trapAddrInput.value = (body.data && body.data.address) || ""
+      } catch (exc) {
+        // 前端读磁盘即时生效、后端必须重启：新前端 + 旧 API 是会真实出现的
+        // 状态。404/405 明确说「请重启」，不伪装成「地址没配」。
+        if (exc.status === 404 || exc.status === 405) {
+          trapAddrSupported.value = false
+          trapAddr.value = { address: (capData.value || {}).receive_address || null,
+            source: (capData.value || {}).receive_address ? "env" : "unset" }
+          return
+        }
+        trapAddrError.value = exc.message
+      }
+    }
+
+    async function saveTrapAddress(clearing) {
+      if (trapAddrBusy.value || !trapAddrSupported.value) return
+      trapAddrError.value = ""
+      trapAddrNotice.value = ""
+      const value = clearing ? "" : trapAddrInput.value.trim()
+      if (!clearing && !ipv4Valid(value)) {
+        trapAddrError.value = explain("receive_address")
+        return
+      }
+      const prompt = clearing
+        ? "清除网页设置的接收地址？清除后回落到环境变量 TRAP_RECEIVE_ADDRESS；若 env 也没配，trap「具备」会退回「指向未核」的降级判定。本次不碰任何设备配置。"
+        : "把 trap 接收地址设为 " + value + "？保存后立即生效（不用重启），会改变能力自检的 target-host 指向判定，并预填 trap-target 下发命令的接收端地址；填错会把 trap 发到别的主机。本次不改任何设备配置。"
+      if (!window.confirm(prompt)) return
+      trapAddrBusy.value = true
+      try {
+        await api(TRAP_ADDR_API, {
+          method: "POST",
+          body: JSON.stringify({ address: value, confirm: true }),
+        })
+        trapAddrNotice.value = clearing
+          ? "已清除网页设置，现按环境变量 / 未配置判定。"
+          : "已保存 " + value + "，无需重启，已立即生效。"
+      } catch (exc) {
+        trapAddrError.value = exc.message
+      } finally {
+        trapAddrBusy.value = false
+        // 无论成败都重读真实状态：审计写失败时地址其实已经生效，
+        // 不能让页面停在「没改」的旧值上。指向判定也要跟着重算。
+        await loadTrapAddressSettings()
+        await loadCapabilities()
+      }
+    }
+
+    function clearTrapAddress() {
+      return saveTrapAddress(true)
     }
 
     // 汇总条读的数（在册/在线/超龄/可下发/trap 四态）。**必须来自端点 summary**，
@@ -4049,20 +4614,51 @@ createApp({
       return true
     }))
 
+    // §30.15（2026-11-09）：IFNET 已**降级为「离线未证实」**，不再进缺件清单，
+    // 所以 summary 里通常不会再出现这四个字。这里保留 replace 只为兼容旧 API
+    // （未重启的后端仍把 IFNET 塞进 missing 并算进 summary）——过渡期不该让
+    // 用户看到「缺 IFNET 开关」这种已被否证的表述。
     function capStateLabel(cap) {
       if (!cap) return "—"
       if (cap.state === "no_backup") return "无备份"
-      return cap.summary || "—"
+      return (cap.summary || "—").replace("IFNET 开关", "IFNET 开关（未证实）")
+    }
+
+    // 离线证据覆盖不到的项（后端 `detail.unverified`）。**与缺件严格分开**：
+    // 缺件影响状态、会给下发角标；未证实项只做标注，不驱动任何下发。
+    // 兼容旧 API：老版本把 IFNET 塞在 `missing` 里，仍要能提示出来。
+    function capIfnetUnverified(cap) {
+      const detail = (cap && cap.detail) || {}
+      const unverified = detail.unverified || []
+      if (unverified.some((item) => String(item).indexOf("IFNET") >= 0)) return true
+      const missing = detail.missing || []
+      return missing.some(
+        (item) => typeof item === "string" && item.indexOf("IFNET 开关") >= 0)
+    }
+
+    //: §30.15 过渡态：旧 API 仍把 IFNET 算缺件（没有 `unverified` 字段）。
+    //: 前端读磁盘即时生效、后端要重启，这个窗口里页面会出现「离线证据覆盖不到，
+    //: 不是缺件」+「可下发」并排——正是本次要消灭的那类矛盾。与其装作没有，
+    //: 不如直说是旧进程，并让用户以核对读数为准。
+    function capLegacyIfnetJudge(cap) {
+      const detail = (cap && cap.detail) || {}
+      if (detail.unverified !== undefined) return false
+      const missing = detail.missing || []
+      return missing.some(
+        (item) => typeof item === "string" && item.indexOf("IFNET 开关") >= 0)
     }
 
     const _capDetailLabels = {
       target_hosts: "target-host 实际指向",
       notify_view: "notify-view（视图名）",
       view_covers_trap: "视图覆盖链路 OID",
-      global_switch: "全局 trap 开关",
-      ifnet_feature_on: "IFNET 链路开关",
+      global_switch: "全局 trap 开关（配置行）",
+      // 这一列读的是「配置里有没有显式行」，不是设备开关的 Current 列。
+      ifnet_feature_on: "配置里有 IFNET 显式开启行（≠ 设备开关）",
       feature_lines: "feature 开关行",
-      missing: "缺的件",
+      missing: "缺的件（影响状态）",
+      // §30.15：与 missing 分开列，避免被读成「缺件」。
+      unverified: "离线未证实（不算缺件）",
       receive_address: "NetPulse 接收地址",
       receive_address_configured: "接收地址已配置",
       loghost_ips: "loghost 目的 IP",
@@ -4149,24 +4745,38 @@ createApp({
       }[id] || id
     }
 
-    function capGotoTrapPush() {
+    // 抽屉里两个入口，语义必须分开（§30.15）：
+    //   `capGotoTrapPush()`      —— 按缺件预选包，去下发；
+    //   `capGotoTrapPush(true)`  —— 连设备核对，只读预演，一条写命令都不发。
+    // 核对统一用 `snmp-link-trap`：只有它的 plan 会读 `display snmp-agent trap
+    // all` 并解析 IFNET 段的 Current 列（`trap-target` 根本不碰这份读数）。
+    // 旧代码在不可下发时预选 `trap-target`，白名单外的固件会先吃
+    // `firmware_not_tested` —— 嘴上说「核对」，实际什么都没读到。
+    function capGotoTrapPush(verifyOnly) {
       const drawer = capDrawer.value
       if (!drawer || !drawer.row) return
       const route = capPushRoute(drawer.cap)
-      const packId = (route.order && route.order[0]) || ""
-      if (!packId) return
+      const canPush = !!(route.order && route.order.length)
+      const verify = verifyOnly === true || !canPush
       const row = switches.value.find((item) => item.id === drawer.row.switch_id) || {
         id: drawer.row.switch_id,
         name: drawer.row.name,
         ip_address: drawer.row.ip_address,
       }
-      // 对话框挂在「交换机」页里（`v-show` 的 section 之子），先切页再开，
-      // 否则弹层跟着隐藏的 section 一起不可见。
-      location.hash = "switches"
-      capDrawer.value = { ...drawer, visible: false }
-      openTrapPush(row, {
-        pack: packId,
+      // §30.16：安全名预填要带上**能力行**里的台账值与备份候选——`switches`
+      // 里那一行是另一份序列化（`v3_user`），能力行给的是同一个字段加上
+      // `trap_users`。两处都带上，谁先到用谁，不让人对着空的 `u1` 猜。
+      const capRow = drawer.row || {}
+      openTrapPush({
+        ...row,
+        snmp_user: row.snmp_user || row.v3_user || capRow.snmp_user || null,
+        trap_users: (capRow.trap_users && capRow.trap_users.length)
+          ? capRow.trap_users : (row.trap_users || []),
+      }, {
+        pack: verify ? "snmp-link-trap" : route.order[0],
         address: (capData.value && capData.value.receive_address) || "",
+        readonly: verify,
+        intent: verify ? "verify" : "push",
       })
     }
 
@@ -4398,8 +5008,9 @@ createApp({
       window.removeEventListener("resize", onWindowResize)
       document.removeEventListener("visibilitychange", onVisibilityChange)
       // 票据轮询必须在卸载时停掉：否则关掉标签页前那一次 setTimeout 醒来，
-      // 还会拿着旧票据打服务端。
+      // 还会拿着旧票据打服务端。一键备份的批次轮询同理。
       stopTrapPushPoll()
+      stopBatchPoll()
       if (statusAutoTimer) {
         clearInterval(statusAutoTimer)
         statusAutoTimer = null
@@ -4420,6 +5031,12 @@ createApp({
       onPortSelection, assignSelected, confirmUplinks, confirmManagement, confirmPlainUsers, orientLinks, orientOpen,
       markAccessUsers, accessUserOpen, accessUserSwitchId, roleText, suggestionText,
       backupSwitchId, backups, backupOpen, backupText, loadBackups, backupOne, openBackup,
+      // 配置备份「一键备份」（§30.10）：模板引用的每个名字都要在这里导出，
+      // 少一个 Vue 就会在渲染那一行抛 TypeError，整页只剩页头导语。
+      batchConcurrency, batchTask, batchStarting, batchBusy, batchOnlyFailed,
+      batchScopeText, batchStatusText, batchPercent, batchProgressStatus,
+      batchElapsedText, batchRows, batchStateText, batchTone, batchItemText,
+      startBatchBackup, loadBatchCurrent,
       profiles, profileKind, profileForm, sshProfileForm, snmpProfileOptions, sshProfileOptions,
       snmpVersions, authProtocols, privProtocols, derivedLevel,
       devices, events, policies, policyForm, policyPorts, onPolicySwitchChange,
@@ -4427,7 +5044,12 @@ createApp({
       // 设备能力自检页（§26，2026-11-08）
       capData, capRows, capRowsView, capFirmwares, capSummary, capFilter, capDrawer,
       loadCapabilities, capStateLabel, capDetailLabel, openCapDrawer,
-      capCauseText, capRemSourceText,
+      // §30.14：设置卡的 ref / computed / 动作**全部要从 setup 导出**，
+      // 模板里用了却没导出会抛 TypeError 把整页渲染打断（capSummary 事故）。
+      trapAddr, trapAddrSupported, trapAddrInput, trapAddrBusy, trapAddrError,
+      trapAddrNotice, trapAddrSourceText, trapAddrWarningText,
+      loadTrapAddressSettings, saveTrapAddress, clearTrapAddress,
+      capCauseText, capRemSourceText, capIfnetUnverified, capLegacyIfnetJudge,
       whiteEdit, whiteEditVisible, openWhiteEdit, saveWhiteEdit,
       // 白名单查询条件 / 排序 / 分页（2026-10-26）
       whiteQuery, whiteStatusFilter, whiteSourceFilter, whiteLocatedFilter,
@@ -4464,14 +5086,22 @@ createApp({
       // trap destination 下发（P3，V7 §21.6.4）
       trapPushVisible, trapPushStage, trapPushRow, trapPushAddress, trapPushUser,
       trapPushBusy, trapPushError, trapPushPlan, trapPushTicket, trapPushResult,
-      trapPushPollLeft, trapPushAck, openTrapPush, closeTrapPush, trapPushDryRun,
+      trapPushPollLeft, trapPushAck, trapPushReadonly, trapPushIntent, openTrapPush, closeTrapPush, trapPushDryRun,
       trapPushPack, trapPushRisk, capPushRoute, capPushScope, capPushPackName,
       capGotoTrapPush,
       trapPushApply, trapPushRefresh, trapPushItemText, trapPushSummaryText,
       trapPushUndoText, trapPushStartupText, trapPushCommandsText, copyText,
+      // §30.16：下发后的二次核对 + 保存启动配置（模板引用必须在这里导出，
+      // 漏一个就是整页只剩页头导语，见 `test_ui_templates.py`）。
+      trapPushUserSource, trapPushUserCandidates,
+      trapPushVerifyData, trapPushVerifyBusy, trapPushSaveData, trapPushSaveBusy,
+      trapPushVerify, trapPushSaveStartup, trapPushCheckText, trapPushVerifyTitle,
+      trapPushSaveText, trapPushSavableItem, trapPushSaveHint, trapPushWarnings,
+      trapPushNeedsException, trapPushRetryException,
       // trap 事件页
       trapEvents, trapTotal, trapStats, trapPage, trapPageSize, trapFilter, trapAutoFailed,
       trapPublished, trapAcceptedCount, trapIgnoredCount, trapSuppressedCount, trapStale,
+      trapIgnoredByOid, trapIgnoredByOidReported,
       trapEmptyText, trapEventLabel, trapTone, trapPortState, trapOutcomeLabel,
       loadTrapEvents, loadTrapStats, onTrapFilterChange,
       // 离线恢复卡（N1-4）与采集新鲜度横幅（N1-5）

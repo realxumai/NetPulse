@@ -53,7 +53,10 @@ class EventTimeFormatTests(unittest.TestCase):
         # 与行写入时间最多差 1 秒（缓冲批量写），所以两列都留着、都走 fmtTime。
         # 第 9 处是能力自检页的备份时间（2026-11-08，§30）：直接印 ISO 串
         # 会比本地钟点早 8 小时，且超龄要红显——统一走 fmtTime。
-        self.assertEqual(INDEX_HTML.count("{{ fmtTime(scope.row."), 9)
+        # 第 10 处是同一页的**配置核实时刻**（2026-11-09，§30.11）：
+        # 「版本时间」与「核实时间」分开显示，两个都是 UTC 串，都不许裸印。
+        self.assertEqual(INDEX_HTML.count("{{ fmtTime(scope.row."), 10)
+        self.assertIn("{{ fmtTime(scope.row.verified_at) }}", INDEX_HTML)
         self.assertNotIn('prop="created_at" label="时间"', INDEX_HTML)
 
 

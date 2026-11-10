@@ -112,6 +112,87 @@ class TemplateReferenceTests(unittest.TestCase):
             r"const capSummary = computed\(\(\) => \(capData\.value && capData\.value\.summary\)",
             "capSummary 必须由端点 summary 派生（页面不再逐行现算）")
 
+    def test_capability_evidence_shows_version_and_verification(self):
+        """§30.11：不许再把「版本行很旧」一句话说成「读数不可当真」。
+
+        一键备份内容未变的台没有新备份行，页面必须同时给出核实时刻，
+        否则用户只会看到一个 21 天前的日期却不知道它刚刚被核对过。
+        """
+        self.assertNotIn("能力读数不可当真", self.html)
+        self.assertIn("scope.row.verified_at", self.html)
+        self.assertIn("scope.row.unchanged_verified", self.html)
+        self.assertIn("scope.row.evidence_age_days", self.html)
+        self.assertIn("配置版本 / 核实", self.html)
+        # `backup_at` 仍要单独展示，不能被核实时刻替换掉。
+        self.assertIn("fmtTime(scope.row.backup_at)", self.html)
+
+    def test_trap_push_error_codes_have_human_messages(self):
+        """§30.13：后端把内部字段名当错误码抛，前端必须逐条翻成人话。
+
+        `config_pack.validate_target()` 抛 `ValueError("target_address")`，
+        `config_push._normalize_inputs()` 转成 `ApiError(400, "target_address")`；
+        `explain()` 对未登记的码 `return code`，于是红条里只印一个英文标签。
+        """
+        for code in (
+            "target_address", "security_name", "ticket_id", "pack", "form",
+            "risk_confirmation_required", "config_push_disabled",
+            "switch_ids", "ticket", "nothing_to_apply",
+            "fingerprint", "in_progress", "ticket_state", "dry_run_digest",
+            "ops_enqueue",
+        ):
+            self.assertRegex(
+                self.js, r"\b" + re.escape(code) + r":\s*\"[^\"]+\"",
+                "错误码 %s 没登记人话文案，界面会露出英文字段名" % code)
+        # 这两个走 `explain()` 的 data 分支（后端带 count/limit/next），
+        # 故意不在 messages 表里；判据改成「分支还在」。
+        self.assertIn('code === "too_many_switches"', self.js)
+        self.assertIn('code === "ip_range"', self.js)
+
+    def test_target_pack_validates_address_before_posting(self):
+        """提交前本地校验：只拦要写 target-host 的包，且对齐 IPv4 判据。"""
+        self.assertIn('if (trapPushPack.value === "trap-target")', self.js)
+        self.assertIn("String(Number(part)) === part", self.js)
+        self.assertIn('trapPushError.value = explain("target_address")', self.js)
+
+    def test_receive_address_hint_is_honest_about_missing_env(self):
+        self.assertIn("TRAP_RECEIVE_ADDRESS", self.html)
+        self.assertIn("!capData.receive_address && !trapPushAddress", self.html)
+        # 旧文案说「地址预填为 NetPulse 接收地址」，未配置 env 时是假的。
+        self.assertNotIn("地址预填为 NetPulse 接收地址", self.html)
+
+    def test_old_api_transition_does_not_point_at_a_missing_input(self):
+        """§30.13：后端要重启、前端即时生效；重启窗口里要能分辨两个含义。
+
+        旧 API 对 `snmp-link-trap` 也报 `target_address`，而这个包的界面
+        根本没有地址框——照通用文案叫人「请填接收端地址」是误导。
+        """
+        self.assertIn("err.code = body && body.message", self.js)
+        self.assertIn('exc.code === "target_address"', self.js)
+        self.assertIn("旧版 API 仍在强制校验这个参数", self.js)
+
+    def test_trap_address_settings_card_is_wired(self):
+        """§30.14：地址要能在网页里设，且说清来源优先级与「不改设备」。"""
+        for needle in ("cap-addr-card", "trapAddrSupported", "trapAddrSourceText",
+                       "saveTrapAddress(false)", "clearTrapAddress",
+                       "loadTrapAddressSettings", "网页设置 &gt; 环境变量",
+                       "不需要重启 netpulse-api", "不向设备下发任何命令"):
+            self.assertIn(needle, self.html, "设置卡缺 %s" % needle)
+        self.assertIn("/api/v1/settings/trap-receive-address", self.js)
+
+    def test_settings_error_codes_have_chinese_explanations(self):
+        """新端点四个错误码不登记，界面就又露出英文字段名（§30.13 同款坑）。"""
+        for code in ("settings_confirm", "receive_address",
+                     "settings_write_failed", "settings_audit_failed"):
+            self.assertRegex(
+                self.js, r"\b" + re.escape(code) + r":\s*\"[^\"]+\"",
+                "错误码 %s 没登记人话文案" % code)
+
+    def test_old_api_settings_endpoint_degrades_explicitly(self):
+        """新前端 + 旧 API：404/405 要指向「重启」，不能伪装成「地址没配」。"""
+        self.assertIn("err.status = response.status", self.js)
+        self.assertIn("exc.status === 404 || exc.status === 405", self.js)
+        self.assertIn("netpulse-api 还是旧进程", self.html)
+
 
 if __name__ == "__main__":
     unittest.main()

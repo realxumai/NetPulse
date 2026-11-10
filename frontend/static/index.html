@@ -405,7 +405,7 @@
                      这里只提前把按钮置灰并说清原因——让人点了才收到一个 400，
                      是白让人猜。上限数**不在前端写死**，靠后端返回的 limit 说话。 -->
                 <el-tooltip :content="selectedSwitches.length === 1
-                    ? '把 trap 目的地址指到本机：先只读走查，看过计划再下发'
+                    ? '把 trap 目的地址指到本机：先只读预演，看过计划再下发'
                     : '本期一次只对 1 台设备下发；先在台账里只勾一台'"
                             placement="top">
                   <span>
@@ -815,25 +815,41 @@
               </template>
             </el-dialog>
 
-            <!-- trap 下发（P3，2026-11-07，V7 §21.6.4）。四段：填参数 → 走查预览 → 下发 → 结果。
+            <!-- trap 下发（P3，2026-11-07，V7 §21.6.4）。四段：填参数 → 只读预演 → 下发 → 结果。
                  **没有「直接下发」这个入口**：§21.2 规则 1 要求第一次必须是 dry-run，
                  批量下发是本产品最大规模的一次写操作。
+                 §30.15 起把 dry-run 的中文名从「走查」改成「只读预演」——「走查」
+                 在中文里既像巡检又像排查，用户看不出它其实是「读一遍、算计划、不写」。
                  结果页把三件事分三处说，绝不合成一句「成功」：
                    ① 设备接不接受这条配置（state）
                    ② 启动配置有没有保存（startup_saved，本包默认不保存）
                    ③ 有没有包真的发过来（配置下发 ≠ 链路已通，要看 trap 事件页） -->
+            <!-- append-to-body 是「不用跳到交换机页也能弹」的关键（§30.12）：
+                 Element Plus 的 dialog 在 `appendToBody=false` 时会把 Teleport 关掉
+                 （vendor 里 `disabled: appendTo==='body' && !appendToBody`），弹层就
+                 跟着 `v-show="page==='switches'"` 的 section 一起 display:none。
+                 加上它弹层渲染到 body，能力自检页也能就地打开。 -->
             <el-dialog v-model="trapPushVisible"
                        :title="'Trap 下发 · ' + (trapPushRow ? trapPushRow.name : '')"
-                       width="820px" :close-on-click-modal="false" @close="closeTrapPush">
+                       width="820px" append-to-body :close-on-click-modal="false" @close="closeTrapPush">
+              <!-- §30.15：`verify` 是「连设备核对」而不是「不能下发所以凑合读一下」——
+                   两种入口共用对话框，但必须先说清这次到底要干什么，否则又会回到
+                   「说好核对却弹出下发确认」的老问题。 -->
+              <el-alert v-if="trapPushReadonly" :type="trapPushIntent === 'verify' ? 'info' : 'warning'"
+                        :closable="false" style="margin-bottom: 12px"
+                        :title="trapPushIntent === 'verify'
+                          ? '本次是「连设备核对」：读 running config、display snmp-agent trap all 与 local-engineid，一条写命令都不发，核对本身不会下发。只有在预演真的算出待下发项、并且你勾选确认后，才会出现可点的「确认下发」——那说明这台确实缺件、且本包在实测白名单内。结果里的 trap all 读数（IFNET 段的 Current 列）就是设备此刻的真实开关状态，比离线备份里的配置文本更权威。'
+                          : '本次只开放只读预演：这台缺的件没有实测白名单内的指令包，产品不放行确认下发。预演同样连设备读 running config、 display snmp-agent trap all 与 local-engineid，一条写命令都不会发；结果里可以看到 IFNET 段的 Current 列，用来判断设备真实开关状态。'"></el-alert>
               <el-alert v-if="trapPushError" type="error" :closable="false"
                         :title="trapPushError" style="margin-bottom: 12px"></el-alert>
 
-              <!-- ① 只读走查：填接收端参数 -->
+              <!-- ① 只读预演：填接收端参数 -->
               <template v-if="trapPushStage === 'form'">
                 <p class="hint">
-                  这一步只读：连设备读 <code>display current-configuration</code>、
+                  <b>只读预演（dry-run）</b>：连设备读 <code>display current-configuration</code>、
                   <code>display snmp-agent trap all</code> 与 <code>local-engineid</code>，
-                  一条配置命令都不发。读完给计划，看过才允许下发。
+                  由后端算出「这台还缺哪几块、将要发哪些命令」，<b>一条配置命令都不发</b>。
+                  计划要人看过并勾选确认，才会进入真正的下发。
                 </p>
                 <el-form label-position="top" @submit.prevent="trapPushDryRun">
                   <el-form-item label="指令包（决定这次补哪一块）">
@@ -852,8 +868,33 @@
                   <el-form-item v-if="trapPushPack === 'trap-target'" label="接收端地址（本机 NAC 的 IP）">
                     <el-input v-model="trapPushAddress" placeholder="例如 192.127.32.11"></el-input>
                   </el-form-item>
+                  <!-- §30.13：地址没配时「预填」其实是空串，过去点预演会撞 400
+                       并在红条里印出一个光秃秃的 "target_address"。§30.14 之后
+                       优先引导去能力自检页顶部的网页设置，env 只作部署兜底。 -->
+                  <el-alert v-if="trapPushPack === 'trap-target' && !capData.receive_address && !trapPushAddress"
+                    type="warning" :closable="false" class="page-hint"
+                    title="接收地址未配置，本次没有自动预填。请在「设备能力自检」页顶部的「trap 接收地址」里设一次（保存后立即生效），或临时在这里手填本机 NAC 的 IPv4；填错会把 trap 发到别的主机。也可由运维在 /etc/netpulse.env 配 TRAP_RECEIVE_ADDRESS 作兜底。选 snmp-link-trap 包时不需要这个地址。"></el-alert>
                   <el-form-item label="securityname（必须与设备上的 usm-user 一致）">
-                    <el-input v-model="trapPushUser" placeholder="u1"></el-input>
+                    <!-- §30.16：不再让人面对一个空的 `u1` 默认值。候选来自两处：
+                         交换机台账的 SNMPv3 用户名（`switches.snmp_v3_user`，轮询在用
+                         的就是它）与这台最新配置备份里出现过的 usm-user。两个都只是
+                         「候选」——真正的核对在只读预演里逐行做，不存在会拒绝。 -->
+                    <el-select v-model="trapPushUser" filterable allow-create
+                               default-first-option style="width: 100%"
+                               placeholder="选设备上已有的 usm-user，或直接输入">
+                      <el-option v-for="user in trapPushUserCandidates" :key="user"
+                                 :label="user" :value="user"></el-option>
+                    </el-select>
+                    <p class="hint" v-if="trapPushUserSource">
+                      已按<b>{{ trapPushUserSource }}</b>预填 <code>{{ trapPushUser }}</code>。
+                      用户名<b>区分大小写</b>，必须与设备
+                      <code>snmp-agent usm-user v3 &lt;用户名&gt;</code> 逐字一致；
+                      预演会核对，不存在会被拒绝。
+                    </p>
+                    <p class="hint" v-else>
+                      这台既没有登记 SNMPv3 用户名、也没有可用的配置备份，请手填设备上
+                      <code>snmp-agent usm-user v3</code> 的用户名（区分大小写）。
+                    </p>
                   </el-form-item>
                 </el-form>
                 <p class="hint" v-if="trapPushPack === 'trap-target'">
@@ -871,6 +912,19 @@
               <!-- ② 预览：逐台判定 + 将要执行的命令 -->
               <template v-else-if="trapPushStage === 'preview' && trapPushPlan">
                 <p class="metric-label">{{ trapPushSummaryText(trapPushPlan) }}</p>
+                <!-- §30.18：本包的判据里没有 target-host，所以「无需下发」只说明
+                     本包负责的三块已就绪。设备上一条 target-host 都没有时，trap
+                     送不到本机——这句话必须在这里说，不能等人在设备上找不到。 -->
+                <el-alert v-if="trapPushWarnings(trapPushPlan).length" type="warning"
+                          :closable="false" style="margin-top: 12px"
+                          title="本包不管 target-host：下面这些台现在一条 trap 都送不出本机">
+                  <div v-for="(line, idx) in trapPushWarnings(trapPushPlan)" :key="idx">{{ line }}</div>
+                  <div style="margin-top: 6px">
+                    接收端是 <code>trap-target</code> 包的事：要么回这台继续用那个包下发一次，
+                    要么现场在设备上配 <code>snmp-agent target-host</code>。在这之前，
+                    本页判「无需下发」只代表本包的三块前置齐了，不代表 trap 能到。
+                  </div>
+                </el-alert>
                 <el-table :data="trapPushPlan.items" size="small" border>
                   <el-table-column label="设备" min-width="170">
                     <template #default="scope">
@@ -902,13 +956,68 @@
                   </p>
                   <pre class="config-view">{{ trapPushCommandsText(trapPushPlan) }}</pre>
                 </template>
-                <el-alert v-if="trapPushPlan.summary && !trapPushPlan.summary.planned"
+                <!-- 只在真有 `noop` 时说这句。全都被拒时 `planned` 也是 0，
+                     但这不能说成「本包负责的项都已就绪」——那是两件事。 -->
+                <el-alert v-if="trapPushPlan.summary && !trapPushPlan.summary.planned
+                                 && trapPushPlan.summary.noop"
                           type="info" :closable="false" style="margin-top: 12px"
-                          title="这张票里没有一台需要下发，确认按钮不会出现——没有可执行的命令。">
+                          title="这张票里没有一台需要下发，确认按钮不会出现——本包负责的项都已就绪（只代表本包，不代表 trap 已经能送到本机）。">
                 </el-alert>
+                <!-- §30.18：固件不在本包白名单 → `firmware_not_tested`。这个拒绝是
+                     对的，但过去 `trap-target` 在界面上没有例外通道的入口，白名单外的
+                     台就彻底配不了 target-host（241.21：缺接收端只能看着「无需下发」）。
+                     例外通道的后端闸门一道没动：票据级确认 + 指纹 + 审计 + apply 两处复核。 -->
+                <div v-if="trapPushNeedsException(trapPushPlan)" class="cap-rem-item"
+                     style="margin-top: 12px">
+                  <el-alert type="warning" :closable="false"
+                            title="都拒了：这台固件不在本包白名单（本代没有下发/撤销的实测证据）">
+                    <div>
+                      这个拒绝是<b>正确拒绝</b>，不是故障。现场确实要写时，走后端已有的
+                      <b>例外通道</b>：这张票按 `risk_confirmed` 豁免固件白名单，
+                      指纹、审计、写前重算与读回都在。<b>撤销形态在该固件上未验证</b>，
+                      确认后才继续。
+                    </div>
+                  </el-alert>
+                  <el-button size="small" type="warning" plain style="margin-top: 8px"
+                             :loading="trapPushBusy"
+                             @click="trapPushRetryException">
+                    确认风险，按例外通道重跑预演
+                  </el-button>
+                </div>
+                <!-- §30.17：预演就已经「无需下发」的台，仍可能有一个待办——
+                     运行配置没落 flash（241.21 就是这样：写过、票记失败、重试变 noop）。
+                     保存不改运行配置，所以放在预演页也不会「顺手改设备」。 -->
+                <div v-if="trapPushPlan.summary && !trapPushPlan.summary.planned && trapPushSavableItem()"
+                     class="cap-rem-item" style="margin-top: 12px">
+                  <div class="hint" v-html="trapPushSaveHint()"></div>
+                  <el-button size="small" type="primary" plain
+                             :loading="trapPushSaveBusy"
+                             :disabled="trapPushSavableItem().startup_saved === true"
+                             @click="trapPushSaveStartup">
+                    {{ trapPushSavableItem().startup_saved === true ? '启动配置已保存' : '保存启动配置（save）' }}
+                  </el-button>
+                  <el-alert v-if="trapPushSaveData"
+                            :type="trapPushSaveData.saved ? 'success' : 'error'"
+                            :closable="false" style="margin-top: 8px"
+                            :title="trapPushSaveText()"></el-alert>
+                  <pre v-if="trapPushSaveData && trapPushSaveData.output"
+                       class="config-view">{{ trapPushSaveData.output }}</pre>
+                </div>
                 <el-checkbox v-else v-model="trapPushAck" style="margin-top: 12px">
-                  我知道这会改设备上的运行配置，且<b>不会保存到启动配置</b>（设备重启后失效）
+                  我知道这会改设备上的运行配置，且<b>默认不保存到启动配置</b>（设备重启后失效；
+                  下发完成后可以在结果页点「保存启动配置」把它写进 flash）
                 </el-checkbox>
+                <!-- §30.16：确认下发按钮**只**因「没勾确认」而禁用。
+                     旧实现还叠了一个 `trapPushReadonly`，于是从「连设备核对」进来、
+                     预演真的算出可下发项时，按钮灰着没有任何解释——用户点不动也不知道
+                     为什么。核对入口只是一句「先读一遍」的承诺，不是后端的闸门；
+                     真正的闸门是 dry-run 票据（白名单 / 风险确认 / 指纹）与 apply
+                     的 confirm，两处都在后端。 -->
+                <p v-if="trapPushReadonly" class="hint" style="margin-top: 8px">
+                  这次是从「连设备核对」进来的：预演本身没写设备。如果预演算出了待下发项
+                  （本包在实测白名单内，或这张票已按例外通道确认过风险），勾选上面的确认后
+                  「确认下发」就会真的写设备；不勾、直接关闭则什么都没改。
+                </p>
               </template>
 
               <!-- ③ 下发中 -->
@@ -958,6 +1067,31 @@
                           :closable="false" style="margin-top: 12px"
                           :title="trapPushStartupText(trapPushResult)"></el-alert>
 
+                <!-- §30.18：下发成功 / noop 都不代表 trap 送得到。 -->
+                <el-alert v-if="trapPushWarnings(trapPushResult).length" type="warning"
+                          :closable="false" style="margin-top: 12px"
+                          title="本包没动 target-host：这些台现在一条 trap 都送不出本机">
+                  <div v-for="(line, idx) in trapPushWarnings(trapPushResult)" :key="idx">{{ line }}</div>
+                </el-alert>
+
+                <!-- §30.16：save 是**独立的一次写**（写 flash 的启动配置），不与
+                     下发合并——下发默认不保存是 §21.6.6 第 7 条，保存要人再点一次。 -->
+                <div v-if="trapPushSavableItem()" class="cap-rem-item" style="margin-top: 12px">
+                  <div class="hint" v-html="trapPushSaveHint()"></div>
+                  <el-button size="small" type="primary" plain
+                             :loading="trapPushSaveBusy"
+                             :disabled="trapPushSavableItem().startup_saved === true"
+                             @click="trapPushSaveStartup">
+                    {{ trapPushSavableItem().startup_saved === true ? '启动配置已保存' : '保存启动配置（save）' }}
+                  </el-button>
+                  <el-alert v-if="trapPushSaveData"
+                            :type="trapPushSaveData.saved ? 'success' : 'error'"
+                            :closable="false" style="margin-top: 8px"
+                            :title="trapPushSaveText()"></el-alert>
+                  <pre v-if="trapPushSaveData && trapPushSaveData.output"
+                       class="config-view">{{ trapPushSaveData.output }}</pre>
+                </div>
+
                 <el-alert type="info" :closable="false" style="margin-top: 8px"
                           title="配置对上了不等于链路通了：这一页只说设备接受了配置。">
                   <template #default>
@@ -967,6 +1101,50 @@
                     </div>
                   </template>
                 </el-alert>
+
+                <!-- §30.16：下发完之后再读一遍设备。**只读**，与 dry-run 的区别是
+                     时刻与目的：dry-run 是「还没写、算计划」，这里是「写完了，
+                     现在到底是不是这样」。 -->
+                <div class="cap-rem-item" style="margin-top: 12px">
+                  <div class="hint">
+                    下发结果只说明设备当时接受了命令。要确认<b>此刻</b>的状态，点下面这个按钮：
+                    它会重新连一次设备，只读 running config 与
+                    <code>display snmp-agent trap all</code>，按这张包的目标逐项比对
+                    （trap-target 看 target-host 是否指向本机；snmp-link-trap 看
+                    notify-view / 全局开关 / 链路通知开关）。一条写命令都不发。
+                  </div>
+                  <el-button size="small" :loading="trapPushVerifyBusy"
+                             @click="trapPushVerify">重读设备核对（只读）</el-button>
+                  <template v-if="trapPushVerifyData">
+                    <el-alert :type="trapPushVerifyData.all_ok ? 'success' : 'error'"
+                              :closable="false" style="margin-top: 8px"
+                              :title="trapPushVerifyTitle(trapPushVerifyData)"></el-alert>
+                    <div v-for="item in trapPushVerifyData.items" :key="item.switch_id"
+                         style="margin-top: 8px">
+                      <div class="mono">{{ item.name }} · {{ item.ip_address }}</div>
+                      <div v-for="check in item.checks" :key="check.key" style="margin-top: 4px">
+                        <el-tag size="small" effect="plain"
+                                :type="check.ok ? 'success' : 'danger'">
+                          {{ check.ok ? '通过' : '不符' }}
+                        </el-tag>
+                        <span style="margin-left: 6px">{{ check.label }}</span>
+                        <span v-if="trapPushCheckText(check)" class="muted">
+                          ：{{ trapPushCheckText(check) }}
+                        </span>
+                      </div>
+                      <div v-if="!item.checks.length" class="muted">
+                        {{ item.reason || item.state }}——没读到设备，这次核对不成立。
+                      </div>
+                      <!-- §30.18：这几项通过 ≠ trap 到得了。设备没有 target-host 时
+                           必须在这里说清，否则「通过」会被读成「已经通了」。 -->
+                      <div v-for="(warn, wi) in (item.warnings || [])" :key="'w' + wi"
+                           style="margin-top: 6px">
+                        <el-tag size="small" effect="plain" type="warning">送达</el-tag>
+                        <span style="margin-left: 6px">{{ warn }}</span>
+                      </div>
+                    </div>
+                  </template>
+                </div>
 
                 <template v-if="trapPushUndoText(trapPushResult)">
                   <p class="hint" style="margin-top: 12px">
@@ -990,9 +1168,9 @@
               <template #footer>
                 <el-button @click="closeTrapPush">关闭</el-button>
                 <el-button v-if="trapPushStage === 'form'" type="primary" :loading="trapPushBusy"
-                           @click="trapPushDryRun">走查（只读）</el-button>
+                           @click="trapPushDryRun">只读预演</el-button>
                 <el-button v-if="trapPushStage === 'preview'" :loading="trapPushBusy"
-                           @click="trapPushDryRun">重新走查</el-button>
+                           @click="trapPushDryRun">重新预演</el-button>
                 <el-button v-if="trapPushStage === 'preview' && trapPushPlan
                                  && trapPushPlan.summary && trapPushPlan.summary.planned"
                            type="primary" :disabled="!trapPushAck" :loading="trapPushBusy"
@@ -1087,6 +1265,54 @@
           </section>
 
           <section v-show="page === 'backups'" class="stack">
+            <!-- 一键备份（§30.10）。并发上限由后端 clamp 到 1..8，界面可调但只是请求值；
+                 过程状态每秒轮询批次快照，F5 之后靠 /current 把进度接回来。 -->
+            <el-card shadow="never">
+              <template #header>一键备份（全部在线交换机）</template>
+              <p class="hint">点一次只对这一刻判为「在线」的设备各备份一次：失联、状态未知、采集暂停、非华为或已停用的都跳过（下面列清跳过原因）。每台各自开事务提交，一台读失败不影响其它台。配置没变仍不会多存一份。只读运行配置，不进 system-view、不保存。</p>
+              <div class="batch-control">
+                <span class="hint">并发台数</span>
+                <el-input-number v-model="batchConcurrency" :min="1" :max="8" :step="1" size="small" controls-position="right"></el-input-number>
+                <span class="hint">同时最多 {{ batchConcurrency }} 台 SSH 在读配置</span>
+                <el-button type="primary" :loading="batchStarting" :disabled="batchBusy" @click="startBatchBackup">一键备份</el-button>
+                <el-button :disabled="!batchTask" @click="loadBatchCurrent">刷新进度</el-button>
+              </div>
+              <p class="hint">{{ batchScopeText }}</p>
+
+              <div v-if="batchTask" class="batch-progress">
+                <div class="sw-progress-text">
+                  <span>{{ batchStatusText }}</span>
+                  <span class="count">{{ batchTask.done }} / {{ batchTask.total }}</span>
+                </div>
+                <el-progress :percentage="batchPercent" :stroke-width="6" :status="batchProgressStatus || undefined"></el-progress>
+                <div class="batch-stats">
+                  <span>新存 <b>{{ batchTask.stored }}</b></span>
+                  <span>未变 <b>{{ batchTask.unchanged }}</b></span>
+                  <span>失败 <b>{{ batchTask.failed }}</b></span>
+                  <span>正在读 <b>{{ batchTask.active }}</b> / 上限 {{ batchTask.concurrency }}</span>
+                  <span>峰值并发 <b>{{ batchTask.peak }}</b></span>
+                  <span>用时 <b>{{ batchElapsedText }}</b></span>
+                </div>
+                <p class="hint">批次 {{ batchTask.batch_id }} · 发起人 {{ batchTask.operator }} · 开始 {{ fmtTime(batchTask.started_at) }}</p>
+              </div>
+
+              <div v-if="batchRows.length" class="batch-results">
+                <el-checkbox v-model="batchOnlyFailed">只看失败</el-checkbox>
+                <el-table :data="batchRows" max-height="260" size="small">
+                  <el-table-column prop="name" label="设备" min-width="180"></el-table-column>
+                  <el-table-column label="状态" width="110">
+                    <template #default="scope"><el-tag :type="batchTone(scope.row.state)" size="small">{{ batchStateText(scope.row.state) }}</el-tag></template>
+                  </el-table-column>
+                  <el-table-column label="结果" min-width="240">
+                    <template #default="scope">{{ batchItemText(scope.row) }}</template>
+                  </el-table-column>
+                  <el-table-column label="耗时" width="90">
+                    <template #default="scope">{{ scope.row.duration_sec == null ? '—' : scope.row.duration_sec + ' s' }}</template>
+                  </el-table-column>
+                </el-table>
+              </div>
+            </el-card>
+
             <el-card shadow="never">
               <template #header>读取一台的当前配置</template>
               <p class="hint">只在用户视图执行 display current-configuration。不进 system-view，不保存。同一份原文用来修正链路字段。配置没变就不再存一份。</p>
@@ -1360,7 +1586,35 @@
                 <el-tag :type="trapPublished.rejected ? 'warning' : 'info'">未解开 {{ trapPublished.rejected }}</el-tag>
                 <el-tag type="success">链路事件 {{ trapAcceptedCount }}</el-tag>
                 <el-tag v-if="trapSuppressedCount" type="warning">被抑制 {{ trapSuppressedCount }}</el-tag>
-                <el-tag v-if="trapIgnoredCount" type="info">非链路已忽略 {{ trapIgnoredCount }}</el-tag>
+                <el-popover v-if="trapIgnoredCount" placement="bottom-start"
+                            :width="460" trigger="hover">
+                  <template #reference>
+                    <el-tag type="info" style="cursor: help">非链路已忽略 {{ trapIgnoredCount }}（悬停看是哪类）</el-tag>
+                  </template>
+                  <div class="ignored-body">
+                    <p class="hint" v-if="!trapIgnoredByOidReported">
+                      当前接收端没有上报 OID 明细（旧版本进程，需重启 netpulse-trap-listener）。
+                      上面的总数仍然可信。
+                    </p>
+                    <template v-else>
+                      <p class="hint" v-if="!trapIgnoredByOid.length">
+                        上报过，但没有任何被忽略的事件。
+                      </p>
+                      <template v-else>
+                        <div v-for="item in trapIgnoredByOid" :key="item.oid" class="ignored-row">
+                          <code class="ignored-oid">{{ item.oid }}</code>
+                          <span class="ignored-count">{{ item.count }} 条</span>
+                          <span class="hint" v-if="item.sources.length">来自 {{ item.sources.join('、') }}</span>
+                          <span class="hint" v-else>来源未记录</span>
+                        </div>
+                        <p class="hint">
+                          OID 就是设备真正发出来的那一类事件；要查名字，去该台设备上
+                          <code>display snmp-agent trap all</code> 对照 Trap-Name 列（本项目不猜名字）。
+                        </p>
+                      </template>
+                    </template>
+                  </div>
+                </el-popover>
                 <span v-if="trapPublished.published_at" class="hint">快照 {{ fmtTime(trapPublished.published_at) }}</span>
               </div>
 
@@ -1374,6 +1628,8 @@
                   <el-option label="全部事件" value=""></el-option>
                   <el-option label="链路 up" value="link_up"></el-option>
                   <el-option label="链路 down" value="link_down"></el-option>
+                  <el-option label="设备告警" value="entity_fault"></el-option>
+                  <el-option label="告警恢复" value="entity_resume"></el-option>
                   <el-option label="其他" value="other"></el-option>
                 </el-select>
                 <el-select v-model="trapFilter.hours" style="width: 130px" @change="onTrapFilterChange">
@@ -1389,7 +1645,8 @@
               </div>
               <p class="hint">
                 「被抑制」是我们主动丢掉的：上行口、10 秒去抖、近 60 秒刚采过、自激保护。
-                默认不显示，但都计数。非链路事件（VTY 登录/登出等）不落库，只在上面的「已忽略」里计。
+                默认不显示，但都计数。非链路事件（VTY 登录/登出、配置变更回执等）不落库，只在上面的「已忽略」里计。
+                设备告警（光模块/温度/电源这类实体故障）会落库，**同一条 30 分钟内只记一行**，原因列是设备原文。
               </p>
 
               <el-empty v-if="!trapEvents.length" :description="trapEmptyText"></el-empty>
@@ -1568,12 +1825,54 @@
           <!-- 设备能力自检（§26，2026-11-08）：判据全部来自最新配置备份的**离线解析**，
                页面加载不连设备。四态语义（用户拍板）：残缺 = 有部分命令但使能不完整
                （纯配置维度）；可下发 = 叠加角标（动作维度，只有 trap 有指令包）。
-               备份超龄只红显时效、不隐藏读数（2026-11-08 改）。 -->
+               证据超龄只红显时效、不隐藏读数（2026-11-08 改）；「版本时间」与
+               「配置核实时间」分开显示（§30.11，2026-11-09 改），内容未变不新增
+               备份行时，用成功核对时刻判时效，别把刚核对过的台误标超龄。 -->
           <section v-show="page === 'capabilities'" class="stack">
             <el-card shadow="never">
+              <!-- §30.14（2026-11-09）：接收地址改在网页里设，不用再改
+                   /etc/netpulse.env 再重启。来源必须显式写清「网页 / env / 未配置」，
+                   否则运维改了 env 却看不到变化会去查一个根本没坏的地方。 -->
+              <div class="cap-addr-card">
+                <div class="cap-addr-head">
+                  <b>trap 接收地址</b>
+                  <el-tag size="small" effect="plain"
+                    :type="trapAddr.source === 'web' ? 'success' : (trapAddr.source === 'env' ? 'warning' : 'info')">
+                    当前来源：{{ trapAddrSourceText }}
+                  </el-tag>
+                  <span class="hint">生效值：<b class="mono">{{ trapAddr.address || '未配置' }}</b></span>
+                </div>
+                <div class="hint" v-if="trapAddr.source === 'web'">
+                  网页设置<span v-if="trapAddr.updated_at"> · {{ fmtTime(trapAddr.updated_at) }} 由 {{ trapAddr.updated_by }} 保存</span>
+                </div>
+                <div class="hint">
+                  优先级：网页设置 &gt; 环境变量 TRAP_RECEIVE_ADDRESS &gt; 未配置。保存后立即生效，<b>不需要重启 netpulse-api</b>；只改产品自己的判据与下发预填，<b>不向设备下发任何命令</b>。
+                  <span v-if="trapAddr.env_address">环境变量当前是 <span class="mono">{{ trapAddr.env_address }}</span>。</span>
+                </div>
+                <div class="table-tools" v-if="trapAddrSupported">
+                  <el-input v-model="trapAddrInput" style="width: 220px" clearable
+                    placeholder="例如 192.127.32.11" @keyup.enter="saveTrapAddress(false)"></el-input>
+                  <el-button type="primary" :loading="trapAddrBusy" :disabled="trapAddrBusy"
+                    @click="saveTrapAddress(false)">保存设置</el-button>
+                  <el-button :disabled="trapAddrBusy || trapAddr.source !== 'web'"
+                    @click="clearTrapAddress">清除网页设置</el-button>
+                  <el-button link @click="loadTrapAddressSettings">重新读取</el-button>
+                </div>
+                <el-alert v-if="!trapAddrSupported" type="warning" :closable="false" class="page-hint"
+                  title="netpulse-api 还是旧进程，没有接收地址设置端点。请在宿主机重启 netpulse-api 后刷新本页；期间仍可在下发对话框里手填地址。"></el-alert>
+                <el-alert v-if="trapAddrSupported && !trapAddr.address" type="warning" :closable="false" class="page-hint"
+                  title="接收地址未配置：trap「具备」只能降级为「配了 target-host 即具备（指向未核）」，trap-target 下发也不会自动预填。请填本机 NAC 接收 trap 的 IPv4。"></el-alert>
+                <el-alert v-if="trapAddrWarningText" type="warning" :closable="false" class="page-hint"
+                  :title="trapAddrWarningText"></el-alert>
+                <el-alert v-if="trapAddrNotice" type="success" :closable="false" class="page-hint"
+                  :title="trapAddrNotice"></el-alert>
+                <el-alert v-if="trapAddrError" type="error" :closable="false" class="page-hint"
+                  :title="trapAddrError"></el-alert>
+              </div>
               <template #header>设备能力自检 <span class="count">{{ capRows.length }}</span></template>
-              <el-alert :title="'在线读「设备状态」页同一份状态探测样本（state=online 且样本未过期，过期显示「未知」而不是失联）；能力判据来自每台最新一份配置备份的离线解析（不连设备）；备份超龄（>' + (capData.backup_stale_days || 7) + ' 天）只红显时效、不隐藏读数；' +
-                (capData.receive_address ? 'trap「具备」要求 target-host 指向 ' + capData.receive_address : 'TRAP_RECEIVE_ADDRESS 未配置：trap 按「配了 target-host 即具备（指向未核）」降级判定')"
+              <el-alert :title="'在线读「设备状态」页同一份状态探测样本（state=online 且样本未过期，过期显示「未知」而不是失联）；能力判据来自每台最新一份配置备份的离线解析（不连设备）；配置没变时不新增备份行，因此「版本时间」可能很早，时效按「最近一次成功与设备核对」算，两个时间都在列表里如实展示；距上次核对 >' + (capData.backup_stale_days || 7) + ' 天只红显时效、不隐藏读数；' +
+                (capData.receive_address ? 'trap「具备」要求 target-host 指向 ' + capData.receive_address + '（可在上方「trap 接收地址」修改）' : '接收地址未配置：可在上方「trap 接收地址」设置，否则 trap 按「配了 target-host 即具备（指向未核）」降级判定') +
+                '；trap「具备」只看三项：target-host、notify-view、全局开关。IFNET 不参与判定——离线备份只能证明「配置里有没有那行显式 enable」，证明不了设备开关状态（出厂 Default=off，裸 snmp-agent trap enable 会把 trap all 的 Current 列置 on，而 Current 列不进配置备份）。它只管链路 up/down 一类接口通知，不影响整机 trap 送达；全网 77 台都没有这行，所以只标「IFNET 待核」，要证实用抽屉里的「连设备核对（只读预演）」'"
                 type="info" :closable="false" class="page-hint"></el-alert>
               <div class="table-tools">
                 <el-select v-model="capFilter.trapState" style="width: 170px" clearable placeholder="trap 能力：全部" @change="loadCapabilities">
@@ -1596,7 +1895,9 @@
                 <!-- 「状态未知」= 状态探测样本过期或从未采到。**不是失联**：
                      采样过期时说设备掉线是在编造结论（2026-11-09）。 -->
                 <el-tag v-if="capSummary.status_unknown" size="small" type="warning" effect="plain">状态未知 {{ capSummary.status_unknown }}</el-tag>
-                <el-tag size="small" :type="capSummary.stale_backup > 0 ? 'warning' : 'info'" effect="plain">备份超龄/缺失 {{ capSummary.stale_backup || 0 }}（>{{ capData.backup_stale_days || 7 }} 天）</el-tag>
+                <!-- §30.11：统计的是「配置证据」超龄（距上次成功核对 > N 天）或缺备份，
+                     不是「备份行写了多久」——内容没变不会写新行。 -->
+                <el-tag size="small" :type="capSummary.stale_backup > 0 ? 'warning' : 'info'" effect="plain">证据超龄/缺失 {{ capSummary.stale_backup || 0 }}（>{{ capData.backup_stale_days || 7 }} 天未核对）</el-tag>
                 <el-tag size="small" type="primary" effect="plain">trap 可下发 {{ capSummary.pushable || 0 }}（含部分）</el-tag>
                 <el-tag size="small" type="info" effect="plain">trap 具备 {{ (capSummary.trap && capSummary.trap.ok) || 0 }} · 残缺 {{ (capSummary.trap && capSummary.trap.partial) || 0 }} · 无 {{ (capSummary.trap && capSummary.trap.none) || 0 }}</el-tag>
               </div>
@@ -1622,26 +1923,39 @@
                     </el-tooltip>
                   </template>
                 </el-table-column>
-                <el-table-column label="备份时间" width="150">
+                <!-- §30.11：版本时间照旧显示（不许改成今天），下面那行说清
+                     「内容未变但刚核对过」；只有证据真的超龄才红显带时效。 -->
+                <el-table-column label="配置版本 / 核实" width="210">
                   <template #default="scope">
                     <span :class="{ 'cap-stale': scope.row.backup_stale }">{{ fmtTime(scope.row.backup_at) }}</span>
-                    <div v-if="scope.row.backup_stale" class="hint">超龄，能力读数不可当真</div>
+                    <div v-if="scope.row.unchanged_verified" class="hint cap-verified">内容未变 · {{ fmtTime(scope.row.verified_at) }} 已核对</div>
+                    <div v-else-if="scope.row.backup_stale" class="hint cap-stale">距上次核对&nbsp;<span v-if="scope.row.evidence_age_days != null">{{ scope.row.evidence_age_days }} 天</span>，读数带时效</div>
+                    <div v-else-if="!scope.row.backup_at" class="hint">无配置备份</div>
                   </template>
                 </el-table-column>
-                <el-table-column label="trap 发送" min-width="190">
+                <el-table-column label="trap 配置（离线）" min-width="190">
                   <template #default="scope">
                     <el-button size="small" link :class="'cap-btn-' + scope.row.capabilities.trap_send.state"
                       @click="openCapDrawer(scope.row, 'trap_send')">
                       {{ capStateLabel(scope.row.capabilities.trap_send) }}
                     </el-button>
-                    <!-- 角标独占一行：挤在状态后面会被列宽裁成「部分可…」，
-                         而「部分」正是必须让人看见的那个字（2026-11-09 实测）。 -->
-                    <div v-if="scope.row.capabilities.trap_send.pushable" class="cap-push-line">
-                      <el-tag size="small" effect="plain"
+                    <!-- 角标：动作角标（可下发）与证据角标（IFNET 待核）是两件事，
+                         §30.15 起分开显示。IFNET 已降级为「离线未证实」，不参与
+                         可下发判定——两个标可以同时出现，但灰标只表示「离线证据
+                         覆盖不到」，点开抽屉能看到怎么连设备核对。 -->
+                    <div v-if="scope.row.capabilities.trap_send.pushable || capIfnetUnverified(scope.row.capabilities.trap_send)"
+                         class="cap-push-line">
+                      <el-tag v-if="scope.row.capabilities.trap_send.pushable" size="small" effect="plain"
                         :type="capPushScope(scope.row.capabilities.trap_send) === 'partial' ? 'warning' : 'primary'"
                         @click="openCapDrawer(scope.row, 'trap_send')"
-                        style="cursor: pointer">
+                        style="cursor: pointer; margin-right: 4px">
                         {{ capPushScope(scope.row.capabilities.trap_send) === 'partial' ? '部分可下发' : '可下发' }}
+                      </el-tag>
+                      <el-tag v-if="capIfnetUnverified(scope.row.capabilities.trap_send)" size="small"
+                        effect="plain" type="info" @click="openCapDrawer(scope.row, 'trap_send')"
+                        style="cursor: pointer"
+                        title="离线备份里没有 IFNET 显式开启行。这**不是缺件**：该 feature 出厂默认 off，裸 snmp-agent trap enable 会把 Current 列置 on，而 Current 列不进配置备份。点开可连设备核对真实状态。">
+                        IFNET 待核
                       </el-tag>
                     </div>
                   </template>
@@ -1670,7 +1984,7 @@
             </el-card>
             <el-drawer v-model="capDrawer.visible" :title="capDrawer.title" size="460px">
               <template v-if="capDrawer.row">
-                <p class="hint">判据来自 {{ fmtTime(capDrawer.row.backup_at) }} 的配置备份{{ capDrawer.row.backup_stale ? "（已超龄，读数带时效、不代表设备此刻）" : "" }}，不是设备此刻。</p>
+                <p class="hint">判据来自 {{ fmtTime(capDrawer.row.backup_at) }} 的配置备份（离线解析，不是设备此刻）。<template v-if="capDrawer.row.unchanged_verified">内容未变，{{ fmtTime(capDrawer.row.verified_at) }} 已与设备核对一致，版本时间因此不变。</template><template v-else-if="capDrawer.row.backup_stale">距上次核对&nbsp;<span v-if="capDrawer.row.evidence_age_days != null">{{ capDrawer.row.evidence_age_days }} 天</span>，读数带时效，建议重新备份。</template><template v-else-if="!capDrawer.row.backup_at">这台还没有配置备份，无法判据。</template></p>
                 <el-descriptions :column="1" border size="small">
                   <el-descriptions-item v-for="(value, key) in capDrawer.evidence" :key="key" :label="capDetailLabel(key)">
                     <template v-if="Array.isArray(value)">
@@ -1680,6 +1994,14 @@
                     <span v-else :class="{ 'cap-ok-text': value === true }">{{ value === true ? "是" : value === false ? "否" : value }}</span>
                   </el-descriptions-item>
                 </el-descriptions>
+                <!-- §30.15（2026-11-09）：IFNET 已从「缺件」降为「离线未证实」，这里
+                     的文案必须跟着改口径——旧文案还在解释「缺 IFNET 开关」，而列表已经
+                     不这么判了，两处并排就是新的自相矛盾。三段事实按顺序讲：能证明什么、
+                     为什么证明不了、拿什么证明。 -->
+                <el-alert v-if="capLegacyIfnetJudge(capDrawer.cap)" type="warning" :closable="false" class="page-hint"
+                  title="这台的判据来自旧版 API：IFNET 还挂在缺件里（列表因此仍显示「缺 IFNET 开关」和「可下发」）。页面已是新版，重启 netpulse-api 后这条提示会消失、状态会变成「具备 + IFNET 待核」。重启之前，请以「连设备核对（只读预演）」读到的 trap all 为准，别按列表去下发。"></el-alert>
+                <el-alert v-if="capIfnetUnverified(capDrawer.cap)" type="info" :closable="false" class="page-hint"
+                  title="IFNET 开关：离线证据覆盖不到，不是缺件。配置备份只能证明「有没有 snmp-agent trap enable feature-name IFNET 这一行」，证明不了设备开关状态——该 feature 出厂 Default=off，而裸 snmp-agent trap enable 会把 display snmp-agent trap all 里各 feature 的 Current 列置 on，那份读数根本不进 running config。全网 77 台配置都没有这行（零区分度）；.27 没有这行仍实测收到 4 条链路 trap，.26 连设备读到 Current=on。所以它不计入残缺、也不驱动下发，只标「IFNET 待核」。要证实就点下面「连设备核对（只读预演）」，或直接看「trap 事件」页的真实报文。"></el-alert>
                 <!-- 残缺归因 + 修复参考（2026-11-08 第二轮拍板）：残缺/无才给。
                      归因是线索不是定论；修复参考恒不可直接执行，下发走闸门。 -->
                 <div v-if="capDrawer.cap && capDrawer.cap.cause" class="page-hint">
@@ -1697,6 +2019,7 @@
                       <div class="mono cap-rem-cmd">{{ item.command }}</div>
                       <div v-if="item.undo" class="mono cap-rem-undo">撤销参考：{{ item.undo }}</div>
                       <div v-if="item.hazard" class="cap-rem-undo">{{ item.hazard }}</div>
+                      <div v-if="item.missing === 'IFNET 开关'" class="cap-rem-undo">先核实设备现状：配置未见显式行 ≠ 设备开关没开；这条 feature 级命令的撤销有已实证残留，别直接补。</div>
                     </div>
                     <el-alert type="warning" :closable="false" class="page-hint"
                       :title="capDrawer.cap.remediation.source === 'config_templates'
@@ -1705,7 +2028,7 @@
                     <el-alert type="warning" :closable="false" class="page-hint"
                       :title="capDrawer.cap.remediation.undo_note"></el-alert>
                     <el-alert v-if="capDrawer.code === 'trap_send'" type="info" :closable="false" class="page-hint"
-                      title="下发入口：交换机 → trap 下发（dry-run → apply 人工闸门）；不在实测白名单的固件需走例外流程逐台评估。"></el-alert>
+                      title="下发入口就在本抽屉下方（无需切到「交换机」页）；dry-run → apply 人工闸门不变，默认不保存启动配置；不在实测白名单的固件只开放只读预演。"></el-alert>
                   </template>
                   <template v-else-if="capDrawer.cap.remediation.source === 'firmware_dictionary'">
                     <el-alert type="info" :closable="false" class="page-hint"
@@ -1721,9 +2044,15 @@
                 <el-alert v-else-if="capDrawer.cap && capDrawer.cap.state !== 'ok' && capDrawer.cap.state !== 'no_backup' && capDrawer.code !== 'trap_send'"
                   type="info" :closable="false" class="page-hint"
                   title="字典未收录该能力命令，同固件也没有具备样本——修复参考待字典补录。"></el-alert>
-                <template v-if="capDrawer.code === 'trap_send' && capDrawer.cap && capDrawer.cap.pushable">
+                <!-- §30.12（2026-11-09）：下发入口留在**本抽屉**，不再指路到「交换机」
+                     页。§30.15：两个入口语义分开——「在此下发」只在真有缺件时出现，
+                     「连设备核对（只读预演）」任何 trap 台都有。旧实现在不可下发时
+                     预选 trap-target 去做「走查」，白名单外的固件先吃 firmware_not_tested，
+                     等于说要核对却什么都没读到；核对改用 snmp-link-trap，只有它的
+                     plan 会读 display snmp-agent trap all 的 Current 列。 -->
+                <template v-if="capDrawer.code === 'trap_send' && capDrawer.cap">
                   <template v-if="capPushRoute(capDrawer.cap).order.length">
-                    <h4 class="cap-rem-title">下发（缺的件 → 指令包）</h4>
+                    <h4 class="cap-rem-title">下发（缺的件 → 指令包，在本页完成）</h4>
                     <div v-for="pack in capPushRoute(capDrawer.cap).packs" :key="pack.id" class="cap-rem-item">
                       <div class="hint">{{ capPushPackName(pack.id) }}</div>
                       <div v-for="item in pack.items" :key="item" class="mono cap-rem-cmd">{{ item }}</div>
@@ -1736,17 +2065,20 @@
                       两个包都缺：<b>先 snmp-link-trap，再 trap-target</b>（缺 notify-view 时 trap-target 会直接拒绝）。
                       一次只能跑一个包，跑完回到本页再点一次。
                     </p>
-                    <el-button type="primary" size="small" @click="capGotoTrapPush">去下发（预填这台）</el-button>
-                    <el-alert type="info" :closable="false" class="page-hint"
-                      title="会切到「交换机」页打开下发对话框，包里已选好、地址预填为 NetPulse 接收地址；先 dry-run 预览，看过再 apply。默认不保存启动配置（重启失效）。"></el-alert>
                   </template>
-                  <!-- 后端没返回映射时**不给按钮**：空入口点下去毫无反应，比不给更糟。 -->
-                  <el-alert v-else type="warning" :closable="false" class="page-hint"
-                    title="可下发角标为真，但后端没有返回缺件→指令包的映射——多半是 API 还没重启加载新代码。重启 netpulse-api 后再看，别在这里手动去下发页猜包。"></el-alert>
+                  <div class="cap-actions">
+                    <el-button v-if="capPushRoute(capDrawer.cap).order.length" type="primary" size="small"
+                               @click="capGotoTrapPush()">在此下发（预填这台）</el-button>
+                    <el-button size="small" @click="capGotoTrapPush(true)">连设备核对（只读预演）</el-button>
+                  </div>
+                  <el-alert type="info" :closable="false" class="page-hint"
+                    title="两个入口都在本页打开对话框，不跳「交换机」页；抽屉保持打开，关掉对话框就回到这台设备的证据。「在此下发」按缺件预选指令包（两件都缺时先 snmp-link-trap），先只读预演、勾选确认才允许 apply，默认不保存启动配置（重启失效）。「连设备核对」只读，不会出现确认下发按钮：它固定用 snmp-link-trap，因为只有这个包会读 display snmp-agent trap all 的 Current 列，能回答 IFNET 到底开没开；本包要求先勾风险确认（feature 级开关撤销留残留），但勾了也只读。"></el-alert>
+                  <el-alert v-if="!capPushRoute(capDrawer.cap).order.length"
+                    :type="capDrawer.cap.state === 'ok' ? 'info' : 'warning'" :closable="false" class="page-hint"
+                    :title="capDrawer.cap.state === 'ok'
+                      ? '这台的三件套（target-host / notify-view / 全局开关）都已就绪，没有要补的件，所以不显示下发入口。想确认 IFNET 段的真实开关，用上面的「连设备核对（只读预演）」读一次设备即可。'
+                      : '这台缺的件没有实测白名单内的指令包，产品不放行确认下发；只读预演仍可连设备读 running config / trap all / engineID，一条写命令都不会发。如需变更走现场人工或按例外流程逐台评估。'"></el-alert>
                 </template>
-                <el-alert v-else-if="capDrawer.code === 'trap_send' && capDrawer.cap && capDrawer.cap.state !== 'ok'"
-                  type="warning" :closable="false" class="page-hint"
-                  title="缺的件没有指令包能补（固件不在覆盖这些项的白名单内），产品不做下发；如需变更走现场人工，或按例外流程逐台评估。"></el-alert>
                 <el-alert v-else-if="capDrawer.code !== 'trap_send'" type="info" :closable="false" class="page-hint"
                   title="该能力暂无指令包，产品不做下发（按 2026-11-08 拍板预留入口、保持禁用）。"></el-alert>
               </template>

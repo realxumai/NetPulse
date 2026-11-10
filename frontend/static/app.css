@@ -132,6 +132,27 @@ button, input, textarea { font-family: inherit; }
 }
 .sw-progress .el-progress { --el-text-color-auxiliary: var(--np-mute); }
 
+/* 一键备份（§30.10）。进度**跑完也不撤**：这里显示的是「最近一次批次」的结论，
+   与 .sw-progress 那种「操作进行中」的临时条不同——运维回来要看的就是结果。 */
+.batch-control {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 10px;
+}
+/* 全局 .el-input-number 是 width:100%，在 flex 行里会撑满整行。 */
+.batch-control .el-input-number { width: 132px; flex: none; }
+.batch-progress { margin: 12px 0 4px; }
+.batch-progress .sw-progress-text {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+  font-size: 13px; color: #4e5969;
+}
+.batch-progress .hint { margin: 8px 0 0; }
+.batch-stats {
+  display: flex; flex-wrap: wrap; gap: 6px 18px;
+  margin-top: 10px; font-size: 13px; color: var(--np-mute);
+}
+.batch-stats b { color: #303133; font-weight: 600; }
+.batch-results { margin-top: 12px; }
+.batch-results .el-checkbox { margin-bottom: 8px; }
+
 /* 跑完之后的结论。**默认只有一行**，明细按「查看明细」再展开：
    明细表一放开就是 420px，跑完还常驻会把台账挤到下面去。 */
 .sw-summary {
@@ -152,6 +173,27 @@ button, input, textarea { font-family: inherit; }
 /* 探测时间超期。颜色只用来提示，不用来报错——它不是故障，是「该重探了」。 */
 .stale-mark { color: #b88230; font-weight: 600; cursor: help; }
 .hint { color: var(--np-mute); font-size: 13px; line-height: 1.6; }
+
+/* 非链路事件的 OID 明细（§30.23）。窄容器里 OID 是长串，必须允许折行——
+   不折的话 popover 会被撑宽、把「来自哪台」挤到看不见。 */
+.ignored-body { max-height: 320px; overflow-y: auto; }
+.ignored-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  padding: 4px 0;
+  border-bottom: 1px dashed var(--np-line);
+}
+.ignored-row:last-of-type { border-bottom: none; }
+.ignored-oid {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  word-break: break-all;
+  flex: 1 1 240px;
+}
+.ignored-count { font-weight: 600; font-size: 13px; white-space: nowrap; }
+.ignored-body .hint { margin: 8px 0 0; }
 .port-switch-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
 .port-switch-form { flex: 1 1 280px; max-width: 420px; }
 .port-switch-row .el-form-item { margin-bottom: 0; }
@@ -484,7 +526,20 @@ button, input, textarea { font-family: inherit; }
 /* 角标独占一行（2026-11-09）：挤在「残缺 缺 …」后面会被列宽裁掉，「部分」两个字
    恰恰是最要紧的信息。这里只负责换行与缩进，不抢按钮的点击区。 */
 .cap-push-line { margin-top: 2px; }
+/* §30.15：抽屉里「在此下发」与「连设备核对（只读预演）」并排。两个按钮语义不同，
+   必须留间距、允许换行——窄抽屉里挤成一行会让人以为是同一条流程的两步。 */
+.cap-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 .cap-stale { color: #d9534f; }
+/* §30.11：版本时间很早但刚成功核对过 → 用「已核对」的绿字说清，不红显、
+   也不改版本时间。`.hint.cap-verified` 两类名压过 `.hint` 的灰字。 */
+.hint.cap-verified { color: #2f9e64; }
+.hint.cap-stale { color: #d9534f; }
+/* §30.14：trap 接收地址设置卡。放在能力页导语之上，用浅底细边和表格区隔开；
+   「当前来源」与「生效值」同行，避免地址被当成表格里的某一列读数。 */
+.cap-addr-card { margin: 0 0 14px; padding: 12px 14px; background: #f7f9fc; border: 1px solid var(--np-line, #e9ebef); border-radius: 8px; }
+.cap-addr-head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 6px; }
+.cap-addr-card .hint { margin: 2px 0; line-height: 1.6; }
+.cap-addr-card .table-tools { margin: 10px 0 2px; }
 .cap-chip { display: inline-block; margin: 1px 6px 1px 0; padding: 0 6px; background: var(--np-line, #e9ebef); border-radius: 3px; font-size: 12px; }
 .cap-ok-text { color: #2f9e64; }
 /* 残缺归因 + 修复参考（2026-11-08 第二轮）：命令行块可换行，撤销行灰显降级。 */
