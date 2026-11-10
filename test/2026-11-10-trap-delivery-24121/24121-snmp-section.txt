@@ -1,0 +1,22 @@
+# 241.21（switch_id=319，S2700 / V100R006C05）running config 的 snmp-agent 段
+# 只读探测于 2026-11-10 09:03；cipher 已打码、管理 IP 与账号不落档。
+# 判据：这一段里没有任何 `snmp-agent target-host` 行。
+
+    snmp-agent
+    snmp-agent local-engineid 000007DB7F00000100000FA1
+    snmp-agent sys-info version v3
+    snmp-agent group v3 nms01 privacy  read-view HWview notify-view HWview
+    snmp-agent mib-view included HWview iso
+    snmp-agent usm-user v3 u2 nms01 authentication-mode sha %@%@<REDACTED>%@%@ privacy-mode des56 %@%@<REDACTED>%@%@
+    snmp-agent trap enable feature-name IFNET trap-name hwIfMonitorCrcErrorRising
+    snmp-agent trap enable feature-name IFNET trap-name hwIfMonitorCrcErrorResume
+    snmp-agent trap enable feature-name IFNET trap-name hwIfFlowDown
+    snmp-agent trap enable feature-name IFNET trap-name hwIfFlowUp
+    snmp-agent trap enable feature-name IFNET trap-name hwIfNameChange
+    snmp-agent trap enable feature-name IFNET trap-name hwIfNameChangeResume
+    snmp-agent trap enable feature-name IFNET trap-name hwIfMonitorInputRateRising
+    snmp-agent trap enable feature-name IFNET trap-name hwIfMonitorInputRateResume
+    snmp-agent trap enable feature-name IFNET trap-name hwIfMonitorOutputRateRising
+    snmp-agent trap enable feature-name IFNET trap-name hwIfMonitorOutputRateResume
+    snmp-agent trap enable feature-name IFNET trap-name linkDown
+    snmp-agent trap enable feature-name IFNET trap-name linkUp

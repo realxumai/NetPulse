@@ -1,0 +1,56 @@
+[
+  {
+    "switch_id": 820,
+    "name": "241.22|4#1F_JY",
+    "firmware": "V100R006C05",
+    "ledger_firmware": "V100R006C05",
+    "receive_address": "192.127.32.11",
+    "usm_users_on_device": [
+      "u2"
+    ],
+    "engine_id_db": "000007DB7F00000100001DD3",
+    "live_engine_id": "   SNMP local EngineID: 000007DB7F00000100001DD3 ",
+    "target_hosts_now": [],
+    "group_lines_now": [
+      "snmp-agent group v3 nms01 privacy  read-view HWview"
+    ],
+    "mib_view_lines_now": [
+      "snmp-agent mib-view included HWview iso"
+    ],
+    "packs": [
+      {
+        "pack": "trap-target",
+        "user": "u2",
+        "prereq_ok": false,
+        "reason": "missing_notify_view",
+        "reason_text": "group 行缺 `notify-view`；补它是改 group，不是本包的动作。补偿草稿不可照抄，先人工评估后补。",
+        "detail": {
+          "group": "nms01",
+          "group_line": "snmp-agent group v3 nms01 privacy  read-view HWview"
+        },
+        "noop_reason": null,
+        "commands": [],
+        "warnings": []
+      },
+      {
+        "pack": "snmp-link-trap",
+        "user": "u2",
+        "prereq_ok": false,
+        "reason": "firmware_not_tested",
+        "reason_text": "该固件没有实测过 trap 下发；需先按 §15.9 做一次完整实测并入册。",
+        "detail": {
+          "firmware": "V100R006C05",
+          "tested": [
+            "V200R010C00SPC600",
+            "V200R021C01SPC200"
+          ]
+        },
+        "noop_reason": null,
+        "commands": [],
+        "warnings": [
+          null
+        ]
+      }
+    ]
+  }
+]

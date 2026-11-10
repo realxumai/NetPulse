@@ -26,7 +26,8 @@ from netpulse import firmware_profiles as fp
 
 LIVE_FW = "V200R010C00SPC600"       # `.26`，单变量实验那台
 YUNSHAN_FW = "V600R023C00SPC500"    # 小写 linkup/linkdown
-R024_FW = "V200R024C00SPC500"       # 唯一在 TRAP_TESTED_FIRMWARES 里的
+R024_FW = "V200R024C00SPC500"       # pack-1 白名单：`.27` 试点闭环
+OLD_VRP_FW = "V100R006C05"          # pack-1 白名单：241.21，三段证据齐于 2026-11-10
 SLOW_FW = "V200R019C10SPC500"       # 建链 17.66s，`conn_timeout=10/12` 会假失联
 SLOW_FW_2 = "V200R020C10SPC500"     # 建链 14.73s，同上
 
@@ -183,7 +184,10 @@ class NoExpansionTests(unittest.TestCase):
         # **字典里的写命令草案不因为注册而自动变成可下发**——
         # `snmp-link-trap` 的命令只从实测形态出，且必须过 risk_confirmed 闸门。
         self.assertEqual(["snmp-link-trap", "trap-target"], sorted(cp.PACKS))
-        self.assertEqual(frozenset({R024_FW}), cp.TRAP_TESTED_FIRMWARES)
+        # pack-1 白名单 = 该包自己跑通过「下发 → 读回 → 撤销/恢复」的固件串。
+        # 2026-11-10 起两条：`.27`（R024）与 241.21（`V100R006C05`，3 台）。
+        # **新增必须先在真机补齐三段**，不是改常量就能加。
+        self.assertEqual(frozenset({R024_FW, OLD_VRP_FW}), cp.TRAP_TESTED_FIRMWARES)
 
     def test_hardcoded_link_features_only_match_two_firmwares(self):
         # 这正是「按固件代际查表」的理由：13 种里 11 种查不到这两个名字。
@@ -242,9 +246,14 @@ class NoExpansionTests(unittest.TestCase):
                     profile.drafts()["commands"]["undo_global_trap_enable"])
                 self.assertTrue(any("正向下发" in note for note in profile.notes))
 
-    def test_verified_writes_only_on_two_historically_tested_firmwares(self):
+    def test_verified_writes_only_on_three_historically_tested_firmwares(self):
+        """`verified_writes` 是**历史实跑记录**，不是「按同代推断」。
+
+        2026-11-10 起三条：`.26`（单变量实验）、`.27`（pack-1 试点）、
+        241.21（`V100R006C05`：target-host 正向 + 撤销都在真机跑通）。
+        """
         self.assertEqual(
-            {LIVE_FW, R024_FW},
+            {LIVE_FW, R024_FW, OLD_VRP_FW},
             {fw for fw, p in fp.all_profiles().items() if p.verified_writes})
 
     def test_no_profile_claims_backup_only_inference(self):

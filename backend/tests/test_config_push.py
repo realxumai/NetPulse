@@ -382,12 +382,26 @@ class ApplyTests(unittest.TestCase):
             self.assertIn("duration_sec", json.loads(run.message))
 
     def test_readback_mismatch_marks_failed(self):
+        # 读到了、但对不上（地址不同）⇒ 只有这一类才叫「不一致」（§30.17）
         plan = self.make_planned_ticket()
-        device = FakeDevice(_facts(), readback="")
+        device = FakeDevice(_facts(), readback=(
+            "Target-host NO. 1\n  Ip-address : 192.127.9.9\n  Port : 162\n"
+            "  Type : trap\n  Version : v3\n  Level : Privacy\n  Security name : u1\n"))
         result, _, _, _ = self.run_apply(plan, device=device)
         self.assertEqual(result["op_state"], "failed")
         self.assertEqual(result["items"][0]["reason"], "readback_mismatch")
         self.assertEqual(len(result["items"][0]["commands_sent"]), 1)
+
+    def test_empty_readback_is_blocked_not_mismatch(self):
+        # 读回为空 = **没判出结论**，不是「三项不一致」：旧实现把它写成
+        # `readback_mismatch`，人就会去查根本不存在的那三项（§30.17）。
+        plan = self.make_planned_ticket()
+        device = FakeDevice(_facts(), readback="")
+        result, _, _, _ = self.run_apply(plan, device=device)
+        self.assertEqual(result["op_state"], "failed")
+        item = result["items"][0]
+        self.assertEqual(item["reason"], "readback_blocked")
+        self.assertIn("empty_readback", item["reason_text"])
 
     def test_prerequisite_disappearing_after_dry_run_is_refused_without_write(self):
         broken = CONFIG_OK.replace(

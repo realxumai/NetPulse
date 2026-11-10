@@ -1,0 +1,48 @@
+{
+  "switch_id": 820,
+  "name": "241.22|4#1F_JY",
+  "firmware": "V100R006C05",
+  "user": "u2",
+  "read_view": "HWview",
+  "baseline": {
+    "uptime": "3 weeks, 3 days, 7 hours, 30 minutes",
+    "sha": "de27ac289c3a78a9b9adfa44730f4df448e4e7f117b786b7ddb39936ac93615b",
+    "group_lines": [
+      "snmp-agent group v3 nms01 privacy  read-view HWview"
+    ]
+  },
+  "forward_command": "snmp-agent group v3 nms01 privacy  read-view HWview notify-view HWview",
+  "undo_command": "snmp-agent group v3 nms01 privacy  read-view HWview",
+  "applied": true,
+  "steps": [
+    {
+      "step": "after_forward",
+      "uptime": "3 weeks, 3 days, 7 hours, 30 minutes",
+      "sha": "cd5dafb87c15f8de1b07046a159504cceebf45f37dccf17ed4978dc4dfcfc572",
+      "group_lines": [
+        "snmp-agent group v3 nms01 privacy  read-view HWview notify-view HWview"
+      ],
+      "has_notify_view": true
+    },
+    {
+      "step": "after_undo",
+      "uptime": "3 weeks, 3 days, 7 hours, 31 minutes",
+      "sha": "de27ac289c3a78a9b9adfa44730f4df448e4e7f117b786b7ddb39936ac93615b",
+      "group_lines": [
+        "snmp-agent group v3 nms01 privacy  read-view HWview"
+      ],
+      "sha_equals_baseline": true,
+      "group_equals_baseline": true
+    }
+  ],
+  "forward_echo": "",
+  "undo_echo": "",
+  "result": {
+    "forward_took_effect": true,
+    "zero_residue": true,
+    "rebooted_during_test": false,
+    "uptime_before": "3 weeks, 3 days, 7 hours, 30 minutes",
+    "uptime_after": "3 weeks, 3 days, 7 hours, 31 minutes",
+    "saved": false
+  }
+}

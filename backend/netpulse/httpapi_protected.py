@@ -299,6 +299,65 @@ async def trap_target_ticket(request: Request, ticket_id: str,
     return {"code": 0, "message": "ok", "data": data}
 
 
+# —— 下发后的二次核对与保存启动配置（§30.16，2026-11-09）——
+#
+# 两个都是**下发之后**的独立动作，各自有闸门：
+# - `:verify` 只读，连设备重读原文，按包的目标给出逐项核对；
+# - `:save` 是一次真实的写（写 flash 启动配置），必须 `confirm:true`，
+#   成功与否只认设备回显，审计无论成败都落。
+
+@protected.post("/api/v1/ops/trap-target:verify")
+async def trap_target_verify_ui(request: Request, username: str = Depends(require_session)):
+    """按票据重读设备，核对「现在是不是这个样子」。**只读，不写设备。**"""
+    from starlette.concurrency import run_in_threadpool
+
+    from netpulse import config_push
+    from netpulse.auth import parse_optional_json
+    from netpulse.errors import ApiError
+
+    state = request.app.state
+    body = parse_optional_json(await request.body())
+    ticket_id = body.get("ticket_id")
+    if not isinstance(ticket_id, str) or not ticket_id.strip():
+        raise ApiError(400, "ticket_id")
+    data = await run_in_threadpool(
+        config_push.verify_ticket,
+        state.engine,
+        client_id=_ui_client_id(state, state.clock()),
+        ticket_id=ticket_id,
+        keys=state.keys,
+    )
+    return {"code": 0, "message": "ok", "data": data}
+
+
+@protected.post("/api/v1/ops/trap-target:save")
+async def trap_target_save_ui(request: Request, username: str = Depends(require_session)):
+    """把一台的运行配置存成启动配置（`save`）。**独立的写操作，必须显式确认。**"""
+    from starlette.concurrency import run_in_threadpool
+
+    from netpulse import config_push
+    from netpulse.auth import parse_optional_json
+    from netpulse.errors import ApiError
+
+    state = request.app.state
+    body = parse_optional_json(await request.body())
+    if body.get("confirm") is not True:
+        raise ApiError(400, "confirm")
+    data = await run_in_threadpool(
+        config_push.save_startup_config,
+        state.engine,
+        client_id=_ui_client_id(state, state.clock()),
+        client_name=username,
+        switch_id=body.get("switch_id"),
+        keys=state.keys,
+        now=state.clock(),
+        ip_source=request.client.host if request.client else None,
+        ticket_id=body.get("ticket_id"),
+        confirm=True,
+    )
+    return {"code": 0, "message": "ok", "data": data}
+
+
 # —— 设备能力自检（§26，2026-11-08）——
 #
 # **只读**：一次查询取在册设备 + 全部配置备份（最新一份判能力、历史份做残缺
@@ -310,12 +369,21 @@ async def trap_target_ticket(request: Request, ticket_id: str,
 # （现场 73/77 台超过一天才采一次），同一时刻状态页 76 台在线、本页只有 4 台。
 # 过期样本不叫失联：`reach` 说「最后一次答话是什么状态」，`freshness` 说这份
 # 结论有多旧，两页都必须能把「不知道」说出来。
+#
+# **配置判据的时效（§30.11，2026-11-09）**：`config_backups` 只在配置变化时插新行，
+# 「配置没变」的台版本时间可以停在 21 天前；但每次成功读到设备配置都会刷新
+# `switches.last_backup_time`（内容未变也刷新，见 `backup_switch_config`），
+# 那一刻就是「这份文本与设备此刻一致」的证据。所以时效判 `max(版本, 核实)`，
+# 两个时刻都随行返回：只读旧 `backup.created_at` 会把刚一键备份核对过的 72 台
+# 误标「超龄，读数不可当真」，把 `backup_at` 改成今天则是伪造版本。
 
 
 @protected.get("/api/v1/switch-capabilities")
 async def switch_capability_list(request: Request):
     from sqlalchemy import select
 
+    from netpulse import app_settings
+    from netpulse import config_pack as cp
     from netpulse import status_service as st
     from netpulse import switch_capability as sc
     from netpulse.collect_health import freshness
@@ -388,6 +456,7 @@ async def switch_capability_list(request: Request):
                 backup.content if backup is not None else None,
                 firmware=sw.firmware_version,
                 backup_at=backup.created_at if backup is not None else None,
+                verified_at=sw.last_backup_time,
                 now=now,
             )
             # 在线 = 状态探测说可达 **且** 样本没过期；采样过期不是失联（那是
@@ -404,7 +473,8 @@ async def switch_capability_list(request: Request):
             else:
                 summary["status_unknown"] += 1
             if judged["backup_stale"] or backup is None:
-                # 汇总的「备份超龄」= 超龄或缺备份——两种都意味着读数带时效。
+                # 汇总的「证据超龄/缺失」= 配置证据超龄或压根没备份——两种都
+                # 意味着读数带时效。页面标签文案已随 §30.11 改成「证据超龄」。
                 summary["stale_backup"] += 1
             caps = {}
             for code, cap in judged["capabilities"].items():
@@ -453,10 +523,31 @@ async def switch_capability_list(request: Request):
                 "last_collect_at": iso(sw.last_collect_time),
                 "backup_at": iso(judged["backup_at"]),
                 "backup_stale": judged["backup_stale"],
+                # §30.11：版本时间 / 核实时刻 / 证据时刻三者分开给，界面不许
+                # 拿 `verified_at` 覆盖 `backup_at`，也不许只显示其中一个。
+                "verified_at": iso(judged["verified_at"]),
+                "evidence_at": iso(judged["evidence_at"]),
+                "evidence_age_days": judged["evidence_age_days"],
+                "unchanged_verified": judged["unchanged_verified"],
                 "capabilities": caps,
+                # §30.16：trap 下发表单的安全名预填来源。
+                # `snmp_user` 是**交换机台账**（`switches.snmp_v3_user`，SNMP 轮询
+                # 就在用的那个 v3 用户）；`trap_users` 是这台最新配置备份里出现过的
+                # usm-user 候选。两者都不是判据：真正的核对在 dry-run 里逐行做
+                # （不存在 → `usm_user_missing`），所以这里只叫「候选」。
+                "snmp_user": sw.snmp_v3_user,
+                "trap_users": cp.usm_users(backup.content) if backup is not None else [],
             })
+    #: §30.14：地址与「它是哪来的」一起给。页面要能说清「网页设置覆盖了
+    #: env」「文件里的值坏了已回落」——只给一个 address，运维改了 env 却
+    #: 看不到效果时无从判断。
+    addr = app_settings.state()
     return {"code": 0, "message": "ok", "data": {
-        "receive_address": sc.receive_address(),
+        "receive_address": addr["address"],
+        "receive_address_source": addr["source"],
+        "receive_address_warning": addr["warning"],
+        "receive_address_env_conflict": addr["env_conflict"],
+        "receive_address_updated_at": addr["updated_at"],
         #: 状态样本的过期阈值（秒），与「设备状态」页横幅同一个数。
         #: 旧字段 `online_window_sec` 是采集窗口，已随在线口径统一而退役。
         "status_window_sec": status_threshold,
@@ -464,6 +555,76 @@ async def switch_capability_list(request: Request):
         "summary": summary,
         "rows": rows,
     }}
+
+
+# —— trap 接收地址（§30.14，2026-11-09）——
+#
+# 用户现场要「在网页里设」，而不是每次改 `/etc/netpulse.env` 再重启 API。
+# 存储走 `app_settings`（`.runtime/app_settings.json`，不新增表）；
+# **写必须显式 confirm + 落审计**，与副本数向导同一条纪律。这里只改产品
+# 自己的接收地址判据，**不碰任何设备配置**，也不放松下发的 dry-run 闸门。
+
+
+@protected.get("/api/v1/settings/trap-receive-address")
+async def trap_receive_address_get(request: Request):
+    """当前生效地址 + 来源。**只读**，不写文件、不连设备。"""
+    from netpulse import app_settings
+
+    return {"code": 0, "message": "ok", "data": app_settings.state()}
+
+
+@protected.post("/api/v1/settings/trap-receive-address")
+async def trap_receive_address_set(request: Request,
+                                   username: str = Depends(require_session)):
+    """保存 / 清除网页设置。`address` 为空串或 null = 清除（回落 env）。
+
+    文件写完才落审计；审计写不进去时**不谎报成功**，返回带生效值的
+    `settings_audit_failed`——页面据此重新拉一次真实状态，不会把「已写入
+    但没审计」显示成「没改」。
+    """
+    from netpulse import app_settings
+    from netpulse.auth import parse_optional_json
+    from netpulse.errors import ApiError
+    from netpulse.services import _audit
+
+    body = parse_optional_json(await request.body()) or {}
+    if not isinstance(body, dict) or body.get("confirm") is not True:
+        raise ApiError(400, "settings_confirm")
+    raw = body.get("address")
+    clearing = raw is None or (isinstance(raw, str) and not raw.strip())
+
+    state = request.app.state
+    before = app_settings.state()
+    try:
+        after = (app_settings.clear(operator=username, now=state.clock())
+                 if clearing else
+                 app_settings.save(raw, operator=username, now=state.clock()))
+    except ValueError as exc:
+        raise ApiError(400, "receive_address") from exc
+    except OSError as exc:
+        raise ApiError(500, "settings_write_failed") from exc
+
+    try:
+        with Session(state.engine) as session:
+            _audit(
+                session, username,
+                "settings.trap_receive_address.clear" if clearing
+                else "settings.trap_receive_address.set",
+                "settings", "trap_receive_address",
+                {"old": before["address"], "new": after["address"],
+                 "source_before": before["source"],
+                 "source_after": after["source"],
+                 "env_address": after["env_address"]},
+                state.clock(),
+                request.client.host if request.client else None,
+            )
+            session.commit()
+    except Exception as exc:  # noqa: BLE001 —— 审计失败不能伪装成「没改」
+        raise ApiError(500, "settings_audit_failed", {
+            "address": after["address"], "source": after["source"],
+            "reason": type(exc).__name__,
+        }) from exc
+    return {"code": 0, "message": "ok", "data": after}
 
 
 # —— 配置模板库（§30.6 双层，2026-11-08）——
@@ -515,3 +676,121 @@ async def config_template_list(request: Request):
         } for t in session.scalars(stmt)]
     return {"code": 0, "message": "ok", "data": {
         "total": len(rows), "rows": rows}}
+
+
+# —— 配置备份页「一键备份」（§30.10，2026-11-09）——
+#
+# 一次人工触发的批量短任务：**POST 立刻 202 + batch_id，GET 轮询过程状态**。
+# 与 `ops/trap-target:apply` 的票据轮询同一形状，但状态放进程内（不新增表、
+# 不进 Celery）——理由写在 `backup_batch` 模块头。
+#
+# 三个端点的顺序不能调：`current` 必须排在 `{batch_id}` 前面，否则会被
+# 后面的动态段吞成 `batch_id="current"`。
+
+
+def _backup_scope(state) -> dict:
+    """取「此刻在线」的设备集合与跳过原因。**只读**：不连设备、不催采集、不改库。
+
+    与能力自检页 / 设备状态页同一把尺子（§30.9）：`switch_status` + `freshness()`
+    阈值 + `status_service.reach_of()`。整个筛选留在会话内完成，避免把 ORM 对象
+    带到会话外再触发懒加载。
+    """
+    from sqlalchemy import select
+
+    from netpulse import backup_batch
+    from netpulse.collect_health import freshness
+    from netpulse.db import utcnow
+    from netpulse.models import Switch, SwitchStatusModel
+    from netpulse.stores import DEFAULT_COLLECT_PERIOD_SEC, configured_period
+
+    now = utcnow()
+    with Session(state.engine) as session:
+        switches = session.scalars(select(Switch).order_by(Switch.id)).all()
+        store = getattr(state, "replicas", None)
+        period_sec = (configured_period(store) if store is not None
+                      else DEFAULT_COLLECT_PERIOD_SEC)
+        threshold = int(freshness(session, now, period_sec=period_sec)
+                        .get("threshold_sec") or 2 * period_sec)
+        statuses = {row.switch_id: row for row in session.scalars(
+            select(SwitchStatusModel))}
+        return backup_batch.select_online(
+            switches, statuses, now=now, threshold_sec=threshold)
+
+
+@protected.post("/api/v1/config-backups:batch")
+async def config_backup_batch(request: Request, username: str = Depends(require_session)):
+    """起一个「全部在线设备备份一次」的批次。并发数后端 clamp 到 1..8。
+
+    **不在请求里跑 SSH**：77 台 × 若干秒会把 Web 线程池占满。这里只做筛选、
+    落一条批次审计、起后台线程，然后 202 返回首帧状态。
+    """
+    from fastapi.responses import JSONResponse
+    from functools import partial
+
+    from netpulse import backup_batch
+    from netpulse.auth import parse_optional_json
+    from netpulse.errors import ApiError
+    from netpulse.services import _audit
+
+    state = request.app.state
+    body = parse_optional_json(await request.body()) or {}
+    concurrency = backup_batch.clamp_concurrency(body.get("concurrency"))
+
+    # 先判重再写审计：重复点击不该在审计表里留一条「开始」却什么都没做。
+    running = backup_batch.running_id()
+    if running is not None:
+        raise ApiError(409, "batch_running", {"batch_id": running})
+
+    picked = _backup_scope(state)
+    if not picked["targets"]:
+        # 0 台不是故障，但必须说清为什么：全都失联 / 状态未知 / 暂停也是事实。
+        raise ApiError(409, "no_online_switch", picked["scope"])
+
+    ip_source = request.client.host if request.client else None
+    with Session(state.engine) as session:
+        _audit(session, username, "config.backup.batch", "batch", "start",
+               {"online": len(picked["targets"]), "concurrency": concurrency,
+                "scope": picked["scope"]},
+               state.clock(), ip_source)
+        session.commit()
+
+    runner = partial(backup_batch.run_one, engine=state.engine, keys=state.keys,
+                     clock=state.clock, operator=username,
+                     ip_source=ip_source, conn_timeout=30)
+    try:
+        data = backup_batch.start(
+            targets=picked["targets"], scope=picked["scope"],
+            concurrency=concurrency, runner=runner,
+            operator=username, now=state.clock())
+    except backup_batch.BatchRunning as exc:
+        # 两个请求同时挤进判重与 start 之间时兜底。
+        raise ApiError(409, "batch_running", {"batch_id": exc.batch_id}) from exc
+    return JSONResponse(status_code=202, content={
+        "code": 0, "message": "accepted", "data": data})
+
+
+@protected.get("/api/v1/config-backups:batch/current")
+async def config_backup_batch_current(request: Request):
+    """最近一个批次 + 当前在线快照。进页面 / F5 之后靠它把进度接回来。
+
+    API 重启会让内存里的任务一起消失，此时 `task=null`：界面清空进度，
+    不会挂着一个永远「进行中」的批次。
+    """
+    from netpulse import backup_batch
+
+    return {"code": 0, "message": "ok", "data": {
+        "task": backup_batch.current(),
+        "scope": _backup_scope(request.app.state)["scope"],
+    }}
+
+
+@protected.get("/api/v1/config-backups:batch/{batch_id}")
+async def config_backup_batch_status(batch_id: str, request: Request):
+    """一个批次的过程状态快照（前端每秒轮询）。含逐台结果与并发峰值。"""
+    from netpulse import backup_batch
+    from netpulse.errors import ApiError
+
+    data = backup_batch.snapshot(batch_id)
+    if data is None:
+        raise ApiError(404, "batch_not_found")
+    return {"code": 0, "message": "ok", "data": data}

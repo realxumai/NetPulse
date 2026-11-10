@@ -57,6 +57,20 @@ SNMP_LINK_TRAP_ID = "snmp-link-trap"
 LINK_TRAP_TESTED_FIRMWARES = frozenset({
     "V200R010C00SPC600",     # `.26`：notify-view 追加/撤销 + 全局开关切换，5 次零残留
     "V200R021C01SPC200",     # `.67`：feature 级 enable 被接受（撤销残留已由 B 接受）
+    # `V100R006C05`（S2700 老 VRP，在册 3 台 319/820/822，含两种型号）——2026-11-10：
+    # **group 行**（本包最核心的那条）在 `241.22` 上实测两轮零残留：
+    #   正向 `snmp-agent group v3 nms01 privacy  read-view HWview notify-view HWview`
+    #   → running 哈希 `de27ac28…` → `cd5dafb8…`，读回 group 行含 notify-view；
+    #   撤销 = **原样重下发原 group 行**（不是 `undo`）→ 哈希**逐字节回 `de27ac28…`**。
+    #   两次独立跑都成立、未 save、未重启（`test/2026-11-10-trap-24122-why-refused/`）。
+    # **IFNET 那一条不重跑**：撤销形态已在两代固件上否证（见
+    # `firmware_profiles.json` 的 `write_hazards.undo_feature_switch_leaves_residue`），
+    # 正向有效性由同串 `241.21` 佐证——
+    # 它 IFNET 已 on（`feature_names_off: []`）且真机收到过 link_down/link_up
+    # （#62–#65，`test/2026-11-10-trap-port-name/`）。按纪律不在干净台上重跑已否证的撤销，
+    # 因此**本串的 feature 级 enable 仍属「正向已证、撤销不可得」**，实际下发必须
+    # 带 `risk_confirmed`（本包 `requires_risk_confirmation` 恒为 True，白名单不豁免它）。
+    "V100R006C05",
 })
 
 #: 华为 VRP 的 `usm-user` 行里，认证/加密参数的关键字。**老 VRP 省略 `group` 关键字时
@@ -65,8 +79,23 @@ _USM_MODE_KEYWORDS = frozenset({
     "group", "authentication-mode", "privacy-mode", "acl", "cipher",
 })
 
-#: `.27` 当前固件。**只认实测过 trap 下发 + 读回 + 真机发出的这一条**。
-TRAP_TESTED_FIRMWARES = frozenset({"V200R024C00SPC500"})
+#: pack-1（target-host）的写入白名单。**只认该固件上跑通过「下发 → 读回 → 撤销/恢复」
+#: 三段的那一条**，同族/同型号/官方文档说支持都不算。
+#:
+#: 粒度是**固件串**，不是台：一条串入册 = 该串下全部在册设备一起放行
+#: （下发仍逐台读 running config 现算，同串内部方言也不一致）。
+TRAP_TESTED_FIRMWARES = frozenset({
+    "V200R024C00SPC500",     # `.27`：下发 + 读回 + 真机发出（2026-11-06 试点闭环）
+    # `V100R006C05`（S2700 老 VRP，在册 3 台 319/820/822，含两种型号）：
+    # 下发 `snmp-agent target-host trap address udp-domain … params securityname u v3 privacy`
+    # → 读回三项一致（`test/2026-11-10-trap-readback-24121/`）
+    # → 真机发出 link_down/link_up 均 `accepted`（`test/2026-11-10-trap-whitelist-24121/`）
+    # → 撤销 `undo snmp-agent target-host <IP> securityname <USER>` 生效、加回后 running
+    #   config **逐字节回基线** `79df24cd…dadb2ca`（同上留档 `probe_undo_*`）。
+    # **撤销骨架与正向不同**（没有 `trap` / `address udp-domain` / `params`），
+    # 照抄正向命令去 undo 必被拒；且**撤销成功时回显为空**，只能按读回判。
+    "V100R006C05",
+})
 
 #: 【已退役出闸】2026-11-07 B 落地：前置判据改按固件字典
 #: `fp.link_trap_names_for()`（IFNET linkUp/linkDown）；本常量只剩
@@ -112,6 +141,12 @@ RISK_CONFIRMATION_REQUIRED = "risk_confirmation_required"
 GLOBAL_TRAP_SWITCH_STATE = "global_trap_switch_state"
 SYSNAME_MISMATCH = "sysname_mismatch"
 DEVICE_UNREACHABLE = "device_unreachable"
+#: 读回**比对过**、但和预期不符（pack 1 = 三项不符；pack 2 = 还有剩余动作）。
+READBACK_MISMATCH = "readback_mismatch"
+#: 读回**没判出结论**：读回为空/过短，或重读时前置不通过（详情里带具体码）。
+#: 2026-11-10 拆出来是因为把这一类也写成 `readback_mismatch`，界面会显示
+#: 「读回三项不一致」——而那一刻根本没比对过三项，人只会去查不存在的「三项」。
+READBACK_BLOCKED = "readback_blocked"
 
 GUIDANCE = {
     UNSUPPORTED_VENDOR: "本期只适配华为 VRP；非华为设备不进下发路径。",
@@ -139,8 +174,14 @@ GUIDANCE = {
     TARGET_CONFLICT: "已存在同地址/用户的 target-host，但版本/级别与本包不一致；"
                      "本包不自动改写别人的目标，先人工确认。",
     TARGET_PRESENT: "该设备已有完全相同的 target-host（地址 / 用户 / v3 / privacy）；无需重复下发。",
+    # §30.15：这句话原来只说明「没动作」，用户拿着它对照能力页的「可下发」
+    # 会读成矛盾。补一句读数来源——三块是**设备侧**读出来的，权威性高于离线
+    # 配置文本；能力页那边如果还标缺，该以这里为准并去核对，而不是重下发。
     ALREADY_CONFIGURED: "链路 trap 的三块前置（notify-view / 全局开关 / feature 开关）"
-                        "在本设备上已全部就绪；本包没有可写的动作。",
+                        "在本设备上已全部就绪；本包没有可写的动作。"
+                        "这三块是按设备 `display snmp-agent trap all` 与 running config "
+                        "的 Current 列现场读的，权威性高于离线配置文本；"
+                        "若能力自检页仍标着缺件，以这条读数为准，先去核对证据再决定是否下发。",
     RISK_CONFIRMATION_REQUIRED: "本包含撤销形态受限的写命令（B 例外通道）："
                                 "票据必须显式携带 `risk_confirmed: true`（逐台确认，进审计），"
                                 "否则拒绝。回滚语义 = 正向下发原值（语义可回退），"
@@ -156,7 +197,15 @@ GUIDANCE = {
     "lock_error": "拿 per-host 锁时出错；写路径不允许降级成进程内锁，本台未下发。",
     "lock_renew_failed": "锁续租失败；按纪律已停止写设备。结果可能停在半途，先读回确认。",
     "cli_error": "设备回显里有 Error；本包已停手，具体错误行见 detail。",
-    "readback_mismatch": "命令回显正常但读回三项不一致；不得当成功，先人工核对设备配置。",
+    "readback_mismatch": "命令回显正常，但读回与预期不符：trap-target 看 target-host 的"
+                         "地址 / 版本 / 级别三项；snmp-link-trap 重读后看还有没有剩余要补的动作"
+                         "（见 detail.readback）。不得当成功，先人工核对设备配置。",
+    "readback_blocked": "命令回显正常，但读回没判出结论：读回内容为空或过短，或重读设备时"
+                        "前置检查不通过。具体码见 detail.readback.reason——"
+                        "不得当成功，先按那个码核对设备（不是「配置不一致」）。",
+    "save_unconfirmed": "保存既没读到成功回显，启动配置与运行配置的 snmp 段也对不上；"
+                        "不得当已保存——再点一次保存，或人工在设备上执行 `save` 后"
+                        "用 `display saved-configuration | include snmp-agent` 核对。",
     "system_view_failed": "进不去 system-view；本包未下发。先确认账号权限与设备提示符。",
     "apply_error": "未预期的异常；本台结果不确定，先读回设备确认实际状态。",
 }
@@ -202,6 +251,23 @@ class PackPlan:
 
 def guidance(code: str | None) -> str:
     return GUIDANCE.get(code or "", "")
+
+
+#: 读回详情里这些码意味着「真的比对过」：pack 1 的 `fields_mismatch`、
+#: pack 2 的 `readback_mismatch`（还有剩余命令）。其余（`empty_readback` /
+#: `short_readback` / 任何前置码如 `firmware_not_tested`）都是**没判出结论**。
+_READBACK_COMPARED = frozenset({"fields_mismatch", READBACK_MISMATCH})
+
+
+def readback_reason(detail: dict | None) -> str:
+    """把读回详情折成一个原因码：**只有比对过才允许说「不一致」**。
+
+    2026-11-10 `241.21` 的事故：写入其实成功了，读回在重跑前置时被固件白名单
+    拦住（`firmware_not_tested`），结果整条被写成 `readback_mismatch`，
+    界面显示「命令回显正常但读回三项不一致」——那句话里没有一个字是对的。
+    """
+    code = (detail or {}).get("reason")
+    return READBACK_MISMATCH if code in _READBACK_COMPARED else READBACK_BLOCKED
 
 
 def normalize_engine_id(value: str | None) -> str:
@@ -272,6 +338,27 @@ def usm_user_exists(config_text: str, user: str) -> bool:
         if parts[:4] == ["snmp-agent", "usm-user", "v3", user]:
             return True
     return False
+
+
+def usm_users(config_text: str, *, limit: int = 12) -> list[str]:
+    """配置里出现过的 v3 用户名（去重、保持出现顺序，最多 `limit` 个）。
+
+    用途只有一个：trap 下发表单里 securityname 的**候选**。它不参与任何判据——
+    判据始终是 `usm_user_exists()` / `usm_user_group()` 对同一份文本的逐行核对。
+    有候选才谈得上「必须与设备上的 usm-user 一致」：人不用凭记忆敲用户名，
+    也不会把 `u1` 这种默认值当成设备真有的账号。
+    """
+    seen: list[str] = []
+    for line in _lines(config_text):
+        parts = line.split()
+        if parts[:3] != ["snmp-agent", "usm-user", "v3"] or len(parts) < 4:
+            continue
+        name = parts[3]
+        if name and name not in seen:
+            seen.append(name)
+        if len(seen) >= limit:
+            break
+    return seen
 
 
 def group_line(config_text: str, group: str) -> str | None:
@@ -359,12 +446,19 @@ def trap_feature_state(trap_all_text: str, feature: str) -> tuple[str, str] | No
     返回 `None`；而 `prerequisites()` 里 `None` 与「feature 不存在」同形，
     于是设备明明有这个开关，也被判 `missing_feature_trap_switch`。
     回显列统一小写，调用方照旧判 `== "on"`。
+
+    2026-11-09（§30.15）：真机回显是**三列空格分隔、无冒号**
+    （`test/2026-10-17-p0-plan/trap_all.txt`：`linkDown  off  off`），
+    但测试夹具与部分文档写成 `linkDown : off : on`。直接 `split()` 会把冒号
+    当成一列，`parts[2]` 落在 Default 上——`default=off / current=on` 的
+    设备就会被读成 off，进而多下发一条 enable。这里先剔掉纯分隔符 token，
+    再把名字尾部的冒号去掉，两种写法都读对。
     """
     wanted = (feature or "").lower()
     for line in _lines(trap_all_text):
-        parts = line.split()
-        if len(parts) >= 3 and parts[0].lower() == wanted:
-            return parts[1].lower(), parts[2].lower()
+        parts = [col.rstrip(":").lower() for col in line.split() if col.strip(":")]
+        if len(parts) >= 3 and parts[0] == wanted:
+            return parts[1], parts[2]
     return None
 
 
@@ -423,6 +517,78 @@ def target_conflict(config_text: str, *, address: str, user: str,
     return None
 
 
+def trap_delivery_state(config_text: str,
+                        receive_address: str | None = None) -> dict:
+    """**trap 到底送不送得到本机**——与「本包还要不要发命令」是两件事。
+
+    为什么必须单独判（§30.17 之后 2026-11-10 `241.21` 现场暴露）：
+    `snmp-link-trap` 的判据里**没有 target-host**（那是 pack 1 的职责），于是
+    「三块前置已就绪 ⇒ `noop`」在界面上会被读成「trap 已经通了」。那台实测：
+    预演说无需下发、复核三项 blocking 全过，而设备上**一条 target-host 都没有**
+    ——没有接收端，IFNET 再 on 也一条都发不出来；人去设备上找「192.127.32.11
+    配在哪」自然找不到。两份读数都没错，但它们都没回答「送不送得到」。
+
+    状态（`state`）只有四种，**不猜**：
+
+    - `ok`：已有 target-host 指向本机接收地址；
+    - `no_target_host`：一条 `snmp-agent target-host` 都没有（241.21 就是这种）；
+    - `points_elsewhere`：有 target-host，但都不是本机接收地址；
+    - `receive_unknown`：产品侧没配接收地址，无从比对（读数是上下文，不判为通）。
+    """
+    hosts: list[str] = []
+    for entry in target_host_entries(config_text):
+        if entry["address"] not in hosts:
+            hosts.append(entry["address"])
+    recv = (receive_address or "").strip() or None
+    if recv is None:
+        # 只在这里懒加载：`app_settings` 会读磁盘，纯解析模块不该依赖它，
+        # 也避免 import 环（`switch_capability` 已经在用它）。
+        try:
+            from .app_settings import receive_address as _receive_address
+            recv = (_receive_address() or "").strip() or None
+        except Exception:  # noqa: BLE001 —— 设置读不到只降级为「无从比对」
+            recv = None
+    if not hosts:
+        state = "no_target_host"
+    elif recv is None:
+        state = "receive_unknown"
+    elif recv in hosts:
+        state = "ok"
+    else:
+        state = "points_elsewhere"
+    return {"target_hosts": hosts, "receive_address": recv,
+            "state": state, "ok": state in ("ok", "receive_unknown")}
+
+
+def delivery_warning(delivery: dict | None) -> str:
+    """把 `trap_delivery_state()` 的结论翻成一句能行动的实话。
+
+    只对**送不到**的两种状态出话；`ok` / `receive_unknown` 返回空串（后者是
+    「产品没配接收地址」，能力页顶部那张卡已经在说）。
+    """
+    state = (delivery or {}).get("state")
+    recv = (delivery or {}).get("receive_address")
+    hosts = (delivery or {}).get("target_hosts") or []
+    if state == "no_target_host":
+        return ("这台设备上没有任何 snmp-agent target-host，trap 发不出本机"
+                f"（{recv or '接收地址未配置'}）。本包不管 target-host——"
+                "要让它真的送过来，还得再用 trap-target 包下发一次接收端。")
+    if state == "points_elsewhere":
+        return (f"这台设备的 target-host 指向 {', '.join(hosts)}，不是本机"
+                f"（{recv}），trap 会发到别处。本包不管 target-host——"
+                "要用 trap-target 包改成指向本机。")
+    return ""
+
+
+def validate_user(user: str) -> None:
+    """单独校验 securityname（§30.13）。
+
+    不需要 target-host 的包也会用它查 `usm-user`，所以地址可以缺、用户不能缺。
+    """
+    if not isinstance(user, str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", user.strip()):
+        raise ValueError("security_name")
+
+
 def validate_target(address: str, user: str) -> None:
     """地址与用户名只接受无空格 token，避免任何命令拼接。"""
     if not isinstance(address, str) or not isinstance(user, str):
@@ -433,8 +599,7 @@ def validate_target(address: str, user: str) -> None:
         raise ValueError("target_address") from exc
     if parsed.version != 4:
         raise ValueError("target_address")
-    if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", user.strip()):
-        raise ValueError("security_name")
+    validate_user(user)
 
 
 def commands(address: str, user: str, form: str = TRAP_FORM) -> list[str]:
@@ -511,6 +676,10 @@ class ConfigPack:
     #: 下发时设备可能弹的交互确认提示（如 `"[Y/N]"`）。通道**只在回显里真的
     #: 出现该提示时**才补发应答，非交互固件行为不变。
     confirm_prompt: str | None = None
+    #: §30.13（2026-11-09）：本包的命令里是否含 target-host 地址。
+    #: `False` 的包（snmp-link-trap）界面不显示地址输入框，票据里的地址也不进
+    #: 任何命令，因此「接收地址未配置」时不应被地址校验拦住。缺省 True = 最严。
+    needs_target_address: bool = True
 
     def prerequisites(self, facts: DeviceFacts, *, address: str, user: str,
                       skip_firmware_gate: bool = False) -> Prereq:
@@ -609,8 +778,13 @@ class ConfigPack:
             undo_commands=tuple(self.undo_commands(address, user)),
         )
 
-    def readback_ok(self, dev, *, address: str, user: str) -> tuple[bool, dict]:
-        """apply 的读回门禁：`display snmp-agent target-host` 三项一致。"""
+    def readback_ok(self, dev, *, address: str, user: str,
+                    skip_firmware_gate: bool = False) -> tuple[bool, dict]:
+        """apply 的读回门禁：`display snmp-agent target-host` 三项一致。
+
+        `skip_firmware_gate` 只为两个包**同签名**（`_apply_one` 通用调用）：
+        本包的读回只比对 target-host 三项，不重跑前置，固件白名单不参与判定。
+        """
         return self.readback_verdict(dev.read_targets(), address=address, user=user)
 
     def readback_verdict(self, text: str, *, address: str, user: str) -> tuple[bool, dict]:
@@ -649,6 +823,9 @@ class LinkTrapPack:
     tested_firmwares: frozenset[str] = LINK_TRAP_TESTED_FIRMWARES
     requires_risk_confirmation: bool = True
     confirm_prompt: str | None = "[Y/N]"
+    # 本包补的是 notify-view / 全局开关 / IFNET 开关，**不碰 target-host**。
+    # 见 §30.13：不该要求一个界面上根本不显示、命令里也用不到的 IPv4。
+    needs_target_address: bool = False
 
     def _prerequisites(self, facts: DeviceFacts, user: str,
                        skip_firmware_gate: bool = False) -> Prereq:
@@ -711,6 +888,11 @@ class LinkTrapPack:
                                              firmware_gate_override="risk_confirmed"))
 
         detail = dict(prereq.detail)
+        # §30.18（2026-11-10 `241.21`）：本包的判据里**没有** target-host
+        # （那是 pack 1 的职责），但「三块前置就绪 ⇒ noop」不等于「trap 送得到」。
+        # 那台实测就是「预演无需下发 + 复核三项全过 + 设备一条 target-host 都没有」，
+        # 人去设备上找接收地址自然找不到。把送达状态一并读出来，界面直说。
+        detail["delivery"] = trap_delivery_state(facts.config_text)
         line: str = detail["group_line"]
         read_view: str = detail["read_view"]
         commands: list[str] = []
@@ -761,11 +943,20 @@ class LinkTrapPack:
         return PackPlan(prereq=Prereq(True, None, detail),
                         commands=tuple(commands), undo_commands=tuple(reversed(undo)))
 
-    def readback_ok(self, dev, *, address: str, user: str) -> tuple[bool, dict]:
+    def readback_ok(self, dev, *, address: str, user: str,
+                    skip_firmware_gate: bool = False) -> tuple[bool, dict]:
         """读回门禁：重读三份原文、重跑 plan —— **noop 才是成功**
-        （三块前置全部就绪），还有剩余命令就不得当成功。"""
+        （三块前置全部就绪），还有剩余命令就不得当成功。
+
+        **`skip_firmware_gate` 必须与写前同口径**（2026-11-10 `241.21` 事故）：
+        例外通道的票据本来就是在白名单外的固件上写的（`risk_confirmed` 显式豁免，
+        已进审计），读回若再按白名单判，这台**永远**判不通过——实测 V100R006C05
+        两条命令都写进去了、三块全就绪，票据却记 `failed`，人拿着「读回三项不一致」
+        去查一个根本不存在的不一致。豁免是**票据级**的决定，不是某个步骤的开关。
+        """
         facts = dev.read_facts()
-        plan = self.plan(facts, address=address, user=user)
+        plan = self.plan(facts, address=address, user=user,
+                         skip_firmware_gate=skip_firmware_gate)
         if not plan.prereq.ok:
             return False, {"reason": plan.prereq.code, "detail": plan.prereq.detail}
         if plan.noop_reason == ALREADY_CONFIGURED:

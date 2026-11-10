@@ -1,0 +1,75 @@
+[
+  {
+    "switch_id": 820,
+    "name": "241.22|4#1F_JY",
+    "firmware": "V100R006C05",
+    "ledger_firmware": "V100R006C05",
+    "receive_address": "192.127.32.11",
+    "usm_users_on_device": [
+      "u2"
+    ],
+    "engine_id_db": "000007DB7F00000100001DD3",
+    "live_engine_id": "   SNMP local EngineID: 000007DB7F00000100001DD3 ",
+    "target_hosts_now": [],
+    "group_lines_now": [
+      "snmp-agent group v3 nms01 privacy  read-view HWview"
+    ],
+    "mib_view_lines_now": [
+      "snmp-agent mib-view included HWview iso"
+    ],
+    "packs": [
+      {
+        "pack": "trap-target",
+        "user": "u2",
+        "prereq_ok": false,
+        "reason": "missing_notify_view",
+        "reason_text": "group 行缺 `notify-view`；补它是改 group，不是本包的动作。补偿草稿不可照抄，先人工评估后补。",
+        "detail": {
+          "group": "nms01",
+          "group_line": "snmp-agent group v3 nms01 privacy  read-view HWview"
+        },
+        "noop_reason": null,
+        "commands": [],
+        "warnings": []
+      },
+      {
+        "pack": "snmp-link-trap",
+        "user": "u2",
+        "prereq_ok": true,
+        "reason": null,
+        "reason_text": "",
+        "detail": {
+          "group": "nms01",
+          "group_line": "snmp-agent group v3 nms01 privacy  read-view HWview",
+          "read_view": "HWview",
+          "engine_id": "000007DB7F00000100001DD3",
+          "notify_view_present": false,
+          "global_switch": null,
+          "delivery": {
+            "target_hosts": [],
+            "receive_address": "192.127.32.11",
+            "state": "no_target_host",
+            "ok": false
+          },
+          "missing": {
+            "notify_view": true,
+            "global_switch": false,
+            "feature_switch": true,
+            "feature_names_off": [
+              "linkDown",
+              "linkUp"
+            ]
+          }
+        },
+        "noop_reason": null,
+        "commands": [
+          "snmp-agent group v3 nms01 privacy  read-view HWview notify-view HWview",
+          "snmp-agent trap enable feature-name IFNET"
+        ],
+        "warnings": [
+          "这台设备上没有任何 snmp-agent target-host，trap 发不出本机（192.127.32.11）。本包不管 target-host——要让它真的送过来，还得再用 trap-target 包下发一次接收端。"
+        ]
+      }
+    ]
+  }
+]

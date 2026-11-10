@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from datetime import datetime
 
@@ -63,6 +64,36 @@ def enabled() -> bool:
     return os.environ.get("CONFIG_PUSH_ENABLED", "").strip() == "1"
 
 
+#: `save` 成功的回显形态。**不能只认 `successfully`**：`V100R006C05`（241.21）
+#: 保存成功后只说 `Now saving the current configuration to the slot 0 .`
+#: ——`0` 与 `.` 之间还有一个空格，一个 `successfully` 都没有。
+#: 2026-11-10 现场：设备**真的存进去了**（`display saved-configuration` 里
+#: target-host 在位），票却判 `ok=False`，界面把 `[Y/N]` 那半句当失败原因展示，
+#: 人以为是「卡在等 Y」。
+_SAVE_OK_RX = re.compile(
+    r"successfully|now saving the current configuration|"
+    r"saved the configuration|configuration is saved", re.I)
+
+#: 明确的失败字样。命中就不再往下猜，也**不许**被「配置复核」翻案——
+#: 回显说没存成，配置却恰好一致（本来就是一致的），翻案会把真失败说成成功。
+_SAVE_BAD_RX = re.compile(
+    r"unrecognized command|wrong parameter|error:|failed|no enough space|"
+    r"insufficient|permission denied|too many parameters", re.I)
+
+#: 交互确认提示：`[Y/N]` / `[y/n]` / `(y/n)` / `[Y/N]:`。
+_SAVE_ASK_RX = re.compile(r"\[\s*y\s*/\s*n\s*\]|\(\s*y\s*/\s*n\s*\)", re.I)
+
+
+def _snmp_lines(text: str) -> list[str]:
+    """配置文本里的 `snmp-agent` 行（去缩进、排序）。
+
+    `display current-configuration` 的行首有空格，`display saved-configuration`
+    没有；顺序也可能不同。所以按「集合」比，不按原文比。
+    """
+    return sorted(line.strip() for line in (text or "").splitlines()
+                  if line.strip().startswith("snmp-agent"))
+
+
 def fingerprint(*, switch_ids: list[int], address: str, user: str,
                 pack: cp.ConfigPack = PACK, risk_confirmed: bool = False) -> str:
     payload = {
@@ -89,13 +120,14 @@ class DeviceSession:
     读回也不再是刚下发的那台设备的同一会话。plan 的 B4 判据也要求「持锁覆盖整台全部动作」。
     """
 
-    def __init__(self, switch, keys):
+    def __init__(self, switch, keys, *, conn_timeout: int | None = None):
         from netpulse.enforce_service import close_channel, connect
 
         self.switch = switch
         self._close_channel = close_channel
         try:
-            self.channel = connect(switch, keys)
+            self.channel = (connect(switch, keys, conn_timeout=conn_timeout)
+                            if conn_timeout else connect(switch, keys))
         except Exception as exc:  # noqa: BLE001 —— 连不上是逐台结果，不是整个票失败
             raise DeviceReadError(cp.DEVICE_UNREACHABLE, {"error": type(exc).__name__}) from exc
         try:
@@ -166,6 +198,137 @@ class DeviceSession:
         except Exception as exc:  # noqa: BLE001
             raise DeviceReadError(cp.DEVICE_UNREACHABLE, {"error": type(exc).__name__}) from exc
 
+    def _timing(self, conn, command: str, read_timeout: int) -> str:
+        """发一条命令，**原始回显照收**（不剥提示符、不剥命令回显）。
+
+        剥掉就看不到 `[Y/N]` 与 `Now saving …` 的相对位置，也就判不出
+        「要不要答 Y」和「答完还没读完」这两件事。
+        """
+        return str(conn.send_command_timing(
+            command, read_timeout=read_timeout,
+            strip_prompt=False, strip_command=False))
+
+    def _to_user_view(self, conn) -> str:
+        """回到用户视图。下发刚结束时在 `[sysname]`，直接 `save` 会
+        `Unrecognized command`。
+
+        `find_prompt()` 可用时按提示符判（`>` 结尾即用户视图），否则退回
+        「`return` 的回显里还有 `[` 就再退一层」。
+        """
+        text = ""
+        find_prompt = getattr(conn, "find_prompt", None)
+        # **最多两次**：下发命令都在系统视图，退一层就到用户视图；第二次是
+        # 「上一次回显里还带 `[`」的兜底。多发一次会把 `save` 的回显吃掉
+        # （老夹具 `[SW-1]` 那条用例正是这么暴露出来的）。
+        for _ in range(2):
+            if callable(find_prompt):
+                try:
+                    if str(find_prompt() or "").rstrip().endswith(">"):
+                        break
+                except Exception:  # noqa: BLE001 —— 读提示符失败不阻断保存
+                    pass
+            out = self._timing(conn, "return", 10)
+            text += out
+            if not callable(find_prompt) and "[" not in out:
+                break
+        return text
+
+    def _drain_save_output(self, conn, text: str, *, rounds: int = 40) -> str:
+        """把 `Y` 之后还在路上的回显读干净。
+
+        实测（`V100R006C05` / 241.21）：`send_command_timing("Y")` **只回一个
+        `Y`**，`Now saving the current configuration to the slot 0 .` 在**下一段**
+        输出里（保存本身要 2 秒左右）。只调一次就下结论，必然把真保存读成失败——
+        这就是 2026-11-10 用户看到的「按 Y 被拦住」。
+
+        窗口 = 连续 10 次空读（约 5 秒）。太短会漏（0.9 秒实测不够），
+        太长则每台慢 20 秒；漏了还有 `_saved_matches_running()` 兜底，
+        所以这里宁可短一点。
+        """
+        read = getattr(conn, "read_channel", None)
+        if not callable(read):
+            return text
+        empty_streak = 0
+        for _ in range(rounds):
+            if _SAVE_OK_RX.search(text) or _SAVE_BAD_RX.search(text):
+                break
+            try:
+                chunk = read()
+            except Exception:  # noqa: BLE001 —— 读通道断了不影响已读到的事实
+                break
+            if chunk:
+                text += str(chunk)
+                empty_streak = 0
+                continue
+            empty_streak += 1
+            if empty_streak >= 10:      # 连续十次没东西，别再空等
+                break
+            time.sleep(0.5)
+        return text
+
+    def _saved_matches_running(self) -> tuple[bool, dict]:
+        """`save` 之后的事实复核：**启动配置与运行配置的 snmp 段是否一致**。
+
+        这是「重启后会不会丢」最硬的判据，比回显措辞可靠（回显可能被截断，
+        这代固件还根本不说 `successfully`）。但它证明的是「现在两份一致」，
+        不证明「这次写成功了」⇒ 只在**没有明确失败字样**时用它兜底，
+        且结论里必须写清依据（`basis`）。
+        """
+        try:
+            running = self.read_config()
+            saved = self._display("display saved-configuration | include snmp-agent", 90)
+        except DeviceReadError:
+            return False, {}
+        want, got = _snmp_lines(running), _snmp_lines(saved)
+        detail = {"running_snmp_lines": len(want), "saved_snmp_lines": len(got)}
+        return bool(want) and want == got, detail
+
+    def save_startup(self) -> dict:
+        """`save`：把运行配置写入启动配置（§30.16，用户明确要的「保存」按钮）。
+
+        **与下发严格分开**：下发默认不保存（V7 §21.6.6 第 7 条），保存是一次独立
+        的、显式的确认动作。五条实现纪律（4、5 是 2026-11-10 现场补的）：
+
+        1. 先 `return` 回到用户视图——`save` 不是系统视图命令，在下发刚结束的
+           会话里直接发会得到 `Unrecognized command`；
+        2. `[Y/N]` 只在**回显里真出现**时才答 `Y`（老 VRP 会问，新固件直接存）；
+        3. 判定只认回显里的成功字样，**不把「命令发出去了」当成保存成功**——
+           这正是 2026-11-07 `trap enable` 假成功的同一类坑；
+        4. **答完 `Y` 必须继续读通道**：保存的开始/结束字样在下一段输出里，
+           一次 `send_command_timing` 就下结论，会把真保存读成失败；
+        5. **成功形态不止 `successfully`**：`V100R006C05` 只说
+           `Now saving the current configuration to the slot 0 .`。
+           回显既无成功也无失败字样时，用「启动配置与运行配置的 snmp 段一致」
+           复核，结论里写清依据 `basis`（`echo` / `saved_config`）。
+        """
+        conn = getattr(self.channel, "conn", None)
+        if conn is None:
+            raise DeviceReadError(cp.DEVICE_UNREACHABLE, {"error": "no_channel"})
+        try:
+            text = self._to_user_view(conn)
+            text += self._timing(conn, "save", 30)
+            if _SAVE_ASK_RX.search(text) and not _SAVE_OK_RX.search(text):
+                text += self._timing(conn, "Y", 20)
+            text = self._drain_save_output(conn, text)
+        except DeviceReadError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise DeviceReadError(cp.DEVICE_UNREACHABLE,
+                                  {"error": type(exc).__name__}) from exc
+
+        if _SAVE_OK_RX.search(text) and not _SAVE_BAD_RX.search(text):
+            return {"ok": True, "basis": "echo", "output": text[-1500:]}
+        if _SAVE_BAD_RX.search(text):
+            return {"ok": False, "reason": "cli_error", "output": text[-1500:]}
+        matched, detail = self._saved_matches_running()
+        if matched:
+            return {"ok": True, "basis": "saved_config",
+                    "detail": {"saved_config_recheck": detail},
+                    "output": text[-1500:]}
+        return {"ok": False, "reason": "save_unconfirmed",
+                "detail": {"saved_config_recheck": detail},
+                "output": text[-1500:]}
+
     def close(self) -> None:
         try:
             self._close_channel(self.channel)
@@ -182,9 +345,29 @@ def read_device(switch, keys) -> cp.DeviceFacts:
         session.close()
 
 
+def _delivery_warnings(config_text: str, checks: list[dict] | None = None) -> list[str]:
+    """§30.18：**「本包不用发命令」不等于「trap 送得到」**。
+
+    `snmp-link-trap` 的判据里没有 target-host（pack 1 的职责），所以「三块前置
+    就绪 ⇒ noop」会被读成「已经通了」。`241.21` 实测：预演无需下发、复核三项全过，
+    设备上却一条 target-host 都没有，人跑去设备找接收地址找不到（2026-11-10）。
+
+    本函数只出**一句话的实话**，不参与 `planned/noop` 判定、不改 `all_ok`：
+    本包补不了 target-host，把送达问题变成阻断，只会让人连前置都补不上
+    （顺序是「先 pack 2 后 pack 1」）。pack 1 自己就有 blocking 的 target_host
+    核对项，不在这里重复说。
+    """
+    if checks and any(check.get("key") == "target_host" and check.get("blocking")
+                      for check in checks):
+        return []
+    text = cp.delivery_warning(cp.trap_delivery_state(config_text))
+    return [text] if text else []
+
+
 def _item(switch_id: int, name: str, ip_address: str, state: str, *,
           reason: str | None = None, detail: dict | None = None,
-          commands: list[str] | None = None, undo: list[str] | None = None) -> dict:
+          commands: list[str] | None = None, undo: list[str] | None = None,
+          warnings: list[str] | None = None) -> dict:
     item = {
         "switch_id": switch_id,
         "name": name,
@@ -193,6 +376,8 @@ def _item(switch_id: int, name: str, ip_address: str, state: str, *,
         "reason": reason,
         "reason_text": cp.guidance(reason) if reason else "",
         "detail": detail or {},
+        # 恒为列表（可为空）：界面按 `item.warnings` 直说，不必猜有没有这个键。
+        "warnings": warnings or [],
     }
     # **只有 `planned` 带命令**：`refused` 带命令会诱导人直接复制执行，
     # 而本包明确不补 group / 不补全局 trap enable（V7 §21.6.5 步骤 5）。
@@ -242,7 +427,7 @@ def _claim(session: Session, *, client_id: int, ticket_id: str, digest: str,
     return row, None
 
 
-def _normalize_inputs(ticket_id, switch_ids, address, user):
+def _normalize_inputs(ticket_id, switch_ids, address, user, *, pack=None):
     if not isinstance(ticket_id, str) or not (1 <= len(ticket_id.strip()) <= 64):
         raise ApiError(400, "ticket_id")
     ticket_id = ticket_id.strip()
@@ -254,11 +439,25 @@ def _normalize_inputs(ticket_id, switch_ids, address, user):
         raise ApiError(400, "switch_ids") from exc
     if len(ids) > MAX_SWITCHES_PER_TICKET:
         raise ApiError(400, "too_many_switches")
-    try:
-        cp.validate_target(address, user)
-    except ValueError as exc:
-        raise ApiError(400, str(exc)) from exc
-    return ticket_id, ids, address.strip(), user.strip()
+    # §30.13（2026-11-09）：**只有命令里真的要写 target-host 的包**才把 IPv4
+    # 地址当必填。`snmp-link-trap` 补的是 notify-view / 全局 / IFNET 开关，界面
+    # 不显示地址框、命令也不含地址；产品未配置 TRAP_RECEIVE_ADDRESS 时前端会
+    # 传空串，旧逻辑在这里无条件校验就报 400 `target_address`（用户只看到字段名）。
+    # 仍然守两条：securityname 必须合法（usm-user 前置要用），以及调用方只要
+    # 传了非空地址就必须是合法 IPv4——票据指纹与审计会记它，脏值不许进。
+    pack = pack or cp.PACK
+    raw_address = address if isinstance(address, str) else ""
+    if getattr(pack, "needs_target_address", True) or raw_address.strip():
+        try:
+            cp.validate_target(raw_address, user)
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from exc
+    else:
+        try:
+            cp.validate_user(user)
+        except ValueError as exc:
+            raise ApiError(400, str(exc)) from exc
+    return ticket_id, ids, raw_address.strip(), user.strip()
 
 
 def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
@@ -282,7 +481,8 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
             "pack": pack.id,
             "next": ("本包含撤销形态受限的写命令。确认回滚语义（正向下发原值，"
                      "零残留需重启）后，带 `risk_confirmed: true` 重试；确认记录进审计。")})
-    ticket_id, ids, address, user = _normalize_inputs(ticket_id, switch_ids, address, user)
+    ticket_id, ids, address, user = _normalize_inputs(
+        ticket_id, switch_ids, address, user, pack=pack)
     digest = fingerprint(switch_ids=ids, address=address, user=user,
                          pack=pack, risk_confirmed=risk_confirmed)
     reader = reader or (lambda switch: read_device(switch, keys))
@@ -336,13 +536,15 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
                 continue
             if result.noop_reason:
                 items.append(_item(switch.id, switch.name, switch.ip_address, "noop",
-                                   reason=result.noop_reason, detail=result.prereq.detail))
+                                   reason=result.noop_reason, detail=result.prereq.detail,
+                                   warnings=_delivery_warnings(facts.config_text)))
                 continue
             items.append(_item(
                 switch.id, switch.name, switch.ip_address, "planned",
                 detail=result.prereq.detail,
                 commands=list(result.commands),
-                undo=list(result.undo_commands)))
+                undo=list(result.undo_commands),
+                warnings=_delivery_warnings(facts.config_text)))
 
         summary = {
             "planned": sum(1 for item in items if item["state"] == "planned"),
@@ -510,10 +712,14 @@ def _duration(started: datetime, finished: datetime) -> float:
 
 
 def _apply_item(item: dict, state: str, *, reason: str | None = None,
-                detail: dict | None = None, **extra) -> None:
+                detail: dict | None = None, reason_text: str | None = None,
+                **extra) -> None:
     item["state"] = state
     item["reason"] = reason
-    item["reason_text"] = cp.guidance(reason) if reason else ""
+    # `reason_text` 只在需要把**判定码**也写进那句话时覆盖（读回没判出结论时，
+    # 人看不到 detail，码只能进这句话里）。
+    item["reason_text"] = (reason_text if reason_text is not None
+                           else (cp.guidance(reason) if reason else ""))
     if detail is not None:
         item["detail"] = detail
     item.update(extra)
@@ -633,11 +839,15 @@ def _apply_one(session: Session, row: ApiIdempotency, plan: dict, item: dict, *,
         facts = dev.read_facts()
         before_sha = checksum_of(facts.config_text)
         result = pack.plan(facts, address=address, user=user)
+        # 例外通道的豁免是**票据级**的：写前豁免了固件白名单，读回必须同口径，
+        # 否则白名单外的固件写成功了也会被判 `readback_mismatch`（2026-11-10 `241.21`）。
+        gate_override = False
         if (not result.prereq.ok
                 and result.prereq.code == cp.FIRMWARE_NOT_TESTED
                 and plan.get("risk_confirmed")):
             # 与 dry-run 同口径：例外通道票据显式豁免固件白名单（审计已在
             # dry-run 记录确认）；apply 重读现状后按同一豁免重算。
+            gate_override = True
             result = pack.plan(facts, address=address, user=user,
                                skip_firmware_gate=True)
         if not result.prereq.ok:
@@ -680,14 +890,19 @@ def _apply_one(session: Session, row: ApiIdempotency, plan: dict, item: dict, *,
                                 startup_saved=False)
                 return
 
-        readback_ok, readback_detail = pack.readback_ok(dev, address=address, user=user)
+        readback_ok, readback_detail = pack.readback_ok(
+            dev, address=address, user=user, skip_firmware_gate=gate_override)
         after_sha = before_sha
         try:
             after_sha = checksum_of(dev.read_config())
         except Exception:  # noqa: BLE001 —— 读回失败不改变已写入的事实
             pass
         if not readback_ok:
-            _apply_item(item, "failed", reason="readback_mismatch",
+            reason = cp.readback_reason(readback_detail)
+            code = (readback_detail or {}).get("reason") or "unknown"
+            _apply_item(item, "failed", reason=reason,
+                        reason_text=(cp.guidance(reason) + f"（读回判定码：{code}）"
+                                     if reason == cp.READBACK_BLOCKED else None),
                         detail={"readback": readback_detail},
                         commands_sent=list(commands_sent), before_sha=before_sha,
                         after_sha=after_sha, startup_saved=False)
@@ -785,3 +1000,243 @@ def _finalize(session: Session, row: ApiIdempotency, plan: dict, started: dateti
     ))
     session.commit()
     return plan
+
+
+# —— 下发后的二次核对与保存启动配置（§30.16，2026-11-09）——
+#
+# 用户问的是两件具体的事：① 下发完能不能当场再核一遍「到底对不对」；
+# ② 能不能给一个按钮直接把这次的配置存成启动配置。
+#
+# 两条都属于「下发之后」的独立动作，**不并入 apply**：
+# apply 的语义是「设备接受了本包的命令」，读回门禁已在 `_apply_one` 里做过；
+# 再核一遍是另一个时刻的读数（人可能刚手工改过、或想确认现场），把它塞进
+# apply 会让「有没有写成功」与「现在是不是还这样」混成一件事。
+# 保存更是一次独立的写操作，必须单独确认、单独审计。
+
+VERIFY_TASK_NAME = "trap_target_verify"
+
+
+def _trap_verify_checks(pack, facts, *, address: str, user: str,
+                        firmware: str | None) -> list[dict]:
+    """按**包的目标**给出核对项。`blocking=False` 的是上下文读数，不参与结论。
+
+    trap-target 的目标只有一件事：target-host 指到本机接收地址；
+    snmp-link-trap 的目标是三块前置，其中 feature 开关的真值**只**在设备
+    `display snmp-agent trap all` 的 Current 列（离线备份看不到，§30.15）。
+    """
+    from netpulse import firmware_profiles as fp
+    from netpulse import switch_capability as sc
+
+    cap = sc.trap_capability(facts.config_text, firmware=firmware)
+    detail = cap.detail or {}
+    missing = list(detail.get("missing") or [])
+    targets = list(detail.get("target_hosts") or [])
+    view_ok = "notify-view" not in missing
+    global_ok = "全局开关在 disable" not in missing
+
+    if pack.id == cp.TRAP_TARGET_ID:
+        return [
+            {"key": "target_host", "blocking": True,
+             "label": "target-host 指向本机接收地址",
+             "ok": bool(address) and address in targets,
+             "detail": {"expected": address, "target_hosts": targets}},
+            {"key": "notify_view", "blocking": False,
+             "label": "notify-view 覆盖链路 trap（上下文）",
+             "ok": view_ok, "detail": {"missing": missing}},
+            {"key": "global_switch", "blocking": False,
+             "label": "全局 snmp-agent trap enable（上下文）",
+             "ok": global_ok, "detail": None},
+        ]
+
+    names = fp.link_trap_names_for(firmware)
+    states = {name: cp.trap_feature_state(facts.trap_all_text, name) for name in names}
+    feature_ok = bool(names) and all(
+        state and state[1].lower() == "on" for state in states.values())
+    return [
+        {"key": "notify_view", "blocking": True,
+         "label": "notify-view 覆盖链路 trap",
+         "ok": view_ok, "detail": {"missing": missing}},
+        {"key": "global_switch", "blocking": True,
+         "label": "全局 snmp-agent trap enable",
+         "ok": global_ok, "detail": None},
+        {"key": "link_feature", "blocking": True,
+         "label": "链路通知开关（设备 trap all 的 Current 列）",
+         "ok": feature_ok,
+         "detail": {"names": list(names),
+                    "states": {k: list(v) if v else None for k, v in states.items()}}},
+    ]
+
+
+def verify_ticket(engine, *, client_id: int, ticket_id: str, keys,
+                  session_factory=None) -> dict:
+    """按票据**重读设备**核对结果。**只读**：一条写命令都不发。
+
+    与 dry-run 的区别是时刻与目的：dry-run 是「还没写，算计划」；这里是
+    「写完了／别人又改过，现在到底是不是这个样子」。所以判据取的是**设备此刻
+    的原文**，而不是票据里的旧读数。
+    """
+    if not enabled():
+        raise ApiError(409, "config_push_disabled")
+    if not isinstance(ticket_id, str) or not ticket_id.strip():
+        raise ApiError(400, "ticket_id")
+    ticket_id = ticket_id.strip()
+
+    with Session(engine) as session:
+        row = _ticket_row(session, client_id, ticket_id)
+        if row is None:
+            raise ApiError(404, "ticket")
+        plan = json.loads(row.response_body or "{}")
+        if not plan.get("items"):
+            raise ApiError(409, "ticket_state")
+        try:
+            pack = cp.get_pack(plan.get("pack") or PACK_ID)
+        except ValueError as exc:
+            raise ApiError(409, "ticket") from exc
+        address = plan.get("target_address") or ""
+        user = plan.get("security_name") or ""
+        results = []
+        for item in plan.get("items", []):
+            switch = session.get(Switch, int(item.get("switch_id") or 0))
+            entry = {"switch_id": item.get("switch_id"),
+                     "name": item.get("name") or (switch.name if switch else ""),
+                     "ip_address": item.get("ip_address") or (switch.ip_address if switch else ""),
+                     "apply_state": item.get("state"),
+                     "startup_saved": item.get("startup_saved")}
+            if switch is None or not switch.is_active:
+                entry.update({"ok": False, "state": "unknown",
+                              "reason": cp.SWITCH_NOT_FOUND, "checks": []})
+                results.append(entry)
+                continue
+            factory = session_factory or (
+                lambda sw: DeviceSession(
+                    sw, keys,
+                    conn_timeout=fp_timeout(sw.firmware_version)))
+            dev = None
+            try:
+                dev = factory(switch)
+                facts = dev.read_facts()
+                checks = _trap_verify_checks(
+                    pack, facts, address=address, user=user,
+                    firmware=switch.firmware_version)
+                ok = all(check["ok"] for check in checks if check.get("blocking"))
+                entry.update({"ok": ok, "state": "verified" if ok else "mismatch",
+                              "checks": checks,
+                              "warnings": _delivery_warnings(facts.config_text, checks),
+                              "trap_all_read": bool(facts.trap_all_text)})
+            except DeviceReadError as exc:
+                entry.update({"ok": False, "state": "unreachable",
+                              "reason": exc.code, "detail": exc.detail, "checks": []})
+            except Exception as exc:  # noqa: BLE001 —— 一台读失败不影响另一台
+                entry.update({"ok": False, "state": "unreachable",
+                              "reason": cp.DEVICE_UNREACHABLE,
+                              "detail": {"error": type(exc).__name__}, "checks": []})
+            finally:
+                if dev is not None:
+                    dev.close()
+            results.append(entry)
+
+        _audit(session, f"client:{client_id}", VERIFY_TASK_NAME, "trap_target",
+               ticket_id,
+               {"pack": pack.id, "summary": [
+                   {"switch_id": item["switch_id"], "state": item["state"],
+                    "ok": item["ok"]} for item in results]},
+               db.utcnow(), None)
+        session.commit()
+
+    return {
+        "ticket_id": ticket_id,
+        "pack": pack.id,
+        "pack_label": pack.form,
+        "verified_at": db.iso(db.utcnow()),
+        "items": results,
+        "all_ok": bool(results) and all(item.get("ok") for item in results),
+    }
+
+
+def fp_timeout(firmware: str | None) -> int | None:
+    """慢固件的最小建链超时（未建档 ⇒ None，走默认）。"""
+    from netpulse import firmware_profiles as fp
+
+    return fp.min_conn_timeout_for(firmware)
+
+
+def save_startup_config(engine, *, client_id: int, client_name: str,
+                        switch_id: int, keys, now: datetime,
+                        ip_source: str | None = None,
+                        ticket_id: str | None = None,
+                        confirm: bool = False,
+                        session_factory=None) -> dict:
+    """把**这台设备**的运行配置存成启动配置（`save`）。
+
+    三条闸门，缺一不可：`confirm is True`（显式确认）、厂商/在册校验、
+    成功与否只看设备回显。审计无论成败都落一条——「谁在什么时候尝试过保存」
+    本身就是现场排障要的证据。
+
+    保存成功后若带了 `ticket_id`，把票据里该台的 `startup_saved` 置真，
+    这样界面上的「重启后会丢」警示会消失（它读的就是这个字段）。
+    """
+    if not enabled():
+        raise ApiError(409, "config_push_disabled")
+    if confirm is not True:
+        raise ApiError(400, "confirm")
+    try:
+        switch_id = int(switch_id)
+    except (TypeError, ValueError) as exc:
+        raise ApiError(400, "switch_id") from exc
+
+    with Session(engine) as session:
+        switch = session.get(Switch, switch_id)
+        if switch is None or not switch.is_active:
+            raise ApiError(404, "switch")
+        if (switch.vendor or "").lower() != "huawei":
+            raise ApiError(400, "unsupported_vendor")
+        name, ip_address, firmware = switch.name, switch.ip_address, switch.firmware_version
+
+    factory = session_factory or (
+        lambda sw: DeviceSession(sw, keys, conn_timeout=fp_timeout(sw.firmware_version)))
+    dev = None
+    started = time.monotonic()
+    try:
+        dev = factory(switch)
+        outcome = dev.save_startup()
+    except DeviceReadError as exc:
+        outcome = {"ok": False, "reason": exc.code, "detail": exc.detail, "output": ""}
+    except Exception as exc:  # noqa: BLE001
+        outcome = {"ok": False, "reason": "save_error",
+                   "detail": {"error": type(exc).__name__}, "output": ""}
+    finally:
+        if dev is not None:
+            dev.close()
+
+    elapsed = round(time.monotonic() - started, 3)
+    with Session(engine) as session:
+        _audit(session, client_name, "trap_target_save_startup", "switch", switch_id,
+               {"ok": bool(outcome.get("ok")),
+                "reason": outcome.get("reason"),
+                "basis": outcome.get("basis"),
+                "ticket_id": ticket_id,
+                "elapsed_sec": elapsed,
+                "output_tail": (outcome.get("output") or "")[-300:]},
+               now, ip_source)
+        if outcome.get("ok") and ticket_id:
+            row = _ticket_row(session, client_id, ticket_id)
+            if row is not None and row.response_body:
+                plan = json.loads(row.response_body)
+                touched = False
+                for item in plan.get("items", []):
+                    if int(item.get("switch_id") or 0) == switch_id:
+                        item["startup_saved"] = True
+                        touched = True
+                if touched:
+                    row.response_body = json.dumps(plan, ensure_ascii=False)
+        session.commit()
+
+    return {"switch_id": switch_id, "name": name, "ip_address": ip_address,
+            "firmware": firmware, "saved": bool(outcome.get("ok")),
+            # `basis`：凭什么判的。`echo` = 回显确认；`saved_config` = 回显没读到
+            # 成功字样，但启动配置与运行配置的 snmp 段一致（这代固件不说
+            # `successfully` 时的正路）。界面必须把这个区别说出来，
+            # 否则「保存成功」在两种证据强度上被拉平。
+            "basis": outcome.get("basis"),
+            "reason": outcome.get("reason"), "detail": outcome.get("detail"),
+            "output": outcome.get("output") or "", "elapsed_sec": elapsed}

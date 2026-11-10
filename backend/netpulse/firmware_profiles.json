@@ -96,7 +96,7 @@
         "notify_view": "<GROUP_LINE> notify-view <VIEW>",
         "undo_notify_view": "<ORIGINAL_GROUP_LINE>",
         "target_host": "snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER> v3 privacy",
-        "undo_target_host": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
+        "undo_target_host": "undo snmp-agent target-host <NAC_IP> securityname <USER>",
         "global_trap_enable": "snmp-agent trap enable",
         "undo_global_trap_enable": "snmp-agent trap disable"
       },
@@ -125,12 +125,15 @@
         {
           "id": "undo_target_host_shape_differs",
           "severity": "caution",
-          "command": "undo snmp-agent target-host trap address udp-domain <NAC_IP> params securityname <USER>",
-          "evidence": "V7 §21.6.5 三写法对照表 / B4 留档：撤销只到 `securityname <USER>`，不带 `v3 privacy`。",
+          "command": "undo snmp-agent target-host <NAC_IP> securityname <USER>",
+          "evidence": "2026-11-10 实测（switch_id 319）：撤销骨架与正向命令**完全不同**——`undo snmp-agent target-host <IP> securityname <USER>`，没有 `trap`、没有 `address udp-domain`、没有 `params`。照抄正向命令的六种写法全被拒（`^` 都钉在关键字该在的位置，见 `test/2026-11-10-trap-whitelist-24121/NOTES.md`）。另有两点必须同时看到：① 撤销**成功时回显为空**（这代固件 undo 不打印任何字样），任何「看回显判撤销成功」的逻辑都会误判，只能按读回判；② 撤销粒度是「IP + security name」，不区分 v1/v2c/v3，本包只下发 `v3 privacy`，因此按用户名撤销是精确的。",
           "conclusion": "照抄正向命令去 undo 会失败；下发与撤销都走产品模板 `TRAP_TARGET.commands()` / `.undo_commands()`，不手抄。"
         }
       ],
-      "verified_writes": [],
+      "verified_writes": [
+        "target_host",
+        "undo_target_host"
+      ],
       "dialect_varies_within_firmware": {
         "mib_view_roots": [
           [
@@ -154,7 +157,16 @@
         "`mib-view included HWview iso`：`iso` 是 MIB 树根（=1），覆盖 linkUp/linkDown；`config_pack._VIEW_ALIASES` 曾漏它导致误判。",
         "**同固件内部语法不一致**（indented_lines, mib_view_roots）：字典只给代际默认值，下发前必须逐台读 running config。",
         "撤销全局 `trap enable` 一律用**正向下发原值**（`snmp-agent trap disable`），不要用 `undo`——`.27` 已留下不可再撤的残留行。",
-        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。"
+        "`undo_target_host` 与正向命令参数不同（只到 `securityname <USER>`）；照抄正向命令去 undo 会失败。",
+        "**写路径首次实跑（2026-11-10，switch_id 319）**：`snmp-agent group v3 nms01 privacy  read-view HWview notify-view HWview` 与 `snmp-agent trap enable feature-name IFNET` 两条都被接受并落进 running config。这代固件的 feature 级 enable **不是单行**——设备把它展开成 12 条 `snmp-agent trap enable feature-name IFNET trap-name <name>`，同时 `display snmp-agent trap all` 的 IFNET 段 12 条 Current 全变 on。⇒ 读回不能按「有没有那一条裸 feature 行」判，只能看 trap all 的 Current 列（V7 §21.6.10 / §30.17）。",
+        "该台写入后未 `save`，设备中途重启即回到启动配置（notify-view 与 IFNET 全丢，2026-11-10 00:06 实测 uptime 归零）⇒ 这台的下发必须跟一次显式 `save`，否则「看起来成功」只到下一次重启为止；这也是 §30.16 保存入口的真实用例。",
+        "**pack-1 首次实跑（2026-11-10 09:2x，switch_id 319，例外通道）**：`snmp-agent target-host trap address udp-domain 192.127.32.11 params securityname u2 v3 privacy` 被接受，`display snmp-agent target-host` 读回 blocks 三项一致（ip-address / security name u2 / version v3 / level Privacy / port 162 / type trap），票判 `applied`。⇒ 这代的 target-host **正向形态可用**；撤销形态（`undo … params securityname u2`）仍未实测，白名单不放行（`TRAP_TESTED_FIRMWARES` 只认 R024）。",
+        "**pack-1 撤销形态六试未通过（2026-11-10 10:0x，switch_id 319，只读读回判定）**：`undo snmp-agent target-host trap address udp-domain <ip> params securityname u2 v3 privacy` / 去掉 `v3 privacy` / 去掉 `v3` / 只到 `udp-domain <ip>` / 去掉 `trap` —— 五条都回 `Error: Wrong parameter`；`undo snmp-agent target-host`（不带参数）回 `Error: Incomplete command`。六次前后 running config 哈希不变（`79df24cd…dadb2ca`），拒绝是干净的，但撤销没做成。`Incomplete command` 说明设备**有**这个命令节点，只是还需要别的东西——**没拿到那个语法之前不许猜第七种**（程序禁用 `?` 探针）。**注意**：本档案 `command_drafts.undo_target_host` 写的正是这六种之一（只到 `params securityname <USER>`）——那是**草案不是实测**，对这代固件已被否证，别再照它下发。⇒ 该固件**不进** `TRAP_TESTED_FIRMWARES`，pack-1 只能走 `risk_confirmed` 例外通道。**第七～八试（2026-11-10 10:2x，现场工程师在 console 上人工敲 `?` 拿到线索后）**：`undo snmp-agent target-host ?` 的第一级回显是 `x.x.x.x  IP address or target host` ⇒ 该节点**直接吃 IP**，前面不该有关键字（这才是六试全拒的真因：位置错，不是参数写错）。按这个线索用「故意写错的尾巴 + `^` 列」做零写入语法探针，再用**不回车**的 `?` 拿到参数表：IP 之后设备只认 `securityname`（`params` / `trap` 都回 `Unrecognized command`）。`undo snmp-agent target-host <ip>` 单发回 `Incomplete command`（还需要 `securityname`），补上后 `undo snmp-agent target-host 192.127.32.11 securityname u2` **生效**：新登录读回 target-host 段消失、`display snmp-agent target-host` 为空、running 哈希 `79df24cd…` → `0db3bb0b…`；把正向命令加回去后**逐字节回基线** `79df24cd…`。⇒ 三段（下发 → 读回 → 撤销/恢复）齐了，**已入册** `TRAP_TESTED_FIRMWARES`（2026-11-10 拍板），该串 3 台（319/820/822）走常规通道，不再需要 `risk_confirmed` 例外。**注意**：撤销成功**没有任何回显**，程序判成功必须靠读回，不许看回显为空就当失败。",
+        "**pack-1 端到端已通（2026-11-10 10:09，switch_id 319）**：对 `Ethernet0/0/1` （ifIndex 5，oper=up、无 MAC）做 `shutdown` → 读回 `*down` → `undo shutdown` → 读回 up，`trap_events` 收到 #59 `link_down` / #60 `link_up`，均 `outcome=accepted`、`security_name=u2`、oid `1.3.6.1.6.3.1.1.5.3/5.4`。「真机发出 + 本机收到」这一段成立。**但 `port_name` 为 null**：这代固件不发 `ifDescr` varbind，端口名要做 `switch_ports` 按 ifIndex 反查才有（待办，要重启 trap listener）。",
+        "**`?` 在本固件上的正确用法（2026-11-10 留档，写清楚免得再被一刀切禁掉）**：本档案 `write_hazards.help_probe_can_execute` 记的是「`?` 可能被当成回车把命令真下发」，危险点在**回车**，不在 `?` 本身。判据：`?` 只在还有必填参数没给时打印帮助；若前缀本身已是**不完整命令**（如 `undo snmp-agent target-host <ip>` 回 `Incomplete command`），就算随后误回车也只会再报一次 Incomplete，不可能改配置。因此程序侧可用「只 `write_channel` 不写 `\\r`」取帮助，再用 `Ctrl-U` 清行、前后各一条新登录比 running 哈希（`test/2026-11-10-trap-whitelist-24121/probe_undo_help.py` 实测 `unchanged: true`）。对**可 `<cr>` 的命令**（如 `snmp-agent trap enable feature-name ifnet ?`）仍然绝对禁止。",
+        "**长输出 + 连续下发会让同一条会话错位（2026-11-10 实测，差点被读成结论）**：`probe_undo_ip.py --apply` 一轮里连发 6 条语法探针 + 1 条 undo + 读回，读数自相矛盾——undo 回 `Incomplete command`（被拒）却读成「已删除」，加回去与救援都回空串，最后重读又是基线。独立复核（`verify_state.py`）：设备 uptime 2h25m 没重启、running 哈希仍是基线、target-host 在位 ⇒ 中间读数不可信。**纪律**：判「改动生效没有」必须一步一条命令、每步换一条新登录读回（`probe_undo_single.py` 就是这么做的），别在同一条会话上边下发边判。",
+        "**pack-2（snmp-link-trap）在 `241.22` 上实测入册（2026-11-10 15:4x，switch_id 820）**：本机 group 行缺 `notify-view`（`snmp-agent group v3 nms01 privacy  read-view HWview`），正是 pack-1 拒 `missing_notify_view` 的原因。只做 group 那一条：正向 `snmp-agent group v3 nms01 privacy  read-view HWview notify-view HWview` 被接受（running 哈希 `de27ac28…`→`cd5dafb8…`，读回 group 行含 notify-view），撤销 = **原样重下发原 group 行**（不是 `undo`）→ 哈希**逐字节回 `de27ac28…`**；两轮独立跑都成立、未 save、未重启（`test/2026-11-10-trap-24122-why-refused/run_group_820.json`）。⇒ `V100R006C05` 已入册 `LINK_TRAP_TESTED_FIRMWARES`。**IFNET 那条不在 820 上重跑**：其撤销形态两代否证，正向有效性由同串 `241.21` 佐证（IFNET 已 on、真机收到 link_down/link_up #62–#65）；因此本串的 feature 级 enable 仍是「正向已证、撤销不可得」，下发必须带 `risk_confirmed`（该包 `requires_risk_confirmation` 恒 True，入册不豁免）。**顺序仍是先 pack-2 后 pack-1**：820 补完 notify-view 之前，pack-1 一定回 `missing_notify_view`。",
+        "**写 group 行也一样：回显为空，只能按读回判（2026-11-10 实测）**：`send_config_line` 对 `snmp-agent group … notify-view …` 与撤回原行**都没拿到回显**（`forward_echo`/`undo_echo` 均为空串），但读回 group 行与 running 哈希都按预期变化/回基线。与 §30.21 的撤销空回显是同一现象：**空回显既可能是成功也可能是没发出去**，判据只能是新登录读回 + 哈希比基线。"
       ]
     },
     "V200R008C00SPC500": {

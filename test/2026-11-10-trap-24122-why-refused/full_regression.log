@@ -1,0 +1,221 @@
+...........................................................................................................................................collect_dispatch: seeding failed
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 187, in collect_dispatch
+    seeded = seed_if_empty(session, schedule, period_sec=period)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/test/NetPulse/backend/netpulse/collect_shell.py", line 67, in seed_if_empty
+    targets = collect_targets(session)
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/test/NetPulse/backend/netpulse/collect_store.py", line 137, in collect_targets
+    return list(session.scalars(
+                ^^^^^^^^^^^^^^^
+AttributeError: 'S' object has no attribute 'scalars'
+collect_dispatch: seed_fail counter unavailable
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 187, in collect_dispatch
+    seeded = seed_if_empty(session, schedule, period_sec=period)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/test/NetPulse/backend/netpulse/collect_shell.py", line 67, in seed_if_empty
+    targets = collect_targets(session)
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/test/NetPulse/backend/netpulse/collect_store.py", line 137, in collect_targets
+    return list(session.scalars(
+                ^^^^^^^^^^^^^^^
+AttributeError: 'S' object has no attribute 'scalars'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 205, in collect_dispatch
+    pipe = client.pipeline()
+           ^^^^^^^^^^^^^^^
+AttributeError: 'R' object has no attribute 'pipeline'
+collect_dispatch: reconcile gate unavailable
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 222, in collect_dispatch
+    should_reconcile = bool(client.set(
+                            ^^^^^^^^^^
+AttributeError: 'R' object has no attribute 'set'
+............................................................................................................................................................................................................................................poll_switch 7 deadlock (attempt 1/2): (test_deadlock_retry.Orig) [CODE:-6403]死锁
+[SQL: UPDATE device_ledger SET ip_observed_at=? WHERE id=?]
+(Background on this error at: https://sqlalche.me/e/21/4xp6)
+.poll_switch 7 ledger race: dup
+.poll_switch 7 deadlock (attempt 1/2): (test_deadlock_retry.Orig) [CODE:-6403]死锁
+[SQL: UPDATE device_ledger SET ip_observed_at=? WHERE id=?]
+(Background on this error at: https://sqlalche.me/e/21/4xp6)
+poll_switch 7 deadlock (attempt 2/2): (test_deadlock_retry.Orig) [CODE:-6403]死锁
+[SQL: UPDATE device_ledger SET ip_observed_at=? WHERE id=?]
+(Background on this error at: https://sqlalche.me/e/21/4xp6)
+poll_switch 7 deadlock after 2 attempt(s)
+...........ssssssss.....ssssss...................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................collect_dispatch: due reconcile failed
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 231, in collect_dispatch
+    added = reconcile_due(session, schedule, period_sec=period)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/test/NetPulse/backend/netpulse/collect_shell.py", line 84, in reconcile_due
+    targets = {str(int(switch.id)) for switch in collect_targets(session)}
+                                                 ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/test/NetPulse/backend/netpulse/collect_store.py", line 137, in collect_targets
+    return list(session.scalars(
+                ^^^^^^^^^^^^^^^
+AttributeError: '_SessionCtx' object has no attribute 'scalars'
+.collect_dispatch: seeding failed
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 185, in collect_dispatch
+    engine = make_engine(load_password())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+OSError: dm8 down
+collect_dispatch: due reconcile failed
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 229, in collect_dispatch
+    reconcile_engine = make_engine(load_password())
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 185, in collect_dispatch
+    engine = make_engine(load_password())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+OSError: dm8 down
+collect_dispatch: seeding failed
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 185, in collect_dispatch
+    engine = make_engine(load_password())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 229, in collect_dispatch
+    reconcile_engine = make_engine(load_password())
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 185, in collect_dispatch
+    engine = make_engine(load_password())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+OSError: dm8 down
+collect_dispatch: seeding failed
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 185, in collect_dispatch
+    engine = make_engine(load_password())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 185, in collect_dispatch
+    engine = make_engine(load_password())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 229, in collect_dispatch
+    reconcile_engine = make_engine(load_password())
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+  File "/opt/test/NetPulse/backend/netpulse/celery_app.py", line 185, in collect_dispatch
+    engine = make_engine(load_password())
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1124, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1128, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.11/unittest/mock.py", line 1183, in _execute_mock_call
+    raise effect
+OSError: dm8 down
+...logout audit failed: AttributeError
+.session revocation lookup failed: OSError
+........................................................................................................................................................................................................................................................写 trap_events 失败（这一批 3 条放回缓冲）
+Traceback (most recent call last):
+  File "/opt/test/NetPulse/backend/netpulse/trap_events.py", line 306, in flush_once
+    session = session_factory()
+              ^^^^^^^^^^^^^^^^^
+  File "/opt/test/NetPulse/backend/tests/test_trap_events.py", line 331, in broken
+    raise RuntimeError("库不可用")
+RuntimeError: 库不可用
+..................................Executing <Task pending name='Task-550' coro=<EndToEndTests.test_one_trap_walks_the_whole_path() running at /opt/test/NetPulse/backend/tests/test_trap_listener.py:430> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.581 seconds
+Executing <Task pending name='Task-550' coro=<EndToEndTests.test_one_trap_walks_the_whole_path() running at /opt/test/NetPulse/backend/tests/test_trap_listener.py:439> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at /usr/lib64/python3.11/asyncio/futures.py:387, Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.678 seconds
+Executing <Task pending name='Task-550' coro=<EndToEndTests.test_one_trap_walks_the_whole_path() running at /opt/test/NetPulse/backend/tests/test_trap_listener.py:454> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.319 seconds
+.......TRAP_LISTEN_PORT='not-a-port' 不是整数，回落到 162
+TRAP_LISTEN_PORT=70000 超出范围，回落到 162
+..............忽略事件 OID 分桶不是合法 JSON：'not-json'
+忽略事件 OID 分桶不是合法 JSON：'not-json'
+..............忽略事件来源分桶不是合法 JSON：'not-json'
+忽略事件来源分桶不是合法 JSON：'not-json'
+...................注册摘要不是合法 JSON：'not json'
+.............................................................................Executing <Task pending name='Task-559' coro=<TrapReceivePathTests.test_accepted_without_any_prewarm() running at /opt/test/NetPulse/backend/tests/test_trap_receive_path.py:170> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.572 seconds
+/opt/test/NetPulse/backend/.venv/lib64/python3.11/site-packages/pysnmp/entity/engine.py:158: ResourceWarning: unclosed file <_io.TextIOWrapper name='/tmp/__pysnmp/0x8000dded033cc786d87450/boots' mode='r' encoding='utf-8'>
+  snmpEngineBoots.syntax = snmpEngineBoots.syntax.clone(open(f).read())
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+Executing <Task pending name='Task-559' coro=<TrapReceivePathTests.test_accepted_without_any_prewarm() running at /opt/test/NetPulse/backend/tests/test_trap_receive_path.py:170> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at /usr/lib64/python3.11/asyncio/futures.py:387, Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.577 seconds
+Executing <Task pending name='Task-559' coro=<TrapReceivePathTests.test_accepted_without_any_prewarm() running at /opt/test/NetPulse/backend/tests/test_trap_receive_path.py:170> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.255 seconds
+.Executing <Task pending name='Task-568' coro=<TrapReceivePathTests.test_missing_device_registration_is_rejected_and_counted() running at /opt/test/NetPulse/backend/tests/test_trap_receive_path.py:195> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.499 seconds
+Executing <Task pending name='Task-568' coro=<TrapReceivePathTests.test_missing_device_registration_is_rejected_and_counted() running at /opt/test/NetPulse/backend/tests/test_trap_receive_path.py:195> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at /usr/lib64/python3.11/asyncio/futures.py:387, Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.490 seconds
+Executing <Task pending name='Task-568' coro=<TrapReceivePathTests.test_missing_device_registration_is_rejected_and_counted() running at /opt/test/NetPulse/backend/tests/test_trap_receive_path.py:195> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.274 seconds
+.Executing <Task pending name='Task-577' coro=<TrapReceivePathTests.test_varbind_uses_instance_suffix_not_dot_one() running at /opt/test/NetPulse/backend/tests/test_trap_receive_path.py:178> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.461 seconds
+Executing <Task pending name='Task-577' coro=<TrapReceivePathTests.test_varbind_uses_instance_suffix_not_dot_one() running at /opt/test/NetPulse/backend/tests/test_trap_receive_path.py:178> wait_for=<Future pending cb=[_chain_future.<locals>._call_check_cancel() at /usr/lib64/python3.11/asyncio/futures.py:387, Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.538 seconds
+Executing <Task pending name='Task-577' coro=<TrapReceivePathTests.test_varbind_uses_instance_suffix_not_dot_one() running at /opt/test/NetPulse/backend/tests/test_trap_receive_path.py:178> wait_for=<Future pending cb=[Task.task_wakeup()] created at /usr/lib64/python3.11/asyncio/base_events.py:427> cb=[_run_until_complete_cb() at /usr/lib64/python3.11/asyncio/base_events.py:180] created at /usr/lib64/python3.11/asyncio/runners.py:100> took 0.261 seconds
+.............读取 per-host 锁名单失败，自激防护降级：connection refused
+...................................................................................................................
+----------------------------------------------------------------------
+Ran 1568 tests in 96.958s
+
+OK (skipped=14)

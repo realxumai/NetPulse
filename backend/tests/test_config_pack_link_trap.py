@@ -93,6 +93,42 @@ def _26_facts(**overrides):
 PACK = cp.get_pack("snmp-link-trap")
 
 
+#: `V100R006C05`（S2700 老 VRP）的 SNMP 段形态：group 行 `privacy` 后是**两个空格**、
+#: 没有全局 switch 行（出厂默认开）、cipher 打码。取自 2026-11-10 `241.22` 实时读数
+#: （`test/2026-11-10-trap-24122-why-refused/precheck_820.py`）。
+CONFIG_OLD = """#
+snmp-agent
+snmp-agent local-engineid 000007DB7F00000100001DD3
+snmp-agent sys-info version v3
+snmp-agent group v3 nms01 privacy  read-view HWview
+snmp-agent mib-view included HWview iso
+snmp-agent usm-user v3 u2
+snmp-agent usm-user v3 u2 group nms01
+snmp-agent usm-user v3 u2 authentication-mode sha cipher <REDACTED>
+snmp-agent usm-user v3 u2 privacy-mode aes128 cipher <REDACTED>
+#
+return"""
+
+GROUP_LINE_OLD = "snmp-agent group v3 nms01 privacy  read-view HWview"
+GROUP_LINE_OLD_WITH_NOTIFY = GROUP_LINE_OLD + " notify-view HWview"
+
+
+def _old_facts(**overrides):
+    base = dict(
+        switch_id=820,
+        name="241.22|4#1F_JY",
+        ip_address="192.127.241.22",
+        vendor="huawei",
+        firmware="V100R006C05",
+        engine_id_db="000007DB7F00000100001DD3",
+        config_text=CONFIG_OLD,
+        trap_all_text=TRAP_ALL_OFF,
+        live_engine_id="SNMP local EngineID: 000007DB7F00000100001DD3",
+    )
+    base.update(overrides)
+    return cp.DeviceFacts(**base)
+
+
 class LinkTrapPackPlanTests(unittest.TestCase):
     def test_pack_registered_with_risk_gate_and_confirm_prompt(self):
         self.assertIn("snmp-link-trap", cp.PACKS)
@@ -151,6 +187,44 @@ class LinkTrapPackPlanTests(unittest.TestCase):
         plan = PACK.plan(facts, address="192.127.32.11", user="u1")
         self.assertFalse(plan.prereq.ok)
         self.assertEqual(plan.prereq.code, cp.FIRMWARE_NOT_TESTED)
+
+    def test_pack2_whitelist_ratchet(self):
+        """钉住本包入册的固件串：增删都必须是有实测留档的决定，不许顺手改。
+
+        `V100R006C05` 2026-11-10 入册，证据是 group 行在 `241.22` 上两轮零残留
+        （`test/2026-11-10-trap-24122-why-refused/run_group_820.json`）。
+        """
+        self.assertEqual(sorted(PACK.tested_firmwares), [
+            "V100R006C05", "V200R010C00SPC600", "V200R021C01SPC200"])
+
+    def test_v100r006c05_plan_and_missing_ifnet_undo(self):
+        """老固件（缺 notify-view、IFNET off、全局无显式行）会发什么、能撤什么。
+
+        **`undo_commands` 只有 group 行一条**——IFNET 的撤销形态两代否证，
+        语义回滚靠全局 disable、零残留靠重启，这条约束必须留在用例里，
+        否则很容易被"顺手补一条 undo"的人改回去。
+        """
+        facts = _old_facts()
+        plan = PACK.plan(facts, address="", user="u2")
+        self.assertTrue(plan.prereq.ok)
+        self.assertEqual(list(plan.commands), [
+            GROUP_LINE_OLD_WITH_NOTIFY,
+            "snmp-agent trap enable feature-name IFNET",
+        ])
+        self.assertEqual(list(plan.undo_commands), [GROUP_LINE_OLD])
+        self.assertEqual(plan.prereq.detail["missing"], {
+            "notify_view": True, "global_switch": False,
+            "feature_switch": True, "feature_names_off": ["linkDown", "linkUp"],
+        })
+
+    def test_v100r006c05_is_not_exempt_from_risk_confirmation(self):
+        """入白名单**只**免除 `firmware_not_tested`，不免除票据的风险确认。
+
+        本包恒 `requires_risk_confirmation=True`：即使固件已入册，
+        没有 `risk_confirmed=true` 的票据仍然 400。
+        """
+        self.assertIn("V100R006C05", PACK.tested_firmwares)
+        self.assertIs(PACK.requires_risk_confirmation, True)
 
     def test_group_without_read_view_is_refused(self):
         config = _26_config().replace(
@@ -356,6 +430,87 @@ class SendConfigLineConfirmTests(unittest.TestCase):
         ])
         NetmikoChannel(conn).send_config_line("snmp-agent trap enable")
         self.assertNotIn("Y", conn.calls)
+
+
+class AddressRequirementTests(unittest.TestCase):
+    """§30.13：不需要 target-host 的包不该被 IPv4 地址校验拦住。
+
+    现场事故（2026-11-09）：产品未配置 `TRAP_RECEIVE_ADDRESS`，能力自检页
+    「在此下发」对 `.26`（R010，只缺 IFNET）预选 `snmp-link-trap`，界面**不显示**
+    地址输入框，但旧版 `_normalize_inputs()` 对所有包都强制
+    `validate_target(\"\")` ⇒ 400 `target_address`；前端文案表没这个码，红条里
+    只印出一个英文字段名，用户完全不知道该做什么。
+    """
+
+    def test_pack_declares_whether_it_writes_a_target_host(self):
+        self.assertTrue(cp.TRAP_TARGET.needs_target_address)
+        self.assertFalse(cp.SNMP_LINK_TRAP.needs_target_address)
+
+    def test_trap_target_still_requires_a_valid_ipv4(self):
+        """补 target-host 的包：地址必填，原判据一字未松。"""
+        with self.assertRaises(ApiError) as ctx:
+            config_push._normalize_inputs("T-1", [111], "", "u1",
+                                          pack=cp.TRAP_TARGET)
+        self.assertEqual(ctx.exception.status, 400)
+        self.assertEqual(ctx.exception.message, "target_address")
+
+    def test_link_trap_accepts_empty_or_missing_address(self):
+        for address in ("", None, "   "):
+            out = config_push._normalize_inputs(
+                "T-2", [111], address, "u1", pack=cp.SNMP_LINK_TRAP)
+            self.assertEqual(out[2], "")
+
+    def test_link_trap_still_rejects_dirty_address_and_user(self):
+        """放宽的是「必填」，不是「合法性」：脏地址与脏 user 仍拦。"""
+        for address, user, code in (
+            ("not-an-ip", "u1", "target_address"),
+            ("999.1.1.1", "u1", "target_address"),
+            ("", "u 1", "security_name"),
+            ("", "", "security_name"),
+        ):
+            with self.assertRaises(ApiError) as ctx:
+                config_push._normalize_inputs(
+                    "T-3", [111], address, user, pack=cp.SNMP_LINK_TRAP)
+            self.assertEqual(ctx.exception.message, code)
+
+    def test_unknown_pack_defaults_to_strict(self):
+        """没有声明 `needs_target_address` 的包按最严处理，别悄悄放行。"""
+        with self.assertRaises(ApiError) as ctx:
+            config_push._normalize_inputs("T-4", [111], "", "u1", pack=object())
+        self.assertEqual(ctx.exception.message, "target_address")
+
+    def test_dry_run_without_receive_address_produces_a_plan(self):
+        """端到端：.26 + link-trap + 空地址 + 风险确认，能拿到走查计划而不是 400。
+
+        全程离线：`reader` 注入 `.26` 基线快照，不连设备、不写达梦。
+        """
+        import os
+        from unittest.mock import patch
+
+        engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False},
+            poolclass=StaticPool)
+        Base.metadata.create_all(engine)
+        with Session(engine) as session:
+            session.add(Switch(
+                id=111, name="241.26|4#3F_ICN", ip_address="192.127.241.26",
+                vendor="huawei", firmware_version="V200R010C00SPC600",
+                snmp_engine_id="800007DB03C4B8B4546770", is_active=True))
+            session.commit()
+        with patch.dict(os.environ, {"CONFIG_PUSH_ENABLED": "1"}):
+            plan = config_push.dry_run(
+                engine, client_id=1, client_name="tester",
+                ticket_id="T-empty-addr", switch_ids=[111],
+                address="", user="u1", keys=None, now=NOW,
+                reader=lambda switch: _26_facts(), pack_id="snmp-link-trap",
+                risk_confirmed=True)
+        self.assertEqual(plan["pack"], "snmp-link-trap")
+        self.assertEqual(plan["target_address"], "")
+        self.assertEqual(plan["summary"]["planned"], 1)
+        # 空地址不该混进任何命令：本包补的是 notify-view / 全局 / IFNET。
+        for command in plan["items"][0]["commands"]:
+            self.assertNotIn("target-host", command)
+        engine.dispose()
 
 
 if __name__ == "__main__":

@@ -202,13 +202,29 @@ class NoExpansionTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(result.code, cp.MISSING_NOTIFY_VIEW)
 
-    def test_old_vrp_is_still_blocked_by_firmware_whitelist(self):
-        """老 VRP 解析修好了，但固件不在白名单 ⇒ 仍在第一道闸被拒，没变成 `planned`。"""
+    def test_old_vrp_is_still_blocked_when_firmware_is_not_whitelisted(self):
+        """不在白名单的固件仍在第一道闸被拒，没变成 `planned`。
+
+        `V100R006C05` 于 2026-11-10 入册（三段证据齐），已换成 `V200R008C00SPC500`
+        继续钉这条闸——闸门本身不许因为入册而消失。
+        """
+        result = cp.TRAP_TARGET.prerequisites(
+            _facts(LEGACY_CONFIG, "V200R008C00SPC500"),
+            address="192.127.32.11", user="u2")
+        self.assertFalse(result.ok)
+        self.assertEqual(result.code, cp.FIRMWARE_NOT_TESTED)
+
+    def test_old_vrp_24121_passes_firmware_gate_after_admission(self):
+        """`V100R006C05` 入册后，固件闸不再拦它——下一步才是缺件判据。
+
+        判据码必须往后走一格（`missing_notify_view`）：这正是「闸门顺序」的证据，
+        也能挡住「入册=直接可下发」的误读（这台的 `notify-view` 还没补）。
+        """
         result = cp.TRAP_TARGET.prerequisites(
             _facts(LEGACY_CONFIG, "V100R006C05"),
             address="192.127.32.11", user="u2")
         self.assertFalse(result.ok)
-        self.assertEqual(result.code, cp.FIRMWARE_NOT_TESTED)
+        self.assertEqual(result.code, cp.MISSING_NOTIFY_VIEW)
 
     def test_no_view_device_is_still_blocked_by_firmware_whitelist(self):
         result = cp.TRAP_TARGET.prerequisites(
