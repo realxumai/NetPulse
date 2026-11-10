@@ -4,6 +4,14 @@
 不连设备、不发命令、不写库——页面加载时批量调用的是「最新一份备份」，
 备份的时效问题由调用方用 `backup_at` 展示，本模块只对文本负责。
 
+**「版本时间」≠「证据时刻」（2026-11-09，§30.11）**：`config_backups` 只在
+配置内容变化时插入新行（checksum 判重），所以一台 21 天没改过配置的设备，
+`backup_at` 会一直停在 21 天前；但每次成功从设备读到配置、校验和一致，
+`switches.last_backup_time` 都会刷新——那一刻恰恰证明了「这份旧文本与设备
+此刻逐字一致」。只看 `backup_at` 会把刚一键核对完的 72 台误标「超龄，
+能力读数不可当真」。判时效要看 **证据时刻 = max(版本时间, 核实时刻)**，
+两个时间都如实展示，不许改 `backup_at` 去伪造版本。详见 `config_evidence()`。
+
 四态语义（2026-11-08 用户拍板，**配置维度与动作维度分离**）：
 
 - `ok`（具备）：该能力的关键命令齐且使能完整；
@@ -14,8 +22,11 @@
   设备的真实配置状态；固件字典更新后角标自动跟着变，状态本身不动。
 
 trap「具备」的口径（2026-11-08 用户拍板）：target-host **必须指向 NetPulse**
-（`TRAP_RECEIVE_ADDRESS`，未配置时降级为「配了即具备（指向未核）」并在 detail 里
+（接收地址，未配置时降级为「配了即具备（指向未核）」并在 detail 里
 如实标注）。指向别处 = trap 发给了别人，NetPulse 收不到，按残缺算。
+**§30.14（2026-11-09）**：接收地址改由 `app_settings` 统一给——网页设置
+优先、`TRAP_RECEIVE_ADDRESS` 兜底；本模块不自己读 env，避免判据与页面
+「当前生效地址」各读一份、改了网页设置却仍按旧地址判指向。
 
 syslog / 时区 / NTP **没有指令包**，`pushable` 恒为假——产品不暗示能推。
 
@@ -27,19 +38,21 @@ syslog/时区/NTP 用本机历史或同固件具备设备的真实备份行。�
 """
 from __future__ import annotations
 
-import os
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime
 
+from netpulse import app_settings
 from netpulse import config_pack as cp
 from netpulse import trap_readiness as tr
 
 #: NetPulse 自己的 trap 接收地址。缺省未配置 ⇒ 「指向」无法判定，
 #: trap 具备降级为「配了 target-host 即具备（指向未核）」，调用方要展示这一点。
-RECEIVE_ADDRESS_ENV = "TRAP_RECEIVE_ADDRESS"
+#: §30.14：常量只是兼容别名，真相来源在 `app_settings`（网页设置 > env）。
+RECEIVE_ADDRESS_ENV = app_settings.ENV_KEY
 
-#: 备份超过这个天数，能力读数不许当真（整行降为「无备份」态）。
+#: 配置证据（版本时间或核实时刻，取较新者）超过这个天数，读数红显带时效。
+#: 2026-11-09 之前比的是 `backup_at` 一个时间，见 `config_evidence()`。
 BACKUP_STALE_DAYS = 7
 
 #: 在线判据：**状态探测**（`switch_status`）最近一次答话为 `online`，且样本未过期。
@@ -60,6 +73,11 @@ CAP_CODES = ("trap_send", "syslog_center", "clock_timezone", "ntp_server")
 #: 只补 target-host 且**要求前三项已就绪**（`.26` 真机实证：缺 notify-view 时
 #: pack 1 直接 `refused`）——两件都缺就必须先 pack 2 后 pack 1。
 #: 前缀匹配而非全等：`target-host` 还有「未指向 NetPulse（现为 …）」的变体。
+#:
+#: §30.15（2026-11-09）：`IFNET 开关` 这一条**已不再由离线判据产出**（改列
+#: `detail.unverified`）。保留映射是因为它仍是真缺时的正确归属——将来把在线
+#: 核对结果（`display snmp-agent trap all` 的 Current=off）接进 missing 时，
+#: 这条就能直接用，不必再改判据表。
 _PUSH_ROUTES = (
     ("notify-view", "snmp-link-trap"),
     ("全局开关", "snmp-link-trap"),
@@ -109,16 +127,26 @@ _TIMEZONE_RX = re.compile(
     r"^\s*clock\s+timezone\s+\S+\s+(add|minus)\s+(\d{1,2}):(\d{2}):(\d{2})", re.IGNORECASE)
 _NTP_SERVER_RX = re.compile(r"^\s*ntp-service\s+unicast-server\s+(\S+)")
 _NTP_ANY_RX = re.compile(r"^\s*ntp-service\b")
-_GLOBAL_TRAP_ON_RX = re.compile(r"^\s*snmp-agent\s+trap\s+enable\s*$")
-_GLOBAL_TRAP_OFF_RX = re.compile(r"^\s*snmp-agent\s+trap\s+disable\s*$")
+# 2026-11-09 §30.12：这两条原来**少了 MULTILINE**，`^…$` 只匹配整份文本的
+# 首尾，对多行 running config 永远匹配不上 ⇒ 真库 77/77 台全被读成
+# `default`（其中 3 台明明有裸 `snmp-agent trap enable`）。逐行锚定才读得到。
+# 注意只认**裸形态**三 token 行；`feature-name …` 是另一条配置，不参与判断。
+_GLOBAL_TRAP_ON_RX = re.compile(r"^\s*snmp-agent\s+trap\s+enable\s*$",
+                                re.IGNORECASE | re.MULTILINE)
+_GLOBAL_TRAP_OFF_RX = re.compile(r"^\s*snmp-agent\s+trap\s+disable\s*$",
+                                 re.IGNORECASE | re.MULTILINE)
 _FEATURE_TRAP_RX = re.compile(
     r"^\s*snmp-agent\s+trap\s+enable\s+feature-name\s+(\S+)", re.IGNORECASE)
 
 
 def receive_address() -> str | None:
-    """NetPulse 的 trap 接收地址（env 配置，未配置返回 None）。"""
-    value = (os.environ.get(RECEIVE_ADDRESS_ENV) or "").strip()
-    return value or None
+    """NetPulse 的 trap 接收地址（网页设置 > env，都未配置返回 None）。
+
+    **每次判据现读文件**（`app_settings` 按 mtime 缓存），所以网页保存后
+    不用重启 API 就影响「target-host 是否指向 NetPulse」的判定。旧测试用
+    `patch.dict(os.environ, ...)` 仍有效：网页设置文件没写时 env 就是唯一来源。
+    """
+    return app_settings.receive_address()
 
 
 @dataclass(frozen=True)
@@ -183,7 +211,16 @@ def parse_ntp(config_text: str) -> tuple[list[str], bool]:
 
 
 def _trap_parts(config_text: str) -> dict:
-    """trap 三件套 + 全局开关的离线读数。IFNET 缺行 = off（13 种实测固件 Default 全 off）。"""
+    """trap 三件套 + 全局开关的**离线读数**（§30.12，2026-11-09 订正语义）。
+
+    `ifnet_feature_on` 只表示「配置里有没有显式 `feature-name IFNET` 正向行」，
+    **不是设备开关状态**：13 种实测固件该 feature 的 Default 全 off，但裸形态
+    `snmp-agent trap enable` 会把 `display snmp-agent trap all` 里各 feature 的
+    Current 列置 on，而那份读数根本不在配置备份里。真库 77/77 台配置都没有该
+    显式行 ⇒ 这一项恒 False，属于**离线证据不足**，不能据此断言设备没开，
+    更不能说整机发不出 trap（IFNET 段只管 linkUp/linkDown 等接口类通知）。
+    `.27` 的反证：配置无该行，11-06 GE0/0/2 拔插仍收到 link_down/link_up。
+    """
     text = config_text or ""
     hosts = parse_target_hosts(text)
     feature_on = False
@@ -213,7 +250,20 @@ def _trap_parts(config_text: str) -> dict:
 
 
 def trap_capability(config_text: str, *, firmware: str | None = None) -> Capability:
-    """trap 发送能力。**离线**：三件套判据全部来自备份原文。"""
+    """trap 配置就绪度。**离线**：判据全部来自备份原文，是配置维度读数。
+
+    「具备」= target-host 指向 NetPulse + notify-view 覆盖 + 全局开关未显式
+    disable（§30.15，2026-11-09 订正）。
+
+    **IFNET 不算缺件**（`unverified` 而非 `missing`）：离线只能证明「配置里有
+    没有显式 `feature-name IFNET` 行」，证明不了设备开关状态——该 feature 出厂
+    Default=off，而裸 `snmp-agent trap enable` 会把 `display snmp-agent trap
+    all` 的 Current 列置 on，那份读数不进 running config。真库 77/77 台都没有
+    显式行（零区分度），`.27` 无此行仍实测收到 4 条链路 trap，`.26` 连设备读到
+    Current=on。所以它**不影响 state / pushable，也不驱动下发**；要证实只能连
+    设备读 Current 列。旧口径把它当缺件，导致「列表说可下发、走查说无需下发」
+    的自相矛盾（2026-11-09 用户实测复现）。
+    """
     parts = _trap_parts(config_text)
     receive = receive_address()
     missing: list[str] = []
@@ -221,16 +271,22 @@ def trap_capability(config_text: str, *, firmware: str | None = None) -> Capabil
         missing.append("notify-view")
     if parts["global_switch"] == "disable":
         missing.append("全局开关在 disable")
-    if not parts["ifnet_feature_on"]:
-        missing.append("IFNET 开关")
     if not parts["target_hosts"]:
         missing.append("target-host")
     elif receive and receive not in parts["target_hosts"]:
         # 指向别处：NetPulse 收不到，等同缺 target-host（detail 里写清实际指向）。
         missing.append(f"target-host 未指向 NetPulse（现为 {', '.join(parts['target_hosts'])}）")
 
+    # 离线证据覆盖不到、但也不构成缺件的项。独立成列，界面按「未证实」展示，
+    # **绝不进 `missing`**：进了就会算出 push_route、给出「可下发」角标，
+    # 而真连设备一读就是 noop（同一条事实两套判据，必然打架）。
+    unverified: list[str] = []
+    if not parts["ifnet_feature_on"]:
+        unverified.append("IFNET 开关")
+
     detail = {**{k: v for k, v in parts.items() if k != "snmp_any"},
-              "missing": missing, "receive_address": receive,
+              "missing": missing, "unverified": unverified,
+              "receive_address": receive,
               "receive_address_configured": bool(receive),
               # 缺的件归哪个包、什么顺序——界面预选下发入口用，与
               # `config_pack.PACKS` 白名单同源（不在白名单的项进 uncovered）。
@@ -293,16 +349,60 @@ def ntp_capability(config_text: str) -> Capability:
     return Capability("ntp_server", NONE, summary="无", detail=detail)
 
 
+def config_evidence(backup_at: datetime | None, verified_at: datetime | None,
+                    *, now: datetime, days: int = BACKUP_STALE_DAYS) -> dict:
+    """算「这份配置判据有多久没被证实过」的**证据时刻**（§30.11）。
+
+    两个时间必须分开：
+
+    - `backup_at`：**版本时间**——这份文本第一次写进 `config_backups` 的时刻。
+      内容没变就不插新行（`store_config_backup` 的 checksum 判重），它可以停很久。
+    - `verified_at`：**核实时刻**——最近一次成功从设备读到配置并核对的时刻
+      （`switches.last_backup_time`，`backup_switch_config` 成功就写，
+      **配置未变也写**）。内容未变 = 设备上此刻的配置与这份旧文本逐字一致，
+      判据并没有变旧。
+
+    取 `max(版本时间, 核实时刻)`：核实时刻只有**不早于版本时间**才能为「这份」
+    文本作证，更早的核实证明不了后来才插入的备份行。无备份行 ⇒ 没有文本可判，
+    证据时刻为 `None`，不许拿核实时刻冒充一份不存在的备份。
+
+    失败 / 跳过的台不会刷新 `last_backup_time`（`backup_switch_config` 抛异常
+    时整台事务回滚），于是证据随真实时间自然变旧、超时后照常红显——
+    「一键备份没覆盖到」不会被洗白。
+    """
+    if backup_at is None:
+        return {"evidence_at": None, "verified_at": verified_at,
+                "unchanged_verified": False, "stale": False, "age_days": None}
+    # 主机/设备时钟偏移把核实时刻顶到未来时，不许拿未来当证据；如实展示原值，
+    # 只用 clamp 后的值参与判定。
+    checked = min(verified_at, now) if verified_at is not None else None
+    unchanged_verified = bool(checked is not None and checked > backup_at)
+    evidence = checked if unchanged_verified else backup_at
+    age_days = (now - evidence).total_seconds() / 86400.0
+    return {
+        "evidence_at": evidence,
+        "verified_at": verified_at,
+        "unchanged_verified": unchanged_verified,
+        "stale": age_days > days,
+        "age_days": round(age_days, 1),
+    }
+
+
 def judge(config_text: str | None, *, firmware: str | None,
-          backup_at: datetime | None, now: datetime) -> dict:
+          backup_at: datetime | None, now: datetime,
+          verified_at: datetime | None = None) -> dict:
     """一台设备的全部能力判据。
 
-    **备份缺失 → 整行 `no_backup`**（没有任何文本可判）。备份**超龄不再隐藏读数**
-    （2026-11-08 改：全网备份可能普遍超龄，藏掉等于整个页面没用）——照常判，
-    `backup_stale` 标记由调用方红显备份时间、在抽屉里警告「读数带时效」。
+    **备份缺失 → 整行 `no_backup`**（没有任何文本可判）。配置证据**超龄不再隐藏
+    读数**（2026-11-08 改：全网备份可能普遍很久没换版本，藏掉等于整个页面没用）
+    ——照常判，`backup_stale` 交给调用方红显时效并在抽屉里说明。
+
+    `verified_at` 是 §30.11 加的「配置核实时刻」；不传时退回只看版本时间的旧
+    行为，保持调用方兼容。判据文本本身永远是那份备份原文，**不因为核实过而
+    改写 `backup_at`**。
     """
-    stale = (backup_at is not None
-             and now - backup_at > timedelta(days=BACKUP_STALE_DAYS))
+    evidence = config_evidence(backup_at, verified_at, now=now)
+    stale = evidence["stale"]
     if backup_at is None:
         caps = {code: Capability(code, NO_BACKUP, summary="无备份") for code in CAP_CODES}
     else:
@@ -317,6 +417,10 @@ def judge(config_text: str | None, *, firmware: str | None,
         "capabilities": caps,
         "backup_stale": stale,
         "backup_at": backup_at,
+        "verified_at": verified_at,
+        "evidence_at": evidence["evidence_at"],
+        "evidence_age_days": evidence["age_days"],
+        "unchanged_verified": evidence["unchanged_verified"],
     }
 
 

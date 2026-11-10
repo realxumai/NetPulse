@@ -7,14 +7,37 @@ trap 具备 = target-host 指向 NetPulse + notify-view 覆盖 + IFNET on。
 import unittest
 import os
 import sys
+import tempfile
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest import mock
 from unittest.mock import patch
 
 sys.path.insert(0, os.path.dirname(__file__))
 from asgi_support import call  # noqa: E402
 
+from netpulse import app_settings
 from netpulse import switch_capability as sc
+
+# §30.14：判据现在读「网页设置 > env」。本模块测的是**配置文本的判据**，
+# 地址来源一律用 `patch.dict(os.environ, ...)` 给定，所以整个模块期间把设置
+# 文件指向一个不存在的临时路径——否则线上真写了 192.127.32.11 之后，
+# 「未配置 → 降级（指向未核）」那条用例会被真实文件带偏而假红。
+_TMP = tempfile.TemporaryDirectory()
+_SETTINGS_PATCH = None
+
+
+def setUpModule():
+    global _SETTINGS_PATCH
+    _SETTINGS_PATCH = mock.patch.object(
+        app_settings, "SETTINGS_PATH", Path(_TMP.name) / "app_settings.json")
+    _SETTINGS_PATCH.start()
+
+
+def tearDownModule():
+    if _SETTINGS_PATCH is not None:
+        _SETTINGS_PATCH.stop()
+    _TMP.cleanup()
 
 _NOW = datetime(2026, 11, 8, 4, 0, 0)
 _FRESH = _NOW - timedelta(hours=6)
@@ -166,6 +189,79 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(set(data), {"code", "state", "pushable", "summary", "detail"})
 
 
+class ConfigEvidenceTests(unittest.TestCase):
+    """§30.11（2026-11-09）：配置「版本时间」与「核实时刻」必须分开。
+
+    真实事故：一键备份 76 台只有 2 台内容变了（新版本行），其余 74 台因
+    checksum 判重不写新行，`backup_at` 停在 21 天前 → 能力页把 72 台刚核对
+    过的设备标成「超龄，能力读数不可当真」。
+    """
+
+    _OLD = _NOW - timedelta(days=21)
+
+    def test_unchanged_config_verified_recently_is_not_stale(self):
+        judged = sc.judge(_26_CONFIG, firmware=_R010,
+                          backup_at=self._OLD,
+                          verified_at=_NOW - timedelta(minutes=10), now=_NOW)
+        self.assertFalse(judged["backup_stale"])
+        self.assertTrue(judged["unchanged_verified"])
+        self.assertEqual(judged["evidence_at"], _NOW - timedelta(minutes=10))
+        # 核实过不等于可以伪造版本时间；判据文本仍是那份旧备份原文。
+        self.assertEqual(judged["backup_at"], self._OLD)
+        self.assertEqual(judged["capabilities"]["ntp_server"].state, sc.OK)
+
+    def test_both_timestamps_old_is_still_stale(self):
+        """一键备份没覆盖到的台（读失败/跳过）不会被洗白。"""
+        judged = sc.judge(_26_CONFIG, firmware=_R010,
+                          backup_at=_NOW - timedelta(days=30),
+                          verified_at=_NOW - timedelta(days=10), now=_NOW)
+        self.assertTrue(judged["backup_stale"])
+        self.assertTrue(judged["unchanged_verified"])
+        self.assertEqual(judged["evidence_at"], _NOW - timedelta(days=10))
+        self.assertEqual(judged["evidence_age_days"], 10.0)
+
+    def test_verification_earlier_than_version_cannot_backdate(self):
+        """更早的核实证明不了后来才插入的备份行，证据不许倒退。"""
+        judged = sc.judge(_26_CONFIG, firmware=_R010,
+                          backup_at=_NOW - timedelta(days=2),
+                          verified_at=_NOW - timedelta(days=20), now=_NOW)
+        self.assertFalse(judged["unchanged_verified"])
+        self.assertEqual(judged["evidence_at"], _NOW - timedelta(days=2))
+        self.assertFalse(judged["backup_stale"])
+
+    def test_no_backup_has_no_evidence_even_if_verified(self):
+        judged = sc.judge(None, firmware=_R010, backup_at=None,
+                          verified_at=_NOW, now=_NOW)
+        self.assertIsNone(judged["evidence_at"])
+        self.assertIsNone(judged["evidence_age_days"])
+        self.assertFalse(judged["backup_stale"])
+        self.assertEqual(judged["capabilities"]["trap_send"].state, sc.NO_BACKUP)
+
+    def test_without_verified_at_keeps_legacy_behavior(self):
+        """老调用方不传核实时刻时退回只看版本时间的判法，保持兼容。"""
+        judged = sc.judge(_26_CONFIG, firmware=_R010,
+                          backup_at=_NOW - timedelta(days=8), now=_NOW)
+        self.assertTrue(judged["backup_stale"])
+        self.assertFalse(judged["unchanged_verified"])
+        self.assertEqual(judged["evidence_at"], _NOW - timedelta(days=8))
+
+    def test_threshold_is_strictly_greater_than_seven_days(self):
+        self.assertFalse(sc.judge(
+            _26_CONFIG, firmware=_R010,
+            backup_at=_NOW - timedelta(days=7), now=_NOW)["backup_stale"])
+        self.assertTrue(sc.judge(
+            _26_CONFIG, firmware=_R010,
+            backup_at=_NOW - timedelta(days=7, seconds=1), now=_NOW)["backup_stale"])
+
+    def test_future_verification_is_clamped_but_reported_as_is(self):
+        judged = sc.judge(_26_CONFIG, firmware=_R010,
+                          backup_at=self._OLD,
+                          verified_at=_NOW + timedelta(days=3), now=_NOW)
+        self.assertEqual(judged["evidence_at"], _NOW)
+        self.assertFalse(judged["backup_stale"])
+        self.assertEqual(judged["verified_at"], _NOW + timedelta(days=3))
+
+
 class CauseAndRemediationTests(unittest.TestCase):
     """残缺归因（丢失 vs 未配置过）+ 修复参考（字典 / 同固件真实行）。
 
@@ -193,10 +289,15 @@ class CauseAndRemediationTests(unittest.TestCase):
         self.assertIsNone(sc.cause_for("trap_send", sc.NO_BACKUP, []))
 
     def test_trap_remediation_maps_missing_pieces(self):
-        # .26 基线形态：缺 notify-view / IFNET 开关 / target-host 未指向。
+        # .26 基线形态：缺 notify-view / target-host 未指向。
         with patch.dict("os.environ", {"TRAP_RECEIVE_ADDRESS": "192.127.32.11"}):
             cap = sc.trap_capability(_26_CONFIG, firmware=_R010)
-        rem = sc.trap_remediation(cap.detail["missing"], _R010)
+        # §30.15：IFNET 已不在离线缺件里（降为 detail.unverified），但字典映射
+        # **必须保留**——在线核对读到 Current=off 时，修复参考仍要能给出这条命令。
+        self.assertNotIn("IFNET 开关", cap.detail["missing"])
+        self.assertIn("IFNET 开关", cap.detail["unverified"])
+        rem = sc.trap_remediation(
+            list(cap.detail["missing"]) + ["IFNET 开关"], _R010)
         self.assertTrue(rem["profiled"])
         self.assertFalse(rem["executable"])            # 恒不可执行
         self.assertTrue(rem["verification_pending"])
@@ -446,6 +547,85 @@ class EndpointTests(unittest.TestCase):
         self.assertFalse(rem["executable"])
         self.assertTrue(rem["items"])
         self.assertIsNone(live_caps["ntp_server"]["remediation"])
+
+    def test_recent_verification_clears_stale_without_faking_version(self):
+        """§30.11 回归钉子：一键备份里「配置未变」的台不许再被标超龄。
+
+        把 live 的备份行改到 21 天前、核实时刻改到 10 分钟前（正是
+        `store_config_backup` 判重不插行 + `last_backup_time` 仍刷新的形态）。
+        """
+        import json as _json
+
+        from netpulse import httpapi_protected
+        from netpulse.db import utcnow
+        from netpulse.models import ConfigBackup, Switch
+        from sqlalchemy.orm import Session as OrmSession
+
+        old = utcnow() - timedelta(days=21)
+        checked = utcnow() - timedelta(minutes=10)
+        with OrmSession(self.engine) as session:
+            session.query(ConfigBackup).filter_by(switch_id=self.live_id) \
+                .update({"created_at": old})
+            session.query(Switch).filter_by(id=self.live_id) \
+                .update({"last_backup_time": checked})
+            session.commit()
+        app = self._app(self.engine)
+        with mock.patch.object(httpapi_protected, "user_from_session",
+                               return_value=mock.Mock(username="alice")):
+            status, _, body = call(app, method="GET",
+                                   path="/api/v1/switch-capabilities",
+                                   headers={"authorization": "Bearer t"})
+        self.assertEqual(status, 200)
+        data = _json.loads(body)["data"]
+        row = {r["switch_id"]: r for r in data["rows"]}[self.live_id]
+        self.assertFalse(row["backup_stale"])
+        self.assertTrue(row["unchanged_verified"])
+        self.assertIsNotNone(row["verified_at"])
+        self.assertIsNotNone(row["evidence_at"])
+        # 版本时间如实保留 21 天前，没被核实时刻覆盖（不许伪造备份）。
+        self.assertLess(row["backup_at"], row["verified_at"])
+        self.assertEqual(row["evidence_at"], row["verified_at"])
+        self.assertEqual(row["evidence_age_days"], 0.0)
+        # 汇总只剩 ghost 的「缺备份」，live 不再算超龄。
+        self.assertEqual(data["summary"]["stale_backup"], 1)
+
+    def test_device_not_covered_by_batch_stays_stale(self):
+        """没核对过（核实时刻比版本还老）的设备不能被顺手洗白。"""
+        import json as _json
+
+        from netpulse import httpapi_protected
+        from netpulse.db import utcnow
+        from netpulse.models import ConfigBackup, Switch
+        from sqlalchemy.orm import Session as OrmSession
+
+        with OrmSession(self.engine) as session:
+            session.query(ConfigBackup).filter_by(switch_id=self.live_id) \
+                .update({"created_at": utcnow() - timedelta(days=21)})
+            session.query(Switch).filter_by(id=self.live_id) \
+                .update({"last_backup_time": utcnow() - timedelta(days=30)})
+            session.commit()
+        app = self._app(self.engine)
+        with mock.patch.object(httpapi_protected, "user_from_session",
+                               return_value=mock.Mock(username="alice")):
+            status, _, body = call(app, method="GET",
+                                   path="/api/v1/switch-capabilities",
+                                   headers={"authorization": "Bearer t"})
+        data = _json.loads(body)["data"]
+        row = {r["switch_id"]: r for r in data["rows"]}[self.live_id]
+        self.assertTrue(row["backup_stale"])
+        self.assertFalse(row["unchanged_verified"])
+        self.assertEqual(data["summary"]["stale_backup"], 2)
+
+    def test_endpoint_uses_last_backup_time_as_evidence(self):
+        """源码级 ratchet：不许有人把判据改回只看 `backup.created_at`。"""
+        import inspect
+
+        from netpulse import httpapi_protected
+
+        src = inspect.getsource(httpapi_protected.switch_capability_list)
+        self.assertIn("verified_at=sw.last_backup_time", src)
+        self.assertIn("sw.last_backup_time", src)
+        self.assertIn("def config_evidence", inspect.getsource(sc))
 
     def test_stale_status_is_unknown_not_offline(self):
         """状态样本过期 = 不知道，不许算进「失联」。"""
