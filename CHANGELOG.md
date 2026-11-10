@@ -4,6 +4,603 @@
 
 维护规则见 `AGENTS.md` 的「变更日志维护」章节。**每次修改项目文件后必须同步更新本文件。**
 
+### 2026-11-10 16:10:47 — 加：`V100R006C05` 入册 pack-2；查清「同固件为何一边能下发一边被拒」（§30.25）
+
+- **为什么**：用户报「241.22 与 241.21 固件一样，点 trap 下发预演被拒」。
+  固件串相同 ⇒ 白名单不是原因。实时读数（`probe_prereq.py`，只读一次登录）显示
+  两台的 **group 行**不同：241.21 有 `notify-view HWview`、241.22 没有。
+  pack-1 的前置要求 group 行**已经**有 `notify-view`（缺则 `missing_notify_view`，
+  因为「补它是改 group，不是本包的动作」），而能补 group 的只有 pack-2，
+  pack-2 当时不认这代固件 ⇒ 两个包同时关门。
+- **实测（switch_id 820，写生产设备，可回滚部分）**：pack-2 在这台会发两条，
+  只做 group 那条：
+  正向 `snmp-agent group v3 nms01 privacy  read-view HWview notify-view HWview`
+  （running 哈希 `de27ac28…`→`cd5dafb8…`、读回含 notify-view），
+  撤销 = **原样重下发原 group 行**（不是 `undo`）→ 哈希**逐字节回 `de27ac28…`**，
+  未 save、未重启；两轮独立跑都成立（`test/2026-11-10-trap-24122-why-refused/run_group_820.json`）。
+- **入册**：`LINK_TRAP_TESTED_FIRMWARES` 加 `V100R006C05`（2 条 → 3 条）。
+  **IFNET 那条不在 820 上重跑**：撤销形态两代否证（按纪律不在干净台重跑已否证的撤销），
+  正向有效性由同串 `241.21` 佐证（IFNET 已 on、真机收到 #62–#65 link_down/link_up）
+  ⇒ 本串 feature 级 enable 仍是「正向已证、撤销不可得」，下发必须带 `risk_confirmed`。
+  入册**只**免除 `firmware_not_tested`，不免除风险确认（该包恒 `requires_risk_confirmation=True`）。
+- **入册会把「反面样本」翻掉（这次踩到，与上次 pack-1 入册同一个位置）**：
+  `test_trap_readback_gate` 里的 `FW_UNTESTED` 原本正是 `V100R006C05`，
+  用来证明「不传豁免就永远被 `firmware_not_tested` 拦」。它一入册，
+  `test_without_exemption_firmware_gate_blocks_readback` 立刻 `True is not false`、
+  `test_written_on_untested_firmware_is_applied_not_failed` 报 `KeyError:
+  firmware_gate_override`。改用 `V200R008C00SPC500`（两个 trap 包都不认、但确实在册），
+  并在常量上写明选串判据，免得下次入册再翻一次。
+- **验证**：入册后实测 `pack-2 = ok（2 条命令）`、`pack-1 = missing_notify_view`
+  ⇒ 「先 pack-2 后 pack-1」的顺序依赖在判据里成立。新增 3 条用例
+  （pack-2 白名单 ratchet 钉 3 条串、老固件 plan 的 `undo_commands` 只有 group 行一条、
+  入册不豁免风险确认），`test_config_pack_link_trap` **28 OK**；后端全量
+  **1568 OK / 14 skip**（+3 条）；前端未改，jsdom 不需重跑。
+- **回写**：`firmware_profiles.json` 的 `V100R006C05.notes` 加 2 条（pack-2 实测与入册、
+  写 group 行同样**回显为空只能按读回判**）；V7 新增 **§30.25**。
+- **顺带查出的口径缺陷（未修，留待决）**：能力自检页对 820 显示「可下发」，
+  点进去却被 `missing_notify_view` 拒 ⇒ 页面承诺了做不到的动作。根因是离线
+  `view_covers_trap` 只看 `mib-view` 覆盖、不看 group 行的 `notify-view`；
+  `push_route()` 也未考虑「必先补的前三项落在 uncovered 时 pack-1 必然 refused」。
+  影响面实测 3 台（319/820/822，全是本串），其中 319 已补过、真正会踩的是 820/822。
+  修它要动判据与页面预选，属产品行为变更，未在本次改动范围内。
+
+### 2026-11-10 14:49:12 — 验：设备告警落库的真机验收通过（§30.24 收口）
+
+- **为什么**：14:16 那次的改动只在单测与 jsdom 上验证过，`entity_fault` 到底能不能
+  在真实链路上落库、30 分钟去重会不会把界面刷屏，都还没有现场证据。
+  宿主机 14:29:09 重启 `netpulse-trap-listener`（PID 1525266）后补做验收。
+- **验收三步（顺序不能换）**：
+  1. **先证告警源还在**：新增只读脚本 `check_rx.py`，只发一条
+     `display transceiver interface GigabitEthernet0/0/2 verbose`，
+     前后 running 哈希 `79df24cd9c974dc7` 不变。读数 `RX Power = -25.16 dBm`，
+     阈值 `-19.01 dBm` ⇒ 仍低于阈值，设备会继续报。**这一步不能省**——若收光已恢复，
+     设备就不发，「没有新行」是正常现象，极易被误读成功能失效。
+  2. **第一条自己来的告警**（14:37:56 `#67`）：`event_type=entity_fault`、
+     `port_name=GigabitEthernet0/0/2`、`outcome=accepted`、`switch_id=319`，
+     `reason` 为设备原文并带 `probable_cause=67697`。
+  3. **第二条重发**（约 14:47）：`packets_seen 1→2`、`suppressed_debounce 0→1`、
+     **事件行 +0** ⇒ 30 分钟去重按设计工作（计数留、行不留）。
+  最终 `packets_seen=2 / decoded_ok=2 / accepted=1 / ignored_type=0 /
+  suppressed_debounce=1`，`ignored_by_oid={}`。
+- **同一条报文、改前改后去处不同**：改前 `ignored_type +1` 且 `ignored_by_oid`
+  里挂着 `129.2.1.9`、事件表零痕迹；改后 `accepted +1`、忽略为零、事件表里有一行
+  带设备原文的告警。这是本次改动唯一有力的证据形式。
+- **新增只读脚本**（都在 `test/2026-11-10-trap-entity-fault/`，不写库不写 Redis）：
+  `check_rx.py`（告警源是否还在，唯一连设备，只发一条 `display`）、
+  `wait_entity_fault.py`（等它来，超时给三种可区分的诊断）、
+  `watch_dedupe.py`（盯「只涨计数不落行」，出现新行退 2）、
+  以及既有的 `verify_entity_fault.py`（总览）。
+- **踩坑**：`display trapbuffer` 这次只回 81 行、最新停在 12:57，而库里 13:49 / 14:28
+  明确有事件 ⇒ **它的输出会分页截断**，不能拿「最新时间戳」判断「设备还发不发」。
+  trapbuffer 只适合事后取「OID → 设备原文名」，不是心跳。
+- **代码改动只有一行注释**：`trap_events.build_row` 里的两段式 `should_persist`
+  容易被人误合并（第一段没传 `event_type` 是有意的），补注释说明第二刀在拿到 OID 之后。
+  行为未变，`test_trap_events` + `test_trap_throttle` **89 OK**。
+- **`entity_resume` 仍未实测**：设备光功率一直没恢复，没有 resume 回声，
+  证据等级维持「只有 MIB 定义」，首次真机观测到再升级。
+
+
+
+- **为什么**：上一轮给 `ignored_type` 加了「按 OID 记明细」后，241.21 上立刻显出两个 OID。
+  用设备自己的 `display trapbuffer`（只读，前后 running 哈希不变）对照，拿到权威名字：
+  `191.3.1` = `DS/4/DATASYNC_CFGCHANGE`（我们自己改配置的回声，忽略正确）；
+  `129.2.1.9` = `SRM/3/RXPOWER_EXCEEDMINOR`「Optical module exception, RX power too low」，
+  `GigabitEthernet0/0/2` 收光 **-25.04dBm**（阈值 -19.01dBm），**每 10 分钟一条**、08:08 起连续 15 条。
+  也就是说：**一条真实的硬件劣化告警被当成「非链路事件」丢了整整一天**，
+  而产品侧 `grep 光功率/optical/rx_power` 零命中——不是漏解析，是压根没这一类。
+- **关键认知**：同一条 OID 承载多种告警（MIB 里 `129.2.1.9` 是通用的 `hwEntityInvalid`），
+  是光功率还是温度/电源由 `hwBaseTrapReasonDescr` / `hwBaseTrapProbableCause` 决定
+  ⇒ 「OID→中文名」的表本身是错的，事件上必须存设备原文。
+- **改动**：
+  - `trap_throttle`：白名单加 `entity_fault` / `entity_resume` 两条；
+    `FAULT_DEDUPE_SEC = 1800`；`decide()` 新增 `fault_seen_at` 参数，
+    故障类**排在自激之前**、走自己的去重窗口，**不套用** uplink / 刚采过 / 10 秒去抖
+    （自激的目的是「别让自己下的命令触发重采」，故障事件不驱动采集；把操作期间到达的
+    真实告警当自激丢掉，是拿规则盖住事实）。
+  - `trap_listener.normalize`：多读 `entPhysicalName` / `hwBaseTrapReasonDescr` /
+    `hwBaseTrapProbableCause` 三列；链路报文里没有这几列就保持 `None`（**不猜**）。
+    监听器新增 `_fault_seen`（键 = 来源+实体名+OID，与 10 秒那个 `_seen` 分开）。
+  - `trap_events`：`event_type` 认这两个类型；`port_name` 优先级
+    `ifDescr` → `entPhysicalName` → 台账补名；`reason` 存设备原文 + `probable_cause`；
+    `should_persist()` 对「`suppressed_debounce` 且故障类」返回 False——
+    **计数留、行不留**（否则一天一个实体 144 行全同）。
+  - 前端：事件标签「设备告警 / 告警恢复」（danger / success）、筛选下拉加两项、
+    页面提示写明「同一条 30 分钟内只记一行」。
+- **不新增列、不新增结局**：`event_type` 是字符串、`port_name` 就是实体名、`reason` 存原文，
+  够用；加一列要跑达梦迁移，而「迁移没跑 ⇒ 整批事件写不进去」的风险远大于收益
+  （与 §30.22 不做 `port_name_source` 同一个理由）。
+- **验证**：后端全量 **1565 OK / 14 skip**（新增 22 条：判定层 9 / 事件层 6 / 监听器 7，
+  含「故障不被自激/上联/刚采过抑制」「不同实体不合并」「链路抑制照旧落行」等反向用例）；
+  jsdom **13/13**（标签与配色、不落进「其他」、原因列是设备原文、提示写明 30 分钟去重）。
+  真机取证留档 `test/2026-11-10-trap-entity-fault/`（`trapbuffer.json`、
+  `read_trapbuffer.py`、只读验收 `verify_entity_fault.py`）。
+- **待办**：`netpulse-trap-listener` 需重启（沙箱内 `systemctl restart` 仍 D-Bus 超时，
+  由宿主机执行）。重启后**不用改设备配置**——设备自己每 10 分钟会发那条光功率告警，
+  等它来即可验收。
+
+### 2026-11-10 11:52:10 — 加：`ignored_type` 按 OID 记明细（老待办收口，§30.23）
+
+- **为什么**：`ignored_type` 此前只有总数 + 按源 IP 分桶，答不出「是哪一类事件被挡的」。
+  2026-11-10 在 241.21 上每次链路实验都稳定产生 2 条伴生忽略，只知道「319 发了 2 条」——
+  是 MSTP 转发通知还是别的，处置完全相反（前者该考虑进白名单，后者该继续忽略）。
+  而这类事件按设计**不落库、不进 recent**，不在这里记就永久丢了。
+- **改动**：
+  - `trap_stats.TrapCounters`：新增 `_ignored_by_oid`（`{oid: {count, sources}}`）与
+    `_bucket_oid()`；`record()` 加 `trap_oid` 参数（**只对 `ignored_type` 生效**，
+    既有调用点不传也不影响总数与对账）。
+  - 新 Redis 键 `netpulse:trap:ignored_by_oid`（单独一个键，不动 `mget` 的位置约定）；
+    `publish_counts` / `read_published` / 新 `read_ignored_by_oid`（三态：`None` / `{}` / 明细）。
+  - `trap_listener.handle_varbinds`：产出 `ignored_type` 的那一处带 `normalized.trap_oid`。
+  - 前端：trap 页「非链路已忽略 N」改成 `el-popover`，悬停看 OID / 条数 / 来源；
+    三句话分开写（有明细 / 上报了但为空 / 旧进程没上报→提示重启 listener）。
+    `.ignored-*` 样式加在 `app.css`。
+- **两条纪律**：① **有上限**（64 个 OID），超限并入 `__other__` 且**计数一条不丢**，
+  溢出桶自身也可见、也记来源——OID 空间可被刷，无上限会让内存无限长；
+  ② **不写死 OID→中文名**：项目里没有权威华为通知 OID 表，界面直接给 OID，
+  并说明去设备 `display snmp-agent trap all` 对照 Trap-Name 列。
+- **验证**：后端全量 **1543 OK / 14 skip**（新增 13 条 `IgnoredByOidTests`，含
+  上限/溢出/深拷贝/三态/脏数据/端到端带 OID）；jsdom `render.mjs` **16 项全过**
+  （有明细 / 旧进程未上报 / 上报了但为空）。
+- **待办**：listener 需重启才记录 OID（沙箱内 `systemctl restart` 仍 D-Bus 超时，
+  由宿主机执行）；重启后对 241.21 再做一次 shutdown/undo，即可看到那 2 条伴生的真实 OID。
+
+### 2026-11-10 11:33:05 — 验：`port_name` 补名真机端到端通过（#62/#63，§30.22）
+
+- **为什么**：上一轮只做到「代码 + 库内核实」，`Snapshot` 在 listener 进程内存里，
+  线上跑的仍是 11-07 的旧代码，`port_name` 是否真有值**没有实证**。用户已重启
+  `netpulse-trap-listener`（11:23:40 / PID 1070621，USM 注册 77 台失败 0）。
+- **前置只读预检**（`test/2026-11-10-trap-port-name/precheck_port.py`）：
+  `Ethernet0/0/1` 是 `up/up`（空口 shutdown 不产生 trap），管理 IP 在
+  `Vlanif241`、**不在**该口（不会把自己踢下线），running 基线 `79df24cd9c974dc7`。
+- **端到端**（`trig_link_event.py`）：`shutdown → 等 12s → undo shutdown`，
+  每步换一条新登录读回；`finally` 里**无条件** `ensure_up`（不看中间结论，
+  异常路径也不会把口留在 down）。读数：
+  `up/up 79df24cd…` → `*down 53842d88…` → `up/up 79df24cd…`（逐字节回基线）。
+- **判据**：新事件 `#62 link_down` / `#63 link_up`，`ifindex=5`，
+  `port_name='Ethernet0/0/1'`、`accepted`、`source=192.127.241.21`。
+  独立只读脚本 `verify_port_name.py 319 --since-id 61`：
+  `events=2 / filled=2 / matches_ledger=2`（修复前 #59/#60 是 `filled=0`）。
+- **纪律验证**：历史 #59/#60 **仍是 null**（不回填），前后对照恰好证明
+  「修的是以后写进去的行」。全程未 `save`，running/startup 无 `shutdown` 残留。
+- **未改代码**：本轮只加两个验收脚本（预检 + 触发），后端全量 1530 OK / 14 skip 不变。
+
+### 2026-11-10 11:19:21 — 修：241.21 的 trap 事件 `port_name` 恒为 null（按端口台账补名，§30.22）
+
+- **为什么**：241.21（`V100R006C05`）的链路 trap 确实收到了（`trap_events` #59 / #60，
+  `accepted`、`port_ifindex=5`），但 `port_name` 是 `null`，界面只能显示「端口 —（5）」。
+  根因不是解析漏了：`port_name` 取自 varbind 的 `ifDescr`，**这代固件不发这个 varbind**，
+  设备能给的只有 ifIndex。
+- **修法**：按 `(switch_id, port_ifindex)` 到 `switch_ports` 反查补空——
+  `Snapshot` 新增 `name_by_port` 与 `port_name()`，`load_snapshot()` 与 `role_by_port`
+  **同一趟**读出来（分两趟多一次全表扫，还有「读到角色没读到名字」的空窗），
+  `trap_events.build_row()` 新增 `port_name_fallback`（仍不碰库，这条路径照旧可用假对象全测）。
+- **三条纪律**：① 设备给了 `ifDescr` 就不许被台账覆盖（设备是事实，台账是采集快照）；
+  ② 补名**不参与任何判定**（去抖/抑制/准入只看 ifIndex，台账会短暂过期）；
+  ③ 历史 `null` **不回填**——`UPDATE trap_events` 是伪造审计证据，验收只认新 id。
+- **不做 `port_name_source` 列**：代码一旦写它，达梦迁移没跑就会让整批事件写失败；
+  为一个显示字段冒「接收链路写不进」的风险不值。
+- **验证**：真库快照 2485 个端口全带名字、`(319, 5) → Ethernet0/0/1`（只读核实）；
+  单测新增 `PortNameTests`（缺了补 / 空的也算缺 / 设备名不被盖 / 补不出来留 null /
+  补的也截断）、`LedgerPortNameTests`（端到端行 + 最小快照不丢行）、
+  `SnapshotLoadTests`（名字与角色同一趟读出）。留档
+  `test/2026-11-10-trap-port-name/verify_port_name.py` 只读核对新行。
+- **待办**：`Snapshot` 在 listener 进程内存里，**重启 `netpulse-trap-listener` 才生效**
+  （沙箱内 `systemctl restart` 两次 D-Bus 超时，需宿主机执行）；重启后一条真实链路事件
+  即可看到 `port_name` 有值。
+
+### 2026-11-10 10:59:25 — 修：撤销骨架≠正向骨架（`undo … <IP> securityname <U>`），`V100R006C05` 入册 pack-1（§30.21）
+
+- **为什么**：上一轮 `V100R006C05`（241.21）的撤销六试全被拒，结论是「撤销做不到 ⇒ 永不入册」。
+  用户在现场 console 上人工敲 `undo snmp-agent target-host ?`，回显
+  `x.x.x.x  IP address or target host` —— 这个节点**直接吃 IP**，前面不该有任何关键字。
+  也就是说六试错的不是参数，是**槽位**：把 `trap` 放进了本该是 IP 的位置（`^` 一直钉在同一列
+  就是这个意思）。撤销形态实际是 `undo snmp-agent target-host <IP> securityname <USER>`，
+  与正向骨架完全不同。
+- **怎么问出来的（零写入）**：① 故意写错的尾巴（`<IP> zzz` / `<IP> params zzz` / `<IP> trap zzz`）
+  看 `^` 落在哪个 token，全回 `Unrecognized command` 且配置哈希不变；
+  ② `?` 用**不写回车**的写法（`write_channel` 不带 `\r`，再 `Ctrl-U` 清行），拿到参数表——
+  IP 之后只认 `securityname`。`?` 的危险点是回车，不是 `?` 本身；对可 `<cr>` 的命令照旧绝对禁止。
+- **实测（`test/2026-11-10-trap-whitelist-24121/probe_undo_single.py`）**：
+  `undo snmp-agent target-host 192.127.32.11 securityname u2` **回显为空**（这代固件 undo 成功
+  不打印任何字样），新登录读回 target-host 段消失、`display snmp-agent target-host` 为空、
+  哈希 `79df24cd…` → `0db3bb0b…`；把正向命令加回去后**逐字节回基线** `79df24cd…`。
+- **改动**：
+  - `config_pack.TRAP_TESTED_FIRMWARES` 加 `V100R006C05`（覆盖 1/77 → 4/77：`.27` + 319/820/822）；
+  - `firmware_profiles.json`：`command_drafts.undo_target_host` 改成实测形态、
+    `verified_writes` = `target_host` + `undo_target_host`、风险条目
+    `undo_target_host_shape_differs` 换成实测命令并补「撤销成功无回显」；
+    `notes` 追加「`?` 的正确用法」与「单会话边下发边判会错位」两条；
+  - 测试同步：`test_firmware_profiles`（白名单两条、`verified_writes` 三条）、
+    `test_trap_readiness`（原「老 VRP 被白名单拦」改用 `V200R008C00SPC500` 钉闸，
+    另加入册后的判据码 `missing_notify_view`）、`test_trap_delivery`（pack-1 无豁免被拒改用
+    白名单外固件，另加「入册后不需要例外通道」）。
+- **顺带验伪一条错读数**：`probe_undo_ip.py --apply` 一轮连发 6 探针 + 1 undo + 读回时，
+  读数自相矛盾（被拒却读成已删除、加回去回空串、最后又是基线）。独立复核
+  `verify_state.py`：uptime 2h25m 未重启、哈希仍是基线 ⇒ **中间读数不可信**。
+  纪律：判「改动生效没有」必须一步一条命令、每步换一条新登录读回。
+- **验证**：后端全量 1519 OK / 14 skip；设备 running 与 saved 均回基线，全程未 `save`。
+
+### 2026-11-10 10:14:02 — 修：`save` 的假失败（成功形态不止 `successfully`）+ 白名单入册实验结论（§30.19 / §30.20）
+
+- **为什么**：用户在 `241.21` 页面上点「保存启动配置」，界面报失败、回显停在
+  `Are you sure to continue?[Y/N]`，看起来像「卡在等 Y」。取证（审计 #94365）发现
+  **设备其实存进去了**：`display saved-configuration | include snmp-agent` 里
+  target-host 在位。真实回显序列是 `save` → `[Y/N]`（第一次调用到此为止）→
+  `Y`（`send_command_timing` 只回一个 `Y`）→ **下一段**输出
+  `Now saving the current configuration to the slot 0 .`。
+- **根因两条**：① 成功字样在答 `Y` 之后的**下一段**输出里，旧实现一次调用就判定；
+  ② **这代固件保存成功不说 `successfully`**，只说 `Now saving the current
+  configuration to the slot 0 .`（`0` 与 `.` 之间还有一个空格），形态不在判定表里。
+  与 §30.17 的读回假否定同型：**判据只认了一种措辞**。
+- **修法**（`config_push.DeviceSession`）：`_drain_save_output()` 在答完 `Y` 后继续读
+  通道（最多 5 秒 / 连续 10 次空读），成功表加 `now saving the current configuration`
+  等三种形态；回显**既无成功也无失败**时，用「启动配置与运行配置的 `snmp-agent` 段
+  是否一致」复核（`_saved_matches_running`），结论带 `basis`（`echo` / `saved_config`）。
+  **明确失败不许被复核翻案**（有 `Error:`/`failed` 直接 `cli_error`）。新码
+  `save_unconfirmed` 只在两边都不成立时用。前端 `trapPushSaveText()` 按 `basis`
+  分开说，两种证据强度不拉平。
+- **实测**：`test/2026-11-10-trap-whitelist-24121/verify_save.py` → `ok=True / basis=echo`，
+  回显完整。**未生效**：`netpulse-api` 两次 restart 都 D-Bus 超时，需宿主机重启。
+- **白名单粒度（§30.20）**：键是 `switches.firmware_version` **精确串**，一条串入册 =
+  该串下所有在册设备一起放行（`V100R006C05` = 3 台：319/820/822，两种型号）。
+  项目里三套白名单互不通用（shutdown 9 条/71 台、pack-1 1 条/1 台、pack-2 2 条/27 台）。
+- **入册实验（241.21）**：② trap 端到端**通过**——`Ethernet0/0/1` shutdown/undo 后
+  `trap_events` 收到 #59 `link_down` / #60 `link_up`，均 `accepted`、`security_name=u2`；
+  ① target-host **撤销六种形态全被拒**（五种 `Wrong parameter`、不带参数
+  `Incomplete command`），六次前后哈希不变 ⇒ **`V100R006C05` 不进
+  `TRAP_TESTED_FIRMWARES`**，3 台继续走例外通道。撤销做不到就永远进不了，
+  与 pack-2 feature 撤销否证同一条纪律。
+- **字典回写**：`V100R006C05.notes` 记两条（撤销六试未通过 + 端到端已通/`port_name`
+  为 null）；并点明档案里 `command_drafts.undo_target_host` 正是被判否证的形态之一
+  ——**草案不是实测**，别再照它下发。
+- **待办**：① 宿主机重启 `netpulse-api`（保存修复）与 `netpulse-trap-listener`
+  （若要按 ifIndex 反查端口名）；② `port_name` 为 null（这代不发 `ifDescr`）；
+  ③ 要撤销语法只能人工在 console 上敲 `?` 或查官方命令参考，**不许再猜**。
+- **回归**：`test_trap_post_apply.py` 的 `DeviceSaveCommandTests` 从 4 条扩到 7 条
+  （真实回显 / 配置复核兜底 / 未确认不当成功 / 明确失败不翻案）；后端全量
+  **1517 OK / 14 skip**。全程未 `save`、未提交 git。
+
+### 2026-11-10 09:10:51 — 修：「无需下发」被读成「trap 通了」——送达判定独立成项 + 例外通道对 pack 1 开入口（§30.18）
+
+- **为什么**：用户在 `241.21` 看到只读预演「无需下发」，登录设备却找不到
+  `192.127.32.11` 配在哪。只读探测（`test/2026-11-10-trap-delivery-24121/`）：
+  该机 running config **一条 `snmp-agent target-host` 都没有**，
+  `display snmp-agent target-host` 输出为空 ⇒ notify-view / 全局开关 / IFNET
+  三块齐了，但**没有接收端，trap 一条也发不出去**。
+- **两份读数都不假**：`snmp-link-trap` 的判据里本来就没有 target-host（§30.13），
+  `:verify` 的三项 blocking 也不涉及它。错在**判据沉默**——没人把「送不送得到」
+  说出来，于是「本包不用发命令」被读成「已经通了」。
+- **新增 `config_pack.trap_delivery_state()`**：四态不猜（`ok` /
+  `no_target_host` / `points_elsewhere` / `receive_unknown`），接收地址沿用
+  §30.14 的网页设置。`LinkTrapPack.plan()` 把 `delivery` 放进 `detail`，
+  `dry_run` / `verify_ticket` 每台带 `warnings`。**警告不是阻断**——本包补不了
+  target-host，改成阻断只会让人连前置都补不上（顺序仍是「先 pack 2 后 pack 1」）；
+  pack 1 自己就有 blocking 的 `target_host` 核对项，不重复说。
+- **前端**：预演页与结果页各一条 warning 条（「本包不管 target-host」+ 点明下一步），
+  复核逐台加「送达」tag。`noop` 那句改成「本包负责的项都已就绪（只代表本包，
+  不代表 trap 已经能送到本机）」，且**只在真有 `noop` 时**出现——全被拒时
+  `planned` 也是 0，那时说「都已就绪」是谎话（顺手修掉的旧谎话）。
+- **例外通道对 `trap-target` 开入口**：此前 `risk_confirmed` 只发给
+  `snmp-link-trap`，于是「缺 target-host + 固件不在白名单」在界面上**无路可走**
+  （这台就是）。现在预演被判 `firmware_not_tested` 后出现「确认风险，按例外通道
+  重跑预演」，重跑带 `risk_confirmed:true`。后端闸门一道没动（票据级确认、指纹、
+  写前重算、读回、审计），且明写「这个拒绝是正确拒绝，不是故障」。
+- **口径**（防止再退回去）：`snmp-link-trap` 的 `noop` = 「本包没有可写的命令」；
+  `trap 具备` = target-host 指向 NetPulse + notify-view 覆盖 + 全局开关未 disable。
+  两者永远不是同一件事，界面上必须并排出现。
+- **字典回写**：`V100R006C05.notes` 记「pack-1 首次实跑」——`snmp-agent target-host
+  trap address udp-domain … params securityname u2 v3 privacy` 被接受、读回三项一致；
+  **撤销形态仍未实测**，白名单不放行（`TRAP_TESTED_FIRMWARES` 仍只认 R024）。
+- **现场闭环（用户拍板走例外通道）**：`241.21` dry-run 带 `risk_confirmed:true`
+  → `planned` → apply **applied**（`before 0db3bb0b → after 79df24cd`），
+  探针复跑 `delivery.state = ok`、`target-host 条目=['192.127.32.11']`。
+  启动配置的 `save` 由用户在页面执行（这台已因未 save 丢过一次）。
+- **回归**：新增 `tests/test_trap_delivery.py` 13 条；`test_trap_post_apply.py`
+  +3 条模板 ratchet；`test/2026-11-09-trap-post-apply/render.mjs` 增场景 ⑤/⑥，
+  共 53 条。后端全量 **1514 OK / 14 skip**、前端静态 9 OK / 3 SKIP。
+
+### 2026-11-10 08:41:07 — 修：读回门禁的假否定（豁免没贯穿读回）+ 失败措辞按包区分（§30.17）
+
+- **为什么**：用户在 `241.21`（S2700 / `V100R006C05`）下发 trap，界面报
+  「命令回显正常但读回三项不一致」。只读取证（`test/2026-11-10-trap-readback-24121/`）
+  证明**设备其实写成功了**：running config 里 `notify-view HWview` 已追加、
+  `display snmp-agent trap all` 的 IFNET 12 条 `Current` 全 `on`；
+  而票的 `detail.readback.reason` 装的是 `firmware_not_tested`——**一次三项比对都没发生过**。
+- **根因①（真 bug）**：`LinkTrapPack.readback_ok()` 重跑 `plan()` 时没带
+  `skip_firmware_gate`。例外通道（`risk_confirmed`）的意义就是「白名单外也允许写」，
+  写前豁免、读回不豁免 ⇒ 这类票**永远**判不过。现在两个包同签名
+  `readback_ok(..., skip_firmware_gate=False)`，`_apply_one` 用 `gate_override`
+  把写前那次豁免原样带进读回；pack 1 收同签名但不参与（它只比对 target-host 三项，
+  不重跑前置）。豁免**不是放行**：写后还剩动作照旧 `failed`。
+- **根因②（措辞）**：任何读回不通过都被折成 `readback_mismatch`，而那句中文是
+  pack 1（三项）的说法。新增 `readback_blocked`：只有真的比对过
+  （`fields_mismatch` / pack 2 的剩余动作）才叫 `readback_mismatch`，其余
+  （读回为空/过短/前置不通过）一律 `blocked`，并把**判定码**写进那句中文
+  （「（读回判定码：firmware_not_tested）」），人不必翻 detail 才知道该查什么。
+- **前端**：`trapPushAppliedItem` → `trapPushSavableItem`（`applied` 或 `noop`）。
+  `noop` 只说明**这一次**没写，不代表运行配置已落 flash——这台正是
+  「先前写成功、票记 failed、重试变 noop」的活例子，再不给保存入口就没处补。
+  保存区那句话按状态分岔（`trapPushSaveHint`），`noop` 不再谎称「这次已经写进运行配置」。
+  **入口放在预演页**：这台预演就是 `noop`，apply 发不出去（没有 `planned` 项），
+  结果页永远不会出现——不给预演页一个入口，「保存」就只存在于文档里。
+  `save` 不改运行配置，放在预演页不会「顺手改设备」。
+- **现场时间线的另一条教训**：`00:05` 的 dry-run 说 noop、`00:14` 又说缺件，是因为
+  设备在两者之间**重启过**（探针读到 uptime 16 分钟），而下发默认不 `save`
+  ⇒ 重启即回启动配置。「noop 之后又缺件」先看设备是否重启过，别急着当解析错。
+- **字典回写**：`V100R006C05.notes` 记两条首次实跑证据——这代固件 feature 级 enable
+  **展开成 12 条 `trap-name` 行**（不是单行，读回只能看 `Current` 列）；
+  以及「未 save 就重启会全丢」，是 §30.16 保存入口的真实用例。
+- **回归**：新增 `tests/test_trap_readback_gate.py` 10 条（豁免贯穿读回 / 读回码映射 /
+  白名单外固件端到端判 `applied` / 仍缺件判 mismatch / 读回带码）；把
+  `test_config_push.py` 那条「读回为空 = mismatch」拆成「地址不同 = mismatch」+
+  「读回为空 = blocked」；`test/2026-11-09-trap-post-apply/render.mjs` 增场景 ④
+  （noop 也要能保存，走真实路径：预演 noop → 页内保存），40 条全绿。后端全量 **1498 OK / 14 skip**、前端静态 9 OK / 3 SKIP。
+  全程未再下发、未写生产库。
+
+### 2026-11-09 18:06:01 — 修：安全名按台账预填、确认下发不再假禁用、下发后核对与保存（§30.16）
+
+- **为什么**：用户在 `241.22` 上遇到三件事——① 表单 `securityname` 默认 `u1`，
+  而台账里明明记着 `u2`；② 只读预演通过、勾了确认，「确认下发」还是灰的且无解释，
+  点也点不动；③ 下发完没有「再核一遍」和「保存到启动配置」的入口。
+- **① 预填**：能力端点每行新增 `snmp_user`（`switches.snmp_v3_user`）与 `trap_users`
+  （`config_pack.usm_users()` 从最新备份解析的候选，去重保序、上限 12）。
+  `openTrapPush()` 取值顺序：调用方指定 → 台账 → 上次用过的值 → 空，**`u1` 不再是默认值**；
+  表单改 `el-select`（`filterable` + `allow-create`），并写明来源/区分大小写/预演会核对。
+  候选**不是判据**：不存在仍由 dry-run 报 `usm_user_missing`。
+- **② 灰按钮**：根因是 `:disabled="!trapPushAck || trapPushReadonly"`——`readonly` 来自
+  **离线**缺件，而预演的 `planned` 是**在线**读数。现在只由 `!trapPushAck` 禁用，
+  `trapPushApply()` 也删掉 `trapPushReadonly` 判断；前端不再替后端做「能不能下发」，
+  白名单 / 风险确认 / 指纹 / `confirm` 四道闸门全在 `request_apply`。
+  从「连设备核对」进来的那次补一句「勾了才会真的写，不勾直接关闭什么都没改」。
+- **③ 新增两个端点**（均 protected）：
+  `POST /api/v1/ops/trap-target:verify` 只读重读设备，按**包的目标**逐项核对
+  （trap-target 看 target-host；snmp-link-trap 看 notify-view / 全局开关 /
+  `trap all` 的 Current 列），读不到记 `unreachable` 不算通过，审计 `trap_target_verify`；
+  `POST /api/v1/ops/trap-target:save` 执行 `save`，三条纪律——先 `return` 回用户视图、
+  `[Y/N]` 只在回显里真出现时才答、成功只认回显（`failed`/`error:` 优先判负），
+  必须 `confirm:true`，审计 `trap_target_save_startup`（成败都落），成功且带票号时
+  回写票据 `startup_saved=true`（界面「重启后会丢」读的就是它）。
+- 前端结果页新增「重读设备核对（只读）」与「保存启动配置（save）」；保存只对真写成功的
+  那台出现，保存后按钮变「启动配置已保存」、警示消失。确认项文案补「下发完成后可保存」。
+  旧进程窗口（前端已新、后端未重启）下这两个端点回 404/405，界面直说「服务端还没加载，
+  请重启 netpulse-api」，不印一句英文了事。
+- 回归：新增 `test_trap_post_apply.py` 21 条；jsdom 真 Vue 三场景 31 条
+  （`test/2026-11-09-trap-post-apply/render.mjs`）；真库只读端到端 12 条
+  （`backend_e2e.py`，`.22` 的 `snmp_user == u2`）。未连设备、未下发、未写生产库。
+
+### 2026-11-09 17:10:36 — 修：IFNET 从「缺件」降为「离线未证实」，判据与指令包同源（§30.15）
+
+- **为什么**：用户点 `.26` 的「在此下发（预填这台）」后得到 `noop`「三块前置已就绪」，
+  与列表的「缺 IFNET 开关 / 可下发」正相反。根因是两套判据：能力页读**离线配置
+  文本**（没有显式 `feature-name IFNET` 行 ⇒ 判缺），指令包读**设备 `trap all` 的
+  Current 列**（on ⇒ 已就绪）。离线读不到 Current 列，就不该拿它判缺件——真库
+  77/77 台都没有这行（零区分度），`.27` 无此行仍实测收到 4 条链路 trap，
+  `.26` 连设备读到 Current=on。用户拍板：降为「未证实」，不算缺件。
+- `switch_capability.trap_capability()`：`missing` 不再含 `IFNET 开关`；新增
+  `detail.unverified`。`state` / `pushable` / `push_route` 只由 `missing` 决定。
+  `.26`、`.27` 由「残缺」变「具备」，全网 `pushable` 1 → 0。
+- `_TRAP_DRAFT_MAP` / `_PUSH_ROUTES` 里 `"IFNET 开关"` 的映射**保留**（在线确认
+  Current=off 时才用得上），中文串仍逐字不可改，`test_capability_ifnet` 钉住。
+- `config_pack.trap_feature_state()`：先剔纯分隔符 token、再去名字尾部冒号。
+  原实现遇 `linkDown : off : on` 会把冒号当一列，`parts[2]` 落在 Default 列，
+  「出厂 off、此刻 on」被读成 off ⇒ 多发一条 feature enable（真机上是一次多余写）。
+- `config_pack.ALREADY_CONFIGURED`：补一句读数来源（设备侧 `trap all` + running
+  config 的 Current 列，权威性高于离线文本），避免两处读数不一致时让人重下发。
+- 前端：`IFNET` 改独立灰标「IFNET 待核」（与「可下发」动作角标分列）；抽屉文案
+  改口径「离线证据覆盖不到，不是缺件」；两个入口分开——「在此下发」只在有缺件时
+  出现，「连设备核对（只读预演）」任何 trap 台都有且固定用 `snmp-link-trap`
+  （只有它读 `trap all`；旧实现预选 `trap-target`，白名单外先吃
+  `firmware_not_tested`，说核对却读不到东西）。
+- 术语：dry-run 中文名「走查」→「只读预演」（用户问过「走查是什么意思」）；
+  对话框区分 `verify` / `push` 两种意图，核对不出现「确认下发」按钮。
+- 过渡态：旧 API 仍把 IFNET 算缺件时，`capLegacyIfnetJudge()` 在抽屉里直言
+  「判据来自旧版 API，重启 netpulse-api 后提示消失」，避免「不是缺件」与
+  「可下发」并排冒充新结论。
+- 回归：`test_capability_ifnet.py` 20 条（含新的 `OfflineOnlineAgreementTests`
+  钉「离线 ok ⇔ 包无写动作」、`TrapAllParsingTests` 4 条两种列写法）；
+  `test/2026-11-09-ifnet-unverified/render.mjs` 三场景 26 条真 Vue 挂载。
+  全程未连设备、未下发命令。
+
+### 2026-11-09 16:29:11 — 新增：trap 接收地址改为网页可设置（§30.14）
+
+- **为什么**：用户要求把接收地址补上，且「最好能做成在网页中设置」。此前唯一
+  入口是 `/etc/netpulse.env` 的 `TRAP_RECEIVE_ADDRESS`：改一次要写 `/etc`、要重启
+  API；受管环境里该文件 root:root 0644、会话账号 uid=1000 且 CapEff=0，
+  `/etc` 写不了，§30.13 事故的根源正是「env 没配」。
+- **设计**：新增 `backend/netpulse/app_settings.py`，真相来源
+  `backend/.runtime/app_settings.json`，**不新增第 32 张表**（§7.2 表清单纪律，
+  与 `collect_replicas.json` 同类）。优先级网页设置 > env > 未配置；env 保留为
+  部署兜底但换地址不再需要改它、也不用重启。文件按 `(mtime_ns, size)` 缓存、
+  判据每次现读；原子写（同目录 tmp + `os.replace`）+ 进程内锁。
+- **诚实性**：能力端点随行返回 `receive_address_source` / `_warning` /
+  `_env_conflict` / `_updated_at`；文件坏、值非法、env 非法都忽略该来源并给
+  warning，不静默用另一来源顶替；两边都配且不同时页面明写「生效的是网页设置」。
+  `switch_capability.receive_address()` 改为转调 `app_settings`，判据、能力页
+  导语、下发预填只认一个入口（`RECEIVE_ADDRESS_ENV` 保留为兼容别名）。
+- **端点**（`httpapi_protected.protected`）：GET / POST
+  `/api/v1/settings/trap-receive-address`。POST 必须 `confirm:true`、地址过
+  `normalize_address()`（合法 IPv4，拒绝未指定/回环/多播/保留），空串或 null
+  为清除；写成功才落 `audit_logs`（`.set` / `.clear`，含 old/new/source），
+  审计失败返回 `settings_audit_failed` 并带上已生效值，不谎报「没改」。
+  四个新错误码在前端 `explain()` 登记中文。`normalize_address()` 收下的值
+  必能过 `config_pack.validate_target()`，不制造「网页存了、下发说非法」。
+- **前端**：能力自检页导语上方增设「trap 接收地址」卡（来源徽标 / 生效值 /
+  修改人与时刻 / 输入 / 保存 / 清除 / 重新读取 / 未配置后果 / 冲突与回落警示）；
+  保存走二次确认 + 本地 IPv4 校验，成功后重读设置并重算能力列表。
+  `api()` 异常保留 `status`，GET 404/405 判为新前端 + 旧 API，提示重启而非
+  伪装成「地址没配」。抽 `ipv4Valid()` 供设置卡与 trap-target 走查共用。
+  同步改掉地址框 / 抽屉里「必须改 /etc/netpulse.env」的旧文案。
+- **线上动作**：`systemctl restart netpulse-api` 第一次 D-Bus 超时、第二次成功
+  （16:26:05，新 PID 2251320）。用临时会话走真实 HTTP POST 把用户指定的 NAC
+  接收 IPv4 写入，`GET` 重读一致、`/api/v1/switch-capabilities` 77 行同步为
+  `source=web`、`warning=null`。**`/etc/netpulse.env` 未改**（权限不允许，且
+  网页设置已让地址生效，env 退化为可选兜底；如仍需补，命令见 V7 §30.14）。
+- **顺带确认 §30.13 已生效**：线上判别式（snmp-link-trap + 空地址 + 非法
+  securityname，两步都在连设备/写库之前）返回 `400 security_name` 而非旧的
+  `target_address`，证明用户 15:46 那次重启已加载新后端；本次重启后同样成立。
+- **验收**：`test_app_settings.py` 18 条、`test_ui_templates.py` 新增 3 条、
+  `test_switch_capability.py` 加 `setUpModule` 隔离设置文件（避免线上真写地址后
+  「未配置降级」用例假红）；全量 `scripts/run-regression.sh be`
+  **1457 OK / 0 FAIL（14 条惯例 skip）**；jsdom 六场景 35 条、真库 ASGI
+  端到端 20 条、线上端点 6 条全过。留档
+  `test/2026-11-09-trap-receive-address/`。全程未连设备、未下发配置。
+- **边界**：单 API 实例内串行写有保证，多实例部署需另定共享存储；设置文件
+  不含凭证。后续 NTP / 时区 / syslog 若也要网页可设，在同一文件加键，不新增表。
+
+### 2026-11-09 15:29:05 — 修：能力页「在此下发」报裸码 `target_address`（§30.13）
+
+- 现象：`.26` 点缺项 → 抽屉 → 「在此下发」→ 走查，红条只有 `target_address`。
+- 根因三层：`/etc/netpulse.env` 未配 `TRAP_RECEIVE_ADDRESS` ⇒ 预填空串；
+  地址框只在 `trap-target` 包显示，而 `.26` 预选的 `snmp-link-trap` 命令里
+  不写 target-host；`config_push._normalize_inputs()` 却对所有包强制
+  `validate_target()`，前端 `explain()` 没登记该码就把字段名原样印出。
+- 后端：`config_pack.py` 给两个包声明 `needs_target_address`（link-trap=False），
+  抽 `validate_user()`；`config_push.py` 的 `_normalize_inputs(..., pack=pack)`
+  按包决定地址是否必填——不需要地址的包只校验 securityname，但传入的非空
+  地址仍必须合法 IPv4；未知包默认从严。trap-target 地址必填未放宽。
+- 前端：`app.js` 补齐 trap 下发链路 6 个裸错误码的人话文案，trap-target 提交前
+  本地校验 IPv4（对齐 `ipaddress`）；`index.html` 在 env 未配置且地址为空时
+  给出「为什么空/填什么/填错后果」的警示，抽屉不再谎称「地址预填」。
+  另补重启窗口兜底：`api()` 保留原始 `code`，旧 API 对不需地址的包报
+  `target_address` 时提示「请重启 netpulse-api」，不叫人去填不存在的地址框。
+- 测试：`test_config_pack_link_trap.py` 加 `AddressRequirementTests` 6 条、
+  `test_ui_templates.py` 加 3 条；留档
+  `test/2026-11-09-trap-push-address/`（jsdom 真 Vue 两场景 25 条）。
+- 待运维处理（本次未改，属配置决策）：在 `/etc/netpulse.env` 补
+  `TRAP_RECEIVE_ADDRESS` 并重启 API；否则 trap「具备」判据始终是「指向未核」
+  的降级口径，且 trap-target 下发需每次手填接收地址。
+
+### 2026-11-09 14:56:44 — 修：能力自检「缺 IFNET 开关」误读 + 下发入口就地化（§30.12）
+
+- **为什么**：`.27`（192.127.241.27）实测发过 trap（11-06 的 9 条里含 4 条链路
+  up/down，GE0/0/2 拔插的 link_down/link_up 还进了 `trap_events`），能力页却判
+  「缺 IFNET 开关」，抽屉还把人指到「交换机」页下发。真因是两套独立判据被一个
+  列头糊在一起：整机送达看 `target-host` / `notify-view` / 全局
+  `snmp-agent trap enable`，IFNET feature 只管接口类通知；设备真实开关在
+  `display snmp-agent trap all` 的 **Current 列**，配置备份没有这份读数。真库
+  **77/77 台**配置都缺显式 IFNET 行 ⇒ 这项恒真、零区分度，还引导人去补一条
+  在 R024 上有已实证不可撤销残留的 feature 级命令。
+- **后端**：`_GLOBAL_TRAP_ON_RX` / `_GLOBAL_TRAP_OFF_RX` 补 `re.MULTILINE`
+  （原来 `^…$` 对整份多行文本恒不匹配，77/77 台全读成 `default`；修后
+  `3 enable / 74 default / 0 disable`，与备份逐行统计逐一吻合）；
+  `_trap_parts()` / `trap_capability()` 的 docstring 把「IFNET 缺行 = off」
+  订正为「配置未见显式行 = 未证实」。**不改 `missing` 中文串**
+  （`_TRAP_DRAFT_MAP` 逐字 + `push_route` 前缀两处映射共用），
+  **不改 §30.1 四态判定结果**（改口径会动全网 77 台 state 与下发通路，须另拍板）。
+- **前端**：下发 `el-dialog` 加 `append-to-body`（Element Plus 默认
+  `appendToBody=false` 会关掉 Teleport，弹层跟着隐藏的 `v-show` section 一起
+  `display:none`——这才是原来必须先跳页的真正原因）；`capGotoTrapPush` 去掉
+  `location.hash`、抽屉保持打开，点了就在能力自检页就地弹同一个对话框；
+  `openTrapPush(..., readonly)` + `trapPushReadonly` 双护栏，白名单外的台只给
+  「在此只读走查（不写设备）」，`确认下发` disabled 且 `trapPushApply()` 再拦一道。
+  **后端三端点与 dry-run → apply 闸门一行未改**（会话鉴权、digest+fingerprint、
+  单台上限、总开关、逐条 username 审计原样保留）。
+- **文案**：列头改 `trap 配置（离线）`、列表标签加「（未证实）」、证据表改
+  「配置里有 IFNET 显式开启行」、抽屉新增证据边界说明（只影响链路 up/down、
+  缺行是证据不足不是设备没开、看真实报文去 trap 事件页、撤销有残留别直接补）、
+  修复参考加同样警示、导语补「具备 = 四项全齐」。
+- **验收**：真库只读 9 条全过（`test/2026-11-09-capability-ifnet/real_db_check.py`），
+  jsdom + 真 Vue/Element Plus 挂载 22 条全过（含不跳页 / 弹层在 body 层 /
+  假 API 走到 preview 且确认下发禁用），新增 `test_capability_ifnet.py` 17 条，
+  全量回归 **1426 OK / 0 FAIL**（14 条按惯例因周期采集同库批量写 skip）。
+  全程未连设备、未写库、未下发任何配置。
+
+### 2026-11-09 12:18:18 — 验：§30.11 三层验收 + 重启窗口兼容
+
+- **重启窗口**：前端读磁盘即时生效、后端端点要重启才生效。旧响应不带
+  `evidence_age_days`，模板把天数包进 `v-if != null` 并用 `&nbsp;` 占位
+  （Vue 会 trim 普通前导空格，否则出现「核对21.1 天」连字），避免印出
+  `undefined 天`。改的是 `frontend/static/index.html` 两处（列表行 + 抽屉首段）。
+- **验收留档** `test/2026-11-09-capability-evidence/`：`real_db_check.py`
+  （真库只读 GET 能力端点，8 条断言）、`render.mjs`（jsdom + 真 Vue/Element
+  Plus 挂载，15 条：文案、两行时间、抽屉、无渲染期异常）、`NOTES.md`。
+- **最终全量回归** `scripts/run-regression.sh be`：1409 OK / 0 FAIL
+  （14 条按惯例 skip）。前端 ratchet `test_ui_templates` + `test_frontend_b4`
+  单独复跑 22 条 OK。
+- **待用户在宿主机执行**：`systemctl restart netpulse-api`。本沙箱
+  `systemctl restart` 连试两次均 `Connection timed out`（进程仍是 11:03:00
+  那个），后端新判据尚未在线上进程生效；重启后超龄/缺失应从 74 降到 2。
+  前端改动无需重启。
+
+### 2026-11-09 12:12:26 — 修：能力自检把「配置未变」误判成备份超龄（§30.11）
+
+- **为什么**：一键备份报「2 台更新、其余没变动」，但能力自检页把这批「没变动」的
+  台标成「超龄，能力读数不可当真」。`store_config_backup()` 按 checksum 判重、
+  内容没变不插新行 ⇒ `config_backups.created_at` 是**版本时间**（真库 74 台停在
+  21 天前）；而每次成功读到设备配置都会刷新 `switches.last_backup_time`
+  （内容未变也刷）。只读版本时间 = 把「版本行老」错当成「读数不可信」。
+  真库实测 72 台刚核对过却被误标。
+- **判据**：新增 `switch_capability.config_evidence()`，证据时刻 =
+  `max(版本时间, 核实时刻)`，`judge()` 加可选 `verified_at`。三条边界：核实时刻
+  早于版本时间不作数；无备份行 = 无证据；读失败/跳过的台不刷核实时刻，证据随
+  时间自然变旧、超时照常红显。**不改 `backup_at`、不给「未变」补行、不加表列**。
+- **改动**：`switch_capability.py`（新判据 + 模块说明）、`httpapi_protected.py`
+  （能力端点传 `verified_at=sw.last_backup_time`，逐行返回 `verified_at /
+  evidence_at / evidence_age_days / unchanged_verified`，`backup_stale` 语义改为
+  「配置证据超龄」）、`services.py`（把「核实时刻无条件刷新」写成注释并钉住）、
+  `frontend/static/index.html` + `app.css`（列头改「配置版本 / 核实」，两行分别
+  显示版本与核实、绿字「内容未变 · … 已核对」、红字「距上次核对 N 天，读数带时效」，
+  汇总标签改「证据超龄/缺失」，抽屉首段说明版本时间为何不变；「不可当真」退役）。
+- **回归钉子**：`test_switch_capability.py` 加 `ConfigEvidenceTests` + 端点 3 条；
+  `test_backup_batch.py` 加 `VerificationClockTests`（真 SQLite 跑单台备份，证明
+  未变不插行但核实时钟刷新、版本时间不改写）与源码 ratchet；
+  `test_ui_templates.py` 钉文案、`test_frontend_b4.py` 的 `fmtTime` 计数 9→10。
+- **验收**：真库只读 GET 能力端点 → 旧口径 74 台超龄/缺失，新口径 **2 台**
+  （剩下 2 台确实 12.1/21.1 天没核对过，仍红显，没被洗白）；73 台「版本旧但
+  刚核对过」、72 台被纠正。`test/2026-11-09-capability-evidence/` 留了
+  `real_db_check.py`（真库只读）与 `render.mjs`（jsdom + 真 Vue 挂载，15 条全过）。
+  全量回归 `scripts/run-regression.sh be`：1409 OK / 0 FAIL（14 条按惯例 skip）。
+- 设计只写入 V7 §30.11，旧版本文档不新增。
+
+### 2026-11-09 11:22:22 — 验：一键备份三层验收（不连设备）
+
+- api 于 11:03:00 重启后新端点生效（无 Bearer 返 401）、静态页取到新卡片。
+- `test/2026-11-09-batch-backup-smoke/backend_e2e.py`：真 ASGI app + 真达梦库 +
+  真会话，只把 `run_one`（SSH）与 `_audit` 换假实现。21 条全过：真库 77 在册 /
+  76 在线 / 1 失联，POST 202、重复点击 409、实测峰值 8 ≤ 上限 8、76/76 完成、
+  计数守恒、F5 接回、未知批次 404、结束后可再起第二批。
+- 同目录 `render.mjs`：jsdom + 仓库自带 Vue/Element Plus 真挂载配置备份页，
+  19 条全过（卡片、进度条、并发反馈、逐台结果、点击→轮询→终态、按钮禁用与恢复、
+  0 渲染期异常）。合成快照驱动，不连设备不连库。
+- 真浏览器（`smoke.mjs`）本沙箱跑不了：`ulimit -v` 硬上限 4 GB，chrome 连
+  `data:` 页都 core dump，Node undici 的 WASM 也 OOM；脚本与复现步骤留在目录里，
+  供无此限制的机器执行。详见该目录 `NOTES.md`。
+- **明确没有在真机上发起全网备份**：76 台同时 SSH 是运维动作，不是实现验证，
+  留给操作者在页面上点。
+
+### 2026-11-09 10:58:54 — 加：配置备份页「一键备份」（并发上限 + 过程状态，§30.10）
+
+- 用户要求：配置备份页加一个按钮，点一次把所有在线交换机各备份一次，要管住备份任务并发数量并显示过程状态。
+  原来只有「选一台 → 读取并备份这一台」的同步端点，批量入口不存在；`collect/round` 与
+  `status/refresh` 催的是 SNMP 轮询，那条链**不写** `config_backups`，不能拿来当一键备份。
+- 新增 `backend/netpulse/backup_batch.py`：在线筛选（与状态页共用 `status_service.reach_of`，
+  失联/状态未知/暂停/非华为或停用四类跳过原因分别报数）、`ThreadPoolExecutor` 硬并发上限
+  （默认 4，后端 clamp 到 1..8）、进程内批次状态机（含**实测**峰值并发、逐台结果、
+  深拷贝只读快照、TTL/数量回收、重复 `start` 拒绝、达梦 `-6403` 死锁单次重试）。
+  **不复用** `stores.configured_workers()`：那是 SNMP 采集的 W（可配到 19），与 SSH 读配置
+  是两条独立链路。
+- 三个新端点挂在 `protected`（统一鉴权）：`POST /api/v1/config-backups:batch` → 202 +
+  `batch_id`；`GET /api/v1/config-backups:batch/{id}` → 过程快照（前端每秒轮询）；
+  `GET /api/v1/config-backups:batch/current` → 最近批次 + 当前在线快照（进页面 / F5 接回进度）。
+  0 台在线返回 `409 no_online_switch` 并带 scope；已有批次在跑返回 `409 batch_running`。
+- 逐台仍原样复用 `services.backup_switch_config`（checksum 相同不新增、按原文修正链路字段、
+  逐台写 `config.backup` 审计），每个工人自己开 `Session` 并提交，一台失败不连坐；批次开始
+  另写一条 `config.backup.batch` 审计。
+- `running_config.fetch_running_config` / `services.backup_switch_config` 加可选
+  `conn_timeout`：批量路径显式传 30（R019C10 / R020C10 建链实测 14.7~17.7 秒，原 20 秒
+  压在边缘，见 §21.6.10）；单台按钮缺省仍是 20，既有行为不变。
+- 前端 `index.html` / `app.js` / `app.css`：一键备份卡片（并发台数可调 1..8、按钮禁用与
+  loading、在册/在线/跳过说明、进度条、新存/未变/失败/在跑/峰值/用时、逐台结果表 +
+  「只看失败」），跑完不撤进度；轮询定时器在 `onUnmounted` 成对注销，换批次丢旧回包；
+  `messages` 补 4 条人话错误。所有模板引用的名字都在 setup 定义并导出（§30.8 纪律）。
+- **顺带补一个 ratchet 洞**：FastAPI 0.143 起 `include_router` 只往 `app.routes` 放一个
+  `_IncludedRouter` 懒占位，`test_asgi_smoke.py` 此前遍历 `app.routes` 时 protected 上
+  10 条路由一条都看不到（缺 import / 漏鉴权都能全绿上线）。新增 `_effective_routes()`
+  展开后再交给「新端点必须带鉴权依赖」与「每条路由冒烟不 500」两条判据。
+- 新增 `backend/tests/test_backup_batch.py`（12 条，全部离线：不连设备、不连达梦）。
+  全量回归 1396 OK（skipped=14，仍是周期采集同库批量写套件）。
+- 设计只写 V7 §30.10；旧版本文档不再新增。
+
 ### 2026-11-09 09:39:23 — 修：能力自检页「在线」与设备状态页对不上（两套口径合一，§30.9）
 
 - 用户对出来：状态页 76 台在线、能力页 4 台在线。成因是两页各自定义在线——
