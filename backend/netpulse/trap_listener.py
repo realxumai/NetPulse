@@ -60,6 +60,13 @@ IF_ADMIN_COL = "1.3.6.1.2.1.2.2.1.7"
 IF_OPER_COL = "1.3.6.1.2.1.2.2.1.8"
 SYS_UPTIME = "1.3.6.1.2.1.1.3.0"
 
+#: 实体故障类通知带的是这几列（§30.24）。名字必须与 MIB 原文一致——
+#: `1.3.6.1.2.1.47.1.1.1.1.7` = `entPhysicalName`（ENTITY-MIB），
+#: 另外两列在 `HUAWEI-BASE-TRAP-MIB` 的 `hwBaseTrapObject` 下（`129.1.2` / `129.1.5`）。
+ENT_PHYS_NAME_COL = "1.3.6.1.2.1.47.1.1.1.1.7"
+HW_TRAP_CAUSE_COL = "1.3.6.1.4.1.2011.5.25.129.1.2"
+HW_TRAP_REASON_COL = "1.3.6.1.4.1.2011.5.25.129.1.5"
+
 ENABLED_ENV = "TRAP_LISTENER_ENABLED"
 PORT_ENV = "TRAP_LISTEN_PORT"
 DEFAULT_PORT = 162
@@ -118,6 +125,12 @@ class Normalized:
     if_admin_status: int | None = None
     if_oper_status: int | None = None
     sys_uptime: int | None = None
+    #: 实体故障类（§30.24）。`entity_name` 是设备原文的实体名（`GigabitEthernet0/0/2`
+    #: 这种），`reason_descr` 是设备原文告警原因——**同一条 OID 会承载多种告警**，
+    #: 不做这两列的话「129.2.1.9 被忽略 15 次」永远说不出是什么坏了。
+    entity_name: str | None = None
+    reason_descr: str | None = None
+    probable_cause: int | None = None
 
 
 def _oid_str(name) -> str:
@@ -160,6 +173,7 @@ def normalize(varbinds) -> Normalized:
     #: 列 OID → {实例后缀: 值}
     columns: dict[str, dict[str, object]] = {
         IF_INDEX_COL: {}, IF_DESCR_COL: {}, IF_ADMIN_COL: {}, IF_OPER_COL: {},
+        ENT_PHYS_NAME_COL: {}, HW_TRAP_CAUSE_COL: {}, HW_TRAP_REASON_COL: {},
     }
 
     for name, value in varbinds:
@@ -208,6 +222,12 @@ def normalize(varbinds) -> Normalized:
             return None
         return column_map.get(str(index))
 
+    def scalar(column_map):
+        """单实例列（`…1.1.1.1.7.0` 这种）取唯一那个值；一条都没有返回 None。"""
+        if not column_map:
+            return None
+        return next(iter(column_map.values()))
+
     return Normalized(
         True,
         trap_oid=trap_oid,
@@ -218,6 +238,10 @@ def normalize(varbinds) -> Normalized:
         if_admin_status=_as_int(column(columns[IF_ADMIN_COL], ifindex)),
         if_oper_status=_as_int(column(columns[IF_OPER_COL], ifindex)),
         sys_uptime=uptime,
+        # 故障类才有这三列；链路事件的报文里没有，取到就是 None（**不猜**）。
+        entity_name=_as_text(scalar(columns[ENT_PHYS_NAME_COL])),
+        reason_descr=_as_text(scalar(columns[HW_TRAP_REASON_COL])),
+        probable_cause=_as_int(scalar(columns[HW_TRAP_CAUSE_COL])),
     )
 
 
@@ -287,12 +311,14 @@ class Snapshot:
     ip_by_switch: dict[int, str] = None
     switch_by_ip: dict[str, int] = None
     role_by_port: dict[tuple[int, int], str] = None
+    name_by_port: dict[tuple[int, int], str] = None
     last_collect_by_switch: dict[int, float] = None
 
     def __post_init__(self):
         self.ip_by_switch = self.ip_by_switch or {}
         self.switch_by_ip = self.switch_by_ip or {}
         self.role_by_port = self.role_by_port or {}
+        self.name_by_port = self.name_by_port or {}
         self.last_collect_by_switch = self.last_collect_by_switch or {}
 
     def switch_id(self, source_ip: str):
@@ -302,6 +328,21 @@ class Snapshot:
         if switch_id is None or ifindex is None:
             return None
         return self.role_by_port.get((switch_id, ifindex))
+
+    def port_name(self, switch_id, ifindex) -> str | None:
+        """`(switch_id, ifIndex)` → 端口台账里的名字。**只用于补空**。
+
+        为什么需要它：老固件（`V100R006C05` / 241.21）的链路 trap **不发 `ifDescr`**，
+        事件表里 `port_name` 因此一直是 null，界面上只能显示「端口 —（5）」。
+        设备给的是 ifIndex，台账里有 ifIndex→名字的映射（`switch_ports` 由每轮采集刷新），
+        按它补名是**读已入库的事实**，不是猜。
+
+        它不参与任何判定（去抖/抑制/准入都只看 ifIndex）：台账是采集快照，
+        设备重编号端口时会短暂过期，拿它做判据等于把过期数据变成结论。
+        """
+        if switch_id is None or ifindex is None:
+            return None
+        return self.name_by_port.get((switch_id, ifindex))
 
     def last_collect_at(self, switch_id) -> float | None:
         if switch_id is None:
@@ -325,7 +366,7 @@ def _epoch(value) -> float | None:
 
 
 def load_snapshot(session) -> Snapshot:
-    """从库里读在册设备、端口角色、最后采集时间。**只读**，不改任何状态。"""
+    """从库里读在册设备、端口角色与名字、最后采集时间。**只读**，不改任何状态。"""
     from sqlalchemy import select
 
     from netpulse.models import Switch, SwitchPort
@@ -345,6 +386,10 @@ def load_snapshot(session) -> Snapshot:
     for port in session.execute(select(SwitchPort)).scalars():
         if port.role:
             snapshot.role_by_port[(port.switch_id, port.port_ifindex)] = port.role
+        # 名字与角色同一趟读：`switch_ports.port_name` 是每轮采集刷新的真实口名，
+        # 老固件的 trap 不带 `ifDescr`，事件表只能靠它补（见 `Snapshot.port_name`）。
+        if port.port_name:
+            snapshot.name_by_port[(port.switch_id, port.port_ifindex)] = port.port_name
     return snapshot
 
 
@@ -380,6 +425,9 @@ class TrapListener:
         #: 去抖时间戳与「最近一条报文的来源」。**实例属性，不是类属性**——
         #: 类属性会被多个 listener 共享，单测里连开两个就会互相污染。
         self._seen: dict[str, float] = {}
+        #: 故障去重的「上次落库时刻」，键 = `(来源, 实体名, OID)`。与 `_seen` 分开：
+        #: 那套键是 `(来源, ifIndex)`、窗口 10 秒，两件事量级差 180 倍。
+        self._fault_seen: dict[str, float] = {}
         self._pending: dict = {}
         self._last_flush = None
 
@@ -417,6 +465,7 @@ class TrapListener:
                 ip_by_switch=self.snapshot.ip_by_switch,
                 queue_depth=self.queue_depth,
                 queue_limit=self.queue_limit,
+                fault_seen_at=self._fault_seen_at(source_ip, normalized),
             )
         except Exception as exc:  # noqa: BLE001
             # 归一或判定里冒出异常：**必须记一个结局**，否则对账第 2 条立刻不平。
@@ -427,7 +476,12 @@ class TrapListener:
                                switch_id=switch_id, meta=meta)
             return tt.Decision(False, tt.UNDECODED, f"{type(exc).__name__}: {exc}")
 
-        self.counters.record(decision.reason, source_ip=source_ip)
+        # `trap_oid` 只被 `ignored_type` 用来分桶（哪一类事件被挡的），
+        # 其余结局照旧只按 count 记——多传一个参数不该改变任何既有语义。
+        # 另两处 `record()` 不传：第 421 行是归一失败（结局是 undecoded 系），
+        # 第 445 行连 `normalized` 都没有，传了也只会是个假的 `None`。
+        self.counters.record(decision.reason, source_ip=source_ip,
+                             trap_oid=normalized.trap_oid)
         # **每个结局都尝试落一行**（`ignored_type` 由 `should_persist()` 挡掉）：
         # 只落 accepted 的话，「收到了但被抑制」在界面上就与「设备没发」同形。
         self._record_event(source_ip, normalized, decision.reason,
@@ -435,6 +489,17 @@ class TrapListener:
         if decision.accepted:
             self._remember(source_ip, normalized, switch_id, decision)
         return decision
+
+    def _port_name(self, switch_id, ifindex) -> str | None:
+        """按 `(switch_id, ifIndex)` 从快照反查端口名。**只用来补空**。
+
+        `getattr` + `callable` 而不是直接调用：单测与「只验接收」的场景会传最小快照，
+        缺这个方法不该让整行事件丢掉（`_record_event` 的契约是「不抛」）。
+        """
+        lookup = getattr(self.snapshot, "port_name", None)
+        if not callable(lookup):
+            return None
+        return lookup(switch_id, ifindex)
 
     def _record_event(self, source_ip, normalized, outcome, detail="", *,
                       switch_id=None, meta=None):
@@ -451,6 +516,10 @@ class TrapListener:
                 security_name=meta.get("security_name"),
                 engine_id=meta.get("security_engine_id"),
                 msg_id=meta.get("msg_id"),
+                # 老固件（241.21 / `V100R006C05`）不发 `ifDescr`：设备能给的就只有
+                # ifIndex，名字按端口台账补——否则界面上永远是「端口 —」。
+                port_name_fallback=self._port_name(
+                    switch_id, getattr(normalized, "ifindex", None)),
             ))
         except Exception:  # noqa: BLE001 —— 落库准备失败绝不许影响接收
             log.exception("构造 trap 事件行失败（接收与计数不受影响）")
@@ -462,6 +531,23 @@ class TrapListener:
             return None
         return self._seen.get(tt.debounce_key(source_ip, ifindex))
 
+    @staticmethod
+    def _fault_key(source_ip: str, normalized) -> str:
+        """故障去重键：**来源 + 实体名 + OID**。
+
+        为什么不用 ifIndex：故障报文里的 `entPhysicalName` 是 `GigabitEthernet0/0/2`
+        这种名字，未必给得出 ifIndex。而同一台设备上两个口同时光衰必须各记一行，
+        所以实体名不能省；取不到实体名时退化成 OID 级（仍按设备分开）。
+        """
+        entity = getattr(normalized, "entity_name", None) or "-"
+        return f"{source_ip}|{entity}|{getattr(normalized, 'trap_oid', None) or '-'}"
+
+    def _fault_seen_at(self, source_ip, normalized) -> float | None:
+        """这条故障上一次落库的时刻；不是故障类就返回 None（不参与去重）。"""
+        if tt.classify_trap(getattr(normalized, "trap_oid", "") or "") not in tt.FAULT_TYPES:
+            return None
+        return self._fault_seen.get(self._fault_key(source_ip, normalized))
+
     def _remember(self, source_ip, normalized, switch_id, decision):
         now = self.clock()
         if normalized.ifindex is not None:
@@ -471,6 +557,15 @@ class TrapListener:
             if len(self._seen) > 4096:
                 for stale in sorted(self._seen, key=self._seen.get)[:1024]:
                     self._seen.pop(stale, None)
+
+        if tt.classify_trap(normalized.trap_oid or "") in tt.FAULT_TYPES:
+            # 记下「这条告警刚落过一行」，把设备每 10 分钟的重发合并成一条。
+            # **只在 accepted 路径调用本方法**，所以被抑制的重发不会刷新时间戳——
+            # 否则一直重发就永远只有第一行，反过来说「一直没恢复」也看不出来了。
+            self._fault_seen[self._fault_key(source_ip, normalized)] = now
+            if len(self._fault_seen) > 1024:
+                for stale in sorted(self._fault_seen, key=self._fault_seen.get)[:256]:
+                    self._fault_seen.pop(stale, None)
 
         # **时间串只有一个出口**（V7 §3240 的 T1/T5 纪律）：`db.iso()` 负责
         # aware→UTC→带 `Z`。这里原先自己拼时间串，是树里的第二份实现——
@@ -486,6 +581,10 @@ class TrapListener:
             "trap_oid": normalized.trap_oid,
             "ifindex": normalized.ifindex,
             "if_descr": normalized.if_descr,
+            # 故障类才有（§30.24）：设备原文的实体名与原因。链路事件的这两项是 None，
+            # 与「设备没发」同形也没关系——事件表里 `event_type` 已经把两类分开了。
+            "entity_name": getattr(normalized, "entity_name", None),
+            "reason_descr": getattr(normalized, "reason_descr", None),
             # 这两个字段必须在：`admin=2` 是我们自己 shutdown，`admin=1+oper=2` 才是断链。
             "if_admin_status": normalized.if_admin_status,
             "if_oper_status": normalized.if_oper_status,

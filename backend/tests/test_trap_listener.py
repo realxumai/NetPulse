@@ -18,6 +18,7 @@
 """
 
 import asyncio
+import json
 import socket
 import unittest
 
@@ -78,6 +79,27 @@ def varbinds(*, trap_oid=tt.LINK_DOWN,
     return rows
 
 
+def fault_varbinds(*, trap_oid=tt.HW_ENTITY_INVALID,
+                   entity="GigabitEthernet0/0/2",
+                   reason="Optical module exception, RX power too low.",
+                   cause=67697):
+    """按 241.21 的**真实形状**造实体故障通知：没有 ifIndex，只有 `entPhysicalName`。
+
+    真机 varbind 顺序（`display trapbuffer` 的括号里就是这些）：
+    `hwBaseTrapSeverity` / `hwBaseTrapProbableCause` / `hwBaseTrapEventType` /
+    `entPhysicalContainedIn` / `entPhysicalName` / `hwBaseTrapRelativeResource` /
+    `hwBaseTrapReasonDescr`。这里只造我们真正读的三列。
+    """
+    rows = [(tl.TRAP_OID, FakeValue(trap_oid))]
+    if entity is not None:
+        rows.append((f"{tl.ENT_PHYS_NAME_COL}.0", FakeValue(entity)))
+    if reason is not None:
+        rows.append((f"{tl.HW_TRAP_REASON_COL}.0", FakeValue(reason)))
+    if cause is not None:
+        rows.append((f"{tl.HW_TRAP_CAUSE_COL}.0", FakeValue(cause)))
+    return rows
+
+
 class NormalizeTests(unittest.TestCase):
     def test_real_device_shape_is_decoded_with_every_field(self):
         normalized = tl.normalize(varbinds())
@@ -122,6 +144,23 @@ class NormalizeTests(unittest.TestCase):
         normalized = tl.normalize(varbinds(admin=2, oper=2))
         self.assertEqual(normalized.if_admin_status, 2)
 
+    def test_entity_fault_columns_are_captured(self):
+        """实体故障没有 ifIndex，**不许凭空补一个**；三列设备原文必须读出来。"""
+        normalized = tl.normalize(fault_varbinds())
+        self.assertTrue(normalized.ok, normalized)
+        self.assertIsNone(normalized.ifindex)
+        self.assertEqual(normalized.entity_name, "GigabitEthernet0/0/2")
+        self.assertEqual(normalized.reason_descr,
+                         "Optical module exception, RX power too low.")
+        self.assertEqual(normalized.probable_cause, 67697)
+
+    def test_link_trap_has_no_entity_fields_instead_of_fake_ones(self):
+        """反向用例：链路报文里没有这几列，就该是 None——**不许跨报文串数据**。"""
+        normalized = tl.normalize(varbinds())
+        self.assertIsNone(normalized.entity_name)
+        self.assertIsNone(normalized.reason_descr)
+        self.assertIsNone(normalized.probable_cause)
+
 
 class FakeRedis:
     def __init__(self):
@@ -159,10 +198,12 @@ class FakeRedis:
 
 
 class Snapshot:
-    def __init__(self, *, ip_by_switch=None, roles=None, last_collect=None):
+    def __init__(self, *, ip_by_switch=None, roles=None, last_collect=None,
+                 names=None):
         self.ip_by_switch = ip_by_switch or {3172: SOURCE}
         self.switch_by_ip = {ip: sid for sid, ip in self.ip_by_switch.items()}
         self.role_by_port = roles or {}
+        self.name_by_port = names or {}
         self.last_collect_by_switch = last_collect or {}
 
     def switch_id(self, source_ip):
@@ -172,6 +213,11 @@ class Snapshot:
         if switch_id is None or ifindex is None:
             return None
         return self.role_by_port.get((switch_id, ifindex))
+
+    def port_name(self, switch_id, ifindex):
+        if switch_id is None or ifindex is None:
+            return None
+        return self.name_by_port.get((switch_id, ifindex))
 
     def last_collect_at(self, switch_id):
         return self.last_collect_by_switch.get(switch_id)
@@ -682,6 +728,355 @@ class IgnoredBySourceTests(unittest.TestCase):
         self.assertEqual(3, source.count("self.counters.record("))
         self.assertEqual(3, len(re.findall(
             r"self\.counters\.record\([^)]*source_ip=source_ip", source)))
+
+
+class IgnoredByOidTests(unittest.TestCase):
+    """`ignored_type` 按 **OID** 分桶（§30.23）：补上「是哪一类事件被挡的」。
+
+    按源 IP 的分桶回答「谁在发」，回答不了「发的是什么」。2026-11-10 241.21
+    每次链路实验稳定产生 2 条伴生忽略，只知道「319 发了 2 条」——
+    是 MSTP 转发通知还是别的，处置完全不同。OID 是唯一能定位到类别的键。
+    """
+
+    MSTP = "1.3.6.1.4.1.2011.5.25.207.2.2"
+    VTY = "1.3.6.1.4.1.2011.5.25.207.1.1"
+
+    def test_counters_bucket_by_oid_with_sources(self):
+        counters = trap_stats.TrapCounters()
+        for _ in range(3):
+            counters.packet_seen()
+            counters.decoded()
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.1", trap_oid=self.MSTP)
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.1", trap_oid=self.MSTP)
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.2", trap_oid=self.VTY)
+
+        snap = counters.snapshot()
+        self.assertEqual(
+            {self.MSTP: {"count": 2, "sources": {"10.0.0.1": 2}},
+             self.VTY: {"count": 1, "sources": {"10.0.0.2": 1}}},
+            snap["ignored_by_oid"])
+        # 两个维度并存：分桶是总数的细分，**不许**改变总数与对账
+        self.assertEqual(3, snap["counts"][tt.IGNORED_TYPE])
+        self.assertTrue(snap["reconcile"]["ok"])
+
+    def test_only_ignored_type_is_bucketed_by_oid(self):
+        counters = trap_stats.TrapCounters()
+        counters.record(tt.ACCEPTED, source_ip="10.0.0.1", trap_oid=self.MSTP)
+        counters.record(tt.SUPPRESSED_UPLINK, source_ip="10.0.0.1", trap_oid=self.MSTP)
+        counters.record(tt.IGNORED_TYPE, trap_oid=self.MSTP)   # 没 IP：OID 仍要记
+        self.assertEqual({self.MSTP: {"count": 1, "sources": {}}},
+                         counters.snapshot()["ignored_by_oid"])
+
+    def test_missing_oid_is_its_own_bucket(self):
+        """缺 `snmpTrapOID.0` 是一个**有意义的类别**，不许并进溢出桶。"""
+        counters = trap_stats.TrapCounters()
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.1", trap_oid=None)
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.1", trap_oid="")
+        bucket = counters.snapshot()["ignored_by_oid"]
+        self.assertEqual(["缺少 snmpTrapOID.0"], list(bucket))
+        self.assertEqual(2, bucket["缺少 snmpTrapOID.0"]["count"])
+
+    def test_oid_count_is_bounded_and_overflow_is_visible(self):
+        """OID 空间是开放的（可以刷）：**必须有上限**，且溢出要可见、不丢计数。"""
+        counters = trap_stats.TrapCounters()
+        total = trap_stats.IGNORED_OID_LIMIT + 5
+        for i in range(total):
+            counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.1",
+                            trap_oid=f"1.3.6.1.4.1.9999.{i}")
+        snap = counters.snapshot()
+        bucket = snap["ignored_by_oid"]
+        self.assertEqual(trap_stats.IGNORED_OID_LIMIT + 1, len(bucket))
+        self.assertIn(trap_stats.IGNORED_OID_OVERFLOW, bucket)
+        self.assertEqual(5, bucket[trap_stats.IGNORED_OID_OVERFLOW]["count"])
+        # 关键：一条都不许丢——总数仍然对得上
+        self.assertEqual(total, snap["counts"][tt.IGNORED_TYPE])
+
+    def test_known_oid_is_not_merged_into_overflow(self):
+        """已经建过桶的 OID 在满额后仍继续记自己，不被挤进溢出桶。"""
+        counters = trap_stats.TrapCounters()
+        counters.record(tt.IGNORED_TYPE, trap_oid=self.MSTP)
+        counters.record(tt.IGNORED_TYPE, trap_oid=self.MSTP)
+        for i in range(trap_stats.IGNORED_OID_LIMIT + 3):
+            counters.record(tt.IGNORED_TYPE, trap_oid=f"1.3.6.1.4.1.9999.{i}")
+        counters.record(tt.IGNORED_TYPE, trap_oid=self.MSTP)   # 满额之后再来一条
+        bucket = counters.snapshot()["ignored_by_oid"]
+        self.assertEqual(3, bucket[self.MSTP]["count"])
+
+    def test_long_oid_is_clipped(self):
+        counters = trap_stats.TrapCounters()
+        counters.record(tt.IGNORED_TYPE, trap_oid="1." + "9" * 400)
+        (oid,) = counters.snapshot()["ignored_by_oid"]
+        self.assertEqual(trap_stats.OID_MAX_LEN, len(oid))
+
+    def test_snapshot_is_deep_copied(self):
+        """分桶是观测：读者改返回值不许改到计数器本身。"""
+        counters = trap_stats.TrapCounters()
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.1", trap_oid=self.MSTP)
+        snap = counters.snapshot()
+        snap["ignored_by_oid"][self.MSTP]["sources"]["10.0.0.1"] = 999
+        snap["ignored_by_oid"][self.MSTP]["count"] = 999
+        again = counters.snapshot()["ignored_by_oid"][self.MSTP]
+        self.assertEqual({"count": 1, "sources": {"10.0.0.1": 1}}, again)
+
+    def test_publish_round_trip(self):
+        redis = FakeRedis()
+        bucket = {self.MSTP: {"count": 2, "sources": {"10.0.0.1": 2}}}
+        snap = trap_stats.TrapCounters().snapshot()
+        snap["ignored_by_oid"] = bucket
+        self.assertTrue(trap_stats.publish_counts(redis, snap))
+        self.assertEqual(bucket, trap_stats.read_published(redis)["ignored_by_oid"])
+
+    def test_old_snapshot_reads_none_not_empty_dict(self):
+        """旧版进程没写这个键 ⇒ `None`（不知道），不是 `{}`（一条都没忽略）。"""
+        redis = FakeRedis()
+        snap = {"packets_seen": 0, "decoded_ok": 0, "rejected": 0,
+                "counts": {tt.ACCEPTED: 0}}
+        trap_stats.publish_counts(redis, snap)
+        self.assertNotIn(trap_stats.IGNORED_BY_OID_KEY, redis.sets)
+        self.assertIsNone(trap_stats.read_published(redis)["ignored_by_oid"])
+
+    def test_empty_bucket_is_reported_as_empty_dict(self):
+        redis = FakeRedis()
+        snap = trap_stats.TrapCounters().snapshot()
+        snap["ignored_by_oid"] = {}
+        trap_stats.publish_counts(redis, snap)
+        self.assertEqual({}, trap_stats.read_published(redis)["ignored_by_oid"])
+
+    def test_garbage_reads_as_none(self):
+        redis = FakeRedis()
+        snap = trap_stats.TrapCounters().snapshot()
+        snap["ignored_by_oid"] = {}
+        trap_stats.publish_counts(redis, snap)
+        redis.sets[trap_stats.IGNORED_BY_OID_KEY] = "not-json"
+        self.assertIsNone(trap_stats.read_ignored_by_oid(redis))
+        self.assertIsNone(trap_stats.read_published(redis)["ignored_by_oid"])
+
+    def test_one_broken_entry_does_not_drop_the_rest(self):
+        """单项结构坏了跳那一项；一个坏桶不该把整份可用观测变成「没上报」。"""
+        redis = FakeRedis()
+        redis.sets[trap_stats.IGNORED_BY_OID_KEY] = json.dumps({
+            "1.2.3": {"count": 2, "sources": {"10.0.0.1": 2}},
+            "1.2.4": "broken",
+            "1.2.5": {"count": "x"},
+        })
+        self.assertEqual({"1.2.3": {"count": 2, "sources": {"10.0.0.1": 2}}},
+                         trap_stats.read_ignored_by_oid(redis))
+
+    def test_real_delivery_records_oid(self):
+        """不是只测计数器：`handle_varbinds` 那条路径也要把 OID 带进去。"""
+        engine_ = engine.SnmpEngine()
+        counters = trap_stats.TrapCounters()
+        listener = tl.TrapListener(engine_, counters=counters, client=None,
+                                   snapshot=Snapshot(), guard=Guard())
+        try:
+            counters.packet_seen()
+            decision = listener.handle_varbinds(varbinds(trap_oid=self.MSTP), SOURCE)
+            self.assertEqual(tt.IGNORED_TYPE, decision.reason)
+            self.assertEqual({self.MSTP: {"count": 1, "sources": {SOURCE: 1}}},
+                             counters.snapshot()["ignored_by_oid"])
+        finally:
+            engine_.close_dispatcher()
+
+
+class LedgerPortNameTests(unittest.TestCase):
+    """老固件不发 `ifDescr` 时，事件行按端口台账补名（V7 §30.22）。
+
+    现场（2026-11-10，241.21 / `V100R006C05`）：真的收到了 link_down / link_up
+    （`trap_events` #59 / #60，`accepted`），但 `port_name` 是 null——
+    名字取自 varbind 的 `ifDescr`，这代固件**根本不发**。界面上只能显示「端口 —」。
+    设备给的是 ifIndex，台账里有 ifIndex→名字，按它补是读已入库的事实。
+    """
+
+    def setUp(self):
+        self.engine = engine.SnmpEngine()
+        self.counters = trap_stats.TrapCounters()
+
+    def tearDown(self):
+        self.engine.close_dispatcher()
+
+    def _listener(self, snapshot):
+        return tl.TrapListener(
+            self.engine, counters=self.counters, client=FakeRedis(),
+            snapshot=snapshot, guard=Guard(), clock=lambda: 1_000_000.0)
+
+    def _only_row(self, listener):
+        rows = listener.events.drain()
+        self.assertEqual(1, len(rows))
+        return rows[0]
+
+    def test_missing_if_descr_is_filled_from_ledger(self):
+        listener = self._listener(Snapshot(names={(3172, IFINDEX): "Ethernet0/0/1"}))
+        decision = listener.handle_varbinds(varbinds(descr=None), SOURCE)
+        self.assertEqual(tt.ACCEPTED, decision.reason)
+        row = self._only_row(listener)
+        self.assertEqual("Ethernet0/0/1", row["port_name"])
+        self.assertEqual(IFINDEX, row["port_ifindex"])
+
+    def test_ledger_does_not_override_device_name(self):
+        listener = self._listener(Snapshot(names={(3172, IFINDEX): "Ethernet0/0/1"}))
+        listener.handle_varbinds(varbinds(descr="GigabitEthernet0/0/2"), SOURCE)
+        self.assertEqual("GigabitEthernet0/0/2", self._only_row(listener)["port_name"])
+
+    def test_unknown_port_keeps_null_instead_of_guessing(self):
+        """台账里没有这个口（没采过/新插的口）就留空——**不许拿别的口凑**。"""
+        listener = self._listener(Snapshot(names={(3172, 99): "Ethernet0/0/9"}))
+        listener.handle_varbinds(varbinds(descr=None), SOURCE)
+        self.assertIsNone(self._only_row(listener)["port_name"])
+
+    def test_minimal_snapshot_without_lookup_does_not_drop_the_row(self):
+        """最小快照（没有 `port_name` 方法）也要落行：漏行会被读成「设备没发」。"""
+
+        class Bare:
+            ip_by_switch = {3172: SOURCE}
+            switch_by_ip = {SOURCE: 3172}
+            role_by_port = {}
+            last_collect_by_switch = {}
+
+            def switch_id(self, source_ip):
+                return self.switch_by_ip.get(source_ip)
+
+            def port_role(self, switch_id, ifindex):
+                return None
+
+            def last_collect_at(self, switch_id):
+                return None
+
+        listener = self._listener(Bare())
+        listener.handle_varbinds(varbinds(descr=None), SOURCE)
+        row = self._only_row(listener)
+        self.assertIsNone(row["port_name"])
+        self.assertEqual(IFINDEX, row["port_ifindex"])
+
+
+class EntityFaultPathTests(unittest.TestCase):
+    """实体故障的完整处置（V7 §30.24）。
+
+    现场事实（2026-11-10，241.21）：`129.2.1.9` 从 08:08 起**每 10 分钟**一条
+    「光模块收光功率过低」，以前全被 `ignored_type` 挡掉。现在的契约是：
+    **收下、落一行带设备原文原因的 `entity_fault`、30 分钟内同类只记一次**。
+    """
+
+    def setUp(self):
+        self.engine = engine.SnmpEngine()
+        self.counters = trap_stats.TrapCounters()
+        self.now = [1_000_000.0]
+
+    def tearDown(self):
+        self.engine.close_dispatcher()
+
+    def _listener(self):
+        return tl.TrapListener(
+            self.engine, counters=self.counters, client=FakeRedis(),
+            snapshot=Snapshot(), guard=Guard(), clock=lambda: self.now[0])
+
+    def test_first_fault_is_recorded_with_device_text(self):
+        listener = self._listener()
+        decision = listener.handle_varbinds(fault_varbinds(), SOURCE)
+        self.assertEqual(tt.ACCEPTED, decision.reason)
+        self.assertEqual("entity_fault", decision.detail)
+
+        rows = listener.events.drain()
+        self.assertEqual(1, len(rows))
+        row = rows[0]
+        self.assertEqual("entity_fault", row["event_type"])
+        self.assertEqual("GigabitEthernet0/0/2", row["port_name"])
+        self.assertIn("Optical module exception", row["reason"])
+        self.assertIsNone(row["port_ifindex"], "故障报文没有 ifIndex，不许编一个")
+
+    def test_repeat_within_window_is_counted_but_not_written(self):
+        """每 10 分钟的重发：**计数留、行不留**。否则一天 144 行全同。"""
+        listener = self._listener()
+        listener.handle_varbinds(fault_varbinds(), SOURCE)
+        listener.events.drain()
+
+        self.now[0] += 600           # 10 分钟后，同一台同一实体同一条
+        decision = listener.handle_varbinds(fault_varbinds(), SOURCE)
+        self.assertFalse(decision.accepted)
+        self.assertEqual(tt.SUPPRESSED_DEBOUNCE, decision.reason)
+        self.assertEqual([], listener.events.drain(), "重复告警不该再写一行")
+
+        counts = self.counters.snapshot()["counts"]
+        self.assertEqual(1, counts[tt.ACCEPTED])
+        self.assertEqual(1, counts[tt.SUPPRESSED_DEBOUNCE])
+
+    def test_after_window_it_is_written_again(self):
+        """过了 30 分钟再收 ⇒ 新的一行。**「它还在报」必须能表达**。"""
+        listener = self._listener()
+        listener.handle_varbinds(fault_varbinds(), SOURCE)
+        listener.events.drain()
+
+        self.now[0] += tt.FAULT_DEDUPE_SEC
+        self.assertEqual(tt.ACCEPTED,
+                         listener.handle_varbinds(fault_varbinds(), SOURCE).reason)
+        self.assertEqual(1, len(listener.events.drain()))
+
+    def test_different_entity_is_not_merged(self):
+        """同一台设备的两个口同时光衰，是**两件事**——去重键必须带实体名。"""
+        listener = self._listener()
+        listener.handle_varbinds(fault_varbinds(entity="GigabitEthernet0/0/2"), SOURCE)
+        decision = listener.handle_varbinds(
+            fault_varbinds(entity="GigabitEthernet0/0/3"), SOURCE)
+        self.assertEqual(tt.ACCEPTED, decision.reason)
+        self.assertEqual(2, len(listener.events.drain()))
+
+    def test_fault_does_not_occupy_the_link_debounce_slot(self):
+        """故障与链路各有各的时间槽：一条光衰不该把紧接着的 link_down 吃掉。"""
+        listener = self._listener()
+        listener.handle_varbinds(fault_varbinds(), SOURCE)
+        decision = listener.handle_varbinds(varbinds(), SOURCE)
+        self.assertEqual(tt.ACCEPTED, decision.reason)
+        self.assertEqual(2, len(listener.events.drain()))
+
+
+class SnapshotLoadTests(unittest.TestCase):
+    """`load_snapshot()` 必须**同一趟**把端口名字也读出来。
+
+    分开读会多一次全表扫（3700+ 行），而且两张表之间有一瞬间不同步的空窗——
+    那条路径上读到「有角色没名字」就会又退回「端口 —」。
+    """
+
+    def setUp(self):
+        from sqlalchemy import create_engine
+        from sqlalchemy.orm import Session
+        from sqlalchemy.pool import StaticPool
+
+        from netpulse.models import Base, Switch, SwitchPort
+
+        self.Session = Session
+        self.engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False},
+            poolclass=StaticPool)
+        Base.metadata.create_all(self.engine)
+        with Session(self.engine) as session:
+            switch = Switch(name="241.21|4#1F_LT", ip_address="192.127.241.21",
+                            is_active=True)
+            session.add(switch)
+            session.flush()
+            session.add(SwitchPort(switch_id=switch.id, port_ifindex=5,
+                                   port_name="Ethernet0/0/1", role="user"))
+            # 没有角色的口也要有名字：只按 role 过滤会把大量普通口漏掉。
+            session.add(SwitchPort(switch_id=switch.id, port_ifindex=6,
+                                   port_name="Ethernet0/0/2"))
+            session.commit()
+            self.switch_id = switch.id
+
+    def tearDown(self):
+        self.engine.dispose()
+
+    def test_names_and_roles_are_loaded(self):
+        with self.Session(self.engine) as session:
+            snapshot = tl.load_snapshot(session)
+        self.assertEqual("Ethernet0/0/1", snapshot.port_name(self.switch_id, 5))
+        self.assertEqual("user", snapshot.port_role(self.switch_id, 5))
+        self.assertEqual("Ethernet0/0/2", snapshot.port_name(self.switch_id, 6))
+        self.assertIsNone(snapshot.port_name(self.switch_id, 77))
+
+    def test_unknown_switch_serial_or_port_is_null(self):
+        """查不到就 null：`switch_id`/`ifindex` 任一为空都不许抛（`undecoded` 时会走到）。"""
+        with self.Session(self.engine) as session:
+            snapshot = tl.load_snapshot(session)
+        self.assertIsNone(snapshot.port_name(None, 5))
+        self.assertIsNone(snapshot.port_name(self.switch_id, None))
 
 
 if __name__ == "__main__":

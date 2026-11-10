@@ -84,6 +84,18 @@ class PersistencePolicyTests(unittest.TestCase):
         """没见过的结局照留。**宁可多留一行，不要静默丢**。"""
         self.assertTrue(trap_events.should_persist("something_new"))
 
+    def test_repeated_fault_suppression_does_not_write_a_row(self):
+        """设备每 10 分钟重发同一条告警 ⇒ **计数留、行不留**。
+
+        241.21 的光功率告警从 08:08 到 10:27 发了 15 条同因告警。按「抑制也落行」
+        的规矩写进去，一天就是一个实体 144 行**内容完全相同**的记录；而「它还在报」
+        由 30 分钟后的下一行 `accepted` 表达。**计数一条不丢**（`ignored_type` 之外
+        的唯一一处例外，所以必须有这条反向用例守着：链路事件的抑制照旧落行）。
+        """
+        fault = _normalized(trap_oid=tt.HW_ENTITY_INVALID, ifindex=None, if_descr=None)
+        self.assertIsNone(_row(outcome=tt.SUPPRESSED_DEBOUNCE, normalized=fault))
+        self.assertIsNotNone(_row(outcome=tt.SUPPRESSED_DEBOUNCE))
+
 
 class EventTypeTests(unittest.TestCase):
     def test_whitelisted_oids_map_to_names(self):
@@ -92,6 +104,63 @@ class EventTypeTests(unittest.TestCase):
 
     def test_other_oid_is_other(self):
         self.assertEqual(trap_events.event_type_of("1.3.6.1.4.1.2011.5.25.207.2.2"), "other")
+
+    def test_entity_fault_oids_have_their_own_types(self):
+        """故障类不是 `other`：界面要能一眼分出「链路变了」与「设备坏了」。"""
+        self.assertEqual(trap_events.event_type_of(tt.HW_ENTITY_INVALID), "entity_fault")
+        self.assertEqual(trap_events.event_type_of(tt.HW_ENTITY_RESUME), "entity_resume")
+
+
+class FaultRowTests(unittest.TestCase):
+    """故障事件的 `reason` 列必须存**设备原文**，不是类型串。
+
+    同一条 OID（`129.2.1.9` = `hwEntityInvalid`）承载光功率、温度、电源等多种告警，
+    只有 `hwBaseTrapReasonDescr` 说得出是哪一种。存 `entity_fault` 等于把事实换成标签。
+    """
+
+    def _fault(self, **overrides):
+        base = dict(
+            trap_oid=tt.HW_ENTITY_INVALID,
+            ifindex=None,
+            if_descr=None,
+            if_admin_status=None,
+            if_oper_status=None,
+            entity_name="GigabitEthernet0/0/2",
+            reason_descr="Optical module exception, RX power too low.",
+            probable_cause=67697,
+        )
+        base.update(overrides)
+        return _normalized(**base)
+
+    def test_reason_is_device_text_not_a_type_label(self):
+        row = _row(outcome=tt.ACCEPTED, normalized=self._fault(), detail="entity_fault")
+        self.assertEqual(row["event_type"], "entity_fault")
+        self.assertIn("Optical module exception", row["reason"])
+        self.assertIn("67697", row["reason"])
+        self.assertNotEqual(row["reason"], "entity_fault")
+
+    def test_port_name_comes_from_ent_physical_name(self):
+        """故障报文的实体名在 `entPhysicalName` 里（不是 `ifDescr`），要能落到 `port_name`。"""
+        row = _row(outcome=tt.ACCEPTED, normalized=self._fault(), detail="entity_fault")
+        self.assertEqual(row["port_name"], "GigabitEthernet0/0/2")
+
+    def test_ledger_fallback_still_wins_when_device_gives_nothing(self):
+        """设备一个名字都没给时才用台账补名；**设备说了就不许盖**（反向用例）。"""
+        bare = self._fault(entity_name=None, reason_descr=None, probable_cause=None)
+        row = _row(outcome=tt.ACCEPTED, normalized=bare, detail="entity_fault",
+                   port_name_fallback="台账名")
+        self.assertEqual(row["port_name"], "台账名")
+
+        named = _row(outcome=tt.ACCEPTED, normalized=self._fault(), detail="entity_fault",
+                     port_name_fallback="台账名")
+        self.assertEqual(named["port_name"], "GigabitEthernet0/0/2")
+
+    def test_long_device_reason_is_clipped(self):
+        """达梦超长是整条命令报错，而这里是批量写——截断必须在写入前。"""
+        long_text = "原因" * 400
+        row = _row(outcome=tt.ACCEPTED,
+                   normalized=self._fault(reason_descr=long_text), detail="entity_fault")
+        self.assertEqual(len(row["reason"]), 255)
 
     def test_missing_oid_is_none(self):
         """NULL 与 `other` 不同：前者是「没解开」，后者是「解开了但不是链路」。"""
@@ -143,6 +212,44 @@ class BuildRowTests(unittest.TestCase):
         normalized = Normalized(False, tt.IFINDEX_MISMATCH, "后缀 9 != 值 8")
         row = _row(outcome=tt.IFINDEX_MISMATCH, normalized=normalized, detail="")
         self.assertEqual(row["reason"], "后缀 9 != 值 8")
+
+
+class PortNameTests(unittest.TestCase):
+    """`port_name` 的两个来源（V7 §30.22）。
+
+    241.21（`V100R006C05`）的链路 trap **不发 `ifDescr`**，事件表里 `port_name`
+    一直是 null，界面上只能显示「端口 —（5）」。修法是按 `(switch_id, ifIndex)`
+    从端口台账反查补空——所以这里要钉住三件事：**缺了就补、有就不盖、补的也截断**。
+    """
+
+    def test_falls_back_when_device_omits_if_descr(self):
+        row = _row(normalized=_normalized(if_descr=None),
+                   port_name_fallback="Ethernet0/0/1")
+        self.assertEqual(row["port_name"], "Ethernet0/0/1")
+        # ifIndex 是设备的原话，**不许**因为补名而丢掉它（页面要显示「名字（5）」）。
+        self.assertEqual(row["port_ifindex"], 8)
+
+    def test_empty_string_counts_as_missing(self):
+        """有的固件不发该 varbind，有的发一个空串——两种都是「没给名字」。"""
+        row = _row(normalized=_normalized(if_descr=""),
+                   port_name_fallback="Ethernet0/0/1")
+        self.assertEqual(row["port_name"], "Ethernet0/0/1")
+
+    def test_device_name_wins_over_ledger(self):
+        """设备说的是事实、台账是采集快照。**补名只补空**，永不覆盖设备。"""
+        row = _row(normalized=_normalized(if_descr="Eth-Trunk1"),
+                   port_name_fallback="GigabitEthernet0/0/9")
+        self.assertEqual(row["port_name"], "Eth-Trunk1")
+
+    def test_no_fallback_and_no_if_descr_stays_null(self):
+        """补不出来就是 null，**不许编**：页面上「—」比一个错名字安全。"""
+        row = _row(normalized=_normalized(if_descr=None))
+        self.assertIsNone(row["port_name"])
+
+    def test_fallback_is_clipped_too(self):
+        row = _row(normalized=_normalized(if_descr=None),
+                   port_name_fallback="E" * 300)
+        self.assertEqual(len(row["port_name"]), 192)
 
 
 class EventBufferTests(unittest.TestCase):

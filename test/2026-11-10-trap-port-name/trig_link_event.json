@@ -1,0 +1,53 @@
+{
+  "switch_id": 319,
+  "port": "Ethernet0/0/1",
+  "base_event_id": 63,
+  "saved": false,
+  "writes": 2,
+  "steps": [
+    {
+      "label": "before",
+      "oper_line": "Ethernet0/0/1               up    up          0%  0.01%          0          0",
+      "running_sha": "79df24cd9c974dc7"
+    },
+    {
+      "label": "after_down",
+      "oper_line": "Ethernet0/0/1               *down down        0%  0.01%          0          0",
+      "running_sha": "53842d8860934f18"
+    },
+    {
+      "label": "after_up",
+      "oper_line": "Ethernet0/0/1               up    up          0%  0.01%          0          0",
+      "running_sha": "79df24cd9c974dc7"
+    }
+  ],
+  "shutdown_echo": "",
+  "undo_echo": "",
+  "rescue": "已 up，无需恢复：Ethernet0/0/1               up    up          0%  0.01%          0          0",
+  "new_events": [
+    {
+      "ID": 64,
+      "EVENT_TYPE": "link_down",
+      "PORT_IFINDEX": 5,
+      "PORT_NAME": "Ethernet0/0/1",
+      "OUTCOME": "accepted",
+      "SOURCE_IP": "192.127.241.21",
+      "SECURITY_NAME": "u2"
+    },
+    {
+      "ID": 65,
+      "EVENT_TYPE": "link_up",
+      "PORT_IFINDEX": 5,
+      "PORT_NAME": "Ethernet0/0/1",
+      "OUTCOME": "accepted",
+      "SOURCE_IP": "192.127.241.21",
+      "SECURITY_NAME": "u2"
+    }
+  ],
+  "back_to_baseline": true,
+  "port_up_again": true,
+  "names_filled": 2,
+  "port_names": [
+    "Ethernet0/0/1"
+  ]
+}

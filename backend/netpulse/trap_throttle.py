@@ -18,8 +18,13 @@
 
 ## 判定顺序（有语义，不是随便排的）
 
-`ignored_type` → `self_loop_dropped` → `suppressed_uplink` → `suppressed_recent_collect`
-→ `suppressed_debounce` → `suppressed_queue_full` → `accepted`
+`ignored_type` → `accepted`(故障类，自己的去重窗口) → `self_loop_dropped`
+→ `suppressed_uplink` → `suppressed_recent_collect` → `suppressed_debounce`
+→ `suppressed_queue_full` → `accepted`(链路类)
+
+**故障类（`entity_fault` / `entity_resume`）故意排在自激防护之前**：自激那条的初衷是
+「别让自己下的命令触发重新采集」，而故障事件**不驱动采集**；反过来，把「我们操作
+期间设备真发的硬件告警」当自激丢掉，是拿规则盖住事实（§30.24）。
 
 **自激判定必须排在去抖之前**：我们自己 `shutdown` 端口产生的 linkDown 会占掉
 `(source_ip, ifindex)` 那个去抖槽，把紧接着的真实事件挡成 `suppressed_debounce`——
@@ -50,7 +55,42 @@ log = logging.getLogger(__name__)
 #: 「近期事件」就成了「谁登过交换机」。
 LINK_DOWN = "1.3.6.1.6.3.1.1.5.3"
 LINK_UP = "1.3.6.1.6.3.1.1.5.4"
-WHITELIST = {LINK_DOWN: "link_down", LINK_UP: "link_up"}
+
+#: 设备侧**实体故障**通知（2026-11-10 真机取证，V7 §30.24）。
+#:
+#: 来历：这一条以前落在 `ignored_type` 里，谁也不知道被丢的是什么。加了「按 OID
+#: 记明细」之后，用设备自己的 `display trapbuffer` 对照，才发现
+#: `1.3.6.1.4.1.2011.5.25.129.2.1.9` 在 241.21 上从 08:08 起**每 10 分钟**
+#: 发一条 `SRM/3/RXPOWER_EXCEEDMINOR`「Optical module exception, RX power too low」
+#: （`EntPhysicalName=GigabitEthernet0/0/2`，当前 -25.04dBm，阈值 -19.01dBm）——
+#: 一条真实的硬件劣化告警，被当成「非链路事件」整条丢了。
+#:
+#: **同一个 OID 承载多种告警**（光功率、温度、电源…）。MIB 里它是通用的
+#: `hwEntityInvalid`（`HUAWEI-BASE-TRAP-MIB` 的 `hwEntityTrap 9`），具体是什么由
+#: varbind 的 `hwBaseTrapProbableCause` / `hwBaseTrapReasonDescr` 决定。
+#: ⇒ **不许拿 OID 当告警名**，事件上必须带设备原文原因（`reason` 列）。
+HW_ENTITY_INVALID = "1.3.6.1.4.1.2011.5.25.129.2.1.9"
+#: 成对的那条「实体恢复」（MIB: `hwEntityTrap 10` = `hwEntityResume`）。
+#: **只有 MIB 定义，现场尚未观测到**——241.21 的 15 次 RX 告警没有一次 resume 回声。
+#: 仍然先收下：不收的话「故障永不恢复」，界面上会一直挂着一条其实已经好了的告警。
+#: 首次真机观测到就把它从「仅 MIB」升级为「已实测」（记在该固件的 notes 里）。
+HW_ENTITY_RESUME = "1.3.6.1.4.1.2011.5.25.129.2.1.10"
+
+WHITELIST = {
+    LINK_DOWN: "link_down",
+    LINK_UP: "link_up",
+    HW_ENTITY_INVALID: "entity_fault",
+    HW_ENTITY_RESUME: "entity_resume",
+}
+
+#: 故障类事件。**不驱动采集**，所以不进 `debounce_key` 那套（那套按 ifIndex，
+#: 而故障事件里的 `entPhysicalName` 未必能换成 ifIndex），走自己的去重窗口。
+FAULT_TYPES = ("entity_fault", "entity_resume")
+
+#: 故障去重窗口。设备对同一条告警是**每 10 分钟重发一次**（2026-11-10 实测：
+#: 08:08 / 08:17 / 08:28 / … / 10:27 共 15 条同因告警）。30 分钟 = 每实体每小时
+#: 最多 2 行：既不丢「一直没恢复」这件事，也不把事件表刷成告警流水。
+FAULT_DEDUPE_SEC = 1800
 
 ACCEPTED = "accepted"
 IGNORED_TYPE = "ignored_type"
@@ -81,10 +121,15 @@ RECENT_COLLECT_SEC = 60
 
 
 def classify_trap(trap_oid: str) -> str | None:
-    """白名单判定。返回 `link_down` / `link_up`，其余 `None`。
+    """白名单判定。返回 `link_down` / `link_up` / `entity_fault` / `entity_resume`，
+    其余 `None`。
 
     这是**第 0 条**，先于一切抑制：不在白名单里的事件不该占去抖槽，
     也不该被算成「被抑制」——它们压根不是本期的事。
+
+    「本期的事」现在是两类：**链路状态**（驱动采集）与**设备实体故障**（只记录、
+    不驱动采集，§30.24）。后者以前被当成「非链路事件」整条丢弃，代价是一条真实的
+    光模块劣化告警在系统里毫无痕迹。
     """
     return WHITELIST.get((trap_oid or "").strip())
 
@@ -177,15 +222,28 @@ def decide(
     ip_by_switch=None,
     queue_depth: int = 0,
     queue_limit: int | None = None,
+    fault_seen_at: float | None = None,
 ) -> Decision:
     """**唯一的一条判定函数**：给状态，回答「收下还是按什么理由丢掉」。
 
     所有状态都由调用方传入（`now` 也是），所以本函数没有时钟、没有 IO、
     没有 Redis——单测可以精确构造每一种形状，包括「同一秒两条」。
+
+    `fault_seen_at` 是「同一台设备、同一个实体、同一条告警上一次落库」的时刻
+    （进程内记忆，键由调用方算）。**只有故障类用它**，链路类仍走 `last_seen_at`。
     """
     trap_type = classify_trap(trap_oid)
     if trap_type is None:
         return Decision(False, IGNORED_TYPE, trap_oid or "缺少 snmpTrapOID.0")
+
+    if trap_type in FAULT_TYPES:
+        # 故障类：先看「同一条告警是不是刚记过」。**不套用链路那三条抑制**
+        # （自激/上联口/刚采过）——它们全都假设「这条事件会触发重新采集」，
+        # 而故障事件不触发；套上去只会让真实的硬件告警因为「刚采过 MAC」被丢掉。
+        if fault_seen_at is not None and now - fault_seen_at < FAULT_DEDUPE_SEC:
+            return Decision(False, SUPPRESSED_DEBOUNCE,
+                            f"同类告警 {now - fault_seen_at:.0f}s 内已落过一行")
+        return Decision(True, ACCEPTED, trap_type)
 
     if locked_switch_ids and held_by_us(source_ip, locked_switch_ids, ip_by_switch or {}):
         # 先归因再合并：自己的动作不占去抖槽。

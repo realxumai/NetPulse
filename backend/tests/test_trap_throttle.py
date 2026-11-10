@@ -37,9 +37,28 @@ def _decide(**overrides):
 
 
 class WhitelistTests(unittest.TestCase):
-    def test_link_down_and_link_up_are_the_only_types_kept(self):
+    def test_whitelist_is_link_events_plus_entity_faults(self):
+        """白名单只有两类：**链路状态**（驱动采集）与**设备实体故障**（只记录）。
+
+        2026-11-10 之前只有链路两条，于是 `129.2.1.9`（241.21 上每 10 分钟一次的
+        「光模块收光功率过低」）被当成「非链路事件」整条丢掉，系统里毫无痕迹。
+        """
         self.assertEqual(tt.classify_trap(tt.LINK_DOWN), "link_down")
         self.assertEqual(tt.classify_trap(tt.LINK_UP), "link_up")
+        self.assertEqual(tt.classify_trap(tt.HW_ENTITY_INVALID), "entity_fault")
+        self.assertEqual(tt.classify_trap(tt.HW_ENTITY_RESUME), "entity_resume")
+        self.assertEqual(sorted(tt.FAULT_TYPES), ["entity_fault", "entity_resume"])
+
+    def test_datasync_config_change_is_ignored(self):
+        """`DS/4/DATASYNC_CFGCHANGE`（`191.3.1`）是**我们自己改配置的回声**。
+
+        每次下发/撤销都发一条，收进事件表等于把审计日志写两遍。
+        这条以前只是「不认识就忽略」，现在有真机证据（设备 `display trapbuffer`
+        原文），所以钉成断言：**不许顺手把它也放进白名单**。
+        """
+        decision = _decide(trap_oid="1.3.6.1.4.1.2011.5.25.191.3.1")
+        self.assertFalse(decision.accepted)
+        self.assertEqual(decision.reason, tt.IGNORED_TYPE)
 
     def test_management_plane_login_is_ignored(self):
         """`hwUserLogin` 是 11-06 那 9 条里的 3 条。**它不是链路事件。**
@@ -208,6 +227,66 @@ class DebounceTests(unittest.TestCase):
         up = _decide(trap_oid=tt.LINK_UP, now=1_000_024.0, last_seen_at=1_000_000.0)
         self.assertTrue(down.accepted)
         self.assertTrue(up.accepted)
+
+
+class EntityFaultTests(unittest.TestCase):
+    """设备实体故障（§30.24）：**收下、但走自己的去重窗口**。
+
+    真机形态（241.21 / `V100R006C05`，`129.2.1.9`）：没有 ifIndex，只有
+    `entPhysicalName`；同一条告警每 10 分钟重发一次，从 08:08 一直到 10:27 共 15 条。
+    所以这里每一条都按「ifindex=None」构造——照链路事件那套传 8 号口，测出来的
+    绿是假的。
+    """
+
+    def test_fault_without_ifindex_is_accepted(self):
+        decision = _decide(trap_oid=tt.HW_ENTITY_INVALID, ifindex=None)
+        self.assertTrue(decision.accepted, decision)
+        self.assertEqual(decision.reason, tt.ACCEPTED)
+        self.assertEqual(decision.detail, "entity_fault")
+
+    def test_resume_is_accepted_as_its_own_type(self):
+        decision = _decide(trap_oid=tt.HW_ENTITY_RESUME, ifindex=None)
+        self.assertTrue(decision.accepted)
+        self.assertEqual(decision.detail, "entity_resume")
+
+    def test_same_alarm_within_window_is_merged(self):
+        """30 分钟内同一条 ⇒ 合并。**不合并就是一天 144 行完全相同的记录。**"""
+        decision = _decide(trap_oid=tt.HW_ENTITY_INVALID, ifindex=None,
+                           fault_seen_at=1_000_000.0 - 600)   # 10 分钟前
+        self.assertFalse(decision.accepted)
+        self.assertEqual(decision.reason, tt.SUPPRESSED_DEBOUNCE)
+
+    def test_after_window_it_is_recorded_again(self):
+        """过了 30 分钟再收——「它还在报」这件事必须能落成一行。"""
+        decision = _decide(trap_oid=tt.HW_ENTITY_INVALID, ifindex=None,
+                           fault_seen_at=1_000_000.0 - tt.FAULT_DEDUPE_SEC)
+        self.assertTrue(decision.accepted, decision)
+
+    def test_fault_is_not_suppressed_by_uplink_role(self):
+        """上联口的光衰恰恰最要紧；链路事件那套上联抑制**不适用于故障**。"""
+        decision = _decide(trap_oid=tt.HW_ENTITY_INVALID, ifindex=None,
+                           port_role="uplink")
+        self.assertTrue(decision.accepted, decision)
+
+    def test_fault_is_not_suppressed_by_recent_collect(self):
+        """「刚采过 MAC」与「光模块坏了」是两件事，不能因为前者丢掉后者。"""
+        decision = _decide(trap_oid=tt.HW_ENTITY_INVALID, ifindex=None,
+                           last_collect_at=1_000_000.0 - 1)
+        self.assertTrue(decision.accepted, decision)
+
+    def test_fault_is_not_suppressed_by_self_loop_lock(self):
+        """**排在自激之前是有意的**：自激是为了「别让自己下的命令触发重采」，
+        而故障事件不驱动采集；把它当自激丢掉，是拿规则盖住事实。"""
+        decision = _decide(trap_oid=tt.HW_ENTITY_INVALID, ifindex=None,
+                           locked_switch_ids={3172},
+                           ip_by_switch={3172: SOURCE})
+        self.assertTrue(decision.accepted, decision)
+
+    def test_link_event_still_uses_the_short_debounce(self):
+        """反向用例：链路事件**不许**用 30 分钟窗口（一次插拔 24~44 秒就该出两条）。"""
+        decision = _decide(trap_oid=tt.LINK_DOWN, ifindex=IFINDEX,
+                           last_seen_at=1_000_000.0 - 600)
+        self.assertTrue(decision.accepted, decision)
 
 
 class QueueTests(unittest.TestCase):

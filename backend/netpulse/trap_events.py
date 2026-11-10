@@ -21,6 +21,14 @@
 **③ 字段一律先截断再写。** 达梦对超长字符串是**整条命令报错**，而这条路径是批量写——
 一条超长会把同批的 49 条一起弄丢。`_clip()` 就是这个护栏，别为了「保持原样」去掉它。
 
+**④ `port_name` 有两个来源，设备优先。** 首选 varbind 的 `ifDescr`（设备自己说的口名）；
+老固件（`V100R006C05`）**不发这个 varbind**，此时按 `(switch_id, port_ifindex)` 到
+`switch_ports` 反查补名（`port_name_fallback`）。两条纪律：
+① **绝不覆盖设备给的名字**——设备说 `Ethernet0/0/1`、台账写 `Ethernet0/0/1`，
+以设备为准，台账只是补空；
+② 台账是**采集快照**，不是设备的实时事实：ifIndex 被设备重编号时，补出来的名字可能
+是旧的。所以「补名」只补空、不参与任何判定（去抖 / 抑制 / 准入都只看 ifIndex）。
+
 ## 失败时的代价，写清楚
 
 库不可用时事件进缓冲、缓冲满（`BUFFER_LIMIT`）后**丢新的并计数**。
@@ -77,22 +85,33 @@ SUPPRESSED_OUTCOMES = (
 )
 
 
-def should_persist(outcome: str) -> bool:
+def should_persist(outcome: str, event_type: str | None = None) -> bool:
     """这个结局要不要落一行。
 
-    **只排除 `ignored_type`**：那是非链路事件（VTY 登录/登出、MSTP 转发），
-    一次登录就产生两三条，落进来会把「最近事件」变成「谁登过交换机」。
-    它仍然计数（`trap_stats` 的 `ignored_type`），页面上以「另有 N 条已忽略」出现。
+    **只排除两类**：
+
+    1. `ignored_type`：非链路、非故障的事件（VTY 登录/登出、DATASYNC 配置变更），
+       一次登录就产生两三条，落进来会把「最近事件」变成「谁登过交换机」。
+       它仍然计数（`trap_stats` 的 `ignored_type`），页面上以「另有 N 条已忽略」出现。
+    2. **被去重掉的故障重复**（`suppressed_debounce` 且 `event_type` 是故障类）：
+       设备对同一条光功率告警是每 10 分钟重发一次，按「抑制落行」的规矩写，
+       一天就是一个实体 144 行**内容完全相同**的记录。抑制已经在计数里，
+       而「它还在报」由 30 分钟后的下一行 `accepted` 表达。**计数不丢、行不刷屏**。
 
     其余全部落：`accepted` 是正题；`suppressed_*` 证明「收到了但被规则挡了」；
     `undecoded` / `ifindex_mismatch` / `misconfigured_mibs` 是**故障证据**——
     少了这一类，「收到了没解开」在界面上就与「设备没发」同形，正是 §3.2 要消灭的形状。
     """
-    return outcome != tt.IGNORED_TYPE
+    if outcome == tt.IGNORED_TYPE:
+        return False
+    if outcome == tt.SUPPRESSED_DEBOUNCE and (event_type or "") in tt.FAULT_TYPES:
+        return False
+    return True
 
 
 def event_type_of(trap_oid: str | None) -> str | None:
-    """`snmpTrapOID.0` → `link_up` / `link_down` / `other`。空值给 None（未解开）。"""
+    """`snmpTrapOID.0` → `link_up` / `link_down` / `entity_fault` / `entity_resume`，
+    其余给 `other`。空值给 None（未解开）。"""
     if not trap_oid:
         return None
     return tt.WHITELIST.get(trap_oid, "other")
@@ -126,12 +145,22 @@ def build_row(
     security_name: str | None = None,
     engine_id: str | None = None,
     msg_id: int | None = None,
+    port_name_fallback: str | None = None,
 ) -> dict | None:
     """把一条判定结果摊成一行。**不落库、不碰库**，所以判据全部测得到。
 
     `normalized` 可以是 None（`undecoded` 时连归一都没成功），
     所有字段用 `getattr` 取——**不许为了省一次判空就让调用方传假对象**。
+
+    `port_name_fallback` 是「varbind 里没有 `ifDescr` 时用什么补」。老 VRP
+    （`V100R006C05`）不发 `ifDescr`，设备自己能查到的只有 ifIndex，于是 241.21
+    的链路事件在界面上一直显示「端口 —」。补名由调用方按
+    `(switch_id, port_ifindex)` 从端口台账查到再传进来——**本函数仍然不碰库**，
+    这样这条路径照旧可以用假对象全测。**设备给了名字就不许盖**（见模块头第 ④ 条）。
     """
+    # 两段式：这里先按结局粗筛（快路径，只需要 outcome）；`suppressed_debounce`
+    # 要不要落行取决于 `event_type`，所以真正的那一刀在下面拿到 OID 之后（171 行）。
+    # 别把这两行合并成一次调用——`event_type` 此时还没算出来。
     if not should_persist(outcome):
         return None
 
@@ -141,16 +170,34 @@ def build_row(
     else:
         trap_oid = None
 
+    event_type = event_type_of(trap_oid)
+    if not should_persist(outcome, event_type):
+        return None
+
     reason = detail or getattr(normalized, "detail", "") or getattr(normalized, "reason", "")
+    # 故障类事件的 `detail` 只是类型串（`entity_fault`），**存进 `reason` 列等于没信息**：
+    # 同一条 OID（`129.2.1.9` / `hwEntityInvalid`）承载光功率、温度、电源等**多种**告警，
+    # 区别全在设备原文的 `hwBaseTrapReasonDescr` 里。所以这一类优先用设备原文，
+    # 并把 `hwBaseTrapProbableCause` 一起带上（设备侧同一原因码 = 同一类故障）。
+    fault_text = getattr(normalized, "reason_descr", None)
+    if fault_text and detail in tt.FAULT_TYPES:
+        cause = getattr(normalized, "probable_cause", None)
+        reason = fault_text if cause is None else f"{fault_text}（probable_cause={cause}）"
+
+    # 名字优先级：`ifDescr`（链路事件）→ `entPhysicalName`（故障事件）→ 台账补名。
+    # 前两者都是**设备说的**，台账是采集快照，所以台账永远排最后。
+    port_name = (getattr(normalized, "if_descr", None)
+                 or getattr(normalized, "entity_name", None)
+                 or port_name_fallback)
 
     return {
         "received_at": _naive_utc(received_at),
         "source_ip": _clip(source_ip, 50),
         "switch_id": switch_id,
         "trap_oid": trap_oid,
-        "event_type": event_type_of(trap_oid),
+        "event_type": event_type,
         "port_ifindex": getattr(normalized, "ifindex", None),
-        "port_name": _clip(getattr(normalized, "if_descr", None), 192),
+        "port_name": _clip(port_name, 192),
         "admin_status": getattr(normalized, "if_admin_status", None),
         "oper_status": getattr(normalized, "if_oper_status", None),
         "outcome": _clip(outcome, 30),

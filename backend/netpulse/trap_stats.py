@@ -96,6 +96,29 @@ REGISTRATION_KEY = "netpulse:trap:registration"
 #: 总数仍在 `count:ignored_type`，但「哪台设备发了、各发几条」此前完全不可见。
 IGNORED_BY_SOURCE_KEY = "netpulse:trap:ignored_by_source"
 
+#: `ignored_type` 的**按 OID 分桶**（2026-11-10 补）。同样单独一个键、同样不动 `mget`。
+#:
+#: 为什么还要这一维：有了「来自哪台」，仍然答不出「是哪一类事件被挡的」。
+#: 2026-11-10 241.21 每次链路实验都稳定产生 **2 条 `ignored_type` 伴生**，
+#: 只知道「319 发了 2 条」，不知道是 MSTP 转发通知还是别的——而这两者的处置
+#: 完全不同（前者该进白名单，后者该继续忽略）。OID 是唯一能定位到「那一类」的键。
+#:
+#: 结构：`{oid: {"count": n, "sources": {ip: n}}}`——一个键同时回答
+#: 「哪一类、共几条、分别由谁发」。**只有 `ignored_type` 进这里**，
+#: accepted / suppressed 都有 `trap_events` 或别的观测，再分桶就是重复计数。
+IGNORED_BY_OID_KEY = "netpulse:trap:ignored_by_oid"
+
+#: 分桶的 **OID 个数上限**。设备端 OID 空间是开放的（也就可以被刷），
+#: 无上限的分桶会让内存与 Redis 值随一种畸形流量无限长——本项目的纪律是
+#: 「事件多到处理不过来」的正确形状是**计数上升**，不是内存上涨（同 `queue_limit`）。
+#: 64 个 OID 足够覆盖真实设备的通知种类（全库 13 种固件实测最多 9 类）。
+IGNORED_OID_LIMIT = 64
+#: 超出上限后统一落这个桶。**必须可见**：悄悄丢掉超限的 OID 会让
+#: 「只有这几类」变成一句不知道漏了什么的话。
+IGNORED_OID_OVERFLOW = "__other__"
+#: OID 截断长度。与 `trap_events.trap_oid` 的 128 对齐，两处读同一个值时不会一个全一个截。
+OID_MAX_LEN = 128
+
 
 def usm_counters(snmp_engine) -> dict:
     """读六个 `usmStats*` 的**当前值**（累计，自引擎启动）。
@@ -134,6 +157,10 @@ class TrapCounters:
         #: `ignored_type` 的按源 IP 分桶。**只在内存里**，快照发布时整份写 Redis；
         #: 它不参与 `reconcile()`（分桶是总数的细分，再算一次就是重复计数）。
         self._ignored_by_source: dict[str, int] = {}
+        #: `ignored_type` 的按 OID 分桶：`{oid: {"count": n, "sources": {ip: n}}}`。
+        #: 与按源 IP 分桶**并存不互替**：一个回答「哪一类」，一个回答「谁在发」，
+        #: 排查时经常要先知道其中一边才问得对另一边。同样不参与 `reconcile()`。
+        self._ignored_by_oid: dict[str, dict] = {}
 
     # —— 写入 ——
 
@@ -147,19 +174,48 @@ class TrapCounters:
         with self._guard:
             self._decoded_ok += 1
 
-    def record(self, result: str, *, source_ip: str | None = None) -> None:
+    def record(self, result: str, *, source_ip: str | None = None,
+               trap_oid: str | None = None) -> None:
         """记一个**结局**。未知结局按 `undecoded` 记，**不许静默丢弃**。
 
-        `source_ip` 只对 `ignored_type` 额外分桶：这类事件不落 `trap_events`、
-        不进 `recent`，没有分桶就完全看不出是哪台设备在发（2026-11-07 `.26` 实验
-        按源 IP 数包时误判过一次）。**不传 IP 只影响分桶，不影响总数与对账**。
+        `source_ip` / `trap_oid` 只对 `ignored_type` 额外分桶：这类事件不落
+        `trap_events`、不进 `recent`，没有分桶就完全看不出是哪台设备、哪一类事件
+        （2026-11-07 `.26` 实验按源 IP 数包时误判过一次；2026-11-10 241.21
+        每次实验稳定产生 2 条伴生忽略，却答不出是 MSTP 还是别的）。
+        **不传只影响分桶，不影响总数与对账**——这也是既有两个参数的调用点
+        不必同步改的原因。
         """
         with self._guard:
             key = result if result in self._counts else tt.UNDECODED
             self._counts[key] += 1
-            if key == tt.IGNORED_TYPE and source_ip:
+            if key != tt.IGNORED_TYPE:
+                return
+            if source_ip:
                 self._ignored_by_source[source_ip] = (
                     self._ignored_by_source.get(source_ip, 0) + 1)
+            self._bucket_oid(trap_oid, source_ip)
+
+    def _bucket_oid(self, trap_oid: str | None, source_ip: str | None) -> None:
+        """按 OID 分桶。**调用方已持锁**，这里不再加。
+
+        `trap_oid` 为空时落 `"缺少 snmpTrapOID.0"`——它本身就是一个有意义的类别
+        （设备发了非标准通知，与「发了某个已知但被忽略的 OID」处置不同），
+        不能并进 `__other__`。
+        """
+        oid = (trap_oid or "").strip() or "缺少 snmpTrapOID.0"
+        oid = oid[:OID_MAX_LEN]
+        bucket = self._ignored_by_oid.get(oid)
+        if bucket is None and len(self._ignored_by_oid) >= IGNORED_OID_LIMIT:
+            # 超限：并入溢出桶，**不丢计数**。溢出桶自己也记来源，
+            # 这样「有 N 条落进了其它类」在界面上是一句能被追问的话。
+            oid = IGNORED_OID_OVERFLOW
+            bucket = self._ignored_by_oid.get(oid)
+        if bucket is None:
+            bucket = {"count": 0, "sources": {}}
+            self._ignored_by_oid[oid] = bucket
+        bucket["count"] += 1
+        if source_ip:
+            bucket["sources"][source_ip] = bucket["sources"].get(source_ip, 0) + 1
 
     def mark_trap_time(self, iso_ts: str) -> None:
         self.last_trap_at = iso_ts
@@ -172,6 +228,12 @@ class TrapCounters:
             packets_seen = self._packets_seen
             decoded_ok = self._decoded_ok
             ignored_by_source = dict(self._ignored_by_source)
+            # **深拷贝**：值是嵌套 dict，只 `dict()` 一层的话调用方改
+            # `sources` 就改了计数器本身（分桶是观测，不该被读者改）。
+            ignored_by_oid = {
+                oid: {"count": item["count"], "sources": dict(item["sources"])}
+                for oid, item in self._ignored_by_oid.items()
+            }
 
         rejected = packets_seen - decoded_ok
         counted = sum(counts.values())
@@ -185,6 +247,8 @@ class TrapCounters:
             # `ignored_type` 的细分：总数在 counts 里，这里只回答「来自哪台」。
             # 空 dict 的语义是「上报了、但没有忽略事件」，不是「没上报」。
             "ignored_by_source": ignored_by_source,
+            # `ignored_type` 的另一个维度：哪一类 OID。`{}` 同上语义。
+            "ignored_by_oid": ignored_by_oid,
             "self_loop_dropped": counts.get(tt.SELF_LOOP, 0),
             "undecoded": counts.get(tt.UNDECODED, 0),
             "last_trap_at": self.last_trap_at,
@@ -282,6 +346,11 @@ def publish_counts(client, snapshot: dict, *, registration: dict | None = None) 
             pipe.set(IGNORED_BY_SOURCE_KEY,
                      json.dumps(snapshot["ignored_by_source"], ensure_ascii=False,
                                 sort_keys=True))
+        # 同上：旧快照没有这个键 ⇒ 不写，读侧保持 `None`。
+        if "ignored_by_oid" in snapshot:
+            pipe.set(IGNORED_BY_OID_KEY,
+                     json.dumps(snapshot["ignored_by_oid"], ensure_ascii=False,
+                                sort_keys=True))
         pipe.execute()
         return True
     except Exception as exc:  # noqa: BLE001
@@ -346,6 +415,8 @@ def read_published(client) -> dict | None:
         "registration": read_registration(client),
         # 同样单独 `get`：`None` = 旧版进程没上报，`{}` = 上报了但没忽略事件。
         "ignored_by_source": read_ignored_by_source(client),
+        # 另一个维度，同样三态（`None` / `{}` / 有内容）。
+        "ignored_by_oid": read_ignored_by_oid(client),
         "reconcile": reconcile(packets_seen=packets_seen,
                                decoded_ok=decoded_ok, counted=sum(counts.values())),
     }
@@ -404,6 +475,50 @@ def read_ignored_by_source(client) -> dict | None:
             out[str(address)] = int(count)
         except (TypeError, ValueError):
             continue
+    return out
+
+
+def read_ignored_by_oid(client) -> dict | None:
+    """读 `ignored_type` 的按 OID 分桶。**读不到/顶层脏数据返回 `None`，不返回 `{}`。**
+
+    与另两个分桶同口径（单独 `get`、三态语义）。清洗规则：
+    顶层不是 dict ⇒ `None`（不知道）；**单项**结构不对 ⇒ 跳过那一项，
+    不因一个坏桶把整份可用的观测丢成「没上报」。
+    """
+    if client is None:
+        return None
+    try:
+        raw = client.get(IGNORED_BY_OID_KEY)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("读忽略事件 OID 分桶失败：%s", exc)
+        return None
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        log.warning("忽略事件 OID 分桶不是合法 JSON：%r", raw)
+        return None
+    if not isinstance(parsed, dict):
+        return None
+
+    out: dict[str, dict] = {}
+    for oid, item in parsed.items():
+        if not isinstance(item, dict):
+            continue
+        try:
+            count = int(item.get("count"))
+        except (TypeError, ValueError):
+            continue
+        sources = {}
+        raw_sources = item.get("sources")
+        if isinstance(raw_sources, dict):
+            for address, n in raw_sources.items():
+                try:
+                    sources[str(address)] = int(n)
+                except (TypeError, ValueError):
+                    continue
+        out[str(oid)] = {"count": count, "sources": sources}
     return out
 
 
