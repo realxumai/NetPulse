@@ -23,6 +23,30 @@ from netpulse.stores import FileReplicaStore, MemoryNonce
 sys.path.insert(0, os.path.dirname(__file__))
 from asgi_support import call  # noqa: E402
 
+try:  # FastAPI 0.143+ 才有的懒路由；老版本照旧直读 app.routes
+    from fastapi.routing import _IncludedRouter
+except ImportError:  # pragma: no cover —— 只在旧 FastAPI 上走
+    _IncludedRouter = ()
+
+
+def _effective_routes(app):
+    """把 `include_router` 挂进来的路由**展开**后再给冒烟 / 鉴权判据看。
+
+    FastAPI 0.143 起 `app.include_router(protected)` 不再把 10 条 APIRoute
+    直接塞进 `app.routes`，而是只放一个 `_IncludedRouter` 懒占位，到请求时
+    才展开。结果就是：`test_new_api_routes_must_declare_auth_dependency` 与
+    `test_every_api_route_responds_without_500` 遍历 `app.routes` 时**一条
+    protected 路由都看不到**——端点里缺 import、漏挂鉴权都能全绿上线。
+    2026-11-09 加一键备份端点时发现这个洞，顺手补上。
+    """
+    out = []
+    for route in app.routes:
+        if _IncludedRouter and isinstance(route, _IncludedRouter):
+            out.extend(ctx.original_route for ctx in route.effective_route_contexts())
+        else:
+            out.append(route)
+    return out
+
 
 def _app():
     key = Fernet.generate_key()
@@ -118,7 +142,7 @@ class AsgiSmokeTests(unittest.TestCase):
         """
         app = _app()
         offenders = []
-        for route in app.routes:
+        for route in _effective_routes(app):
             path = getattr(route, "path", "")
             if not path.startswith("/api/v1/") or path in BASELINE_API_PATHS:
                 continue
@@ -140,7 +164,7 @@ class AsgiSmokeTests(unittest.TestCase):
         self.assertEqual(len(found), 1)
     def test_every_api_route_responds_without_500(self):
         app = _app()
-        api_routes = [route for route in app.routes
+        api_routes = [route for route in _effective_routes(app)
                       if getattr(route, "path", "").startswith("/api/v1/")]
         self.assertGreaterEqual(len(api_routes), 70,
                                 "注册点数量骤减，检查是否漏注册或路由重构")

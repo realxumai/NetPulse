@@ -1799,6 +1799,7 @@ def backup_switch_config(
     keys,
     now: datetime,
     ip_source: str | None = None,
+    conn_timeout: int | None = None,
 ) -> dict:
     """读一台的当前配置，存备份，并修正该台已有端口的链路字段。不改 role。"""
     switch = session.get(Switch, switch_id)
@@ -1806,11 +1807,15 @@ def backup_switch_config(
         raise ApiError(404, "switch")
     credentials = _probe_credentials(keys, switch)
     try:
-        text = fetch_running_config(credentials, switch.name)
+        text = fetch_running_config(credentials, switch.name, conn_timeout=conn_timeout)
     except ConfigReadError as exc:
         raise ApiError(409, exc.reason, exc.data) from exc
     saved = store_config_backup(session, switch_id, text, now)
     applied = apply_link_fields(session, switch_id, text)
+    # **核实时刻**（§30.11）：只要上面成功从设备读到了配置，就证明这份文本
+    # 与设备此刻一致——`stored` 为假只是「内容没变、不新增版本行」，不代表
+    # 没核对过。所以这里无条件刷新，绝不能只在新增版本行时才写。
+    # 能力自检页用它判配置证据时效；读失败会抛异常、整台事务回滚，这一列不动。
     switch.last_backup_time = now
     _audit(
         session, operator, "config.backup", "switch", switch_id,

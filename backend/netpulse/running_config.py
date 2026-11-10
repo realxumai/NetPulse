@@ -259,8 +259,14 @@ def suggest_role(
     return None
 
 
-def fetch_running_config(credentials: dict, expected_name: str, *, read_timeout: int = 120) -> str:
-    """用户视图读整份当前配置。提示符或 sysname 对不上就一条命令都不继续。"""
+def fetch_running_config(credentials: dict, expected_name: str, *,
+                         read_timeout: int = 120, conn_timeout: int | None = None) -> str:
+    """用户视图读整份当前配置。提示符或 sysname 对不上就一条命令都不继续。
+
+    `conn_timeout` 缺省 20 秒（单台按钮既有行为）。批量备份显式传 30：固件字典里
+    R019C10 / R020C10 建链实测 14.7~17.7 秒，20 秒压在边缘（V7 §21.6.10）。
+    放大的是超时**上限**，不影响快设备，也不改单台按钮。
+    """
     from netmiko import ConnectHandler
 
     if not credentials.get("ssh_username") or not credentials.get("ssh_password"):
@@ -272,7 +278,7 @@ def fetch_running_config(credentials: dict, expected_name: str, *, read_timeout:
             port=int(credentials.get("ssh_port") or 22),
             username=credentials["ssh_username"],
             password=credentials["ssh_password"],
-            conn_timeout=20,
+            conn_timeout=conn_timeout or 20,
             timeout=30,
             fast_cli=False,
         )
