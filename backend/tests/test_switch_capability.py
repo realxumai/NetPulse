@@ -415,14 +415,65 @@ class PushRouteTests(unittest.TestCase):
 
     def test_r024_pushable_when_target_host_is_the_gap(self):
         # 同一代固件：缺的是 target-host（pack 1 能补）→ 可下发。
+        # §30.26：这份 fixture 必须**同时**给 mib-view 行。原来只补了 group 行的
+        # notify-view 却没有任何 mib-view 覆盖，按 pack-1 自己的前置是
+        # `view_not_covering_trap`（refused）——那条用例钉的其实是虚报，不是就绪。
         config = _26_CONFIG.replace(
             "privacy read-view HWview",
             "privacy read-view HWview notify-view HWview").replace(
-            "snmp-agent trap disable", "snmp-agent trap enable")
+            "snmp-agent trap disable", "snmp-agent trap enable") \
+            + "\nsnmp-agent mib-view included HWview 1.3.6.1"
         with self._env():
             cap = sc.trap_capability(config, firmware=_R024)
+        self.assertEqual(len(cap.detail["missing"]), 1)
+        self.assertTrue(cap.detail["missing"][0].startswith("target-host"))
         self.assertEqual(cap.detail["push"]["order"], ["trap-target"])
         self.assertTrue(cap.pushable)
+
+    def test_group_line_without_notify_view_is_a_gap_even_when_view_covers(self):
+        """§30.26：现场 820/822 形态——group 行没有 notify-view 实参数，
+        但 `mib-view included HWview iso` 覆盖了整棵树。离线覆盖为真**不等于**
+        pack-1 前置通过；缺件必须仍列 notify-view，两包都认的固件按
+        「先 pack-2 后 pack-1」给顺序。
+        """
+        config = _cfg(
+            "snmp-agent sys-info version v3",
+            "snmp-agent usm-user v3 u1 group nms01",
+            "snmp-agent group v3 nms01 privacy read-view HWview",
+            "snmp-agent mib-view included HWview iso",
+            "clock timezone BJ add 08:00:00",
+        )
+        with self._env():
+            cap = sc.trap_capability(config, firmware="V100R006C05")
+        self.assertIsNone(cap.detail["notify_view"])
+        self.assertTrue(cap.detail["view_covers_trap"])   # 覆盖照旧展示，但不冒充就绪
+        self.assertEqual(cap.detail["missing"], ["notify-view", "target-host"])
+        self.assertEqual(cap.detail["push"]["order"],
+                         ["snmp-link-trap", "trap-target"])
+
+    def test_pack1_not_preselected_when_its_prereqs_are_uncovered(self):
+        """§30.26：固件只认 pack-1，同时缺「pack-2 才能补的前置」与 target-host。
+        逐项映射会给出 order=['trap-target']，但 pack-1 的前置必然 refused ⇒
+        不许预选；两件都进 uncovered。
+        """
+        route = sc.push_route(["notify-view", "target-host"], _R024)
+        self.assertEqual(route["order"], [])
+        self.assertEqual(route["uncovered"], ["notify-view", "target-host"])
+
+    def test_notify_view_present_but_view_not_covering_is_not_ready(self):
+        """group 行有实参数、mib-view 却不覆盖：pack-1 前置拒在
+        `view_not_covering_trap`，页面同样不许说「可下发」。
+        """
+        config = _26_CONFIG.replace(
+            "privacy read-view HWview",
+            "privacy read-view HWview notify-view HWview").replace(
+            "snmp-agent trap disable", "snmp-agent trap enable").replace(
+            "10.9.9.9", "192.127.32.11")
+        with self._env():
+            cap = sc.trap_capability(config, firmware=_R024)
+        self.assertIn("notify-view", cap.detail["missing"])
+        self.assertEqual(cap.detail["push"]["order"], [])
+        self.assertFalse(cap.pushable)
 
     def test_ok_device_has_empty_route(self):
         config = _26_CONFIG.replace(

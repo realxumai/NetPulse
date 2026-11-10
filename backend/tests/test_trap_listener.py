@@ -776,6 +776,24 @@ class IgnoredByOidTests(unittest.TestCase):
         self.assertEqual(["缺少 snmpTrapOID.0"], list(bucket))
         self.assertEqual(2, bucket["缺少 snmpTrapOID.0"]["count"])
 
+    def test_missing_oid_stays_its_own_bucket_after_overflow(self):
+        """§30.26：64 个桶满了之后，「缺 snmpTrapOID.0」仍不许被挤进 `__other__`。
+
+        原来先赋特殊值、再判溢出，满额时 `oid` 被改写成 `__other__` ⇒
+        V7 §30.23 判据 3 在 OID 刷满之后失效。计数仍要一条不丢。
+        """
+        counters = trap_stats.TrapCounters()
+        for i in range(trap_stats.IGNORED_OID_LIMIT):
+            counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.9",
+                            trap_oid=f"1.3.6.1.4.1.9999.{i}")
+        counters.record(tt.IGNORED_TYPE, source_ip="10.0.0.9", trap_oid=None)
+        snap = counters.snapshot()
+        bucket = snap["ignored_by_oid"]
+        self.assertEqual(1, bucket[trap_stats.IGNORED_OID_MISSING]["count"])
+        self.assertNotIn(trap_stats.IGNORED_OID_OVERFLOW, bucket)
+        self.assertEqual(trap_stats.IGNORED_OID_LIMIT + 1,
+                         snap["counts"][tt.IGNORED_TYPE])
+
     def test_oid_count_is_bounded_and_overflow_is_visible(self):
         """OID 空间是开放的（可以刷）：**必须有上限**，且溢出要可见、不丢计数。"""
         counters = trap_stats.TrapCounters()
@@ -1018,6 +1036,39 @@ class EntityFaultPathTests(unittest.TestCase):
             fault_varbinds(entity="GigabitEthernet0/0/3"), SOURCE)
         self.assertEqual(tt.ACCEPTED, decision.reason)
         self.assertEqual(2, len(listener.events.drain()))
+
+    def test_different_cause_is_not_merged_into_the_same_fault(self):
+        """§30.26：同一 OID、同一实体，光功率告警与温度告警是**两件事**。
+
+        `129.2.1.9` 是通用 `hwEntityInvalid`（V7 §30.24 认知 1）。去重键原来只有
+        「来源 + 实体名 + OID」，第二条会落 `suppressed_debounce`，而故障类抑制
+        又不落行 ⇒ 一条真实硬件告警在系统里连一行都没有。原因码入键后各留一行。
+        """
+        listener = self._listener()
+        listener.handle_varbinds(fault_varbinds(), SOURCE)
+        self.now[0] += 600
+        decision = listener.handle_varbinds(
+            fault_varbinds(cause=67698, reason="Temperature too high."), SOURCE)
+        self.assertEqual(tt.ACCEPTED, decision.reason)
+        rows = listener.events.drain()
+        self.assertEqual(2, len(rows))
+        self.assertIn("probable_cause=67697", rows[0]["reason"])
+        self.assertIn("probable_cause=67698", rows[1]["reason"])
+
+    def test_padded_oid_still_counts_as_fault_and_is_deduped(self):
+        """§30.26：OID 值带空白时，类型与抑制结论不许与 `decide()` 分家。"""
+        listener = self._listener()
+        padded = "  " + tt.HW_ENTITY_INVALID + "  "
+        listener.handle_varbinds(fault_varbinds(trap_oid=padded), SOURCE)
+        rows = listener.events.drain()
+        self.assertEqual(1, len(rows))
+        self.assertEqual("entity_fault", rows[0]["event_type"])
+        self.assertEqual(tt.HW_ENTITY_INVALID, rows[0]["trap_oid"])
+
+        self.now[0] += 600
+        decision = listener.handle_varbinds(fault_varbinds(trap_oid=padded), SOURCE)
+        self.assertEqual(tt.SUPPRESSED_DEBOUNCE, decision.reason)
+        self.assertEqual([], listener.events.drain())
 
     def test_fault_does_not_occupy_the_link_debounce_slot(self):
         """故障与链路各有各的时间槽：一条光衰不该把紧接着的 link_down 吃掉。"""

@@ -112,9 +112,14 @@ def should_persist(outcome: str, event_type: str | None = None) -> bool:
 def event_type_of(trap_oid: str | None) -> str | None:
     """`snmpTrapOID.0` → `link_up` / `link_down` / `entity_fault` / `entity_resume`，
     其余给 `other`。空值给 None（未解开）。"""
-    if not trap_oid:
+    # §30.26：`trap_throttle.classify_trap()` 与 `trap_stats._bucket_oid()` 都
+    # 先 strip，说明带空白的 OID 是承认过的输入形态。这里原来不 strip ⇒ 同一条
+    # 报文 `decide()` 判成 `entity_fault`、本函数却给 `other`：故障事件落错类型，
+    # 且 `should_persist()` 按 other 分支照旧落行，30 分钟内重发会刷屏。
+    oid = (trap_oid or "").strip()
+    if not oid:
         return None
-    return tt.WHITELIST.get(trap_oid, "other")
+    return tt.WHITELIST.get(oid, "other")
 
 
 def _clip(value, length: int):

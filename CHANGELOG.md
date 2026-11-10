@@ -4,6 +4,54 @@
 
 维护规则见 `AGENTS.md` 的「变更日志维护」章节。**每次修改项目文件后必须同步更新本文件。**
 
+### 2026-11-10 18:42:08 — 阶段性整体体检：修 15 处 bug、补 20 条回归用例与 13 条 jsdom 验收（§30.26）
+
+- **为什么**：用户要一次「体检 → 找 bug → 修复 → 回归」。先跑全量拿基线
+  （**1568 OK / 14 skip**），再对最近 §30.x 改动链路、trap 接收/落库、备份链、
+  前后端契约与安全分区做只读审计；所有候选问题都先写内存复现，**只修能复现、
+  且不需要连真机就能回归的**，其余写进报告与 V7 的「本期明确不做」。
+- **改判据的两处（V7 §30.26 ①②）**：
+  - 能力自检页把「`mib-view` 覆盖 trap OID」当成「group 行已有 notify-view」，
+    于是对 820/822 显示「可下发」、点预演必被 `missing_notify_view` 拒
+    （§30.25 末尾记为「未修，留待决」的正是这条）。`trap_capability()` 改为
+    `notify_view is None or not view_covers_trap` 才算缺件，与 pack-1
+    `prerequisites()` 同源；`_trap_verify_checks()` 的 blocking `notify_view`
+    随之不再虚报通过。
+  - `push_route()` 逐项映射漏了「pack-1 的前置只能由 pack-2 补」这条顺序依赖：
+    固件只认 pack-1 且前置落进 `uncovered` 时仍预选 `trap-target`。现在把
+    `trap-target` 摘到 `uncovered`，与「先 pack-2 后 pack-1」一致。
+    订正 `test_r024_pushable_when_target_host_is_the_gap` 的 fixture：原配置只补
+    了 group 行的 notify-view、没有 `mib-view` 行，按 pack-1 自己的前置是
+    `view_not_covering_trap` refused —— 它钉的其实是虚报，不是就绪。
+- **数据/事件正确性（V7 §30.26 ②③）**：故障去重键补 `probable_cause`
+  （同一 `129.2.1.9` 下光功率与温度不再被 30 分钟窗口合并成「零痕迹」）；
+  `normalize()` 源头 strip OID + `event_type_of()` 防御，让 decide / 落库类型 /
+  忽略分桶 / 入库四处同源；`trap_stats` 把「缺 snmpTrapOID.0」定为**保留桶**，
+  OID 刷满 64 个之后不再被挤进 `__other__`（§30.23 判据 3）。
+- **不改判据的偏差（V7 §30.26 ④）**：配置模板 `enable_link_traps` 的撤销键
+  应是 `undo_link_traps`（13 固件的 `undo_command` 原来恒 None）；
+  `_normalize_inputs()` 的 `cp.PACK` 不存在（唯一调用点短路才没炸）；
+  `switch_public()` 补 `snmp_user`，两个下发入口不再给出相反提示；
+  一键备份的批次审计移到 `start()` 成功之后（并发 POST 不留假「开始」）；
+  `_ui_client_id()` 并发首建改 `.first()` + 503，不再 `NoResultFound` 变 500；
+  `TrapListener.run()` 用实例上的 `session_factory`；前端三处——空态文案不再拿
+  进程累计计数冒充筛选窗口、下发轮询单次失败会重试而不是永久卡在 sending、
+  `loadCapabilities()` 补齐四项默认形状避免降级数据打断整段渲染。
+- **回归**：后端全量 **1588 OK / 14 skip**（比基线 +20 条用例，全绿）；
+  新增 `test_stage_audit_20261110.py` 集中钉跨模块修复，其余用例分散补在
+  `test_switch_capability` / `test_trap_events` / `test_trap_listener` /
+  `test_config_templates` / `test_config_pack_link_trap` / `test_trap_delivery`。
+  前端新建 `test/2026-11-10-stage-audit/render.mjs`（**13 条全过**，含降级
+  能力行、空态文案、轮询失败重试三个真 Vue 场景）；既有 9 个 jsdom 脚本
+  7 过 2 红，那 2 个用 `git show HEAD:frontend/static/app.js` 对照实跑确认
+  **改动前就已红**（各 3 条，过期脚本，非本次回归）。
+- **回写**：V7 新增 **§30.26**（含「本期明确不做」留档）；新增根目录
+  `NetPulse 阶段性体检审计报告 2026-11-10.md`。
+- **边界**：本次全部离线——未连设备、未写真库、未碰 Redis，真机证据等级
+  与三套固件白名单一字未动。`:save` 的 per-host 锁 / 票据状态校验、会话侧
+  角色授权、target-host 两套解析口径、读回失败时 `after_sha` 的展示，
+  属需真机验证或产品拍板项，只列风险未改代码。
+
 ### 2026-11-10 16:10:47 — 加：`V100R006C05` 入册 pack-2；查清「同固件为何一边能下发一边被拒」（§30.25）
 
 - **为什么**：用户报「241.22 与 241.21 固件一样，点 trap 下发预演被拒」。

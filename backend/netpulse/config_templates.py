@@ -45,9 +45,19 @@ SYSTEM = "system"
 _TIMEZONE_TOKEN_RX = re.compile(
     r"^\s*clock\s+timezone\s+(\S+)\s+(add|minus)\s+(\d{1,2}:\d{2}:\d{2})\s*$", re.I)
 
-#: 字典 trap 家族：item_key 与 `command_drafts` 的键同名；undo 键固定加 `undo_` 前缀。
+#: 字典 trap 家族：item_key 与 `command_drafts` 的正向键同名。
 _DICTIONARY_TRAP_KEYS = ("notify_view", "enable_link_traps",
                          "global_trap_enable", "target_host")
+#: §30.26：undo 键**不是**一律 `undo_` + item_key——字典里是 `undo_link_traps`，
+#: 而 item_key 是 `enable_link_traps`。原来按前缀拼接取不到值，13 个固件的
+#: feature 模板行 `undo_command` 全为 None，与字典路径给出的同一条修复参考相反。
+#: 显式映射，并保留 `hazard_note`（这条 undo 已被两代固件否证，只作参考）。
+_DICTIONARY_UNDO_KEYS = {
+    "notify_view": "undo_notify_view",
+    "enable_link_traps": "undo_link_traps",
+    "global_trap_enable": "undo_global_trap_enable",
+    "target_host": "undo_target_host",
+}
 
 _DICTIONARY_HAZARD = (
     "字典代际默认值：同固件内部语法有分叉，下发前必须逐台读 running config 核对；"
@@ -92,7 +102,7 @@ def dictionary_rows() -> list[TemplateRow]:
             rows.append(TemplateRow(
                 firmware_version=firmware, capability_code="trap_send",
                 item_key=item_key, command=command,
-                undo_command=drafts.get("undo_" + item_key),
+                undo_command=drafts.get(_DICTIONARY_UNDO_KEYS[item_key]),
                 placeholders=_DICTIONARY_PLACEHOLDERS.get(item_key),
                 evidence_level="live_probe", source=SOURCE_DICTIONARY,
                 source_detail="固件命令字典（2026-11-07 只读普查）",

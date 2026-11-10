@@ -10598,3 +10598,83 @@ pack-2 入册这次翻的是 `test_trap_readback_gate`（`True is not false` +
 `KeyError: firmware_gate_override`）。**判据**：反面样本必须选「两个 trap 包都不认、
 但确实在册」的串（现用 `V200R008C00SPC500`），并在常量上写死这条规则；
 入册后第一件事是跑全量而不是只跑受影响的几个文件。
+
+### 30.26 阶段性体检：把「页面承诺」与「设备判据」重新对齐（2026-11-10）
+
+这一节记的是 2026-11-10 全项目体检中**改变了产品判据**的修复。判据变了就必须写进
+规格，不能只留在 `test/` 或 `CHANGELOG.md`。本期全部离线验证：**不连设备、不写真库、
+不碰 Redis**，真机侧证据等级一条都没动。
+
+#### ① 「可下发」必须是「点下去不会立刻被拒」
+
+§30.25 末尾留了一个待决口径：能力自检页对 820/822 显示「可下发」，点预演却被
+`missing_notify_view` 拒。根因是**两套判据不在同一层**：
+
+| | 读的是什么 | 缺件判据 |
+|---|---|---|
+| 离线能力页（旧） | `mib-view included <read-view> iso` 覆盖整棵树 | `not view_covers_trap` ⇒ 不缺 |
+| pack-1 `prerequisites`（真下发） | **group 行的 `notify-view` 实参数** | 没有 ⇒ `missing_notify_view` refused |
+
+`iso` 覆盖的是「某个 view 能不能装下 trap OID」，答不了「group 行有没有把 notify-view
+指过去」。改法：**两个条件都查** —— `notify_view is None or not view_covers_trap`
+才算缺件；`view_covers_trap` 仍留在 `detail` 里作展示，**不再单独冒充就绪**。
+同一份错误读数还被 `_trap_verify_checks()` 拿去算 pack-2 的 blocking `notify_view`，
+判据对齐后它一起修好（原来会「复核通过」但 group 行根本没有 notify-view）。
+
+第二半缺陷在 `push_route()`：**映射是逐项独立的，漏了包之间的顺序依赖**。pack-1 的
+前置三件（notify-view / 全局开关 / IFNET 开关）只能由 pack-2 补；当固件只认 pack-1、
+这些前置项落进 `uncovered` 时，`order` 里却仍留着 `trap-target`，页面照样给「可下发」。
+新判据：**pack-2 不在顺序里、且仍有它负责的前置缺件时，把 `trap-target` 从 `order`
+摘到 `uncovered`**——与「先 pack-2 后 pack-1」的操作纪律一致。两包都认的固件
+（如 `V100R006C05`）不受影响，仍给出 `["snmp-link-trap", "trap-target"]`。
+
+**测试 fixture 的口径也跟着订正**：`test_r024_pushable_when_target_host_is_the_gap`
+原来只给 group 行补了 `notify-view`、却没有任何 `mib-view` 行，按 pack-1 自己的前置
+是 `view_not_covering_trap` refused——它钉的其实是虚报，不是就绪。补上
+`snmp-agent mib-view included HWview 1.3.6.1` 才是真的「只缺 target-host」。
+
+#### ② 故障去重的「同类」由原因码定义，不由 OID 定义
+
+§30.24 认知 1 已经写下「同一个 OID 承载多种告警，由 `hwBaseTrapProbableCause` /
+`hwBaseTrapReasonDescr` 决定」，但 `_fault_key()` 仍只用「来源 + 实体名 + OID」。
+于是同一实体先报光功率、再报温度时，第二条被 30 分钟窗口合并成
+`suppressed_debounce`；而故障类抑制**不落行**（§30.24 的例外）⇒ 一条真实硬件告警
+在系统里毫无痕迹，与 §30.24 要消灭的形状同构。**原因码入键**：优先取设备给的
+`probable_cause`（稳定数值码，同码 = 同类故障），取不到才退回设备原文，两者都无
+时仍是原来的 OID 级退化。同因每 10 分钟的重发照旧合并，**一天 144 行的结论不变**。
+
+#### ③ OID 与忽略分桶：同一条值只准有一种读法
+
+- `classify_trap()` 会 strip、`trap_stats._bucket_oid()` 会 strip，唯独
+  `event_type_of()` 不 strip ⇒ 带空白的 OID 让 `decide()` 判成故障类、落库却是
+  `other`，`should_persist()` 于是按 other 分支照旧落行，抑制期刷屏。改在
+  `normalize()` **源头** strip 一次，并在 `event_type_of()` 留一层防御，四处同源。
+- §30.23 判据 3 要求「缺 `snmpTrapOID.0` 是独立一类，不并进溢出桶」，但
+  `_bucket_oid()` 先赋特殊值、再判 64 个桶的上限，OID 刷满之后特殊类被改写成了
+  `__other__`。把它定为**保留桶**，溢出判断绕开它；计数仍然一条不丢。
+
+#### ④ 其余修复（不改判据，只补与规格/契约的偏差）
+
+配置模板库的 `enable_link_traps` 对应字典键是 `undo_link_traps`，代码按
+`undo_` + item_key 拼接 ⇒ 13 个固件的撤销参考恒为 `None`（`hazard_note` 的
+「撤销残留」警示照旧保留）；`_normalize_inputs()` 引用了不存在的 `cp.PACK`；
+台账接口不回 `snmp_user`，导致「Trap 下发」抽屉给出「没有登记用户名」的假提示
+（能力页入口却带得出来）；一键备份的批次审计写在 `start()` 之前，并发 POST 会
+留一条什么都没做的 `config.backup.batch/start`；`_ui_client_id()` 并发首建用
+`.one()` 会 500；`TrapListener.run()` 取形参而非实例的 `session_factory`，构造时
+注入的启动形态整段不落 `task_runs`；前端三处：空态文案拿进程累计计数冒充筛选
+窗口、下发轮询单次失败永久停摆、能力页 `capabilities.*` 裸访问打断整段渲染。
+
+#### ⑤ 本期明确不做（留档，别被当成「已修」）
+
+`:save` 写 flash 仍不走 per-host 锁 / ops 队列，票据 `response_body` 与 apply 之间有
+丢更新竞态；会话端点只有「已登录」鉴权、没有按 `User.role` 区分写设备动作；
+`parse_target_hosts()` 与 `target_host_entries()` 对不带 `securityname` 的异常行
+结论相反；`_apply_one()` 读回失败时 `after_sha` 仍等于 `before_sha`。这四条要么
+动写设备路径（要真机验证，且 `CONFIG_PUSH_ENABLED` 当前默认关、端点 409），
+要么属产品权限模型拍板项，**不在「离线体检修复」的范围内**。`policies.store_config_text`
+是无调用点的死代码，也一并留档：接上时须复用 `store_config_backup` 的语义。
+`test/2026-11-09-capability-ifnet/render.mjs` 与
+`test/2026-11-09-trap-push-address/render.mjs` 在**改动前的 HEAD 上就已经红**
+（各 3 条，用 `git show HEAD:frontend/static/app.js` 对照实跑确认），属过期验收
+脚本，不是本次回归，需单独整理。

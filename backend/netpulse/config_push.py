@@ -445,7 +445,11 @@ def _normalize_inputs(ticket_id, switch_ids, address, user, *, pack=None):
     # 传空串，旧逻辑在这里无条件校验就报 400 `target_address`（用户只看到字段名）。
     # 仍然守两条：securityname 必须合法（usm-user 前置要用），以及调用方只要
     # 传了非空地址就必须是合法 IPv4——票据指纹与审计会记它，脏值不许进。
-    pack = pack or cp.PACK
+    # §30.26：`config_pack` 只有 `PACKS` / `get_pack()`，没有 `PACK`。这里原来
+    # 靠唯一调用点总是传 `pack` 短路才没炸，一旦 verify/save 复用本函数就是
+    # `AttributeError`（还可能被上层吞成 `device_unreachable`）。用本模块的
+    # `PACK`（`cp.get_pack(PACK_ID)`）兜底，语义与默认包一致。
+    pack = pack or PACK
     raw_address = address if isinstance(address, str) else ""
     if getattr(pack, "needs_target_address", True) or raw_address.strip():
         try:

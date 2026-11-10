@@ -163,8 +163,16 @@ def _ui_client_id(state, now) -> int:
             # 并发首次调用：另一边刚插进去。**不吞掉、不建临时 client**，
             # 回滚后按名字重查——两边拿到同一个 id 才是对的。
             session.rollback()
-            return session.scalars(
-                select(ApiClient).where(ApiClient.client_name == UI_CLIENT_NAME)).one().id
+            # §30.26：原用 `.one()`，并发首建时对方可能尚未提交，查不到就抛
+            # `NoResultFound` → 6 个新增端点里随机 500。改 `.first()` + 明确的
+            # 可重试错误；查不到不是「数据坏了」，别伪装成 500。
+            from netpulse.errors import ApiError
+
+            again = session.scalars(
+                select(ApiClient).where(ApiClient.client_name == UI_CLIENT_NAME)).first()
+            if again is None:
+                raise ApiError(503, "client_init")
+            return again.id
         return client.id
 
 
@@ -747,13 +755,6 @@ async def config_backup_batch(request: Request, username: str = Depends(require_
         raise ApiError(409, "no_online_switch", picked["scope"])
 
     ip_source = request.client.host if request.client else None
-    with Session(state.engine) as session:
-        _audit(session, username, "config.backup.batch", "batch", "start",
-               {"online": len(picked["targets"]), "concurrency": concurrency,
-                "scope": picked["scope"]},
-               state.clock(), ip_source)
-        session.commit()
-
     runner = partial(backup_batch.run_one, engine=state.engine, keys=state.keys,
                      clock=state.clock, operator=username,
                      ip_source=ip_source, conn_timeout=30)
@@ -765,6 +766,16 @@ async def config_backup_batch(request: Request, username: str = Depends(require_
     except backup_batch.BatchRunning as exc:
         # 两个请求同时挤进判重与 start 之间时兜底。
         raise ApiError(409, "batch_running", {"batch_id": exc.batch_id}) from exc
+    # §30.26：审计必须写在**批次登记成功之后**。`start()` 在 `_LOCK` 里判重，
+    # 而上面的 `running_id()` 是另一次独立检查；两个并发 POST 都通过快判时，
+    # 先写审计的那个会在 start() 被拒，审计表里就留下一条什么都没做的
+    # "config.backup.batch/start"（V7 §30.10 明令避免的假发起记录）。
+    with Session(state.engine) as session:
+        _audit(session, username, "config.backup.batch", "batch", "start",
+               {"online": len(picked["targets"]), "concurrency": concurrency,
+                "scope": picked["scope"]},
+               state.clock(), ip_source)
+        session.commit()
     return JSONResponse(status_code=202, content={
         "code": 0, "message": "accepted", "data": data})
 

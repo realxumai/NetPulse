@@ -3492,8 +3492,19 @@ createApp({
           return
         }
       } catch (exc) {
-        trapPushError.value = exc.message
-        trapPushBusy.value = false
+        // §30.26：单次轮询失败（网络抖动 / 反代 502 / 服务端瞬时 500）原来直接
+        // return，stage 永远停在 sending、进度条卡在半途；而设备侧的 ops worker
+        // 可能正在正常跑完，人无法判断该等还是该重来。保留 stage 继续按同一
+        // 节拍重试，到上限才给「还在跑 + 可手动刷新」的明确出口。
+        if (ticket !== trapPushTicket.value) return   // 换了票，别拿旧错误刷屏
+        if (attempt + 1 >= TRAP_PUSH_POLL_MAX) {
+          trapPushError.value = "轮询连续失败（" + exc.message
+            + "）。worker 可能还在跑，稍后点「刷新这张票」。"
+          trapPushBusy.value = false
+          return
+        }
+        trapPushError.value = "轮询暂时失败，正在重试：" + exc.message
+        trapPushTimer = setTimeout(() => { trapPushPoll(attempt + 1) }, 2000)
         return
       }
       if (attempt + 1 >= TRAP_PUSH_POLL_MAX) {
@@ -4369,7 +4380,13 @@ createApp({
       if (published.packets_seen === 0) return "接收端在跑，但一个包都没收到（查设备侧 trap destination）"
       if (!published.decoded_ok) return "收到 " + published.packets_seen + " 个包但都没解开（凭据 / engineID）"
       if (published.counts && published.counts.ignored_type > 0) {
-        return "这个窗口内只有非链路事件（VTY 登录等），它们按 §3.3 不进列表"
+        // §30.26：`published.counts` 是 listener **进程启动以来的累计值**，
+        // 与 since / switch_id 筛选无关。原来把累计读数说成窗口内的结论，
+        // 会把「当前筛选条件下没事件」误报成「这个窗口收到了非链路事件」——
+        // 与本项目反复强调的四种空态读法相冲突。说清口径，别替过滤器下结论。
+        return "当前筛选条件下没有事件；接收端自启动以来累计忽略过 "
+          + published.counts.ignored_type
+          + " 条非链路事件（VTY 登录等），它们按 §3.3 不进列表"
       }
       return "这个筛选条件下没有事件"
     })
@@ -4507,7 +4524,20 @@ createApp({
       try {
         const body = await api("/api/v1/switch-capabilities")
         capData.value = body.data || {}
-        capRows.value = (capData.value && capData.value.rows) || []
+        // §30.26：表格模板裸读 `capabilities.trap_send.state` 等深层属性。后端
+        // 降级 / 部分响应（前端读磁盘即时生效、后端要重启，新旧代码并存是真实
+        // 出现过的状态）缺一项就会抛 TypeError 打断整段渲染，退回「整页只剩
+        // 页头」那个事故形状。在这里补齐四项默认形状，而不是给 13 列各加 v-if。
+        const rows = (capData.value && capData.value.rows) || []
+        capRows.value = rows.map((row) => {
+          const caps = { ...((row && row.capabilities) || {}) }
+          for (const code of ["trap_send", "syslog_center", "clock_timezone", "ntp_server"]) {
+            if (!caps[code] || typeof caps[code] !== "object") {
+              caps[code] = { state: "unknown", summary: "", detail: {}, pushable: false }
+            }
+          }
+          return { ...row, capabilities: caps }
+        })
       } catch (exc) {
         error.value = exc.message
       }

@@ -110,6 +110,22 @@ class EventTypeTests(unittest.TestCase):
         self.assertEqual(trap_events.event_type_of(tt.HW_ENTITY_INVALID), "entity_fault")
         self.assertEqual(trap_events.event_type_of(tt.HW_ENTITY_RESUME), "entity_resume")
 
+    def test_whitespace_around_oid_is_stripped_like_classify_trap(self):
+        """§30.26：`classify_trap()` 会 strip，本函数原来不会。
+
+        带空白的 OID ⇒ `decide()` 判 `entity_fault`、这里给 `other`，
+        `should_persist()` 于是按 other 分支照旧落行，30 分钟内的重发会刷屏。
+        同一条 OID 在两处必须得到同一个类型。
+        """
+        for oid in (tt.HW_ENTITY_INVALID, tt.LINK_DOWN):
+            with self.subTest(oid=oid):
+                padded = "  " + oid + "  "
+                self.assertEqual(trap_events.event_type_of(padded),
+                                 tt.classify_trap(padded))
+                self.assertEqual(trap_events.event_type_of(padded),
+                                 trap_events.event_type_of(oid))
+        self.assertIsNone(trap_events.event_type_of("   "))
+
 
 class FaultRowTests(unittest.TestCase):
     """故障事件的 `reason` 列必须存**设备原文**，不是类型串。

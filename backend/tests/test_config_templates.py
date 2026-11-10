@@ -48,6 +48,25 @@ class HarvestTests(unittest.TestCase):
         self.assertIn("NAC_IP", by_key["target_host"].placeholders)
         self.assertTrue(by_key["target_host"].undo_command)
 
+    def test_link_traps_undo_key_is_not_prefixed_with_enable(self):
+        """§30.26：字典里是 `undo_link_traps`，item_key 是 `enable_link_traps`。
+
+        原来按 `undo_` + item_key 拼接取不到值 ⇒ 13 个固件的 feature 模板行
+        `undo_command` 全为 None，与字典路径给出的同一条修复参考自相矛盾。
+        """
+        from netpulse import firmware_profiles as fp
+
+        rows = ct.dictionary_rows()
+        links = [r for r in rows if r.item_key == "enable_link_traps"]
+        self.assertTrue(links)
+        for row in links:
+            with self.subTest(firmware=row.firmware_version):
+                self.assertTrue(row.undo_command)
+                self.assertEqual(
+                    row.undo_command,
+                    fp.all_profiles()[row.firmware_version].drafts()["commands"]["undo_link_traps"])
+                self.assertIn("撤销", row.hazard_note)
+
     def test_peer_rows_dedupe_per_firmware_and_parameterize(self):
         pairs = [
             (_R010, "A", _OK_CONFIG),

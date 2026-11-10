@@ -2461,6 +2461,11 @@ def switch_public(row: Switch, profiles: dict[int, CredentialProfile] | None = N
         "ssh_profile_name": ssh_profile.name if ssh_profile else None,
         "credential_state": _credential_state(row, snmp_profile, row.snmp_profile_revision),
         "credential_resolved_at": _iso(row.credential_resolved_at),
+        # §30.26：台账页「Trap 下发」抽屉按 `row.snmp_user` 预填 securityname，
+        # 但本函数一直没回这个字段 ⇒ 明明登记过 v3 用户，界面却显示「既没有登记、
+        # 也没有配置备份，请手填」。与能力自检端点的 `snmp_user` 同名，两个入口
+        # 才不会给出相反结论。只回用户名，不回任何凭据。
+        "snmp_user": getattr(row, "snmp_v3_user", None),
         "mac_source": row.mac_source or MAC_SOURCE_UNKNOWN,
         "mac_source_checked_at": _iso(row.mac_source_checked_at),
         "mac_via_snmp": row.mac_source in MAC_SOURCES_VIA_SNMP,

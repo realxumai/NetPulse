@@ -207,6 +207,26 @@ class VerifyWarningTests(unittest.TestCase):
         self.assertTrue(any(c["key"] == "target_host" and c["blocking"] for c in checks))
         self.assertEqual(config_push._delivery_warnings(facts.config_text, checks), [])
 
+    def test_pack2_verify_does_not_claim_notify_view_when_group_line_lacks_it(self):
+        """§30.26：group 行没有 notify-view、但 `mib-view … iso` 覆盖整棵树。
+
+        `_trap_verify_checks` 的 `view_ok` 来自 `sc.trap_capability().missing`；
+        离线判据原来拿「视图覆盖」冒充「group 行就绪」，于是 pack-2 的
+        blocking `notify_view` 会虚报通过，而真机 `plan()` 是
+        `missing_notify_view` refused。判据对齐后这里必须是 False。
+        """
+        from netpulse.config_push import _trap_verify_checks
+
+        config = CONFIG_24121.replace(
+            " read-view HWview notify-view HWview", " read-view HWview")
+        facts = _facts(config=config)
+        checks = _trap_verify_checks(cp.SNMP_LINK_TRAP, facts, address="", user="u2",
+                                     firmware="V100R006C05")
+        notify = next(c for c in checks if c["key"] == "notify_view")
+        self.assertTrue(notify["blocking"])
+        self.assertFalse(notify["ok"])
+        self.assertIn("notify-view", notify["detail"]["missing"])
+
     def test_warning_not_added_when_no_checks_yet(self):
         """读不到设备（checks 为空）时仍要说送达——否则「没读到」会被当成没事。"""
         warnings = config_push._delivery_warnings(_facts().config_text)

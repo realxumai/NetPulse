@@ -479,6 +479,21 @@ class AddressRequirementTests(unittest.TestCase):
             config_push._normalize_inputs("T-4", [111], "", "u1", pack=object())
         self.assertEqual(ctx.exception.message, "target_address")
 
+    def test_no_pack_argument_uses_the_module_default_instead_of_crashing(self):
+        """§30.26：`config_pack` 没有 `PACK` 这个属性。
+
+        原代码 `pack = pack or cp.PACK`，只因唯一调用点总是传 `pack` 才靠短路
+        侥幸没炸。不传参时按本模块的默认包（trap-target，地址必填）走严格校验，
+        不许冒出 `AttributeError` 被上层吞成 `device_unreachable`。
+        """
+        self.assertFalse(hasattr(cp, "PACK"))
+        with self.assertRaises(ApiError) as ctx:
+            config_push._normalize_inputs("T-5", [111], "", "u1")
+        self.assertEqual(ctx.exception.message, "target_address")
+        out = config_push._normalize_inputs(
+            "T-6", [111], "192.127.32.11", "u1")
+        self.assertEqual(out[2], "192.127.32.11")
+
     def test_dry_run_without_receive_address_produces_a_plan(self):
         """端到端：.26 + link-trap + 空地址 + 风险确认，能拿到走查计划而不是 400。
 

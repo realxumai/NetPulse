@@ -106,6 +106,17 @@ def push_route(missing: list[str], firmware: str | None) -> dict:
             continue
         buckets.setdefault(pack_id, []).append(item)
     order = [pid for pid in _PUSH_ORDER if pid in buckets]
+    # §30.26：pack-1（trap-target）的前置要求 group 行已有 notify-view、全局开关
+    # 未 disable、链路 feature 已开（`config_pack`:704 起），而补这三件的只能是
+    # pack-2。**缺件映射是逐项独立的，但它漏了这条顺序依赖**：固件只认 pack-1
+    # 时，前置缺件落进 uncovered、order 里却仍留着 trap-target ⇒ 页面说可下发，
+    # 点预演必被 `missing_notify_view` 拒。pack-2 不在顺序里就把 pack-1 摘掉，
+    # 与「先 pack-2 后 pack-1」的操作纪律一致。
+    prereq_gap = any(item.startswith(("notify-view", "全局开关", "IFNET 开关"))
+                     for item in missing)
+    if prereq_gap and "snmp-link-trap" not in order and "trap-target" in order:
+        uncovered.extend(buckets.pop("trap-target", []))
+        order = [pid for pid in order if pid != "trap-target"]
     return {
         "packs": [{
             "id": pid,
@@ -267,7 +278,14 @@ def trap_capability(config_text: str, *, firmware: str | None = None) -> Capabil
     parts = _trap_parts(config_text)
     receive = receive_address()
     missing: list[str] = []
-    if not parts["view_covers_trap"]:
+    # §30.26（2026-11-10 阶段体检）：`view_covers_trap` 答的是「某个 view 的
+    # mib-view 行覆不覆盖 trap OID」，**答不了**「group 行有没有 notify-view 这个
+    # 实参数」。pack-1 的前置（`config_pack.ConfigPack.prerequisites`）只看后者：
+    # 没有就 `missing_notify_view` 直接 refused，哪怕 read-view 覆盖了整棵 iso 树。
+    # 拿覆盖冒充就绪，页面就会对一个必然被拒的动作显示「可下发」——现场 820/822
+    # 正是「group 行无 notify-view + mib-view included HWview iso」。两个条件都要
+    # 查：缺实参数 → pack-2 补 group 行；实参数在但 view 不覆盖 → 仍不能算就绪。
+    if parts["notify_view"] is None or not parts["view_covers_trap"]:
         missing.append("notify-view")
     if parts["global_switch"] == "disable":
         missing.append("全局开关在 disable")

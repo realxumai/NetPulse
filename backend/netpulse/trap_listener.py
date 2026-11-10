@@ -185,7 +185,14 @@ def normalize(varbinds) -> Normalized:
             return Normalized(False, tt.MISCONFIGURED_MIBS, oid)
 
         if oid == TRAP_OID:
+            # §30.26：OID 值在源头 strip 一次，让 decide / event_type_of /
+            # 忽略分桶 / 入库四处同源。设备侧 varbind 是字符串，pysnmp 的
+            # prettyPrint() 可能带空白；不 strip 时同一条报文会在
+            # `classify_trap()`（会 strip）与 `event_type_of()`（当时不会）之间
+            # 得到两个不同结论。
             trap_oid = _as_text(value)
+            if isinstance(trap_oid, str):
+                trap_oid = trap_oid.strip() or None
             continue
         if oid == SYS_UPTIME:
             uptime = _as_int(value)
@@ -533,14 +540,25 @@ class TrapListener:
 
     @staticmethod
     def _fault_key(source_ip: str, normalized) -> str:
-        """故障去重键：**来源 + 实体名 + OID**。
+        """故障去重键：**来源 + 实体名 + OID + 原因码**（§30.26）。
 
         为什么不用 ifIndex：故障报文里的 `entPhysicalName` 是 `GigabitEthernet0/0/2`
         这种名字，未必给得出 ifIndex。而同一台设备上两个口同时光衰必须各记一行，
         所以实体名不能省；取不到实体名时退化成 OID 级（仍按设备分开）。
+
+        **原因码为什么必须入键**：`129.2.1.9` 是通用的 `hwEntityInvalid`，同一个
+        OID 承载光功率、温度、电源等多种告警（V7 §30.24 认知 1）。只用前三项时，
+        同一实体先报光功率、再报温度，第二条会被 30 分钟窗口合并成
+        `suppressed_debounce`，而故障类抑制又不落行 ⇒ 一条真实硬件告警在系统里
+        毫无痕迹。优先取设备给的 `probable_cause`（稳定的数值码，同码 = 同类故障），
+        取不到才退回设备原文原因；两者都无时仍是原来的 OID 级退化，
+        不会让重发变成「每 10 分钟一行」。
         """
         entity = getattr(normalized, "entity_name", None) or "-"
-        return f"{source_ip}|{entity}|{getattr(normalized, 'trap_oid', None) or '-'}"
+        cause = (getattr(normalized, "probable_cause", None)
+                 or getattr(normalized, "reason_descr", None) or "-")
+        return (f"{source_ip}|{entity}|"
+                f"{getattr(normalized, 'trap_oid', None) or '-'}|{cause}")
 
     def _fault_seen_at(self, source_ip, normalized) -> float | None:
         """这条故障上一次落库的时刻；不是故障类就返回 None（不参与去重）。"""
@@ -693,7 +711,11 @@ class TrapListener:
             last_flush = now
             session = None
             try:
-                session = session_factory() if session_factory else None
+                # §30.26：用实例上的工厂，不是形参。构造时注入、run() 不传参是
+                # 合法启动形态（__init__ 已存到 self），原来这里取形参会得到 None
+                # ⇒ 60 秒的 `task_runs` 汇总整段不落库，界面短期还看不出来。
+                factory = self.session_factory
+                session = factory() if factory else None
                 self.flush(session)
             except Exception:  # noqa: BLE001
                 log.exception("周期刷新失败")

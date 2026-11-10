@@ -116,6 +116,10 @@ IGNORED_OID_LIMIT = 64
 #: 超出上限后统一落这个桶。**必须可见**：悄悄丢掉超限的 OID 会让
 #: 「只有这几类」变成一句不知道漏了什么的话。
 IGNORED_OID_OVERFLOW = "__other__"
+#: §30.26：缺 `snmpTrapOID.0` 是**保留桶**，不是普通 OID。满额时不能被溢出判断
+#: 改写成 `__other__`（V7 §30.23 判据 3），否则「设备发了非标准通知」这条独立
+#: 证据会在 OID 刷满 64 个之后消失。
+IGNORED_OID_MISSING = "缺少 snmpTrapOID.0"
 #: OID 截断长度。与 `trap_events.trap_oid` 的 128 对齐，两处读同一个值时不会一个全一个截。
 OID_MAX_LEN = 128
 
@@ -202,10 +206,11 @@ class TrapCounters:
         （设备发了非标准通知，与「发了某个已知但被忽略的 OID」处置不同），
         不能并进 `__other__`。
         """
-        oid = (trap_oid or "").strip() or "缺少 snmpTrapOID.0"
+        oid = (trap_oid or "").strip() or IGNORED_OID_MISSING
         oid = oid[:OID_MAX_LEN]
         bucket = self._ignored_by_oid.get(oid)
-        if bucket is None and len(self._ignored_by_oid) >= IGNORED_OID_LIMIT:
+        if (bucket is None and oid != IGNORED_OID_MISSING
+                and len(self._ignored_by_oid) >= IGNORED_OID_LIMIT):
             # 超限：并入溢出桶，**不丢计数**。溢出桶自己也记来源，
             # 这样「有 N 条落进了其它类」在界面上是一句能被追问的话。
             oid = IGNORED_OID_OVERFLOW
