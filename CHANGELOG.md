@@ -4,6 +4,310 @@
 
 维护规则见 `AGENTS.md` 的「变更日志维护」章节。**每次修改项目文件后必须同步更新本文件。**
 
+### 2026-11-11 14:13:07 — 修 1l 引入的首页白屏：限长中间件截断了静态资源响应体
+
+- **事故**：1l 上线后（api 14:06 之前的进程）打开首页白屏。实测 `/app.js`、`/app.css`、
+  `/vendor/*` 全部返回 **`HTTP 200` + `Content-Length` 正确 + 实际 body 0 字节**
+  （curl exit 18），api 日志刷 `h11._util.LocalProtocolError: Too little data for
+  declared Content-Length`。`index.html` 本身正常（224KB），只有静态资源坏。
+- **根因**：`BodySizeLimitMiddleware` 把请求体读进内存后重放，**重放队列耗尽时自造
+  `{"type": "http.disconnect"}`**。Starlette 的 `FileResponse` 是「一边发 body、一边
+  并发 `listen_for_disconnect(receive)`」，一收到 disconnect 就
+  `task_group.cancel_scope.cancel()` —— 正在发送的 body 被取消，于是「200 + 长度对 +
+  0 字节」。首页 HTML 走普通 `Response`（不监听 disconnect），所以没受影响，掩盖了范围。
+- **为什么全量回归没抓住**：`test_static_cache_policy_survived_the_middleware_move`
+  写的是**空文件**（`write_text("")`）且**只断言响应头**，从不看 body 长度。空文件的
+  期望 body 本来也是 0 字节，所以「被截断」与「正常」不可区分，全绿上线。
+- **修复**（`httpapi.BodySizeLimitMiddleware`）：
+  1. **无 body 的请求（GET/HEAD 静态资源占绝大多数）原样透传 `receive`** —— 只把探到的
+     第一条消息塞回队首，其余一律走原始 `receive`，完全不参与重放；
+  2. **重放队列耗尽后交回原始 `receive`**（`return await receive()`），不再自造
+     disconnect；原始 `receive` 在 body 结束后会阻塞到对端真正断开，正是 `FileResponse`
+     需要的语义。
+- **回归加固**（3 条，均为「对旧代码必红」）：
+  - `test_static_file_body_is_not_truncated_by_body_limit_middleware`：文件写**非空**
+    内容，断言 `200` + `content-length` 等于实际字节数 + **body 逐字节相同**；
+  - `test_get_without_body_never_fabricates_disconnect`：直接钉住中间件语义——GET 无
+    body 时下游第二次 `receive` 必须**阻塞**（用 `wait_for` 超时判定），不得凭空返回 disconnect；
+  - `test_post_body_is_replayed_then_falls_back_to_original_receive`：有 body 时分块
+    原样重放、耗尽后拿到的是**原始** disconnect。
+  - `tests/asgi_support.call` 新增 `hold_disconnect` 参数：模拟真实 uvicorn「body 读完
+    后阻塞到对端断开」，否则桩会立即给 disconnect，测不出这条语义。
+- **验证**：`app.js` 268729 / `app.css` 29757 / `vue.global.prod.js` 168331 /
+  `element-plus.full.min.js` 1057566 / `index.html` 224347 —— 全部与磁盘文件字节数一致；
+  新进程启动后 `Too little data` **0 条**（旧进程 13:57~14:05 累计 60+ 条，正是白屏时段）；
+  1l 的 413 判据仍成立（无 `Content-Length` 的 chunked 4MB → `413 body_too_large`）。
+- **回归**：后端 **1629 OK / 0 skip / 0 failures / 0 errors**（1626 + 新增 3 条）；
+  前端 **17 OK / 7 SKIP / 0 FAIL**。
+- **部署**：需重启 `netpulse-api`。**踩到一个运维坑**：该 unit 的
+  `ExecStartPre=netpulse-wait-tcp.sh 90 127.0.0.1:5236` 让 stop→start 超过 systemctl
+  的 dbus 等待，`systemctl restart` 直接报 `Failed to restart: Method call timed out`，
+  **而进程根本没换**（`ActiveEnterTimestamp` 不变、静态资源仍 0 字节）。改用
+  `systemctl restart --no-block netpulse-api` 提交后轮询 `ActiveEnterTimestamp` 才成功
+  （14:06:02 换新进程）。**今后重启 api 一律带 `--no-block` + 轮询时间戳确认**。
+- 仅 api 受影响，`worker` / `beat` / `ops-worker` 无需重启（中间件只在 api 进程里）。
+
+### 2026-11-11 12:57:24 — 批次 1 全部 12 项落地：纯代码离线修复 + 全量回归（A6/B1/B2/B3/D1~D5/E5②/C2/C3）
+
+- **为什么**：执行《待审核问题修改计划 2026-11-11》批次 1，把 12 项「有把握、纯代码、
+  可离线回归」的修复一次性落地。全程不连真机、不改设备、不写 `/etc`。
+- **1a A6 低影响四连**：① `enforce_exec` 读回判定加幂等豁免——`before.admin_shutdown +
+  fb.duplicate`（端口本已 shutdown）不再误判 `readback_unchanged`；② `switch_capability.
+  parse_timezone` 返回 dict 补 `seconds` 键；③ `config_pack.get_pack` 返回注解精确化；
+  ④ `config_push.fingerprint` 注解同步、`:verify` 的 `pack_label` 改 `pack.id`（前端零消费）。
+- **1b B1 传 interval_sec**：`celery_app` 的 `schedule.finish(...)` 显式传
+  `interval_sec=max(period, 墙钟差)`，把排队时间计入停摆阈值（防御性，p50 仅 0.019s）。
+- **1c B2 not_eligible 补 abort**：`collect_worker` 在 `not_eligible` 分支补
+  `schedule.abort(job)`，释放 inflight，避免该设备一直被占着槽。
+- **1d B3 :save 并发保护**：`config_push.save_startup_config` 加可注入
+  `lock`/`renewer_factory`，进 per-host 锁后才开 SSH；`response_body` 改条件更新
+  （`WHERE op_state='applied'`），并发 save 不互相覆盖。
+- **1e D1 能力页历史份上限**：`httpapi_protected` 新增 `_HISTORICAL_KEEP=5`，每台只留
+  5 份历史备份**正文**（`cause_for`/`peer_reference_for` 判「曾经具备过」要全文，不能只查元数据）。
+- **1f D2 删 trap counts**：`trap_event_list` 删去无前端消费的
+  `count_by_outcome` 计数（`/trap/stats` 的 counts 保留，有消费）。
+- **1g D3 单条凭证直查**：`services` 新增 `get_credential_profile` + `_reference_count`
+  （两条 COUNT where 引用列 = pid），`credential_profile` 端点改单条直查，不再全表扫。
+- **1h D4 N+1 批量化**：`collect_shell.dispatch_due` / `collect_worker._update_ports` /
+  `collect_store.persist_switch` / `enforce_service.drift_announced` / `iprange.expand_ip_range`
+  六处改为一次 `IN` 批查建字典，消除 N+1。
+- **1i D5 去重复读**：`config_pack.target_present`/`target_conflict` 加可选 `entries` 参数，
+  `prerequisites` 解析一次 target-host 复用于三处，不再重复 `display`。
+- **1j E5② 前端消费 source**：`app.js` 旧 API 兜底改读 `cap.receive_address_source`，
+  删「有值猜 env」，旧后端无字段标「未知（后端版本过旧）」。
+- **1k C2 收敛 ALLOWED_SCOPES**：`auth.py` 移除 `block:write`/`ops:trunk-vlan`/
+  `policy:write`/`credential:write` 四个无端点 scope（`parse_scopes` 对未知值本就 400）；
+  存量 token 不受影响（`require_scope` 只查交集）。
+- **1l C3 请求体流式限长**：新增 `BodySizeLimitMiddleware`（纯 ASGI），流式读 body 累计
+  到 `MAX_BODY_BYTES`/`MAX_LAYOUT_BODY_BYTES` 越限立即 413 并停读，未超限重放给下游；
+  拦住了原来 `Content-Length` 早拒拦不住的 **chunked 无长度大 body**。注册在
+  `_security_policy`（BaseHTTPMiddleware）之后、更靠外层。
+- **回归**：后端 `regression_runner.py` **1626 OK / 0 skip / 0 errors / 0 failures**
+  （基线 1606，+20 条本次新增）；前端 **17 OK / 7 SKIP / 0 FAIL**（与基线一致，7 SKIP
+  仍是 4 个过期历史资产 + 2 个要 token + 1 个要第二实例）。`git diff --check` / `compileall` 过。
+- **需重启 unit**：改后端 Python 需重启（RUNBOOK §3）——`netpulse-api`（1a/1d/1e/1f/1g/
+  1h/1k/1l 涉及的 `httpapi`/`httpapi_protected`/`services`/`auth` 都在 api 进程）；
+  `netpulse-worker` 与 `netpulse-ops-worker`（`collect_worker`/`collect_shell`/
+  `collect_store`/`enforce_service`/`config_push`/`config_pack`）。前端静态文件即时生效，无需重启。
+- **部署验证（2026-11-11 13:52:xx 实测）**：复核发现**只有 api 于 13:43:59 重启**，
+  `netpulse-worker`（11-05 17:21 启动）/ `netpulse-beat`（11-05 17:21）/
+  `netpulse-ops-worker`（11-10 09:30）仍是旧进程、缓存着旧代码——正是 RUNBOOK §4
+  「只重启 api 不会换采集代码，这是『界面新、采集旧』的经典成因」。已按该节补齐：
+  `beat` + `ops-worker` 于 **13:50:24** 重启、`worker` 温关机 **38.8 秒**后于 **13:51:17**
+  重启（当时 2 台 in-flight 先跑完）。验证：worker 干净启动 `concurrency: 10 (prefork)` →
+  `ready.`，重启后 42 条 `poll_switch` 全成功、`collect_dispatch` 返回
+  `{'due':5,'claimed':[...],'reaped':[]}`（1h 批量化后的结构）、无 failed/traceback；
+  beat 重启后投出 13 次 `collect_dispatch`；ops-worker `concurrency: 1` → `ready.`。
+  **api 新代码的功能级铁证**：手工发**无 `Content-Length`** 的 chunked 4MB body 到
+  `POST /api/v1/session`，返回 `413 body_too_large` 且带全套安全头——旧代码此路径只有
+  `Content-Length` 早拒、无长度头会读满再按非法 JSON 返 400，故 413 只可能来自 1l 的
+  `BodySizeLimitMiddleware`。
+  - **一处已知噪音非本次引入**：带 `Content-Length` 的超限请求（如 2MB 声明长度）
+    会在 h11 侧记一条 `LocalProtocolError: Too little data for declared Content-Length`
+    ——「声明了长度却没读完就回 413」是既有行为，旧的早拒分支同样如此；chunked 无长度
+    路径日志干净。是否需要 drain 式收尾（会重读超大 body）留待将来单独评估。
+  - **`maintenance-worker`（11-07）/ `trap-listener`（11-10）无需重启**：`status_rollup` /
+    `alert_digest` / `trap_listener` 均不 import 本次改动的任何模块（已 grep 确认）。
+
+
+### 2026-11-11 11:54:34 — 批次 0 只读取证：A2/A5/B1 影响面量化（零代码 diff）
+
+- **为什么**：执行《待审核问题修改计划 2026-11-11》批次 0，为 A2/A5/B1/C1 的修法
+  先出真库只读数据。新增 3 个只读脚本 + 1 份报告，零代码改动、零 diff、未连真机、
+  未写库。
+- **0-1 A2 对拍**：77 台最新备份两套 target-host 解析口径**全一致**，其中仅 2 台
+  实际下发过 target-host（两套都认、无分歧），75 台两套都不认。「有行缺 securityname」
+  的第三种状态**命中 0 台** ⇒ 统一口径翻转影响面 0 台，可安全合入。
+- **0-2 B1 量化（方向修正）**：`finish()` 返回的 `gap_sec` 在 `celery_app.py:474`
+  **被丢弃、从未落库**，故改按「墙钟差 − poll_length」量化排队开销：500 条全部
+  `>0` 但 p50 仅 0.019 秒、最坏 1.915 秒；2000 条 wall_delta 与 poll_length 几乎重合
+  （max 42.43s vs 42.41s）⇒ 排队 Q 近乎为 0，`Q+执行>P` 从未触发。B1 定性为**防御性
+  修复**，仍按方案 A（传 `interval_sec`）走，不紧急。
+- **0-3 A5 查库**：77 台 engine_id 全非空、全单一形态（十六进制十六位大写），含
+  `.`/`-`/大小写混合各 **0** 台 ⇒ 可零风险统一到 `trap_usm.normalize_engine_id`，
+  仅需适配 `""` vs `None` 返回类型差异。
+- **0-4 C1 角色矩阵草案**：三档（viewer/operator/admin）矩阵 + 三点待拍板（档位、
+  role 缺省值、落地范围）已写入报告，待用户拍板。
+- **产出**：`test/2026-11-11-batch0-evidence/{0-1,0-2,0-3}_*.py + *.json`、
+  《NetPulse 批次0 只读取证报告 2026-11-11.md》。
+
+### 2026-11-11 11:28:15 — 复核修改计划：修正 4 处不准确引用（仍纯规划，零代码）
+
+- **为什么**：用户要求复核刚制定的修改计划，发现问题则修复。逐条把计划里引用的
+  文件名 / 函数名 / 行号 / 改法回到当前代码核验，发现 4 处与代码实际不符，已修进
+  计划文档。
+- **A6 第 4 点（实质性）**：原计划照抄清单「`judge_shutdown_feedback` 没接进
+  `enforce_exec.execute()`」——复核确认 `execute()` 已通过 `parse_cli_feedback` 识别
+  `duplicate`（`already_shutdown_ports`），`judge_shutdown_feedback` 只是它的薄封装、
+  只在测试里被调。**真正的问题在 `shutdown_applied(before, after) = (not
+  before.admin_shutdown) and after.admin_shutdown`**：端口本已 shutdown 时 `before`
+  已是 down ⇒ 恒 False ⇒ 误判 `readback_unchanged`。修法改为「读回判定前识别
+  `before.admin_shutdown` + `fb.duplicate` 的幂等场景」，并明确 `execute()` 已有
+  `firmware` 参数（与 A3 无关）。
+- **A3 方案 a（实质性）**：原计划写「由 `load_target` 从 `Switch.firmware_version`
+  传入」——复核确认 `release_service.load_target` 返回 `(record, snapshot)` **不含
+  switch**；固件须在 `run_release` 里按 `record.switch_id` 另查后传给
+  `decide_release`（调用点 `release_service.py:170`）。
+- **D5（实质性）**：原计划写「`read_targets()` 与 `read_config()` 合并」——复核确认
+  两者读**不同命令**（`display snmp-agent target-host` vs `display current-configuration`），
+  不能合并。真正可收敛的是 `DeviceFacts` 构造里的 `trap all` / engineID 重复读，
+  且 dry-run / apply 是两次独立会话，只做各自内部去重、跨会话不合并。
+- **C2（1k）**：原计划「同步 `test_app.py` 的端点不存在断言」——复核确认断言的是
+  **端点路径**（`assertNotIn("/api/v1/external/ports/unblock")`、
+  `"/api/v1/external/ops/trunk-vlan:apply"`），不是 scope 字符串；`policy:write` /
+  `credential:write` 无对应断言。已精确化（两个 assertNotIn 仍成立，只订正注释）。
+- **本轮零改动**：不连真机、不改代码、不改 `/etc`、不重启服务、不写库；仅修订
+  `NetPulse 待审核问题修改计划 2026-11-11.md` 与本 CHANGELOG。
+
+### 2026-11-11 09:49:54 — 按 20 项复核结论制定分批修改计划（纯规划，零代码）
+
+- **为什么**：用户要求按推荐方式为待审核 20 项制定修改计划。以复核报告
+  （20 项全部成立 + 三处口径修正）为输入，细化到文件与用例级别。
+- **产出**：《NetPulse 待审核问题修改计划 2026-11-11.md》。四批 + 一个专项：
+  批次 0 只读取证（A2 对拍 / B1 gap 统计 / A5 查库 / C1 角色矩阵草案，零 diff）；
+  批次 1 纯代码离线回归（A6 / B1 / B2 / B3 / D1~D5 / E5② / C2 / C3，每 2~3 项跑一次全量）；
+  批次 2 等数据或拍板（A2 / A3 / A4 / A5 / C1 / C4，每项先写「钉旧缺陷」红测）；
+  批次 3 一次性退役清理（B4 / E1 先出 diff 预览交确认、E2 / E3 / E4）；
+  B5 专项取证（时序单测，证据前不改）。
+- **计划里的三处防呆**：B4 退役清单显式标注 `task_runs.record_round` 与
+  `status_store.record_round` **同名不同物**，后者生产在用绝不能按函数名搜删；
+  A2 统一口径前必须先拿对拍翻转台数；`4.3.5` / §30.12 等文档
+  整理与功能改动分开提交。
+- **本轮零改动**：不连真机、不改代码、不改 `/etc`、不重启服务。
+
+### 2026-11-11 09:41:28 — 待审核清单 20 项逐条只读复核：全部仍成立，交付复核报告
+
+- **为什么**：用户要求复核《NetPulse 全仓体检与待审核清单 2026-11-10.md》第 3 节
+  待审核项的现状——两轮修复（§30.27 / §30.28）之后，清单是否仍与代码一致。
+- **结论**：20 项（A2~A6、B1~B5、C1~C4、D1~D5、E1~E4、E5②）**全部仍然成立**，
+  无一项被顺带解决；行号级证据见《NetPulse 待审核清单复核报告 2026-11-11.md》。
+- **三处口径修正**（不影响成立结论，做退役/修复时要用）：
+  ① B4 的 `record_round` 有两个同名函数——`task_runs.record_round`（清单所指，
+  测试专用）与 `status_store.record_round`（生产在用，`collect_worker.py:122`），
+  退役清单**不能按函数名全局搜删**；② E5② 的 `warning` / `env_conflict` 在设置端点
+  那份是被前端消费的（`app.js:4568-4576`），零引用的是能力页响应里的
+  `receive_address_*` 四份拷贝；③ E3 的 `requirements.txt` 直接依赖是 **12 个**，
+  清单写 13。
+- **两条处理意见**（A2 加严、B1 可先量化）：A2 统一解析口径后会翻出
+  「有 target-host 行但缺 securityname」的第三种状态，且 `_delivery_warnings`
+  会把它压掉，修前必须只读对拍量命中；B1 的 `gap_sec > 0` 在 `task_runs` 里
+  已经可见，可先只读统计占比再决定修法。
+- **本轮零改动**：不连真机、不改代码、不改 `/etc`、不重启服务、不写库。
+
+### 2026-11-11 09:06:44 — 两处口径拍板落地：跨列事件数 + 按固件撤销（V7 §30.28）
+
+- **为什么**：用户按《全仓体检与待审核清单》里 E5① / A1 的推荐方案要求实施。
+  两条都**不需要真机窗口**——A1 的真机三段证据 2026-11-10 已入册（`probe_undo_*`），
+  E5① 只动纯逻辑与合成夹具。§30.27 中「E5① 特意没改」的决定在本条撤销。
+- **E5① `crossed_mid_walk` 定为事件数**：`snmp_walk.py` 的 `pending_cross`
+  在「越列 → 回列」记 1 后复位；一次「越列 → 后面的包里又出现本列的行」记 1，
+  **不是包数**。夹具 `cross_mid_then_back` 期望 **5 → 1** 并重写 `why`，新增
+  `cross_mid_twice`（两次独立越列期望 2，防实现退化成全局布尔）；
+  `test_mid_crossing_is_reported_once` 补显式断言；docstring / AGENTS / V7 §4.3.3
+  口径统一。`test_rules.py` 那条断言仍是 1——它只有一个后续包，两种口径都过、
+  **钉不住差异**，这正是矛盾长期存在的原因。
+- **顺带补上 V7 早有承诺却一直没做的上报**：`collect_columns.py` 与
+  `mac_probe.py` 的 blob 带 `crossed_mid_walk`，配 2 条假 walk 契约测试。
+  复核确认该指标**生产侧原本零消费**（只 `completed` / `stop_reason` 被读），
+  因此改判据不动任何线上判定；真机 A4/A4′ 1540 次 walk 全 0 的历史结论不变。
+  `test_fixtures.py` 把 case 数写死成 4 的断言改为「四种基线形态都在 + 每格自带
+  预期/why/包序列」，避免以后扩展夹具再被误报成「夹具坏了」。
+- **A1 pack-1 撤销骨架按固件分派**：`TRAP_TESTED_FIRMWARES` 的 R024 用长形态、
+  `V100R006C05` 用短形态 `undo snmp-agent target-host <IP> securityname <USER>`。
+  形态以**固件字典为单一真相源**：`firmware_profiles.py` 登记
+  `UNDO_TARGET_HOST_DRAFTS` 两张严格模板 → `UNDO_SHAPE_SHORT/LONG`，
+  `undo_target_host_shape()` 整串精确匹配（不解析占位符、不做前缀推断），
+  `all_profiles()` 加载时遇未登记形态直接报错；`drafts()` 恒 `executable=False`
+  与「形态可引用」不冲突。产品命令出口仍是 `config_pack.undo_commands()`，
+  增 `firmware=` 参数并照旧跑 `validate_target()`；`plan()` 传
+  `DeviceFacts.firmware`（字段已存在，不需新读设备 / 不改 SSH）。
+  **未建档固件给 `[]` 并标 `undo_shape_unknown` + 票内可见警示**，宁缺勿滥。
+- **复核新发现的漂移**：① 字典 `command_drafts.undo_target_host` **早已按固件
+  分派**、`config_templates` / 能力页给的是对的，只有 pack-1 票据给错的；
+  ② 生成脚本 `test/2026-11-07-firmware-probe/build_profiles.py` 只有
+  `COMMON_DRAFTS` 长形态，JSON 里的短形态是后补的 —— **按脚本重建会把 A1
+  原样带回来**，故补 `UNDO_TARGET_HOST_BY_FIRMWARE` 覆盖并订正该脚本里过期的
+  `write_command_policy`（「第二个指令包未注册」）。③ `config_push` 里 undo
+  只写票 / 审计、不自动下发，风险是运维照票手工撤销被拒，不是系统写坏设备。
+- **ratchet**：`test_config_pack_registry`（R024 长 / 老 VRP 短 / 未建档给空 /
+  `plan()` 标记四态）、`test_config_push`（老 VRP 票据短形态）、
+  `test_firmware_profiles`（13 个固件形态都登记）、`test_config_templates`
+  （模板库与票据**逐固件对拍**，占位符替换后全等，专防两套再漂移）。
+  字典 JSON 的 `write_command_policy` 与 `V100R006C05.notes` 同步回写。
+- **回归**：`bash scripts/run-regression.sh all` → 后端 **1606 OK / 0 skip / 0 fail**
+  （新增 9 条钉子，`online_excluded=151`），前端 **17 OK / 7 SKIP / 0 FAIL**；
+  `git diff --check` / `compileall` / 两份 JSON 解析 / 生成脚本 `py_compile` 全过。
+  7 个 SKIP 仍是 4 个历史资产 + 2 个要 token + 1 个要第二实例，**不算通过**。
+- **本轮没做**：不连真机、不重跑 `probe_undo_*`（已证实的形态也不在干净台重跑）、
+  不改设备配置 / `/etc` / DDL、不重启服务、不提升证据等级 ⇒ **后端 Python 改动
+  需按 RUNBOOK 重启对应 unit 才生效**。待审核项由 24 项降为 **22 项**，
+  当前最高优先是 A2（target-host 两套解析）与 C1（`User.role` 未参与鉴权）。
+
+### 2026-11-11 01:04:34 — 全仓体检：确定性偏差收敛 + 回归入口隔离真库（V7 §30.27）
+
+- **为什么**：用户要「通读整个项目，找出所有出错 / 前后不一致 / 效率低下 / 已不再
+  需要的部分，修有把握的并回归，其余交审核」。先拿离线基线（后端 **1581 OK / 0 skip**），
+  再分六区只读审查、逐条复核证据。**只修「有确定证据、不需真机、不需写 /etc、
+  能离线回归」的**；改判据、改设备命令形态、改权限模型、删整块历史代码的一律不动，
+  列进《NetPulse 全仓体检与待审核清单 2026-11-10.md》。
+- **判定与数据（4 处）**：`run_enforce()` 的 `already_blocked` 原来记 `failed` 并发
+  `enforce_failed` 告警 → 改 `skipped` + `enforce_skipped` 留痕，订正那条「测试名说无
+  事件、断言却写 enforce_failed」的用例；`collect_health.DEFAULT_PERIOD_SEC` 的 60
+  改为引用 `stores.DEFAULT_COLLECT_PERIOD_SEC`（90），连带订正 `test_round_lease` 的
+  断言与 `test_offline_rest` 的 119/121 秒边界（显式固定 P=60，不再吃产品默认值）；
+  `status_rollup.run_maintenance()` 在 `SQLAlchemyError` 后回滚并重放本班已成功的
+  `task_runs`（原样会让后续两步与父任务 commit 全废）；`backup_batch.select_online()`
+  把 paused 提到样本年龄之前，否则「人工停采」这一格恒为 0。
+- **输入边界与信息泄漏（6 处）**：`_check_webhook_target()` 补 `socket.inet_aton()`
+  二次解析（`127.1` / `2130706433` / `0x7f000001` / `0177.0.0.1` 原来被当域名放行，
+  可打本机 Redis）；`alert_channels` 两处不再回显异常原文，只给错误类型名；
+  `auth.idem_key()` 非字符串、`wizard_confirm*` 的 `int("abc")`、
+  `topology_layout_io` 的 `float("abc")` 由 500 改为 400；`app_settings.state()` 两个
+  warning 都保留、`_timestamp()` 改走 `db.iso()` 唯一出口。
+- **下发链路纯逻辑（4 处）**：读回配置失败给 `after_sha=None` +
+  `readback_config_failed`，前端显示「未知（读回配置失败）」，不再把「不知道」画成
+  「指纹 A → A」；`:save` 标 `startup_saved` 前校验票据 `op_state == "applied"`；
+  `read_device()` / `_apply_one()` 统一透传 `fp_timeout(firmware)`（慢固件不再出现
+  dry-run 判不可达而 verify 能连上）；`config_templates.harvest_from_db()` 复用
+  `engine_id.latest_backups()`，不再把全库备份正文读进内存。
+- **前端（8 处）**：`go()` + `hashchange` 双 `refresh()` 收敛为一次；能力页两个筛选
+  下拉去掉会重拉全库备份的 `@change`；下发弹层重开复位三个 busy ref；`preview()`
+  接住异常并登记 `wizard` 中文文案；保存接收地址少一次重复 GET；终端/告警/审计
+  200 条静默截断给显式提示；登录页与副本数页过期文案；`after_sha` 空值展示。
+- **前后不一致与死代码**：`PACKS`「仍只有 trap-target」的 5 处注释 / JSON / 测试名
+  订正为两个包；`Snapshot`「refresh() 周期刷新」改为「只在启动时读一次」；
+  `release_service` 引用已删除的 `ISOLATE_VLAN_CONFIRMED_FIRMWARES`、
+  `enforce_draft` 的「8 条固件」、`resolve_policy` 的「后者胜」、`barrier` / `status_store`
+  注释订正；删 `iprange.count_ip_range()`、`enforce_service._ISOLATE_CMD`、
+  `enforce_plan._decide` 的死赋值；`services.huawei_ids` 的 `== 1` 统一为 `== True`。
+- **空库部署与表号（P0 文档缺口）**：`sql/dm8/001_schema.sql` 头部原写「空库只执行
+  本文件」，但它只有 28 张表、V7 §7.4 有 31 个 `CREATE`、`config_templates` 还只在
+  022。逐个脚本核对 DDL 冲突后给出**空库执行顺序清单**，并订正 017（「001 已带这张
+  表」是错的，跳过会让 019 的 ALTER 断链）、018、021、022 头部。V7 §7.2 弃用「第 N 张」
+  编号、§7.5 / §30.6 / `models.py` / 021 / 022 同步。**只改注释与执行顺序，不改 DDL、
+  不动现有库。**
+- **部署文案**：V7 §11.1 的「装机全集」补 `netpulse-ops-worker`；RUNBOOK / AGENTS /
+  netpulse.env / netpulse_manager.sh / deploy-ops-worker.sh / beat.service /
+  docker-compose 的「5 个 / 三件套」统一为 SERVICES 6 个 + 可选 trap-listener；
+  AGENTS.md 与 beat.service 里「改 P 必须重启 beat」与同文件 / V7 §11.1 直接冲突，
+  改为「改 P 不用重启，只有 `SNMP_COLLECT_ENABLED` 这类 import 时读的开关才要」；
+  运维菜单日志选项扩到 6 个 unit。
+- **回归入口**：新增 `scripts/regression_runner.py` —— `unittest discover` 会把
+  `test_dm.py` 的批量写套件与两组没有闸门的连库类卷进来，库静止时真会按水位线删
+  真机轮次的 `task_runs`；runner 显式排除这三组，其余与 discover 完全一致。
+  `run-regression.sh` 前端纳入 11-09/11-10 的 `*.mjs`（原来 12 个一个都没跑），
+  四个无法自动验收的历史资产显式标 SKIP 并写明原因；撤掉「skipped>0 就把整个后端
+  判 SKIP 并归因采集窗口」的旧口径。
+- **回归结果**：新增 `backend/tests/test_full_audit_20261110.py` **16 条**全绿；
+  后端离线全量 **1597 OK / 0 skip**（排除 151 条在线连库用例），前端 **17 OK /
+  7 SKIP / 0 FAIL**；`git diff --check` 与 `compileall` 通过，JSON 字典可解析。
+  7 个 SKIP 是 4 个历史验收资产 + 2 个需要会话 token 的旧脚本 + 1 个需要第二实例的
+  契约对照，**均已在脚本里写明原因，不算通过**。
+- **本轮没做**：不连真机、不改设备配置、不改 `/etc`、不提升任何真机证据等级；
+  待审核项（判据、命令形态、权限模型、调度并发、大块死代码、N+1、wheels 漂移等）
+  共 24 条，见报告。**另记一条更正**：CHANGELOG:6505 引用的 V7 `§7.6.10` 不存在，
+  对应功能实际在 §4.3.6；历史条目按纪律不回改，在此留痕。
+
 ### 2026-11-10 18:42:08 — 阶段性整体体检：修 15 处 bug、补 20 条回归用例与 13 条 jsdom 验收（§30.26）
 
 - **为什么**：用户要一次「体检 → 找 bug → 修复 → 回归」。先跑全量拿基线
