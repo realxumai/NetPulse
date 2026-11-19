@@ -105,7 +105,7 @@ cat <<EOF
   message 里有 duration_sec 与逐台 state。
   **`applying` 长时间不结束 = worker 没在消费**，先看本 unit 的 journal。
 
-注意：装了 unit 之后，若希望 `netpulse.sh start/stop/restart` 也管理它，
-把 `scripts/netpulse.sh` 的 `SERVICES` 数组加一项 `netpulse-ops-worker`（一行）。
-未加之前它和 trap-listener 一样要单独 `systemctl` 管理。
+注意：`netpulse-ops-worker` **已经在 `scripts/netpulse.sh` 的 `SERVICES` 数组里**
+（2026-11-07 起），不需要再补加；装完 unit 后由 `netpulse.sh start/stop/restart`
+统一管理，别再按 trap-listener 那样单独 `systemctl` 管。
 EOF

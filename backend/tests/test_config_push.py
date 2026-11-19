@@ -115,6 +115,19 @@ class ConfigPushDryRunTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status, 409)
         self.assertEqual(ctx.exception.message, "config_push_disabled")
 
+    def test_old_vrp_ticket_carries_the_short_undo(self):
+        """§30.28：`V100R006C05` 的票据撤销参考必须是短形态，不是 R024 长形态。
+
+        借用 `_facts()` 的就绪配置、只换固件串——测的是撤销骨架分派，
+        不是老 VRP 的配置方言（那由字典与 11-10 真机留档负责）。
+        """
+        plan = self.dry_run(
+            ticket_id="T-20261111-oldvrp",
+            reader=lambda switch: _facts(firmware="V100R006C05"))
+        self.assertEqual(plan["summary"], {"planned": 1, "noop": 0, "refused": 0})
+        self.assertEqual(plan["items"][0]["undo_commands"], [
+            "undo snmp-agent target-host 192.127.32.11 securityname u1"])
+
     def test_planned_writes_ticket_and_audit(self):
         called = []
 

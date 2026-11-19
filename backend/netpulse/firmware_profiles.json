@@ -10,7 +10,7 @@
   ],
   "connection_policy": "产品 enforce_service.connect() 默认 conn_timeout=15；V200R019C10SPC500 / V200R020C10SPC500 实测建链 14.7~17.7s，须显式给 ≥30s（见各 profile.connection）。前两轮的 unreachable 是超时误判，不是网络不可达。",
   "time_caveat": "备份证据停在 2026-10-19/10-28；真机普查为 2026-11-07 只读快照，结论均带「截至该次读数」，不是「此刻」。",
-  "write_command_policy": "所有 command_drafts 均为草案，executable=False / verification_pending=True；第二个指令包未注册，config_pack.PACKS 仍只有 trap-target。write_hazards 中的 blocking 项是历史事故实证的不可逆风险，任何下发设计必须先绕开它们。",
+  "write_command_policy": "所有 command_drafts 均为草案，executable=False / verification_pending=True；指令包注册表为 trap-target 与 snmp-link-trap 两个包；草案恒不可执行与注册状态无关。但 undo_target_host 的形态是产品撤销骨架的单一真相源：config_pack.undo_commands() 按固件分派 short/long，all_profiles() 加载时严格枚举校验（§30.28）。write_hazards 中的 blocking 项是历史事故实证的不可逆风险，任何下发设计必须先绕开它们。",
   "profiles": {
     "V100R006C05": {
       "family": "VRP5 legacy (S2700)",
@@ -166,7 +166,8 @@
         "**`?` 在本固件上的正确用法（2026-11-10 留档，写清楚免得再被一刀切禁掉）**：本档案 `write_hazards.help_probe_can_execute` 记的是「`?` 可能被当成回车把命令真下发」，危险点在**回车**，不在 `?` 本身。判据：`?` 只在还有必填参数没给时打印帮助；若前缀本身已是**不完整命令**（如 `undo snmp-agent target-host <ip>` 回 `Incomplete command`），就算随后误回车也只会再报一次 Incomplete，不可能改配置。因此程序侧可用「只 `write_channel` 不写 `\\r`」取帮助，再用 `Ctrl-U` 清行、前后各一条新登录比 running 哈希（`test/2026-11-10-trap-whitelist-24121/probe_undo_help.py` 实测 `unchanged: true`）。对**可 `<cr>` 的命令**（如 `snmp-agent trap enable feature-name ifnet ?`）仍然绝对禁止。",
         "**长输出 + 连续下发会让同一条会话错位（2026-11-10 实测，差点被读成结论）**：`probe_undo_ip.py --apply` 一轮里连发 6 条语法探针 + 1 条 undo + 读回，读数自相矛盾——undo 回 `Incomplete command`（被拒）却读成「已删除」，加回去与救援都回空串，最后重读又是基线。独立复核（`verify_state.py`）：设备 uptime 2h25m 没重启、running 哈希仍是基线、target-host 在位 ⇒ 中间读数不可信。**纪律**：判「改动生效没有」必须一步一条命令、每步换一条新登录读回（`probe_undo_single.py` 就是这么做的），别在同一条会话上边下发边判。",
         "**pack-2（snmp-link-trap）在 `241.22` 上实测入册（2026-11-10 15:4x，switch_id 820）**：本机 group 行缺 `notify-view`（`snmp-agent group v3 nms01 privacy  read-view HWview`），正是 pack-1 拒 `missing_notify_view` 的原因。只做 group 那一条：正向 `snmp-agent group v3 nms01 privacy  read-view HWview notify-view HWview` 被接受（running 哈希 `de27ac28…`→`cd5dafb8…`，读回 group 行含 notify-view），撤销 = **原样重下发原 group 行**（不是 `undo`）→ 哈希**逐字节回 `de27ac28…`**；两轮独立跑都成立、未 save、未重启（`test/2026-11-10-trap-24122-why-refused/run_group_820.json`）。⇒ `V100R006C05` 已入册 `LINK_TRAP_TESTED_FIRMWARES`。**IFNET 那条不在 820 上重跑**：其撤销形态两代否证，正向有效性由同串 `241.21` 佐证（IFNET 已 on、真机收到 link_down/link_up #62–#65）；因此本串的 feature 级 enable 仍是「正向已证、撤销不可得」，下发必须带 `risk_confirmed`（该包 `requires_risk_confirmation` 恒 True，入册不豁免）。**顺序仍是先 pack-2 后 pack-1**：820 补完 notify-view 之前，pack-1 一定回 `missing_notify_view`。",
-        "**写 group 行也一样：回显为空，只能按读回判（2026-11-10 实测）**：`send_config_line` 对 `snmp-agent group … notify-view …` 与撤回原行**都没拿到回显**（`forward_echo`/`undo_echo` 均为空串），但读回 group 行与 running 哈希都按预期变化/回基线。与 §30.21 的撤销空回显是同一现象：**空回显既可能是成功也可能是没发出去**，判据只能是新登录读回 + 哈希比基线。"
+        "**写 group 行也一样：回显为空，只能按读回判（2026-11-10 实测）**：`send_config_line` 对 `snmp-agent group … notify-view …` 与撤回原行**都没拿到回显**（`forward_echo`/`undo_echo` 均为空串），但读回 group 行与 running 哈希都按预期变化/回基线。与 §30.21 的撤销空回显是同一现象：**空回显既可能是成功也可能是没发出去**，判据只能是新登录读回 + 哈希比基线。",
+        "**§30.28（2026-11-11）**：本串的 `undo_target_host` 短形态已接进产品命令出口——`config_pack.undo_commands(firmware=...)` 按字典分派，票据不再给出已被否证的R024 长形态。生成脚本 `build_profiles.py` 已同步该覆盖，重建字典不会把短形态覆盖回长形态。**本轮未重跑真机**：证据沿用 11-10 的 `probe_undo_*` 留档（撤销成功回显为空，只按读回判）。"
       ]
     },
     "V200R008C00SPC500": {

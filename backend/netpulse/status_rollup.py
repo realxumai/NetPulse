@@ -348,6 +348,7 @@ def run_maintenance(session: Session, *, now: datetime, period_sec: int,
     """
     real_clock = clock or (lambda: datetime.now(timezone.utc))
     out = {}
+    recorded: list[tuple] = []
     steps = (
         (TASK_ROLLUP_1H, lambda: rollup_hours(session, now=now, period_sec=period_sec)),
         (TASK_ROLLUP_1D, lambda: rollup_days(session, now=now, period_sec=period_sec)),
@@ -360,6 +361,16 @@ def run_maintenance(session: Session, *, now: datetime, period_sec: int,
             result = step()
             ok = True
         except Exception as exc:                   # noqa: BLE001
+            # 步骤抛 DB 异常后 session 会进入需回滚状态：不回滚，后面两步、
+            # 三行 task_runs 与父任务的 commit 会一起失效（§30.27）。
+            # 回滚会丢掉本班前面已 flush 的行，所以按原值重放成功步骤的记录。
+            from sqlalchemy.exc import SQLAlchemyError
+            if isinstance(exc, SQLAlchemyError):
+                rollback = getattr(session, "rollback", None)
+                if callable(rollback):
+                    rollback()
+                    for row in recorded:
+                        _record_task_run(session, *row)
             result = {"task": name, "error": f"{type(exc).__name__}: {exc}"[:300]}
             ok = False
         finished_at = real_clock()
@@ -368,5 +379,6 @@ def run_maintenance(session: Session, *, now: datetime, period_sec: int,
         result = dict(result)
         result["duration_sec"] = round(time.monotonic() - step_started, 3)
         _record_task_run(session, name, started_at, finished_at, ok, result)
+        recorded.append((name, started_at, finished_at, ok, result))
         out[name] = result
     return out

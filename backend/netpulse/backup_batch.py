@@ -103,10 +103,12 @@ def select_online(switches, statuses, *, now, threshold_sec: int) -> dict:
         reach, freshness, _age = st.reach_of(
             statuses.get(sw.id), now=now,
             threshold_sec=threshold_sec, paused=bool(sw.collect_paused))
-        if freshness != "fresh":
-            excluded["status_unknown"] += 1
-        elif reach == "paused":
+        if reach == "paused":
+            # 人工停采优先于样本年龄：停采后样本必然变旧，先判 freshness
+            # 会让 paused 这一格永远为 0（§30.27）。
             excluded["paused"] += 1
+        elif freshness != "fresh":
+            excluded["status_unknown"] += 1
         elif reach != STATUS_ONLINE:
             excluded["offline"] += 1
         else:

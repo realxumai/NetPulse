@@ -43,6 +43,46 @@ def _sqlite():
     return engine
 
 
+class _FakeLock:
+    """§30.28 B3：save 接 per-host 写锁后的假锁（默认能拿到）。"""
+
+    def __init__(self, *, acquired=True):
+        self._acquired = acquired
+        self.acquire_calls = []
+        self.release_calls = []
+        self.renew_failed_set = set()
+
+    def try_acquire(self, switch_id):
+        self.acquire_calls.append(switch_id)
+        return self._acquired
+
+    def release(self, switch_id):
+        self.release_calls.append(switch_id)
+
+    def renew_failed(self, switch_id):
+        return switch_id in self.renew_failed_set
+
+
+class _FakeRenewer:
+    def __init__(self):
+        self.tracked = []
+        self.untracked = []
+        self.started = False
+        self.stopped = False
+
+    def track(self, switch_id):
+        self.tracked.append(switch_id)
+
+    def untrack(self, switch_id):
+        self.untracked.append(switch_id)
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+
 def _config(*, address="192.127.32.11", user="u2", notify_view=True, with_target=True):
     lines = [
         "sysname SW-1",
@@ -271,7 +311,8 @@ class SaveStartupGateTests(unittest.TestCase):
 
     def _call(self, dev, **kwargs):
         params = dict(client_id=1, client_name="alice", switch_id=1, keys=["k"],
-                      now=self.now, confirm=True, session_factory=lambda sw: dev)
+                      now=self.now, confirm=True, session_factory=lambda sw: dev,
+                      lock=_FakeLock(), renewer_factory=lambda lock: _FakeRenewer())
         params.update(kwargs)
         return config_push.save_startup_config(self.engine, **params)
 
@@ -347,6 +388,41 @@ class SaveStartupGateTests(unittest.TestCase):
                 AuditLog.action == "trap_target_save_startup")).first()
         self.assertFalse(saved, "保存失败不许把票据标成已保存")
         self.assertIsNotNone(audit, "失败也要留审计：现场要能查「谁试过保存」")
+
+    def test_lock_busy_refuses_without_touching_device(self):
+        """§30.28 B3：拿不到 per-host 锁就拒绝，不裸写、不开 SSH。"""
+        called = []
+        dev = mock.Mock()
+        dev.save_startup.side_effect = lambda: called.append("save")
+        with mock.patch.dict(os.environ, {"CONFIG_PUSH_ENABLED": "1"}):
+            data = self._call(dev, lock=_FakeLock(acquired=False))
+        self.assertFalse(data["saved"])
+        self.assertEqual(data["reason"], "per_host_lock_busy")
+        self.assertEqual(called, [], "拿不到锁就不许开 SSH 写设备")
+
+    def test_conditional_update_does_not_overwrite_non_applied_ticket(self):
+        """§30.28 B3：`response_body` 条件更新（WHERE op_state='applied'）。
+        若并发中票状态已变（不再是 applied），save 的回写不许覆盖它。"""
+        dev = mock.Mock()
+        dev.save_startup.return_value = {"ok": True, "output": "ok"}
+        client_id = 9
+        body = {"ticket_id": "t-3", "items": [
+            {"switch_id": 1, "state": "applied", "startup_saved": False}]}
+        with OrmSession(self.engine) as session:
+            session.add(ApiIdempotency(client_id=client_id, idem_key="t-3",
+                                       op_state="refused", response_status=200,
+                                       response_body=json.dumps(body),
+                                       created_at=datetime(2026, 11, 9, 9, 0, 0)))
+            session.commit()
+        with mock.patch.dict(os.environ, {"CONFIG_PUSH_ENABLED": "1"}):
+            data = self._call(dev, client_id=client_id, ticket_id="t-3")
+        # 票是 refused（不是 applied），条件更新 rowcount=0，startup_saved 不被翻。
+        with OrmSession(self.engine) as session:
+            row = session.scalars(select(ApiIdempotency).where(
+                ApiIdempotency.idem_key == "t-3")).first()
+            self.assertEqual(row.op_state, "refused")
+            saved = json.loads(row.response_body)["items"][0]["startup_saved"]
+        self.assertFalse(saved, "非 applied 票不许被 save 回写覆盖")
 
 
 class VerifyTicketTests(unittest.TestCase):

@@ -17,7 +17,8 @@ services:
     # 而这个 Redis 同时存 per-host 锁、due 排程、inflight、告警键与 enforce 队列——
     # 未授权写可以直接制造停摆或投递伪造任务。
     # **暂不启用 requirepass**：它会一次性牵动 CELERY_BROKER_URL、
-    # NETPULSE_REDIS_URL 与 5 个 systemd unit；只改一半会造成
-    # 「三个服务全 active、采集零轮次」。要开必须与所有连接串在同一窗口同步改。
+    # NETPULSE_REDIS_URL 与全部 7 个 systemd unit（EnvironmentFile 指向
+    # /etc/netpulse.env 的都在内）；只改一半会造成
+    # 「服务全 active、采集零轮次」。要开必须与所有连接串在同一窗口同步改。
     ports:
       - "127.0.0.1:6379:6379"

@@ -28,8 +28,11 @@ from sqlalchemy import select
 
 from netpulse import db
 from netpulse.models import DetectionEvent, Switch
+from netpulse.stores import DEFAULT_COLLECT_PERIOD_SEC
 
-DEFAULT_PERIOD_SEC = 60
+# 与 `stores.configured_period()` 的回落值同源（P=90，V7 §2.5.2）。
+# 原来这里另写一份 60，任何漏传 period_sec 的新调用方都会按错的周期算停摆阈值。
+DEFAULT_PERIOD_SEC = DEFAULT_COLLECT_PERIOD_SEC
 
 # 轮次锁租约的下界与上界（2026-11-02，V7 §5.6 ①）。
 LEASE_MIN_SEC = 180          # 与旧写法 `max(180, 2×P)` 的常数一致

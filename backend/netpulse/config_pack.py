@@ -239,8 +239,9 @@ class PackPlan:
     """`plan()` 的返回：前置结果 + 本台要发的命令 / 撤销命令 + noop 判定。
 
     命令**按台现算**（group 行内容、缺哪块前置都是逐台读出来的），
-    不接受调用方传入命令文本；`undo_commands` 只收录该固件上**实测过正向
-    形态**的撤销命令，未验证形态宁缺勿滥（残留风险由 `risk_confirmed` 票据确认）。
+    不接受调用方传入命令文本；`undo_commands` 按 `DeviceFacts.firmware` 从
+    固件字典分派**该代实测过的撤销骨架**，未建档形态宁缺勿滥给空并标
+    `undo_shape_unknown`（残留风险由 `risk_confirmed` 票据确认）。见 §30.28。
     """
 
     prereq: Prereq
@@ -493,8 +494,11 @@ def target_host_entries(config_text: str) -> list[dict]:
     return entries
 
 
-def target_present(config_text: str, *, address: str, user: str, form: str = TRAP_FORM) -> bool:
-    for entry in target_host_entries(config_text):
+def target_present(config_text: str, *, address: str, user: str, form: str = TRAP_FORM,
+                   entries: list[dict] | None = None) -> bool:
+    if entries is None:
+        entries = target_host_entries(config_text)
+    for entry in entries:
         if (entry["form"], entry["address"], entry["user"], entry["version"], entry["level"]) == (
             form, address, user, "v3", "privacy"
         ):
@@ -503,13 +507,19 @@ def target_present(config_text: str, *, address: str, user: str, form: str = TRA
 
 
 def target_conflict(config_text: str, *, address: str, user: str,
-                    form: str = TRAP_FORM) -> dict | None:
+                    form: str = TRAP_FORM,
+                    entries: list[dict] | None = None) -> dict | None:
     """同地址/用户已存在、但不是本包要的形态/版本/级别 → 返回那条，不自动改写。
 
     **形态不同也算冲突**：设备上已有 `inform` 目标时再叠加一条 `trap` 会变成两个去向，
     而 `noop` 的语义是「已经就是我们要的样子」。宁可 `refused`，让人先确认。
+
+    `entries` 可传已解析的结果（§30.28 D5）：`prerequisites` 里一次解析后
+    `target_conflict` / `target_present` 复用，避免同一份 config_text 被解析三遍。
     """
-    for entry in target_host_entries(config_text):
+    if entries is None:
+        entries = target_host_entries(config_text)
+    for entry in entries:
         if (entry["address"], entry["user"]) != (address, user):
             continue
         if entry["form"] != form or (entry["version"], entry["level"]) != ("v3", "privacy"):
@@ -611,11 +621,29 @@ def commands(address: str, user: str, form: str = TRAP_FORM) -> list[str]:
             f"params securityname {user.strip()} v3 privacy"]
 
 
-def undo_commands(address: str, user: str, form: str = TRAP_FORM) -> list[str]:
-    """`undo` 截断到用户名：带 `v3` / `privacy` 会 `Too many parameters`（V7 §21.6.5）。"""
+def undo_commands(address: str, user: str, form: str = TRAP_FORM,
+                  *, firmware: str | None = None) -> list[str]:
+    """按**固件字典**分派撤销骨架；`undo` 一律截断到 `securityname <USER>`。
+
+    两代实测形态不同（V7 §21.6.5 / §30.28）：
+    - `long`（R024 等）：`undo … trap address udp-domain <IP> params securityname <USER>`；
+      带 `v3` / `privacy` 会 `Too many parameters`。
+    - `short`（`V100R006C05`）：`undo … <IP> securityname <USER>`——`target-host`
+      后面**直接吃 IP**，多写 `trap` / `address udp-domain` / `params` 全被拒
+      （2026-11-10 `241.21` 六试 + `?` 探针取证），且撤销成功**回显为空**，
+      只能按读回判。
+    `firmware` 未建档 / 字典没登记形态时返回 `[]`：宁可不给参考命令，
+    也不给一条会被设备拒绝的（票据与审计会带 `undo_shape_unknown` 标记）。
+    """
     validate_target(address, user)
     if form != TRAP_FORM:
         raise ValueError("form")
+    shape = fp.undo_target_host_shape_for(firmware)
+    if shape is None:
+        return []
+    if shape == fp.UNDO_SHAPE_SHORT:
+        return [f"undo snmp-agent target-host {address.strip()} "
+                f"securityname {user.strip()}"]
     return [f"undo snmp-agent target-host {form} address udp-domain {address.strip()} "
             f"params securityname {user.strip()}"]
 
@@ -737,22 +765,27 @@ class ConfigPack:
             return Prereq(False, ENGINE_ID_MISMATCH, {
                 "engine_id_db": facts.engine_id_db, "engine_id_live": live})
 
-        conflict = target_conflict(facts.config_text, address=address, user=user, form=self.form)
+        # 一次解析 target-host entries，target_conflict / target_present 复用（§30.28 D5）：
+        # 原实现 target_conflict 调 1 次、target_present 调 2 次，各自内部又解析一遍
+        # `facts.config_text`——同一份原文被解析三遍。
+        th_entries = target_host_entries(facts.config_text)
+        conflict = target_conflict(facts.config_text, address=address, user=user,
+                                   form=self.form, entries=th_entries)
         if conflict is not None:
             return Prereq(False, TARGET_CONFLICT, conflict)
-
+        present = target_present(facts.config_text, address=address, user=user,
+                                 form=self.form, entries=th_entries)
         return Prereq(True, None, {
             "group": group, "view": view, "engine_id": live,
-            "target_present": target_present(
-                facts.config_text, address=address, user=user, form=self.form),
-        }, target_present=target_present(
-            facts.config_text, address=address, user=user, form=self.form))
+            "target_present": present,
+        }, target_present=present)
 
     def commands(self, address: str, user: str) -> list[str]:
         return commands(address, user, self.form)
 
-    def undo_commands(self, address: str, user: str) -> list[str]:
-        return undo_commands(address, user, self.form)
+    def undo_commands(self, address: str, user: str,
+                      firmware: str | None = None) -> list[str]:
+        return undo_commands(address, user, self.form, firmware=firmware)
 
     def plan(self, facts: DeviceFacts, *, address: str, user: str,
              skip_firmware_gate: bool = False) -> PackPlan:
@@ -772,10 +805,17 @@ class ConfigPack:
                             target_present=prereq.target_present)
         if prereq.target_present:
             return PackPlan(prereq=prereq, noop_reason=TARGET_PRESENT)
+        undo = tuple(self.undo_commands(address, user, firmware=facts.firmware))
+        detail = prereq.detail
+        if not undo:
+            # 固件未建档（只有 `risk_confirmed` 豁免白名单时可能走到）：不给错
+            # 撤销参考，也不静默——缺口写进 detail，票与审计都看得到。
+            detail = dict(detail, undo_shape_unknown=True, firmware=facts.firmware)
         return PackPlan(
-            prereq=prereq,
+            prereq=Prereq(prereq.ok, prereq.code, detail,
+                          target_present=prereq.target_present),
             commands=tuple(self.commands(address, user)),
-            undo_commands=tuple(self.undo_commands(address, user)),
+            undo_commands=undo,
         )
 
     def readback_ok(self, dev, *, address: str, user: str,
@@ -970,7 +1010,7 @@ SNMP_LINK_TRAP = LinkTrapPack()
 PACKS: dict[str, object] = {TRAP_TARGET.id: TRAP_TARGET, SNMP_LINK_TRAP.id: SNMP_LINK_TRAP}
 
 
-def get_pack(pack_id: str = TRAP_TARGET_ID) -> ConfigPack:
+def get_pack(pack_id: str = TRAP_TARGET_ID) -> "ConfigPack | LinkTrapPack":
     try:
         return PACKS[pack_id]
     except KeyError as exc:

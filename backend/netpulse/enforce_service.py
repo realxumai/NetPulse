@@ -41,7 +41,6 @@
 from __future__ import annotations
 
 import os
-import re
 from dataclasses import dataclass, field
 from datetime import datetime
 
@@ -66,8 +65,6 @@ RECORD_UPDATE_FIELDS = (
     "policy_id", "mac_address", "port_name", "action_taken", "cmd_sent",
     "original_vlan", "snapshot_id", "operator", "ticket_id",
 )
-
-_ISOLATE_CMD = re.compile(r"port default vlan (\d+)")
 
 
 def mode() -> str:
@@ -140,21 +137,38 @@ def drift_announced(session, open_blocks: dict) -> set:
     不这么做的后果是 §5.2 第 5 条最怕的那种：**同一条漂移每轮发一遍，真信号被噪声淹掉**。
 
     `snapshot_id` 为空（旧记录）时不做去重——宁可多报一次，也不能漏掉。
+
+    **一次查询（§30.28 D4）**：原来每个 open_block 各发一条 `LIKE` 查询，
+    阻断记录多时是 N+1。现改成先按「有 snapshot_id 的 key 的 switch_id 集合」一次
+    取出全部 block_drift 事件（含 detail），再在 Python 里按 `snapshot_id=<id> ` 前缀
+    与 (switch_id, port_ifindex) 对拍。
     """
+    keys_with_snapshot = [
+        (key, record) for key, record in open_blocks.items()
+        if record.snapshot_id is not None
+    ]
+    if not keys_with_snapshot:
+        return set()
+    switch_ids = {key[0] for key, _ in keys_with_snapshot}
+    rows = session.execute(
+        select(DetectionEvent.switch_id, DetectionEvent.port_ifindex,
+               DetectionEvent.detail).where(
+            DetectionEvent.event_type == "block_drift",
+            DetectionEvent.switch_id.in_(switch_ids),
+        )
+    ).all()
+    # 按 (switch_id, port_ifindex) 收集所有 detail，再对拍 snapshot_id 前缀。
+    details_by_key: dict[tuple, list[str]] = {}
+    for switch_id, port_ifindex, detail in rows:
+        details_by_key.setdefault((int(switch_id), int(port_ifindex)),
+                                  []).append(detail or "")
     out = set()
-    for key, record in open_blocks.items():
-        if record.snapshot_id is None:
-            continue
-        found = session.scalars(
-            select(DetectionEvent.id).where(
-                DetectionEvent.event_type == "block_drift",
-                DetectionEvent.switch_id == key[0],
-                DetectionEvent.port_ifindex == key[1],
-                DetectionEvent.detail.like(f"snapshot_id={record.snapshot_id} %"),
-            )
-        ).first()
-        if found is not None:
-            out.add(key)
+    for key, record in keys_with_snapshot:
+        prefix = f"snapshot_id={record.snapshot_id} "
+        for detail in details_by_key.get(key, []):
+            if detail.startswith(prefix):
+                out.add(key)
+                break
     return out
 
 
@@ -369,6 +383,9 @@ def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
         # 判定层已经过滤过一遍；这里再查一次是防**两轮之间的竞态**（上一轮刚写、本轮已判定）。
         key = (decision.switch_id, decision.port_ifindex)
         if key in context.open_blocks and not context.dry_run:
+            # 正常跳过不是失败：记 `failed` 会发 enforce_failed 告警，还会把
+            #「已有未释放成功记录」算进失败数（§30.27）。
+            item["result"] = "skipped"
             item["reason"] = "already_blocked"
             item["detail"] = "已有未释放成功记录，跳过"
             results.append(item)

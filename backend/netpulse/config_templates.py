@@ -166,11 +166,10 @@ def harvest_from_db(session: Session) -> list[TemplateRow]:
     """从真库取同固件样本对（每台最新备份），喂给 `peer_rows`。"""
     switches = session.scalars(
         select(Switch).where(Switch.is_active == True)).all()  # noqa: E712
-    newest: dict[int, ConfigBackup] = {}
-    for backup in session.scalars(select(ConfigBackup).order_by(ConfigBackup.id)):
-        kept = newest.get(backup.switch_id)
-        if kept is None or backup.id > kept.id:
-            newest[backup.switch_id] = backup
+    # 与 engine_id.latest_backups() 同一个「每台最新」口径；不再把全库备份正文读进内存。
+    from netpulse import engine_id
+
+    newest = engine_id.latest_backups(session)
     pairs = [(sw.firmware_version, sw.name, newest[sw.id].content)
              for sw in switches
              if sw.firmware_version and sw.id in newest]

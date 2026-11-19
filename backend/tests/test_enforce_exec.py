@@ -289,6 +289,35 @@ class ShutdownPathTests(unittest.TestCase):
                       persist=Recorder(), firmware=FW_26, dry_run=False)
         self.assertEqual(res.result, RESULT_SUCCESS)
 
+    def test_already_shutdown_idempotent_is_success(self):
+        """端口**本已 shutdown** 的幂等重投（§30.28 A6）。
+
+        `before` 与 `after` 都是 down、设备回显 `Info: ... has already been
+        shutdown.`。`shutdown_applied` 只认 up→down 的转变，对这种场景恒 False ——
+        修法是在读回判定处额外识别 `before.admin_shutdown + fb.duplicate`，把它判成
+        **成功**而不是 `readback_unchanged` 失败（否则会误发 enforce_failed 告警）。"""
+        ch = FakeChannel(configs=[CFG_AFTER_SHUTDOWN, CFG_AFTER_SHUTDOWN],
+                         feedback=ECHO_DUPLICATE)
+        rec = Recorder()
+        res = execute(decision(), channel=ch, operator="api:probe", now=NOW,
+                      persist=rec, firmware=FW_26, dry_run=False)
+        self.assertEqual(res.result, RESULT_SUCCESS)
+        self.assertTrue(res.wrote_block_record)
+        self.assertEqual(rec.kinds, ["snapshot", "block_record"])
+
+    def test_already_shutdown_without_duplicate_echo_still_fails(self):
+        """端口本已 down 但回显**没有** `Info: already shutdown`（比如命令根本没
+        走到那个视图）时，仍按 `readback_unchanged` 失败 —— 幂等豁免必须有
+        `fb.duplicate` 兜底，不能只看 `before.admin_shutdown`。"""
+        ch = FakeChannel(configs=[CFG_AFTER_SHUTDOWN, CFG_AFTER_SHUTDOWN],
+                         feedback=ECHO_FIRST)
+        rec = Recorder()
+        res = execute(decision(), channel=ch, operator="api:probe", now=NOW,
+                      persist=rec, firmware=FW_26, dry_run=False)
+        self.assertEqual(res.result, RESULT_FAILED)
+        self.assertEqual(res.reason, "readback_unchanged")
+        self.assertFalse(res.wrote_block_record)
+
 
 class DisabledActionTests(unittest.TestCase):
     """★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2，退场计划第 5 步）。

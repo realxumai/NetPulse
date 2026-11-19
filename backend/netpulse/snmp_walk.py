@@ -219,8 +219,9 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
       ``error`` 是混着的，至少三类（设备真报错 / PySNMP 没收到响应 / 解析异常），
       **定性前先读 ``report["error"]`` 原文**——见下面「两个超时层级」。
     - ``report["error"]`` —— 停在 ``timeout`` / ``error`` 时的原始指示信息，供审计。
-    - ``report["crossed_mid_walk"]`` —— **中途**混进别的列的次数，**正常应当是 0**。
-      只算「某个包越了列、而后面还有本列的行」这种情况。GETBULK 的最后一个包必然越过表尾，
+    - ``report["crossed_mid_walk"]`` —— **中途跨列事件数**，**正常应当是 0**。
+      一次「某包越了列 → 后面的包里又出现本列的行」记 1，越列状态随即复位；
+      **不是「跨列之后又收到多少个包」**。GETBULK 的最后一个包必然越过表尾，
       那是正常的表尾探测、不是缺陷；把它算进来这个指标就恒 ≥1，携带不了任何信息
       （上一版就是这么废掉的）。非 0 说明设备的 GETBULK 实现不完整，
       **应当在采集结果里带着这个信号上报，而不是静默吞掉**——
@@ -379,7 +380,8 @@ async def walk_column(credentials, userdata, base: str, *, method: str = "bulk",
             if len(inside) < len(vbs):
                 pending_cross = True
             elif pending_cross:
-                mid_cross += 1                # 上一包越了列，这一包又回到本列
+                mid_cross += 1                # 一次「越列 → 回列」已完成
+                pending_cross = False         # 复位：后面每个正常包不许再各记一次
             rows.extend(inside)
             if row_sink is not None:
                 # **原始 pyasn1 值在这里交出去**，`rows` 里的 `str(v)` 是有损的

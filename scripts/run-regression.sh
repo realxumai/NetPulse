@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# NetPulse 全量回归：前端静态校验 + 后端单测，一条命令跑完，三态收口。
+# NetPulse 全量回归：前端静态校验 + jsdom 验收 + 后端离线单测，一条命令跑完，三态收口。
 #
 # 为什么要有这个脚本（2026-11-04）：
 #   当天发现四个前端校验脚本已经死了 3 周——
@@ -15,9 +15,16 @@
 #   OK   退出码 0，且输出里没有 SKIP            → 真的验了、真的过了
 #   SKIP 退出码 0，但输出里有 SKIP              → 环境不具备，**不算通过**
 #   FAIL 退出码非 0                             → 红了，必须看
-#   **后端的 SKIP 还有一个入口**：`unittest` 的跳过只在汇总行写 `OK (skipped=N)`，
-#   非 `-v` 时单条原因一个字都不出现。2026-11-04 起 `run_be` 也认这个数——
-#   「批量写套件因为采集在跑而整批没跑」必须是 SKIP，不能报 OK。
+#
+# 2026-11-10 两处修正（§30.27）：
+#   · 后端改走 `scripts/regression_runner.py`：`unittest discover` 会把
+#     `test_dm.py` 的批量写用例和两组没有闸门的连库类一起卷进来，库静止时
+#     真会删真机轮次的 `task_runs`。runner 显式排除它们，其余一模一样。
+#     旧的「整个后端因 skipped=N 判 SKIP」也撤了：常态那 14 条零散 skip
+#     不是「176 条整批没跑」，不该把整个后端标成 SKIP 还归因给采集窗口。
+#   · 前端把 `*.mjs` 的 jsdom 验收纳入（原来只发现 `*.js`，11-09/11-10 新增的
+#     12 个 `.mjs` 一个都没跑）。四个无法自动验收的历史资产显式标 SKIP 并写明
+#     原因，不放进发现集合，也不允许被当成绿。
 #
 # 用法：
 #   scripts/run-regression.sh        # 前后端都跑
@@ -33,16 +40,37 @@ failed_names=()
 
 hr() { printf '%s\n' "------------------------------------------------------------------------"; }
 
+NODE_BIN="node"
+[ -x /home/xumai/.workbuddy/binaries/node/versions/22.22.2/bin/node ] \
+  && NODE_BIN=/home/xumai/.workbuddy/binaries/node/versions/22.22.2/bin/node
+
+# 四个**已知不可自动验收**的历史资产：SKIP 不算通过，也不许伪装成 FAIL。
+# 前两个是 11-09 的旧 UI 文案断言（§30.16~30.25 改过按钮/文案，基线即红）；
+# 后两个分别要 puppeteer-core + CDP :9222、要 `/tmp/np_batch_token.txt` 外部会话。
+HISTORICAL_SKIPS=(
+  "test/2026-11-09-capability-ifnet/render.mjs|旧 UI 文案断言已过期，需按 §30.25 后文案重写"
+  "test/2026-11-09-trap-push-address/render.mjs|旧 UI 文案断言已过期，需按 §30.25 后文案重写"
+  "test/2026-11-09-ui-smoke/smoke.mjs|需要 puppeteer-core 与浏览器 CDP :9222（沙箱走 jsdom）"
+  "test/2026-11-09-batch-backup-smoke/smoke.mjs|需要外部会话 token 文件 /tmp/np_batch_token.txt"
+)
+
 run_fe() {
-  echo "[前端] 静态校验脚本（不连设备、不写库）"
+  echo "[前端] 静态校验 + jsdom 验收（不连设备、不写库）"
   hr
+  local item rel reason f out code
+  for item in "${HISTORICAL_SKIPS[@]}"; do
+    rel="${item%%|*}"; reason="${item#*|}"
+    skipped=$((skipped + 1))
+    printf '  %-62s SKIP  %s\n' "$rel" "$reason"
+  done
   # 用 for 而不是 `while read < <(...)`：这里的沙箱不提供 /dev/fd 进程替换。
   # 测试目录名只有字母数字与连字符，不含空格，按空白切分是安全的。
-  local f rel out code
-  for f in $(find "$ROOT/test" -name '*.js' \
-               | grep -E '/(check_|test_|pp_contract)' | sort); do
+  for f in $(find "$ROOT/test" \( -name '*.js' -o -name '*.mjs' \) \
+               | grep -E '/(check_|test_|pp_contract|render|smoke)' \
+               | grep -Ev 'capability-ifnet/render|trap-push-address/render|ui-smoke/smoke|batch-backup-smoke/smoke' \
+               | sort); do
     rel="${f#"$ROOT"/}"
-    out="$(cd "$ROOT" && node "$f" 2>&1)"
+    out="$(cd "$ROOT" && "$NODE_BIN" "$f" 2>&1)"
     code=$?
     if [ "$code" -ne 0 ]; then
       failed=$((failed + 1)); failed_names+=("$rel")
@@ -55,38 +83,30 @@ run_fe() {
     else
       ok=$((ok + 1))
       printf '  %-62s OK    %s\n' "$rel" \
-        "$(printf '%s' "$out" | grep -oE '((通过|合计) ?[0-9]+|[0-9]+ 通过)' | tail -1)"
+        "$(printf '%s' "$out" | grep -oE '((通过|合计) ?[0-9]+|[0-9]+ 通过|ALL OK)' | tail -1)"
     fi
   done
 }
 
 run_be() {
   echo
-  echo "[后端] unittest discover -s tests -t tests"
+  echo "[后端] 离线全量 unittest（runner 已排除在线连库套件）"
   hr
-  local out code n
+  local out code result
   out="$(cd "$ROOT/backend" && SNMP_PROBE_ENABLED=0 LOAD_POLL_ENABLED=0 PYTHONPATH=. \
-        .venv/bin/python -m unittest discover -s tests -t tests 2>&1)"
+        .venv/bin/python "$ROOT/scripts/regression_runner.py" 2>&1)"
   code=$?
-  # **退出码 0 不等于「全跑过了」**：unittest 的 skip 只打在汇总行
-  # `OK (skipped=N)`，非 `-v` 时单条原因一个字都不出现。2026-11-04 加的
-  # `tests/dm_batch_guard` 就是走这条路——「周期采集在跑 → 批量写套件整批 SKIP」，
-  # 按本脚本的三态口径那必须是 **SKIP 而不是 OK**，否则「176 条没跑」会伪装成通过。
-  n="$(printf '%s' "$out" | grep -oE '\(skipped=[0-9]+\)' | tail -1 | tr -dc '0-9')"
+  result="$(printf '%s\n' "$out" | grep '^RESULT ' | tail -1)"
   if [ "$code" -ne 0 ]; then
     failed=$((failed + 1)); failed_names+=("backend/tests")
     printf '  %-58s FAIL(exit=%s)\n' "backend/tests" "$code"
     printf '%s\n' "$out" | tail -25 | sed 's/^/       /'
-  elif [ "${n:-0}" -gt 0 ]; then
-    skipped=$((skipped + 1))
-    printf '  %-58s SKIP  %s 条被跳过\n' "backend/tests" "$n"
-    printf '       汇总：%s\n' "$(printf '%s\n' "$out" | grep -E '^(Ran |OK|FAILED)' | tr '\n' ' ')"
-    printf '       跳过原因多半是「周期采集正在写同一个库」；要真跑批量写套件，\n'
-    printf '       按安全顺序 stop netpulse-beat netpulse-worker 再跑，或显式 NETPULSE_ALLOW_DM_BATCH=1。\n'
   else
     ok=$((ok + 1))
-    printf '  %-58s OK    %s\n' "backend/tests" \
-      "$(printf '%s' "$out" | tail -3 | grep -oE 'Ran [0-9]+ tests?' | tail -1)"
+    printf '  %-58s OK    %s\n' "backend/tests" "${result:-退出码 0}"
+    # 零散 skip 只作提示，不再把整个后端判成 SKIP（旧口径会给出错误的归因）。
+    printf '%s\n' "$result" | grep -oE 'skipped=[0-9]+' | grep -v 'skipped=0' \
+      | sed 's/^/       提示：/' || true
   fi
 }
 
@@ -107,6 +127,5 @@ if [ "$failed" -gt 0 ]; then
 fi
 if [ "$skipped" -gt 0 ]; then
   echo
-  echo "  注意：SKIP 不算通过。那几项要真验起来，得按脚本里的提示把环境准备好"
-  echo "        （浏览器 CDP :9222、:8090 第二实例、会话 token），别把 SKIP 当绿。"
+  echo "  注意：SKIP 不算通过。上面四项历史资产要按各自原因整理或补齐环境，别把 SKIP 当绿。"
 fi

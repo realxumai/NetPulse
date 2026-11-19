@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 from cryptography.fernet import Fernet
 
-from netpulse.auth import verify_hmac
+from netpulse.auth import ALLOWED_SCOPES, parse_scopes, require_scope, verify_hmac
 from netpulse.celery_app import app as celery_app
 from netpulse.celery_app import beat_schedule
 from netpulse.errors import ApiError
@@ -192,6 +192,27 @@ class AppTests(unittest.TestCase):
         with self.assertRaises(ApiError) as expired:
             verify_hmac(secret, "POST", "/api/v1/external/whitelists", headers, body, late, store, 7)
         self.assertEqual(expired.exception.message, "timestamp")
+
+    def test_removed_scopes_are_rejected_but_legacy_tokens_unaffected(self):
+        """C2（2026-11-11）：`block:write` 等 4 个无端点 scope 已从 ALLOWED_SCOPES 移除。
+
+        - 新签发的 token 申请这些 scope 必须 400（`parse_scopes` 对未知值本就拒绝）；
+        - 库里既有 token 若已带这些 scope，`require_scope` 只查交集、不查 ALLOWED_SCOPES，
+          存量 token 不受影响。
+        """
+        removed = {"block:write", "ops:trunk-vlan", "policy:write", "credential:write"}
+        self.assertTrue(removed.isdisjoint(ALLOWED_SCOPES))
+        for scope in sorted(removed):
+            with self.assertRaises(ApiError) as caught:
+                parse_scopes([scope])
+            self.assertEqual(caught.exception.status, 400)
+        # 存量 token 兼容：require_scope 只看「该 token 自己的 scope 集合」，与 ALLOWED_SCOPES 无关。
+        legacy_scopes = {"device:read", "block:write"}
+        require_scope(legacy_scopes, "block:write")  # 不抛
+        require_scope(legacy_scopes, "device:read")  # 不抛
+        with self.assertRaises(ApiError) as caught:
+            require_scope(legacy_scopes, "ops:trap-target")
+        self.assertEqual(caught.exception.status, 403)
 
 
 if __name__ == "__main__":

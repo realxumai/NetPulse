@@ -682,7 +682,9 @@ class TrapEndpointShapeTests(unittest.TestCase):
         self.assertEqual(item["switch_ip"], "192.127.241.27")
         # 跨线时间串必须带 Z（不带会被浏览器按本地时区解析，早 8 小时）
         self.assertTrue(item["received_at"].endswith("Z"), item["received_at"])
-        self.assertEqual(data["counts"], {tt.ACCEPTED: 1})
+        # §30.28 D2：`/trap/events` 不再返回 `counts`（每次翻页全库 GROUP BY 白跑，
+        # 前端 0 引用）。结局分布走 `/trap/stats`。
+        self.assertNotIn("counts", data)
 
     def test_deleted_switch_leaves_name_and_ip_null_but_keeps_the_row(self):
         """设备退网后审计证据仍在：名称/IP 为 `null`，前端退回显示 trap 源地址。"""

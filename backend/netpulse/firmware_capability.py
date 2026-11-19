@@ -49,7 +49,7 @@ from netpulse import trap_readiness as tr
 VERDICT = "inspection_only"
 
 SCOPE = ("read-only capability inspection; NOT an outbound-readiness verdict; "
-         "config_pack.PACKS still has only 'trap-target'")
+         "drafts are never executable until per-firmware write verification")
 
 
 def _check(status: str, detail: str, **extra) -> dict:

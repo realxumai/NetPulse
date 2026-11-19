@@ -89,11 +89,17 @@ def _walk(shape, out: dict) -> None:
         if pin_x is None or pin_y is None:
             out["ignored"].append(f"{label!r} 没有 PinX/PinY（形状未定位）")
         elif switch_id is not None or label:
+            try:
+                x, y = float(pin_x), float(pin_y)
+            except (TypeError, ValueError):
+                # float("abc") 抛的是基类 ValueError，端点只接 LayoutFileError，
+                # 不转换就会变成 500 而不是契约承诺的 400（§30.27）。
+                raise LayoutFileError(f"{label!r} 的 PinX/PinY 不是数值") from None
             out["entries"].append({
                 "switch_id": switch_id,
                 "ip": ip,
-                "x": float(pin_x),
-                "y": float(pin_y),
+                "x": x,
+                "y": y,
                 "label": label or (f"id={switch_id}" if switch_id is not None else ""),
             })
 

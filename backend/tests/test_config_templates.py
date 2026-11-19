@@ -1,4 +1,4 @@
-"""配置模板库（第 31 张表，§30.6 双层）检验。
+"""配置模板库（`config_templates`，§30.6 双层）检验；表号口径已弃用。
 
 钉死的重点：
 - 双层分工——字典是证据底账不动，表是可下发模板；种子只造「形态」不造「值」。
@@ -66,6 +66,26 @@ class HarvestTests(unittest.TestCase):
                     row.undo_command,
                     fp.all_profiles()[row.firmware_version].drafts()["commands"]["undo_link_traps"])
                 self.assertIn("撤销", row.hazard_note)
+
+    def test_template_undo_matches_the_pack_command_for_every_firmware(self):
+        """§30.28：模板库（能力页）与票据给的是**同一个**撤销骨架，不许再漂移。
+
+        占位符替换成同一组地址/用户名后，逐固件与产品命令出口全等；
+        `V100R006C05` 是短形态、其余 12 个长形态，这条对拍同时钉住两者。
+        """
+        from netpulse import config_pack as cp
+
+        addr, user = "192.127.32.11", "u1"
+        targets = {row.firmware_version: row for row in ct.dictionary_rows()
+                   if row.item_key == "target_host"}
+        self.assertEqual(len(targets), 13)
+        for fw, row in targets.items():
+            with self.subTest(firmware=fw):
+                expected = (row.undo_command
+                            .replace("<NAC_IP>", addr)
+                            .replace("<USER>", user))
+                self.assertEqual(
+                    cp.TRAP_TARGET.undo_commands(addr, user, fw), [expected])
 
     def test_peer_rows_dedupe_per_firmware_and_parameterize(self):
         pairs = [

@@ -12,12 +12,15 @@ import asyncio
 
 
 async def call_async(app, *, method="GET", path="/", query=b"", body=b"",
-                     headers=None, client=("127.0.0.1", 12345)):
+                     headers=None, client=("127.0.0.1", 12345), chunks=None,
+                     hold_disconnect=False):
     raw_headers = [(b"host", b"testserver")]
     for key, value in (headers or {}).items():
         raw_headers.append((key.lower().encode("latin-1"), str(value).encode("latin-1")))
     if body and not any(key == b"content-length" for key, _ in raw_headers):
         raw_headers.append((b"content-length", str(len(body)).encode("ascii")))
+    # chunks 参数：显式分块 body（无 Content-Length，模拟 chunked 上传）。
+    # 由调用方自备 content-length 头（如有），这里不自动补。
     scope = {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.3"},
@@ -34,14 +37,29 @@ async def call_async(app, *, method="GET", path="/", query=b"", body=b"",
     }
     # BaseHTTPMiddleware 会持续调用 receive 直到拿到 disconnect，
     # 只准备一条消息会让它在第二次调用时挂住。
-    incoming = [
-        {"type": "http.request", "body": body, "more_body": False},
-        {"type": "http.disconnect"},
-    ]
+    if chunks is not None:
+        incoming = [
+            {"type": "http.request", "body": c, "more_body": i < len(chunks) - 1}
+            for i, c in enumerate(chunks)
+        ]
+    else:
+        incoming = [{"type": "http.request", "body": body, "more_body": False}]
+    if not hold_disconnect:
+        incoming.append({"type": "http.disconnect"})
+
+    # `hold_disconnect=True`：body 读完后**一直阻塞**，模拟真实 uvicorn 的行为
+    # （真实 receive 在 body 结束后会等到对端真的断开才返回）。有些响应实现
+    # （Starlette `FileResponse`）会并发 `listen_for_disconnect(receive)`，
+    # 一旦立刻收到 disconnect 就取消正在发送的 body —— 静态资源会变成
+    # 「200 + Content-Length 正确 + 实际 0 字节」。默认立即给 disconnect 的桩
+    # 测不出这条语义，所以需要这个开关。
+    _gate = asyncio.Event()
 
     async def receive():
         if incoming:
             return incoming.pop(0)
+        if hold_disconnect and not _gate.is_set():
+            await _gate.wait()  # 只会在任务被取消时退出
         return {"type": "http.disconnect"}
 
     sent = []

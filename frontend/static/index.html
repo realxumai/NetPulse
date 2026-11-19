@@ -19,10 +19,10 @@
           </span>
         </div>
         <h1>先把交换机和端口登记清楚</h1>
-        <p>一期只做登记和告警。采集、阻断和拓扑要等交换机到场后再接通。</p>
+        <p>登记、周期采集、准入判定、拓扑与运维自检已接通；配置下发仍走「只读预演 → 确认」闸门。</p>
         <ul>
           <li>只接受华为交换机</li>
-          <li>端口角色由人工指定</li>
+          <li>端口角色由人工指定，uplink / downlink 永不阻断</li>
           <li>默认动作是告警，不是阻断</li>
         </ul>
       </section>
@@ -1160,7 +1160,7 @@
                                  && trapPushResult.result.items[0].before_sha">
                   <p class="hint" style="margin-top: 8px">
                     配置指纹：{{ trapPushResult.result.items[0].before_sha }} →
-                    {{ trapPushResult.result.items[0].after_sha }}（撤销后应当回到前者）
+                    {{ trapPushResult.result.items[0].after_sha == null ? '未知（读回配置失败）' : trapPushResult.result.items[0].after_sha }}（撤销后应当回到前者）
                   </p>
                 </template>
               </template>
@@ -1505,6 +1505,7 @@
           <section v-show="page === 'devices'" class="stack">
             <el-card shadow="never">
               <template #header>终端 <span class="count">{{ devices.length }}</span></template>
+              <el-alert v-if="devices.length >= 200" type="warning" :closable="false" class="page-hint">后端只回最新 200 条终端记录，这里显示的是截断后的数量，不是总数。</el-alert>
               <el-empty v-if="!devices.length" description="还没有终端。接入交换机并完成采集后才会出现。"></el-empty>
               <el-table v-else :data="devices">
                 <el-table-column prop="mac_address" label="MAC" min-width="160"></el-table-column>
@@ -1525,6 +1526,7 @@
           <section v-show="page === 'events'" class="stack">
             <el-card shadow="never">
               <template #header>告警 <span class="count">{{ events.length }}</span></template>
+              <el-alert v-if="events.length >= 200" type="warning" :closable="false" class="page-hint">后端只回最新 200 条告警，这里显示的是截断后的数量，不是总数。</el-alert>
               <el-empty v-if="!events.length" description="还没有告警"></el-empty>
               <el-table v-else :data="events">
                 <el-table-column label="时间" min-width="130">
@@ -1705,6 +1707,7 @@
           <section v-show="page === 'audits'" class="stack">
             <el-card shadow="never">
               <template #header>审计 <span class="count">{{ audits.length }}</span></template>
+              <el-alert v-if="audits.length >= 200" type="warning" :closable="false" class="page-hint">后端只回最新 200 条审计，这里显示的是截断后的数量，不是总数。</el-alert>
               <el-empty v-if="!audits.length" description="还没有审计"></el-empty>
               <el-table v-else :data="audits">
                 <el-table-column label="时间" min-width="130">
@@ -1875,14 +1878,14 @@
                 '；trap「具备」只看三项：target-host、notify-view、全局开关。IFNET 不参与判定——离线备份只能证明「配置里有没有那行显式 enable」，证明不了设备开关状态（出厂 Default=off，裸 snmp-agent trap enable 会把 trap all 的 Current 列置 on，而 Current 列不进配置备份）。它只管链路 up/down 一类接口通知，不影响整机 trap 送达；全网 77 台都没有这行，所以只标「IFNET 待核」，要证实用抽屉里的「连设备核对（只读预演）」'"
                 type="info" :closable="false" class="page-hint"></el-alert>
               <div class="table-tools">
-                <el-select v-model="capFilter.trapState" style="width: 170px" clearable placeholder="trap 能力：全部" @change="loadCapabilities">
+                <el-select v-model="capFilter.trapState" style="width: 170px" clearable placeholder="trap 能力：全部">
                   <el-option label="具备" value="ok"></el-option>
                   <el-option label="残缺" value="partial"></el-option>
                   <el-option label="无" value="none"></el-option>
                   <el-option label="无备份" value="no_backup"></el-option>
                   <el-option label="仅看可下发" value="pushable"></el-option>
                 </el-select>
-                <el-select v-model="capFilter.firmware" style="width: 200px" clearable filterable placeholder="固件：全部" @change="loadCapabilities">
+                <el-select v-model="capFilter.firmware" style="width: 200px" clearable filterable placeholder="固件：全部">
                   <el-option v-for="fw in capFirmwares" :key="fw" :label="fw" :value="fw"></el-option>
                 </el-select>
                 <el-input v-model="capFilter.query" style="width: 200px" clearable placeholder="搜名称 / IP"></el-input>

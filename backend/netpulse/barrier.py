@@ -9,7 +9,8 @@
 **不可达是这一轮的结果，不是设备身上的状态**：门控判出来的两种不可达
 （`unreachable` / `unreachable_snmp`）照样是本轮的终态，下一轮从零开始重新试。
 
-**并发安全（2026-10-20，3-1）**：`run_round` 现在是工人池，`mark` 会从多个线程进来。
+**并发安全（2026-10-20，3-1）**：`run_round` 用工人池取数，但归并阶段是单线程
+顺序 `mark`（`collect_round.run_round` 收齐 `pool.map` 结果后才调）；锁保留为防御。
 `check -> remove -> assign` 三步必须原子，否则同一台设备被两个线程标记时，
 后一个 `remove` 抛 `KeyError`，而这台设备的终态已经写到一半。`ready` 与
 `success_ids` 也要读同一把锁，避免结算看到「waiting 已空、outcomes 还没写」的中间态。

@@ -17,7 +17,7 @@ while true; do
     clear
     echo "============================================================"
     echo "          NetPulse 服务管理"
-    echo "   服务 = systemd 三件套：api（界面+接口）/ worker（采集与阻断）/ beat（排期）"
+    echo "   服务 = SERVICES 6 个 unit：api / worker / enforce / maintenance / beat / ops（另加可选 trap-listener）"
     echo "   **少一个就不算「采集在跑」**：beat 投任务、worker 执行、api 只是让人看见"
     echo "   运行参数只有一份：/etc/netpulse.env（改完要 restart 才生效）"
     echo "============================================================"
@@ -39,12 +39,15 @@ while true; do
         4) echo "[停止] 关闭三个服务 …"; "$SH" stop ;;
         5) echo "[开机自启] …"; "$SH" enable ;;
         6)
-            echo "看哪个服务的日志？ 1=api 2=worker 3=beat"
-            read -r -p "请选择 [1-3]：" which
+            echo "看哪个服务的日志？ 1=api 2=worker 3=beat 4=enforce 5=maintenance 6=ops"
+            read -r -p "请选择 [1-6]：" which
             case "$which" in
                 1) "$SH" logs --service netpulse-api ;;
                 2) "$SH" logs --service netpulse-worker ;;
                 3) "$SH" logs --service netpulse-beat ;;
+                4) "$SH" logs --service netpulse-enforce-worker ;;
+                5) "$SH" logs --service netpulse-maintenance-worker ;;
+                6) "$SH" logs --service netpulse-ops-worker ;;
                 *) echo "无效选择。" ;;
             esac
             ;;

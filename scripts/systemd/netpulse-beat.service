@@ -17,11 +17,11 @@ EnvironmentFile=/etc/netpulse.env
 # 就绪门：等 Redis 6379 最多 90 秒。beat 的 broker 就是 Redis，连不上时它只会退避重试，
 # 状态始终 active、看不出「排期器活着但什么都没投」；等不到就退 1，由 RestartSec 重来。
 ExecStartPre=/bin/bash /opt/test/NetPulse/scripts/netpulse-wait-tcp.sh 90 127.0.0.1:6379
-# **★ 改 `P` 之后必须 `systemctl restart netpulse-beat`。**
-# `celery_app.beat_schedule()` 在**模块导入时**求值一次，beat 进程只在启动那刻读 P：
-# 只改 `backend/.runtime/collect_replicas.json` 不会让已在跑的 beat 换周期，
-# 页面上 P 变了、实际节奏没变——这种「配置生效了一半」最难查。
-# 本仓库的 `scripts/netpulse.sh restart` 已把三个服务一起重启，不再只有 Web 进程。
+# **★ 改 `P` 不用重启 beat**（2026-11-03 锚定排程）：watchdog 间隔是固定常量
+# `COLLECT_WATCHDOG_SEC=10`，`P` 由 `collect_schedule.finish()` 每轮现读。
+# **但 `SNMP_COLLECT_ENABLED` 是 import 时读**（决定要不要登记 watchdog），
+# 切这个开关仍要 `systemctl restart netpulse-beat`；见 V7 §11.1 / RUNBOOK §5.4。
+# `scripts/netpulse.sh restart` 会把 SERVICES 里的 unit 一起重启。
 ExecStart=/opt/test/NetPulse/backend/.venv/bin/python -m celery -A netpulse.celery_app beat --loglevel=INFO --schedule /opt/test/NetPulse/backend/.runtime/celerybeat-schedule --pidfile /opt/test/NetPulse/backend/.runtime/celerybeat.pid
 Restart=always
 RestartSec=5

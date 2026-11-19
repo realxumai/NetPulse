@@ -5,8 +5,10 @@
 """
 
 import unittest
+from unittest import mock
 
 from netpulse import config_pack as cp
+from netpulse import firmware_profiles as fp
 
 
 CONFIG_OK = """#
@@ -213,8 +215,9 @@ class CommandTests(unittest.TestCase):
             "params securityname u1 v3 privacy"
         ])
 
-    def test_undo_is_truncated_at_username(self):
-        line = cp.TRAP_TARGET.undo_commands("192.127.32.11", "u1")[0]
+    def test_r024_undo_is_truncated_at_username(self):
+        line = cp.TRAP_TARGET.undo_commands(
+            "192.127.32.11", "u1", "V200R024C00SPC500")[0]
         self.assertEqual(
             line,
             "undo snmp-agent target-host trap address udp-domain 192.127.32.11 "
@@ -222,6 +225,35 @@ class CommandTests(unittest.TestCase):
         # 照抄正向的版本/级别会 Too many parameters（§21.6.5 实测）。
         self.assertNotIn("v3", line)
         self.assertNotIn("privacy", line)
+
+    def test_old_vrp_undo_uses_the_short_shape(self):
+        """§30.28：老 VRP 的 `target-host` 后**直接吃 IP**，长形态已被六试否证。"""
+        lines = cp.TRAP_TARGET.undo_commands(
+            "192.127.32.11", "u1", "V100R006C05")
+        self.assertEqual(lines, [
+            "undo snmp-agent target-host 192.127.32.11 securityname u1"])
+        for forbidden in ("udp-domain", "params", "v3", "privacy"):
+            self.assertNotIn(forbidden, lines[0])
+
+    def test_unregistered_firmware_gets_no_undo_reference(self):
+        """宁缺勿滥：不带固件 / 固件未建档，都不给可能被设备拒绝的撤销参考。"""
+        self.assertEqual(cp.TRAP_TARGET.undo_commands(
+            "192.127.32.11", "u1"), [])
+        self.assertEqual(cp.TRAP_TARGET.undo_commands(
+            "192.127.32.11", "u1", "V9-UNKNOWN"), [])
+
+    def test_plan_marks_the_gap_when_undo_shape_is_unknown(self):
+        """豁免固件闸但字典没登记形态：撤销给空 + detail 标记，不静默。"""
+        dev = facts()
+        with mock.patch.object(fp, "undo_target_host_shape_for",
+                               return_value=None):
+            plan = cp.TRAP_TARGET.plan(dev, address="192.127.32.11", user="u1",
+                                       skip_firmware_gate=True)
+        self.assertTrue(plan.prereq.ok)
+        self.assertTrue(plan.commands)
+        self.assertEqual(list(plan.undo_commands), [])
+        self.assertTrue(plan.prereq.detail.get("undo_shape_unknown"))
+        self.assertEqual(plan.prereq.detail.get("firmware"), dev.firmware)
 
     def test_target_values_cannot_inject_commands(self):
         for address, user in (

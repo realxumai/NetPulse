@@ -8,7 +8,8 @@
    `notify-view` 与全局 `trap enable`，而它的最新备份停在 10-28，备份里两样都没有。
 2. **不下发、不注册指令包**。本模块只产出 `draft`（一条只读草稿），
    每条都带 `executable=False` 与 `verification_pending=True`，**两个值恒为真/假，没有开关**。
-   `config_pack.PACKS` 本期仍只有 `trap-target` 一个包。
+   `config_pack.PACKS` 现有 `trap-target` 与 `snmp-link-trap` 两个包；本模块的
+   `draft` 恒不可执行与注册了几个包无关（写命令未逐固件验证）。
 3. **不判「设备会不会发」**。全局 `snmp-agent trap enable` 与链路 feature 的 `Current` 列
    在 `display snmp-agent trap all` 里，配置备份没有这一份读数。
 

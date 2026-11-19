@@ -61,11 +61,7 @@ def token_hash(raw: str) -> str:
 ALLOWED_SCOPES = frozenset({
     "whitelist:write",     # 开通 / 停用白名单（§8.5）
     "device:read",         # 按 MAC 查台账（§8.3）
-    "block:write",         # 解除阻断（§8.6；接口尚未实现）
-    "ops:trunk-vlan",      # §二十一 的上联 trunk 追加
     "ops:trap-target",     # §21.6 trap destination 下发（B3；本期只 trap 形态）
-    "policy:write",        # 高风险写（§8.1）
-    "credential:write",    # 高风险写，范围见 §7.6.8
 })
 
 
@@ -263,7 +259,8 @@ def parse_optional_json(raw: bytes) -> dict:
 
 
 def idem_key(body_key: str | None, headers: dict) -> str:
-    if not body_key or len(body_key) > 64:
+    # 请求体是外部输入：非字符串会被 len() 抛 TypeError 变成 500（§30.27）。
+    if not isinstance(body_key, str) or not body_key.strip() or len(body_key) > 64:
         raise ApiError(400, "approval_ticket_id")
     header = _header(headers, "Idempotency-Key")
     if header is not None and header != body_key:

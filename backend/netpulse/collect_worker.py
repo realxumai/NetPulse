@@ -747,15 +747,19 @@ def _update_ports(session, switch_id: int, interfaces: list[dict], blob: dict, n
     if session is None or not interfaces:
         return 0
     touched = 0
+    # 一次批查本台全部端口，建 `(switch_id, port_ifindex) -> port` 字典（§30.28 D4）：
+    # 原来每个接口一条 `select(...).one_or_none()`，接口多时是 N+1。
+    ifindices = [row["port_ifindex"] for row in interfaces
+                 if port_kind(row["port_name"]) in ("port", "aggregate")]
+    existing = {
+        port.port_ifindex: port
+        for port in session.scalars(select(SwitchPort).where(
+            SwitchPort.switch_id == switch_id,
+            SwitchPort.port_ifindex.in_(ifindices)))}
     for row in interfaces:
         if port_kind(row["port_name"]) not in ("port", "aggregate"):
             continue
-        port = session.scalars(
-            select(SwitchPort).where(
-                SwitchPort.switch_id == switch_id,
-                SwitchPort.port_ifindex == row["port_ifindex"],
-            )
-        ).one_or_none()
+        port = existing.get(row["port_ifindex"])
         comment = (row.get("description") or "").strip() or None
         if port is None:
             port = SwitchPort(
@@ -875,6 +879,29 @@ def _match_neighbor(session, switch_id: int, sys_name: str | None) -> int | None
     return int(ids[0])
 
 
+def _neighbor_name_map(session, switch_id: int, names: list[str]) -> dict[str, int | None]:
+    """一次查询所有邻居 sysName 的在册匹配（§30.28 D4）：原来每个邻居一条
+    `select(Switch.id, Switch.name).where(name == ...)`，邻居多时是 N+1。
+
+    返回 `name -> matched_switch_id`（None = 重名 / 空名 / 无唯一匹配，不猜）。
+    """
+    cleaned = {(n or "").strip() for n in names}
+    cleaned.discard("")
+    if session is None or not cleaned:
+        return {n: None for n in names}
+    rows = session.execute(
+        select(Switch.id, Switch.name).where(Switch.name.in_(cleaned))).all()
+    by_name: dict[str, list[int]] = {}
+    for sid, name in rows:
+        if sid != switch_id:
+            by_name.setdefault(name, []).append(sid)
+    result: dict[str, int | None] = {}
+    for name in cleaned:
+        ids = by_name.get(name, [])
+        result[name] = int(ids[0]) if len(ids) == 1 else None
+    return result
+
+
 def _replace_lldp(session, switch_id: int, neighbors: list[dict], now) -> int:
     if session is None:
         return len(neighbors)
@@ -884,6 +911,9 @@ def _replace_lldp(session, switch_id: int, neighbors: list[dict], now) -> int:
     # 先落删除，再插新行。否则旧行还在，唯一约束会把这一台整表替换打成失败。
     if existing:
         session.flush()
+    # 一次查全部邻居名（§30.28 D4）。
+    name_map = _neighbor_name_map(
+        session, switch_id, [item.get("remote_sys_name") for item in neighbors])
     kept = 0
     seen = set()
     for item in neighbors:
@@ -892,6 +922,7 @@ def _replace_lldp(session, switch_id: int, neighbors: list[dict], now) -> int:
         if key in seen:
             continue
         seen.add(key)
+        sys_name = (item.get("remote_sys_name") or "").strip()
         session.add(LldpNeighbor(
             switch_id=switch_id,
             local_port_ifindex=item["local_port_ifindex"],
@@ -899,7 +930,7 @@ def _replace_lldp(session, switch_id: int, neighbors: list[dict], now) -> int:
             remote_chassis_id=item["remote_chassis_id"] or None,
             remote_port_desc=item["remote_port_desc"] or None,
             remote_port_id=item.get("remote_port_id") or None,
-            matched_switch_id=_match_neighbor(session, switch_id, item.get("remote_sys_name")),
+            matched_switch_id=name_map.get(sys_name),
             collected_at=now,
         ))
         kept += 1
@@ -1430,7 +1461,12 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     switch = session.get(Switch, job.switch_id)
     if (switch is None or not switch.is_active or switch.vendor != "huawei"
             or getattr(switch, "collect_paused", False)):
+        # 停采/下架/非华为：删掉 due 后**必须 abort 释放 inflight**（§30.28 B2）。
+        # 原来只 `remove()` 不 `abort()`，inflight 条目要等租约（≥300 秒）过期才被
+        # reap，期间 `room` 少一个槽、`overdue_not_dispatched` 判据被掩盖。
+        # `abort` 用 Lua 比对 token、重复调用幂等（与 `_on_final` 同款）。
         schedule.remove(job.switch_id)
+        schedule.abort(job)
         return {"dispatched": False, "reason": "not_eligible",
                 "switch_id": job.switch_id, "reschedule": False}
 

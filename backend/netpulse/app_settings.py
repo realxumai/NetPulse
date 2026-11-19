@@ -154,7 +154,9 @@ def state(path: Path | None = None) -> dict:
             warning = warning or WARN_STORED_INVALID
 
     env, env_warning = _env_address()
-    warning = warning or env_warning
+    # 两处来源同时异常时不能吞掉后者（§30.27）：按去重顺序拼起来。
+    warnings = [code for code in (warning, env_warning) if code]
+    warning = ";".join(dict.fromkeys(warnings)) or None
 
     if stored:
         address, source = stored, SOURCE_WEB
@@ -185,7 +187,9 @@ def _timestamp(now: datetime | None) -> str:
     moment = now or datetime.now(timezone.utc)
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
-    return moment.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
+    # 跨线时间串唯一出口是 db.iso()（V7 §3240），这里不许另写一份格式化。
+    from netpulse import db
+    return db.iso(moment)
 
 
 def save(raw: object, *, operator: str, now: datetime | None = None,

@@ -471,7 +471,12 @@ def poll_switch_task(switch_id, token, started_wall):
         # 连接池本身没坏；每次尝试新建 engine 反而把旧池的连接丢在那儿没人关。
         engine.dispose()
     if result is not None and result.get("reschedule", True):
-        schedule.finish(job, period_sec=period)
+        # 排队时间 Q 计入 interval（§30.28 B1）：`finish()` 缺省用 `started_mono`
+        # （worker 任务真正开始的时刻）算 elapsed，派发到真正开始之间的排队不计入，
+        # 队列积压时 `next_at < now`、due 被排到过去，10 秒内用新 token 再投同一台。
+        # `started_wall` 是派发时刻，wall 差值天然含排队时间 Q。
+        schedule.finish(job, period_sec=period,
+                        interval_sec=max(period, time.time() - job.started_wall))
     return _public(result)
 
 

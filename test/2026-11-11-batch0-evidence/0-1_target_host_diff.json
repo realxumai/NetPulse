@@ -1,0 +1,8 @@
+{
+  "total_switches_with_backup": 77,
+  "consistent": 77,
+  "loose_only": 0,
+  "strict_only": 0,
+  "loose_only_detail": [],
+  "strict_only_detail": []
+}

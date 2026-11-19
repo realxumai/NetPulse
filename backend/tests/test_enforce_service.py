@@ -282,11 +282,12 @@ class OutcomeEventTests(unittest.TestCase):
         self.assertEqual([item["event_type"] for item in events],
                          ["enforce_sent", "enforce_dry_run", "enforce_failed"])
 
-    def test_already_blocked_produces_no_event(self):
+    def test_already_blocked_is_skipped_with_a_trace(self):
+        # §30.27：正常跳过不是失败，留 enforce_skipped 一条痕，不发 enforce_failed。
         events = outcome_events({"results": [
-            {"result": "failed", "reason": "already_blocked", "detail": "",
+            {"result": "skipped", "reason": "already_blocked", "detail": "",
              "mac": MAC, "switch_id": 1, "port_ifindex": 7, "port_name": PORT}]})
-        self.assertEqual([item["event_type"] for item in events], ["enforce_failed"])
+        self.assertEqual([item["event_type"] for item in events], ["enforce_skipped"])
 
     def test_a_refused_action_is_recorded_as_failed_with_the_reason(self):
         """**停用的动作也要留痕**：它不写 `block_records`，但要有一条 `enforce_failed`。

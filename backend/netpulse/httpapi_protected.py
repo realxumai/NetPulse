@@ -28,6 +28,18 @@ def require_session(request: Request) -> str:
 protected = APIRouter(dependencies=[Depends(require_session)])
 
 
+#: 能力页归因每台最多保留的历史备份份数（§30.28 D1）。归因只需判断「历史里
+#: 是否有一份具备过」，留最近 5 份足够，不必无界读入全部历史正文。
+_HISTORICAL_KEEP = 5
+
+
+def _append_historical(historical: dict, backup) -> None:
+    """把一份历史备份正文挂到对应 switch_id，**每台最多保留 `_HISTORICAL_KEEP` 份**。"""
+    bucket = historical.setdefault(backup.switch_id, [])
+    if len(bucket) < _HISTORICAL_KEEP:
+        bucket.append(backup.content)
+
+
 # —— trap 事件（第 30 张表，2026-11-06）——
 #
 # 这两个端点**挂在这里而不是 `create_app` 里的 `@app.get`**：按本模块开头的纪律，
@@ -49,7 +61,7 @@ async def trap_event_list(request: Request, limit: int = 15, offset: int = 0,
     """收到过的 trap，新的在前。**只读**：不连设备、不催采集、不改库。
 
     `include_suppressed` 缺省为假时**不返回被我们主动挡掉的结局**
-    （上行口 / 去抖 / 近采 / 自激 / 队列满），但它们仍在库里、也在 `counts` 里——
+    （上行口 / 去抖 / 近采 / 自激 / 队列满），但它们仍在库里——
     「收到了但被我挡了」与「设备没发」必须分得开。
 
     `undecoded` / `ifindex_mismatch` / `misconfigured_mibs` **不会被折叠**：
@@ -74,13 +86,11 @@ async def trap_event_list(request: Request, limit: int = 15, offset: int = 0,
             since=since_at, until=until_at,
         )
         switches = switch_brief_map(session, [row.switch_id for row in rows])
-        counts = trap_events.count_by_outcome(session, since=since_at)
     return {"code": 0, "message": "ok", "data": {
         "items": [trap_event_json(row, switches) for row in rows],
         "total": total,
         "limit": max(1, min(int(limit), 500)),
         "offset": max(0, int(offset)),
-        "counts": counts,
     }}
 
 
@@ -414,9 +424,11 @@ async def switch_capability_list(request: Request):
                                .get("threshold_sec") or 2 * period_sec)
         statuses = {row.switch_id: row for row in session.scalars(
             select(SwitchStatusModel))}
-        # 一次取全部备份（当前全网 82 份 / 447KB，全内存无压力），按 id 升序
-        # 走一遍：每台**最大 id** 那份是「最新备份」（与 max(id) join 同口径），
-        # 其余是历史备份——归因（丢失 vs 未配置过）只用它们。
+        # 一次取全部备份，按 id 升序走一遍：每台**最大 id** 那份是「最新备份」
+        # （与 max(id) join 同口径），其余是历史备份——归因（丢失 vs 未配置过）
+        # 只用它们。**历史份每台只留最近 N 份正文**（§30.28 D1）：归因只需
+        # 「历史里是否有一份具备过」，留最近 5 份足以判「曾经具备」，不必把
+        # 每台的全部历史正文读进内存（备份会持续增长，无上限是隐患）。
         all_backups = session.scalars(
             select(ConfigBackup).order_by(ConfigBackup.id)).all()
         backups: dict = {}
@@ -425,10 +437,10 @@ async def switch_capability_list(request: Request):
             kept = backups.get(backup.switch_id)
             if kept is None or backup.id > kept.id:
                 if kept is not None:
-                    historical.setdefault(backup.switch_id, []).append(kept.content)
+                    _append_historical(historical, kept)
                 backups[backup.switch_id] = backup
             else:
-                historical.setdefault(backup.switch_id, []).append(backup.content)
+                _append_historical(historical, backup)
         # 同固件具备样本（修复参考用）：固件 → [(设备名, 最新备份原文)]。
         # 自己也在列表里，但当前文本判 partial/none 时不可能通过 OK 探针，
         # 不会把设备自己的现状当成「同固件样本」回灌。

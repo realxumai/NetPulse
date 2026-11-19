@@ -73,6 +73,7 @@ from netpulse.services import (
     list_events,
     backup_switch_config,
     get_config_backup,
+    get_credential_profile,
     list_config_backups,
     list_ports,
     list_switches,
@@ -194,6 +195,101 @@ def apply_security_headers(response, path: str):
         "object-src 'none'; base-uri 'self'; form-action 'self'"
     )
     return response
+
+
+class BodySizeLimitMiddleware:
+    """流式请求体限长（C3，2026-11-11）。
+
+    `_security_policy` 只按 `Content-Length` 早拒，拦不住 **chunked 无长度** 的
+    大 body——那类请求没有长度头，`int(length)` 这一分支直接跳过。这里包一层
+    纯 ASGI 中间件：先流式读 body，累计字节数，一旦越过上限立即回 413 并
+    **停止继续读后续分块**（不把超大 body 整块读进内存）；未超限则把读到的
+    分块原样重放给下游的 BaseHTTPMiddleware。
+
+    为什么是「先读再重放」而不是「包 receive 计数」：包 `receive` 计数到超限
+    时只能给下游喂 `http.disconnect`，下游端点 `await request.body()` 会抛
+    `ClientDisconnect`，被异常处理器转成 500，413 根本发不出去。自己读、自己
+    判、超限时不进下游，才既拦得住又不会把超限请求送进端点。
+
+    **两个致命前提（2026-11-11 首页白屏事故）**：
+
+    1. **没有 body 的请求必须原样透传 `receive`。** Starlette 的 `FileResponse`
+       会一边发 body、一边并发 `listen_for_disconnect(receive)`，一收到
+       `http.disconnect` 就取消正在发送的 body。若我们自己造 disconnect，静态
+       资源（`/app.js`、`/app.css`、`/vendor/*`）就会变成「200 + `Content-Length`
+       正确 + 实际 0 字节」——首页 JS/CSS 全空、整站白屏，而 `navigator` 里只看
+       得到 200，极难归因。
+    2. **重放队列耗尽后必须回到原始 `receive`**，不能自造 `disconnect`。原始
+       `receive` 在 body 读完后会**阻塞到对端真正断开**，正是 `FileResponse`
+       需要的语义。
+
+    注意：这个中间件必须排在 BaseHTTPMiddleware **之外**（即离 server 更近），
+    否则 body 已经被 BaseHTTPMiddleware 读走，计数形同虚设。
+    """
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = scope.get("path", "")
+        cap = MAX_LAYOUT_BODY_BYTES if path == "/api/v1/topology/layout" else MAX_BODY_BYTES
+
+        # 先探第一条消息。**无 body 的请求（GET/HEAD 静态资源占绝大多数）原样透传**：
+        # 只把这条消息塞回队首，其余一律走原始 receive。
+        first = await receive()
+        first_body = first.get("body", b"") if first["type"] == "http.request" else b""
+        if first["type"] != "http.request" or (
+                not first_body and not first.get("more_body", False)):
+            pending = [first]
+
+            async def passthrough_receive():
+                if pending:
+                    return pending.pop(0)
+                return await receive()
+
+            await self.app(scope, passthrough_receive, send)
+            return
+
+        chunks = []
+        total = 0
+        message = first
+        while True:
+            body = message.get("body", b"")
+            total += len(body)
+            if total > cap:
+                response = apply_security_headers(
+                    JSONResponse({"code": 413, "message": "body_too_large"},
+                                 status_code=413), path)
+                await response(scope, receive, send)
+                return
+            chunks.append((body, message.get("more_body", False)))
+            if not message.get("more_body", False):
+                break
+            message = await receive()
+            if message["type"] != "http.request":
+                break
+
+        replayed = list(chunks)
+
+        async def replay_receive():
+            if replayed:
+                body, more = replayed.pop(0)
+                return {"type": "http.request", "body": body, "more_body": more}
+            # 交回原始 receive：等真正的 disconnect，别自造（见类注释第 2 条）。
+            return await receive()
+
+        await self.app(scope, replay_receive, send)
+
+
+def _int_or_400(body: dict, field: str) -> int:
+    """请求体里的人工输入：`int("abc")` 是 ValueError，不能变 500（§30.27）。"""
+    try:
+        return int(body.get(field) or 0)
+    except (TypeError, ValueError):
+        raise ApiError(400, field) from None
 
 
 def parse_moment(value, default):
@@ -331,6 +427,11 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             return apply_security_headers(
                 JSONResponse({"code": 413, "message": "body_too_large"}, status_code=413), path)
         return apply_security_headers(await call_next(request), path)
+
+    # C3（2026-11-11）：流式 body 限长中间件。**必须加在 `_security_policy`
+    # （BaseHTTPMiddleware）之后**——`add_middleware` 每次前置，后加者离 server
+    # 更近、更靠外，这样才能在 BaseHTTPMiddleware 读 body 之前截住 chunked 大包。
+    app.add_middleware(BodySizeLimitMiddleware)
 
     # 2026-11-05 B2-5：新端点的统一鉴权 router。当前为空，include 不产生路由；
     # 放在 `app.mount("/", ...)` 之前，将来加端点才不会被静态挂载吞掉。
@@ -472,9 +573,9 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     async def credential_profile(profile_id: int, request: Request):
         with Session(engine) as session:
             _session_user(session, request)
-            for item in list_credential_profiles(session):
-                if item["id"] == profile_id:
-                    return {"code": 0, "message": "ok", "data": item}
+            item = get_credential_profile(session, profile_id)
+            if item is not None:
+                return {"code": 0, "message": "ok", "data": item}
         raise ApiError(404, "credential_profile")
 
     @app.put("/api/v1/credential-profiles/{profile_id}")
@@ -1068,8 +1169,8 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                     operator=user.username,
                     value=body.get("value"),
                     confirm=body.get("confirm") is True,
-                    n=int(body.get("n") or 0),
-                    period_sec=int(body.get("period_sec") or 0),
+                    n=_int_or_400(body, "n"),
+                    period_sec=_int_or_400(body, "period_sec"),
                     now=clock(),
                     ip_source=request.client.host if request.client else None,
                 )
@@ -1097,7 +1198,7 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
                     session,
                     replicas,
                     operator=user.username,
-                    period_sec=int(body.get("period_sec") or 0),
+                    period_sec=_int_or_400(body, "period_sec"),
                     confirm=body.get("confirm") is True,
                     now=clock(),
                     ip_source=request.client.host if request.client else None,

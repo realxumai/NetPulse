@@ -64,6 +64,14 @@ COMMON_DRAFTS = {
     "undo_global_trap_enable": "snmp-agent trap disable",
 }
 
+#: pack-1 撤销骨架的代际分叉（2026-11-10 `241.21` 真机三段闭环，见
+#: `firmware_profiles.json` 的 `V100R006C05.notes`）。**生成脚本必须带上它**：
+#: 否则按 COMMON_DRAFTS 重建会把老 VRP 的短形态覆盖回长形态，重新引入
+#: 「票里给已否证命令」的 A1。`firmware_profiles.all_profiles()` 会严格枚举校验。
+UNDO_TARGET_HOST_BY_FIRMWARE = {
+    "V100R006C05": "undo snmp-agent target-host <NAC_IP> securityname <USER>",
+}
+
 #: **写命令风险台账**（跨固件通用的硬事实，逐条指回事故/实验留档）。
 #: 这不是「命令能不能用」的判断，而是「用之前必须知道会发生什么」：
 #: 后期做设备能力自查和按代际下发指令包时，`drafts()` 会把这份台账一起带出，
@@ -359,7 +367,11 @@ def main() -> int:
                     "interactive_confirm"),
                 "evidence": historical.get("global_trap_switch", {}).get("evidence"),
             },
-            "command_drafts": dict(COMMON_DRAFTS),
+            "command_drafts": {
+                **COMMON_DRAFTS,
+                **({"undo_target_host": UNDO_TARGET_HOST_BY_FIRMWARE[firmware]}
+                   if firmware in UNDO_TARGET_HOST_BY_FIRMWARE else {}),
+            },
             "write_hazards": [dict(h) for h in WRITE_HAZARDS],
             "verified_writes": historical.get("verified_writes", []),
             "dialect_varies_within_firmware": row["dialect_varies_within_firmware"],
@@ -380,7 +392,11 @@ def main() -> int:
                        "结论均带「截至该次读数」，不是「此刻」。",
         "write_command_policy": "所有 command_drafts 均为草案，"
                                 "executable=False / verification_pending=True；"
-                                "第二个指令包未注册，config_pack.PACKS 仍只有 trap-target。"
+                                "指令包注册表为 trap-target 与 snmp-link-trap 两个包；"
+                                "草案恒不可执行与注册状态无关。"
+                                "但 undo_target_host 的形态是产品撤销骨架的单一真相源："
+                                "config_pack.undo_commands() 按固件分派 short/long，"
+                                "all_profiles() 加载时严格枚举校验（§30.28）。"
                                 "write_hazards 中的 blocking 项是历史事故实证的"
                                 "不可逆风险，任何下发设计必须先绕开它们。",
         "profiles": profiles,

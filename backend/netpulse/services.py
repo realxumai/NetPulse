@@ -170,7 +170,7 @@ def _finish(session: Session, client_id: int, key: str, status: int, body: dict)
 
 
 def huawei_ids(session: Session) -> list[int]:
-    stmt = select(Switch.id).where(Switch.is_active == 1, Switch.vendor == "huawei")
+    stmt = select(Switch.id).where(Switch.is_active == True, Switch.vendor == "huawei")  # noqa: E712
     return [int(item) for item in session.scalars(stmt)]
 
 
@@ -398,6 +398,23 @@ def _reference_counts(session: Session) -> dict[int, int]:
             if profile_id is not None:
                 counts[int(profile_id)] = counts.get(int(profile_id), 0) + int(count)
     return counts
+
+
+def _reference_count(session: Session, profile_id: int) -> int:
+    """单个凭证的引用数（§30.28 D3）：两条 COUNT where 引用列 = pid，
+    不再 `GROUP BY` 全表——单条接口只为匹配一个 id，扫全表是浪费。"""
+    total = 0
+    for column in (Switch.snmp_profile_id, Switch.ssh_profile_id):
+        total += int(session.scalar(select(func.count()).where(column == profile_id)) or 0)
+    return total
+
+
+def get_credential_profile(session: Session, profile_id: int) -> dict | None:
+    """单条凭证直查（§30.28 D3）：`session.get` 一次命中，附单 id 引用数。"""
+    row = session.get(CredentialProfile, profile_id)
+    if row is None:
+        return None
+    return credential_profile_public(row, referenced=_reference_count(session, profile_id))
 
 
 def list_credential_profiles(session: Session, kind: str | None = None) -> list[dict]:

@@ -80,5 +80,55 @@ class FlapWindowWiringTests(unittest.TestCase):
         self.assertEqual(runtime.flap_window_sec, 0.0)
 
 
+class NotEligibleAbortTests(unittest.TestCase):
+    """§30.28 B2：停采 / 下架 / 非华为设备在 `remove()` 后必须 `abort()` 释放 inflight。"""
+
+    def _session_with(self, *, vendor="huawei", is_active=True, collect_paused=False):
+        engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+        )
+        Base.metadata.create_all(engine)
+        session = Session(engine)
+        self.addCleanup(session.close)
+        sw = Switch(name="ne", ip_address="10.3.3.3", vendor=vendor,
+                    is_active=is_active, mac_source="snmp", poll_seq=0,
+                    collect_paused=collect_paused)
+        session.add(sw)
+        session.commit()
+        return session, sw.id
+
+    def test_not_eligible_releases_inflight_via_abort(self):
+        """非华为设备：`remove` 之后必须 `abort`，否则 inflight 等租约过期才释放。"""
+        session, sid = self._session_with(vendor="cisco")
+        calls = []
+        schedule = SimpleNamespace(
+            remove=lambda _sid: calls.append("remove"),
+            abort=lambda _job: calls.append("abort"),
+        )
+        result = poll_switch(SimpleNamespace(switch_id=sid, token="t"),
+                             session=session, schedule=schedule,
+                             runtime=CollectRuntime(), now=NOW,
+                             walk_fn=lambda *a, **k: [], cli_text_fn=lambda *a, **k: "")
+        self.assertEqual(result.get("reason"), "not_eligible")
+        self.assertFalse(result.get("reschedule"))
+        self.assertEqual(calls, ["remove", "abort"],
+                         "停采/下架/非华为必须 remove 后立即 abort 释放 inflight")
+
+    def test_paused_switch_releases_inflight_via_abort(self):
+        """停采设备同样走 not_eligible → abort。"""
+        session, sid = self._session_with(collect_paused=True)
+        calls = []
+        schedule = SimpleNamespace(
+            remove=lambda _sid: calls.append("remove"),
+            abort=lambda _job: calls.append("abort"),
+        )
+        result = poll_switch(SimpleNamespace(switch_id=sid, token="t"),
+                             session=session, schedule=schedule,
+                             runtime=CollectRuntime(), now=NOW,
+                             walk_fn=lambda *a, **k: [], cli_text_fn=lambda *a, **k: "")
+        self.assertEqual(result.get("reason"), "not_eligible")
+        self.assertEqual(calls, ["remove", "abort"])
+
+
 if __name__ == "__main__":
     unittest.main()

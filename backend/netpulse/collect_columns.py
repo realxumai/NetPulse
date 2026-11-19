@@ -627,6 +627,8 @@ async def _walk_side(credentials: dict, walk_fn, columns=SIDE_COLUMNS) -> dict:
                 "oid_base": base,
                 "completed": bool(report.get("completed")),
                 "stop_reason": report.get("stop_reason"),
+                # §30.28：跨列事件数随采集结果上报（V7 §4.3.3 早有承诺，旧实现没带）。
+                "crossed_mid_walk": int(report.get("crossed_mid_walk") or 0),
                 "values": [{"oid": oid, **encode_varbind(value)} for oid, value in sink],
             }
     return blob

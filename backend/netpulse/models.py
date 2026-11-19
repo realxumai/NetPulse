@@ -624,7 +624,7 @@ class TopologyNodeLayout(Base):
 
 
 class TrapEvent(Base):
-    """收到的一条 trap（V7 §3.2 / §3.4，第 30 张表，2026-11-06）。
+    """收到的一条 trap（V7 §3.2 / §3.4，2026-11-06；编号已弃用，按表名引用）。
 
     在此之前 trap 只进 Redis 的 `netpulse:trap:recent`（LPUSH + LTRIM 500 条）
     与每分钟一行 `task_runs`——**前者是环形缓冲、后者只有计数**，
@@ -666,7 +666,7 @@ class TrapEvent(Base):
 
 
 class ConfigTemplate(Base):
-    """固件配置模板（第 31 张表，V7 §30.6，2026-11-08 双层拍板）。
+    """固件配置模板（V7 §30.6，2026-11-08 双层拍板；编号已弃用，按表名引用）。
 
     字典 `firmware_profiles.json` 是**证据底账**（代码管理、普查可重建、恒
     executable=False）；本表存**可下发模板**，初始值从字典与同固件具备备份

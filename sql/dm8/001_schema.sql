@@ -4,11 +4,18 @@
 -- 交给 disql 之前把本文件转成 GBK。转码只为通过预扫描。库字符集仍是 UTF-8。
 -- 本开发实例 LENGTH_IN_CHAR 为只读且值为 0，GLOBAL_CHARSET=1（UTF-8）。
 -- 能出现汉字的 VARCHAR 按原字符容量乘 3。MAC、IP、哈希、枚举、票据号保持原宽度。
--- 空库只执行本文件。不要执行 002_legacy_fk.sql 或 003_credentials.sql，也不要再 ADD COLUMN。
+-- ★ 空库部署顺序（2026-11-10 复核，V7 §30.27）：本文件只有 28 张表，且只并入了
+-- 004/005/006/009/010/011/016 的增量；V7 §7.4 有 31 个 CREATE，config_templates
+-- 还只在 022。**空库不能只执行本文件**：按编号执行
+--   001 → 005 → 007 → 008 → 012 → 013 → 014 → 015 → 017 → 018 → 019 → 020 → 021 → 022
+-- 002/003 是旧库外键与凭证修正，不要执行；004/006/009/010/011/016 已并入本文件，
+-- 重复执行会报「列/表已存在」。各增量脚本头部若仍写「空库不要执行本文件」，以本节为准。
+-- status_rollup_state 只有 §7.4 的 DDL、现场至今未建，需要时单独建。
 -- 四张分区表：device_location_history、detection_events、api_idempotency、audit_logs。
 -- 主键都含时间列。api_idempotency 的业务唯一索引是 GLOBAL (client_id, idem_key)，不含 created_at。
 
--- 达梦 DM8。空库只执行本段。不要再执行 §7.5，也不要再 ADD COLUMN。
+-- 达梦 DM8。本段是 28 张表的基线；后续增量清单见本文件头部。
+-- 旧库外键修正 §7.5 不要执行；增量脚本的 ADD COLUMN 按头部清单执行。
 -- 自增 BIGINT IDENTITY，布尔 TINYINT，大字段 CLOB，时间 TIMESTAMP。主键和外键都是 BIGINT。
 -- 水平分区表的主键必须包含分区键。四张分区表因此使用 (id, 时间列)。
 -- api_idempotency 的业务唯一索引不含时间列，写成 GLOBAL。

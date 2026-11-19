@@ -213,7 +213,7 @@ def finish_collect(session, switch_id: int, *, terminal: str,
         if error:
             row.last_error = str(error)[:255]
     else:
-        # 两种不可达不可能走到这里（门控没通过就不会进采集），但真走到就留空。
+        # 门控判出的两种不可达也会走到这里；它们不是采集成败，不写 collect_ok。
         return False
     return True
 

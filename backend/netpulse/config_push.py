@@ -95,7 +95,7 @@ def _snmp_lines(text: str) -> list[str]:
 
 
 def fingerprint(*, switch_ids: list[int], address: str, user: str,
-                pack: cp.ConfigPack = PACK, risk_confirmed: bool = False) -> str:
+                pack: "cp.ConfigPack | cp.LinkTrapPack" = PACK, risk_confirmed: bool = False) -> str:
     payload = {
         "pack": pack.id,
         "form": pack.form,
@@ -338,7 +338,8 @@ class DeviceSession:
 
 def read_device(switch, keys) -> cp.DeviceFacts:
     """dry-run 的单台读取入口（只读）。apply 复用 `DeviceSession`。"""
-    session = DeviceSession(switch, keys)
+    session = DeviceSession(
+        switch, keys, conn_timeout=fp_timeout(getattr(switch, "firmware_version", None)))
     try:
         return session.read_facts()
     finally:
@@ -543,12 +544,16 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
                                    reason=result.noop_reason, detail=result.prereq.detail,
                                    warnings=_delivery_warnings(facts.config_text)))
                 continue
+            warnings = _delivery_warnings(facts.config_text)
+            if not result.undo_commands:
+                warnings.append("本固件没有已登记的撤销形态：票据不提供撤销参考，"
+                                "恢复请按设备现行配置人工核对（§30.28）")
             items.append(_item(
                 switch.id, switch.name, switch.ip_address, "planned",
                 detail=result.prereq.detail,
                 commands=list(result.commands),
                 undo=list(result.undo_commands),
-                warnings=_delivery_warnings(facts.config_text)))
+                warnings=warnings))
 
         summary = {
             "planned": sum(1 for item in items if item["state"] == "planned"),
@@ -839,7 +844,8 @@ def _apply_one(session: Session, row: ApiIdempotency, plan: dict, item: dict, *,
     pack = cp.get_pack(plan.get("pack") or PACK_ID)
     commands_sent: list[str] = []
     try:
-        dev = (session_factory or (lambda sw: DeviceSession(sw, keys)))(switch)
+        dev = (session_factory or (lambda sw: DeviceSession(
+            sw, keys, conn_timeout=fp_timeout(getattr(sw, "firmware_version", None)))))(switch)
         facts = dev.read_facts()
         before_sha = checksum_of(facts.config_text)
         result = pack.plan(facts, address=address, user=user)
@@ -896,23 +902,25 @@ def _apply_one(session: Session, row: ApiIdempotency, plan: dict, item: dict, *,
 
         readback_ok, readback_detail = pack.readback_ok(
             dev, address=address, user=user, skip_firmware_gate=gate_override)
-        after_sha = before_sha
+        after_sha = None
         try:
             after_sha = checksum_of(dev.read_config())
-        except Exception:  # noqa: BLE001 —— 读回失败不改变已写入的事实
-            pass
+        except Exception:  # noqa: BLE001 —— 读不到是「不知道」，不是「指纹 A → A」
+            after_sha = None
         if not readback_ok:
             reason = cp.readback_reason(readback_detail)
             code = (readback_detail or {}).get("reason") or "unknown"
             _apply_item(item, "failed", reason=reason,
                         reason_text=(cp.guidance(reason) + f"（读回判定码：{code}）"
                                      if reason == cp.READBACK_BLOCKED else None),
-                        detail={"readback": readback_detail},
+                        detail={"readback": readback_detail,
+                                "readback_config_failed": after_sha is None},
                         commands_sent=list(commands_sent), before_sha=before_sha,
                         after_sha=after_sha, startup_saved=False)
             return
         _apply_item(item, "applied", reason=None,
-                    detail={"readback": readback_detail},
+                    detail={"readback": readback_detail,
+                            "readback_config_failed": after_sha is None},
                     commands_sent=list(commands_sent),
                     undo_commands=list(result.undo_commands),
                     before_sha=before_sha, after_sha=after_sha, startup_saved=False)
@@ -1150,7 +1158,7 @@ def verify_ticket(engine, *, client_id: int, ticket_id: str, keys,
     return {
         "ticket_id": ticket_id,
         "pack": pack.id,
-        "pack_label": pack.form,
+        "pack_label": pack.id,
         "verified_at": db.iso(db.utcnow()),
         "items": results,
         "all_ok": bool(results) and all(item.get("ok") for item in results),
@@ -1169,7 +1177,8 @@ def save_startup_config(engine, *, client_id: int, client_name: str,
                         ip_source: str | None = None,
                         ticket_id: str | None = None,
                         confirm: bool = False,
-                        session_factory=None) -> dict:
+                        session_factory=None, lock=None,
+                        renewer_factory=None) -> dict:
     """把**这台设备**的运行配置存成启动配置（`save`）。
 
     三条闸门，缺一不可：`confirm is True`（显式确认）、厂商/在册校验、
@@ -1178,6 +1187,10 @@ def save_startup_config(engine, *, client_id: int, client_name: str,
 
     保存成功后若带了 `ticket_id`，把票据里该台的 `startup_saved` 置真，
     这样界面上的「重启后会丢」警示会消失（它读的就是这个字段）。
+
+    **并发保护（§30.28 B3）**：`save` 与 `apply` 同用一把 per-host 写锁，进锁后才
+    开 SSH——否则 `save` 可能和正在下发配置的 `apply_ticket` 同一台设备上并发写。
+    Redis 不可用（拿不到锁）时按 `redis_unavailable` 拒绝，不降级成裸写。
     """
     if not enabled():
         raise ApiError(409, "config_push_disabled")
@@ -1196,6 +1209,59 @@ def save_startup_config(engine, *, client_id: int, client_name: str,
             raise ApiError(400, "unsupported_vendor")
         name, ip_address, firmware = switch.name, switch.ip_address, switch.firmware_version
 
+    # 写锁：与 apply_ticket 同一把。拿不到（Redis 不可用）就拒绝，不裸写。
+    if lock is None:
+        try:
+            lock = _write_lock()
+        except Exception as exc:  # noqa: BLE001 —— 写路径必须拒绝
+            with Session(engine) as session:
+                _audit(session, client_name, "trap_target_save_startup", "switch",
+                       switch_id, {"ok": False, "reason": "redis_unavailable",
+                                   "detail": {"error": type(exc).__name__}},
+                       now, ip_source)
+                session.commit()
+            return {"switch_id": switch_id, "name": name, "ip_address": ip_address,
+                    "firmware": firmware, "saved": False, "basis": None,
+                    "reason": "redis_unavailable",
+                    "detail": {"error": type(exc).__name__}, "output": "",
+                    "elapsed_sec": 0.0}
+    acquired = False
+    renewer = None
+    try:
+        acquired = lock.try_acquire(switch_id)
+    except Exception as exc:  # noqa: BLE001
+        acquired = False
+    if not acquired:
+        with Session(engine) as session:
+            _audit(session, client_name, "trap_target_save_startup", "switch",
+                   switch_id, {"ok": False, "reason": "per_host_lock_busy"},
+                   now, ip_source)
+            session.commit()
+        return {"switch_id": switch_id, "name": name, "ip_address": ip_address,
+                "firmware": firmware, "saved": False, "basis": None,
+                "reason": "per_host_lock_busy", "detail": {}, "output": "",
+                "elapsed_sec": 0.0}
+
+    renewer = (renewer_factory or _default_renewer)(lock)
+    try:
+        renewer.start()
+    except Exception as exc:  # noqa: BLE001
+        with Session(engine) as session:
+            _audit(session, client_name, "trap_target_save_startup", "switch",
+                   switch_id, {"ok": False, "reason": "lock_error",
+                               "detail": {"error": type(exc).__name__}},
+                   now, ip_source)
+            session.commit()
+        try:
+            lock.release(switch_id)
+        except Exception:  # noqa: BLE001
+            pass
+        return {"switch_id": switch_id, "name": name, "ip_address": ip_address,
+                "firmware": firmware, "saved": False, "basis": None,
+                "reason": "lock_error", "detail": {"error": type(exc).__name__},
+                "output": "", "elapsed_sec": 0.0}
+    renewer.track(switch_id)
+
     factory = session_factory or (
         lambda sw: DeviceSession(sw, keys, conn_timeout=fp_timeout(sw.firmware_version)))
     dev = None
@@ -1211,6 +1277,18 @@ def save_startup_config(engine, *, client_id: int, client_name: str,
     finally:
         if dev is not None:
             dev.close()
+        try:
+            renewer.untrack(switch_id)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            lock.release(switch_id)
+        except Exception:  # noqa: BLE001 —— 释放失败不能盖住真正的保存结果
+            pass
+        try:
+            renewer.stop()
+        except Exception:  # noqa: BLE001
+            pass
 
     elapsed = round(time.monotonic() - started, 3)
     with Session(engine) as session:
@@ -1224,7 +1302,13 @@ def save_startup_config(engine, *, client_id: int, client_name: str,
                now, ip_source)
         if outcome.get("ok") and ticket_id:
             row = _ticket_row(session, client_id, ticket_id)
-            if row is not None and row.response_body:
+            # 只有已 applied 的票才配标 startup_saved（§30.27）：未 applied 的票
+            # 被标上会让界面误清「重启后会丢」的警示。
+            # **条件更新（§30.28 B3）**：`UPDATE ... WHERE op_state='applied'`，
+            # 防止与并发中的 apply 回写互相覆盖（apply 在逐台写 response_body，
+            # 这里的无条件读改写会把它刚写的 applied 结果覆盖回旧 plan）。
+            if (row is not None and row.op_state == "applied"
+                    and row.response_body):
                 plan = json.loads(row.response_body)
                 touched = False
                 for item in plan.get("items", []):
@@ -1232,7 +1316,11 @@ def save_startup_config(engine, *, client_id: int, client_name: str,
                         item["startup_saved"] = True
                         touched = True
                 if touched:
-                    row.response_body = json.dumps(plan, ensure_ascii=False)
+                    session.execute(
+                        update(ApiIdempotency)
+                        .where(ApiIdempotency.id == row.id,
+                               ApiIdempotency.op_state == "applied")
+                        .values(response_body=json.dumps(plan, ensure_ascii=False)))
         session.commit()
 
     return {"switch_id": switch_id, "name": name, "ip_address": ip_address,

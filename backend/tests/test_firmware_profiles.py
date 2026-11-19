@@ -189,6 +189,19 @@ class NoExpansionTests(unittest.TestCase):
         # **新增必须先在真机补齐三段**，不是改常量就能加。
         self.assertEqual(frozenset({R024_FW, OLD_VRP_FW}), cp.TRAP_TESTED_FIRMWARES)
 
+    def test_every_profile_has_a_registered_undo_shape(self):
+        """§30.28：撤销骨架按代际分叉，13 个固件的草案必须都能被严格枚举识别。"""
+        for fw, profile in fp.all_profiles().items():
+            with self.subTest(fw=fw):
+                self.assertIn(profile.undo_target_host_shape(),
+                              (fp.UNDO_SHAPE_SHORT, fp.UNDO_SHAPE_LONG))
+        self.assertEqual(fp.undo_target_host_shape_for(OLD_VRP_FW),
+                         fp.UNDO_SHAPE_SHORT)
+        self.assertEqual(fp.undo_target_host_shape_for(R024_FW),
+                         fp.UNDO_SHAPE_LONG)
+        self.assertIsNone(fp.undo_target_host_shape_for("V9-UNKNOWN"))
+        self.assertIsNone(fp.undo_target_host_shape_for(None))
+
     def test_hardcoded_link_features_only_match_two_firmwares(self):
         # 这正是「按固件代际查表」的理由：13 种里 11 种查不到这两个名字。
         with_product = fp.coverage()["firmwares_with_product_link_features"]

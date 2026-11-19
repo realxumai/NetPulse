@@ -1,0 +1,17 @@
+{
+  "task_name": "collect_switch",
+  "rows_read": 500,
+  "usable": 500,
+  "missing_or_negative": 0,
+  "overhead_gt_0": 500,
+  "overhead_gt_0_pct": 100.0,
+  "overhead_p50": 0.019,
+  "overhead_p90": 0.031,
+  "overhead_max": 1.915,
+  "worst_case": {
+    "overhead_sec": 1.915,
+    "switch_id": 2881,
+    "wall_delta_sec": 8.196,
+    "poll_length_sec": 6.281
+  }
+}

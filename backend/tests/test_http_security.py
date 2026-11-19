@@ -135,6 +135,108 @@ class DocsAndHeadersTests(unittest.TestCase):
             _, headers, _ = call(app, path="/vendor/vue.global.prod.js")
             self.assertEqual(headers.get("cache-control"), "public, max-age=604800, immutable")
 
+    def test_static_file_body_is_not_truncated_by_body_limit_middleware(self):
+        """★ 2026-11-11 首页白屏回归：限长中间件绝不能截断**响应**体。
+
+        事故形态：`BodySizeLimitMiddleware` 重放完请求体后自造 `http.disconnect`，
+        Starlette `FileResponse` 并发 `listen_for_disconnect(receive)` 被误触发、
+        取消正在发送的 body，静态资源变成「200 + `Content-Length` 正确 + 实际
+        0 字节」——首页 `/app.js`、`/app.css`、`/vendor/*` 全空，整站白屏。
+
+        旧用例写的是**空文件**（`write_text("")`）且只查响应头，所以全量回归
+        全绿也发现不了。这里必须：① 文件非空；② 断言 body 逐字节相同；
+        ③ 用 `hold_disconnect` 模拟真实 uvicorn（body 读完后不立刻给 disconnect）。
+        """
+        payload = "console.log('netpulse');\n" * 500
+        expected = payload.encode("utf-8")
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / "app.js").write_text(payload, encoding="utf-8")
+            app = _app(static_dir=folder)
+            status, headers, body = call(app, path="/app.js", hold_disconnect=True)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get("content-length"), str(len(expected)))
+        self.assertEqual(len(body), len(expected), "静态资源 body 被截断（字节数不符）")
+        self.assertEqual(body, expected)
+
+
+class BodySizeLimitMiddlewareTests(unittest.TestCase):
+    """直接钉住限长中间件的 `receive` 语义（2026-11-11 白屏事故的根因层）。"""
+
+    def test_get_without_body_never_fabricates_disconnect(self):
+        """GET 无 body：下游不得凭空收到 `http.disconnect`。
+
+        `FileResponse` 会并发监听 disconnect，提前收到就取消发送 → 0 字节。
+        真实 `receive` 在 body 结束后会**阻塞到对端断开**，这里用超时断言
+        下游确实被阻塞住（而不是立刻拿到 disconnect）。
+        """
+        import asyncio
+
+        from netpulse.httpapi import BodySizeLimitMiddleware
+
+        observed = {}
+
+        async def downstream(scope, receive, send):
+            first = await receive()
+            observed["first"] = first
+            try:
+                await asyncio.wait_for(receive(), timeout=0.1)
+                observed["second"] = "returned"
+            except asyncio.TimeoutError:
+                observed["second"] = "blocked"
+
+        mw = BodySizeLimitMiddleware(downstream)
+        scope = {"type": "http", "path": "/app.js", "method": "GET", "headers": []}
+        messages = [{"type": "http.request", "body": b"", "more_body": False}]
+
+        async def receive():
+            if messages:
+                return messages.pop(0)
+            await asyncio.Event().wait()  # 原始流：body 读完后阻塞
+
+        async def send(_message):
+            return None
+
+        asyncio.run(mw(scope, receive, send))
+        self.assertEqual(observed["first"]["type"], "http.request")
+        self.assertEqual(observed["second"], "blocked",
+                         "GET 无 body 时中间件自造了 http.disconnect（会让 FileResponse 取消发送）")
+
+    def test_post_body_is_replayed_then_falls_back_to_original_receive(self):
+        """有 body：分块被原样重放，重放完后交回原始 receive（不自造 disconnect）。"""
+        import asyncio
+
+        from netpulse.httpapi import BodySizeLimitMiddleware
+
+        seen = []
+
+        async def downstream(scope, receive, send):
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    seen.append("disconnect")
+                    return
+                seen.append(message["body"])
+
+        mw = BodySizeLimitMiddleware(downstream)
+        scope = {"type": "http", "path": "/api/v1/session", "method": "POST", "headers": []}
+        messages = [
+            {"type": "http.request", "body": b"aa", "more_body": True},
+            {"type": "http.request", "body": b"bb", "more_body": False},
+            {"type": "http.disconnect"},
+        ]
+
+        async def receive():
+            if messages:
+                return messages.pop(0)
+            await asyncio.Event().wait()
+
+        async def send(_message):
+            return None
+
+        asyncio.run(mw(scope, receive, send))
+        self.assertEqual(seen, [b"aa", b"bb", "disconnect"])
+
 
 class LoginThrottleTests(unittest.TestCase):
     def test_five_failures_then_429_and_reset_on_success(self):

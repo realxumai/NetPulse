@@ -5,6 +5,7 @@ const messages = {
   vendor: "只接受华为交换机",
   mac_address: "MAC 不正确，或已经在白名单里",
   confirm: "先勾选确认，才会写入副本数",
+  wizard: "计划台数或周期不合法，请填正整数",
   bindings: "一期只接受全局白名单",
   status: "状态只能是 active 或 disabled",
   role: "角色不在允许的列表里",
@@ -1641,7 +1642,7 @@ createApp({
       blocks: { group: "准入", title: "阻断记录", lead: "只有真正下发过的记录才在这里，dry_run 不写库。解除由服务端读设备后比对快照：配置一致才标释放，不一致只给补偿草稿，不发恢复命令。三个布尔分开看——mark_released 是「配置已一致」，released 是「库里真改了」，sendable 是「草稿能不能照抄」。" },
       capabilities: { group: "运维", title: "设备能力自检", lead: "能力判据来自每台最新一份配置备份的离线解析，页面加载不连设备；「在线」一列与设备状态页同源，读状态探测样本（样本过期显示「未知」，不拿它冒充失联）。残缺 = 有部分命令但使能不完整（配置维度）；可下发 = 缺的件产品有指令包能补（动作角标，当前只有 trap）。残缺会附成因线索（配置丢失 / 未配置过 / 不可考，按历史备份归因）与修复参考（模板库优先，回退固件命令字典 / 同固件具备设备的真实备份行）——参考恒不可直接执行，下发必须走 dry-run → apply 闸门。抽屉里「去下发」会按缺件预选指令包并预填接收地址；缺件里有补不了的项时角标写「部分可下发」，不会含糊成一句「可下发」。备份超龄只红显时效、不隐藏读数。" },
       audits: { group: "系统", title: "审计", lead: "记录谁在什么时候改了登记、白名单和副本数。口令原文不会出现在这里。" },
-      wizard: { group: "系统", title: "采集副本", lead: "W_init 按单次 15 秒占位预填，不是建议副本数。三批 Load 已齐。按 P=60 计，建议副本数是中位数 19，三批对应 15 / 19 / 28。勾选确认后才写入 COLLECT_REPLICAS。应用不会自己启停容器。" },
+      wizard: { group: "系统", title: "采集副本", lead: "W_init 按单次 15 秒占位预填，不是建议副本数。建议副本数看下方已测批次返回的现场值，不把某次 Load 实测写死。勾选确认后才写入 COLLECT_REPLICAS。应用不会自己启停容器。" },
     }
     const pageMeta = computed(() => pageCopy[page.value] || pageCopy.credentials)
 
@@ -1820,10 +1821,16 @@ createApp({
     }
 
     function go(name) {
+      const sameHash = location.hash.slice(1) === name
       page.value = name
-      location.hash = name
       error.value = ""
-      refresh()
+      if (sameHash) {
+        // hash 不变不会触发 hashchange；点当前页仍要能手动刷新一次。
+        refresh()
+      } else {
+        // 由 hashchange 统一驱动 refresh，避免 go + hashchange 并发发两轮请求。
+        location.hash = name
+      }
     }
 
     // ---- 交换机页：入口、过程状态、台账高度 ----
@@ -3145,6 +3152,11 @@ createApp({
 
     function openTrapPush(row, opts) {
       if (!row) return
+      // 上次在 sending 阶段关闭时，轮询的 finally 不会再跑；不复位的话
+      // 重开弹层后「只读预演」按钮会永久 loading（§30.27）。
+      trapPushBusy.value = false
+      trapPushVerifyBusy.value = false
+      trapPushSaveBusy.value = false
       const options = opts || {}
       const last = trapPushLast()
       trapPushRow.value = row
@@ -4550,7 +4562,10 @@ createApp({
     const trapAddrSourceText = computed(() => {
       if (!trapAddrSupported.value) return "接口不可用"
       const source = (trapAddr.value || {}).source
-      return source === "web" ? "网页设置" : source === "env" ? "环境变量" : "未配置"
+      if (source === "web") return "网页设置"
+      if (source === "env") return "环境变量"
+      if (source === "unknown") return "未知（后端版本过旧）"
+      return "未配置"
     })
 
     const trapAddrWarningText = computed(() => {
@@ -4575,8 +4590,15 @@ createApp({
         // 状态。404/405 明确说「请重启」，不伪装成「地址没配」。
         if (exc.status === 404 || exc.status === 405) {
           trapAddrSupported.value = false
-          trapAddr.value = { address: (capData.value || {}).receive_address || null,
-            source: (capData.value || {}).receive_address ? "env" : "unset" }
+          // §30.28 E5②：旧 API 兜底读能力页的 `receive_address_source`，不猜。
+          // 原来「有 receive_address 就猜 env」——但能力页本来就带来源字段，
+          // 猜会把网页设置读成 env。旧后端无该字段时标「未知（后端版本过旧）」。
+          const cap = capData.value || {}
+          const src = cap.receive_address_source
+          trapAddr.value = {
+            address: cap.receive_address || null,
+            source: src === "web" ? "web" : src === "env" ? "env" : "unknown",
+          }
           return
         }
         trapAddrError.value = exc.message
@@ -4610,8 +4632,8 @@ createApp({
       } finally {
         trapAddrBusy.value = false
         // 无论成败都重读真实状态：审计写失败时地址其实已经生效，
-        // 不能让页面停在「没改」的旧值上。指向判定也要跟着重算。
-        await loadTrapAddressSettings()
+        // 不能让页面停在「没改」的旧值上。loadCapabilities() 内部已经会
+        // 拉一次设置端点，这里不再重复 GET（§30.27）。
         await loadCapabilities()
       }
     }
@@ -4914,10 +4936,15 @@ createApp({
     }
 
     async function preview() {
-      const body = await api("/api/v1/wizard/replicas?n=" + wizard.value.n + "&period_sec=" + wizard.value.period_sec)
-      wizard.value.w_init = body.w_init
-      wizard.value.capacity = body.capacity || null
-      if (!wizard.value.confirm) wizard.value.value = body.w_init
+      try {
+        const body = await api("/api/v1/wizard/replicas?n=" + wizard.value.n + "&period_sec=" + wizard.value.period_sec)
+        wizard.value.w_init = body.w_init
+        wizard.value.capacity = body.capacity || null
+        if (!wizard.value.confirm) wizard.value.value = body.w_init
+      } catch (exc) {
+        // @change 直接绑了 preview，没有外层 catch；不接住就是静默的未处理拒绝。
+        error.value = exc.message || "预演失败"
+      }
     }
 
     async function confirmReplicas() {

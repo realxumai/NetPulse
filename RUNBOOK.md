@@ -62,7 +62,7 @@ cd /opt/test/NetPulse
 
 ### 2.1 整机重启后：**不需要跑 `start`，更不要一开机就跑**（2026-11-06 复核）
 
-**结论：开机后让项目跑起来的不是 `netpulse.sh`。** 是 `docker.service`（`enabled`）拉起两个容器，加上 5 个 `enabled` 的 unit（api / worker / maintenance / beat / trap-listener）由 systemd 拉起——各自的 `ExecStartPre` 就绪门等 5236 / 6379，等不到就按 `Restart=always` 重试。
+**结论：开机后让项目跑起来的不是 `netpulse.sh`。** 是 `docker.service`（`enabled`）拉起两个容器，加上 6 个 `enabled` 的 unit（api / worker / maintenance / beat / ops-worker / trap-listener）由 systemd 拉起——各自的 `ExecStartPre` 就绪门等 5236 / 6379，等不到就按 `Restart=always` 重试。
 
 `./scripts/netpulse.sh start` 对这些已经 `active` 的 unit 是**幂等空操作**：2026-11-06 实测跑一次后，`netpulse-worker` 的 `ExecMainStartTimestamp` 前后都是 `Thu 2026-11-05 17:21:10 CST`，进程没被换掉。它开机后真正能补的只有 `netpulse-enforce-worker`（`disabled`，不会自启，见 §5.2），而且 **`start` 不会 `enable` 它**，下次开机还是缺。**`netpulse-trap-listener` 脚本完全不管**（它不在 `SERVICES` 里，§5.1）；但本机 2026-11-06 19:27 已安装并 `enable`，**开机会由 systemd 自己拉起**，不再需要人工补。`start` 仍不会碰它，别以为「跑过 start」就全齐了。
 
@@ -70,7 +70,7 @@ cd /opt/test/NetPulse
 
 ```bash
 # 开机后的正确动作
-sleep 120                            # 或反复跑 status 等 5 个 unit 都 active
+sleep 120                            # 或反复跑 status 等 6 个 unit 都 active
 ./scripts/netpulse.sh status        # 只读，反复跑安全
 # 按 §3 四条硬判据验收；确实有 unit 没起来，才跑 ./scripts/netpulse.sh start
 ```
@@ -159,7 +159,7 @@ docker exec netpulse-redis-1 redis-cli GET   netpulse:collect:dispatch:heartbeat
 | 后端 Python（`httpapi*` / `*_service` / 接口） | `restart` | 代码在 import 时加载 |
 | 采集 / 结算 / 落库（`collect_worker` / `collect_store` / `collect_schedule` …） | `restart`（worker 必须换） | 只重启 api 不会换采集代码——这是「界面新、采集旧」的经典成因 |
 | Celery 任务签名 / `task_routes` / `beat_schedule()` | `restart`（beat 必须换） | `beat_schedule()` 在 **import 时求值一次** |
-| `/etc/netpulse.env` 任意一行 | `restart` 全部 5 个 | 环境变量只在启动时读一次 |
+| `/etc/netpulse.env` 任意一行 | `restart` 全部 6 个 | 环境变量只在启动时读一次 |
 | `SNMP_COLLECT_ENABLED` 0↔1 | **`restart` beat**（worker 一起更稳） | 它决定 beat 要不要注册采集看门狗 |
 | `collect_replicas.json` 的 `period_sec`（P） | **不用重启**，下一轮生效 | 每轮结算时现读（2026-11-03 起） |
 | `collect_replicas.json` 的 `value`（W） | 改 unit 的 `--concurrency` + `daemon-reload` + `restart` worker | 两处必须相等，**只改一处等于没改** |
@@ -167,7 +167,7 @@ docker exec netpulse-redis-1 redis-cli GET   netpulse:collect:dispatch:heartbeat
 | `sql/dm8/*.sql` | 手工按编号执行，**不重启** | 建表脚本不由服务加载 |
 | 依赖（`requirements.txt` / wheels） | 装进 `backend/.venv` 后 `restart` | — |
 
-> **`restart` 一律指 `./scripts/netpulse.sh restart`**（一次换 5 个）。只重启其中一个时用 `sudo systemctl restart netpulse-xxx`，并确认改动确实只影响那一个。
+> **`restart` 一律指 `./scripts/netpulse.sh restart`**（一次换 6 个）。只重启其中一个时用 `sudo systemctl restart netpulse-xxx`，并确认改动确实只影响那一个。
 
 ---
 
@@ -339,7 +339,7 @@ journalctl -u netpulse-ops-worker -n 40 --no-pager | grep -i "queues"   # 只应
 |---|---|---|
 | 只想停采集，界面留着看 | `sudo systemctl stop netpulse-beat netpulse-worker` | 界面与历史照常；`due` 不再推进 |
 | 维护（改库 / 改 schema / 批量写） | 上面 + `netpulse-maintenance-worker` | 见 §5.6 |
-| 全停（保留依赖） | `./scripts/netpulse.sh stop` | 5 个 unit 全停；达梦与 Redis 照跑 |
+| 全停（保留依赖） | `./scripts/netpulse.sh stop` | 6 个 unit 全停；达梦与 Redis 照跑 |
 | 整机下线 | 全停 + 两个 compose `stop` | Redis / 达梦也停；**⚠ 与开机自启冲突，见下方警告** |
 
 > **⚠ 照这一行做完再开机，Redis 不会自己回来**（2026-11-06 复核发现的最容易踩的一条）。
@@ -358,7 +358,7 @@ sudo systemctl stop netpulse-worker netpulse-enforce-worker netpulse-maintenance
 sudo systemctl stop netpulse-api                                                   # 3 最后关界面
 ```
 
-`netpulse.sh stop` 是一次并行停 5 个，日常够用（消息留在 Redis，重启后消费）。
+`netpulse.sh stop` 是一次并行停 6 个，日常够用（消息留在 Redis，重启后消费）。
 
 **不要用 `disable` 代替 `stop`**：`disable` 只取消开机自启，进程还在跑。反之 `stop` 不改变开机自启——所以 `stop` 之后重启机器，服务会自己回来（`enable` 过的那些）。
 

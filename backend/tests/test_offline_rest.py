@@ -62,9 +62,11 @@ class ColumnKindTests(unittest.TestCase):
 
 class RuleTests(unittest.TestCase):
     def test_stale_needs_a_previous_success(self):
-        self.assertFalse(is_collect_stale(None, NOW))
-        self.assertFalse(is_collect_stale(NOW - timedelta(seconds=119), NOW))
-        self.assertTrue(is_collect_stale(NOW - timedelta(seconds=121), NOW))
+        # 阈值是 2×P。这里显式固定 P=60，才钉得住「119 不 stale / 121 stale」
+        # 这对边界；否则产品默认周期从 60 改成 90 后会把它悄悄改写成 179/181（§30.27）。
+        self.assertFalse(is_collect_stale(None, NOW, period_sec=60))
+        self.assertFalse(is_collect_stale(NOW - timedelta(seconds=119), NOW, period_sec=60))
+        self.assertTrue(is_collect_stale(NOW - timedelta(seconds=121), NOW, period_sec=60))
 
     def test_binding_off_port_alerts_without_a_block(self):
         sightings = [Sighting(7, 8, "GE0/0/8", "user", "00:16:31:d9:64:ee")]

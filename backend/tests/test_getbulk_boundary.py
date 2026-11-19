@@ -136,8 +136,14 @@ class GetbulkBoundaryTests(unittest.TestCase):
         self.assertEqual(len(rows), self.total, "表尾越界不该吃掉整表")
 
     def test_mid_crossing_is_reported_once(self):
-        """中途越列、下一包又回到本列：这才是该记的一次。"""
-        self._check("cross_mid_then_back")
+        """中途越列、下一包又回到本列：这才是该记的一次（**不是包数**）。"""
+        _rows, report = self._check("cross_mid_then_back")
+        self.assertEqual(report["crossed_mid_walk"], 1)
+
+    def test_two_separate_mid_crossings_are_two_events(self):
+        """复位之后必须能重新置位：两次独立越列各记 1，不许退化成全局布尔。"""
+        _rows, report = self._check("cross_mid_twice")
+        self.assertEqual(report["crossed_mid_walk"], 2)
 
     def test_packet_without_target_column_ends_the_walk(self):
         """整包没有目标列 → 判到头。

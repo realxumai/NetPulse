@@ -147,7 +147,8 @@ def resolve_policy(policies, switch_id: int | None, port_ifindex: int | None):
 
     `policies` 是已启用的策略（`enabled == true`）。**同一个范围只应有一条启用策略**
     （`block_policies.scope_key` 唯一约束保证），所以这里按优先级取第一条即可；
-    真出现同一范围两条时**后者胜**并由 DB 约束挡住，不在这里再判一次。
+    真出现同一范围两条时**取第一条**（`policies` 的顺序即优先级），
+    同范围重复由 DB 的 `scope_key` 唯一约束挡住，不在这里再判一次。
     """
     for scope, match in (
         ("port", lambda p: p.scope_type == "port"
@@ -255,7 +256,6 @@ def _decide(event, *, ports, policies, open_blocks, block_effect,
     mac = event["mac"]
     switch_id = event.get("switch_id")
     port_ifindex = event.get("port_ifindex")
-    role = event.get("port_role") or "unknown"
     key = (switch_id, port_ifindex)
     port = ports.get(key)
     # 端口行缺失时 role **一律按 unknown**，不看事件里带的 role。

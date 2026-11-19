@@ -313,7 +313,10 @@ class SelfLoopGuard:
 
 @dataclass
 class Snapshot:
-    """从库里读来的一份只读视图。`refresh()` 周期刷新，回调只读内存。"""
+    """从库里读来的一份只读视图：**只在进程启动时读一次**，回调只读内存。
+
+    改 `Snapshot` 口径后必须重启 `netpulse-trap-listener` 才会生效；没有 `refresh()`。
+    """
 
     ip_by_switch: dict[int, str] = None
     switch_by_ip: dict[str, int] = None

@@ -1860,6 +1860,9 @@ if not last.startswith(base + "."):
 
 **跨列指标只算「中途」。** `walk_column()` 的 `report["crossed_mid_walk"]`
 只统计「某个包越了列、而后面的包里又出现了本列的行」这种情况，**正常应当是 0**。
+**计数口径（2026-11-11 §30.28 订正）**：这是**事件数**，一次「越列 → 回列」记 1 并复位，
+不是包数。旧实现的 `pending_cross` 不复位，一次跨列会被记成后面每个正常包各一次，
+合成夹具曾把这种形状钉成 5，与本节「次数」口径相反。
 如果把表尾那次也算进去（上一版就是这么写的），**这个指标恒 ≥1，携带不了任何信息**——
 现场 21 台的实测值正是如此。**「所有样本都出现了 X」不等于「X 是异常」，
 要先问 X 是不是必然出现。** 非 0 时应当在采集结果里带着这个信号上报，而不是静默吞掉。
@@ -3479,7 +3482,12 @@ sequenceDiagram
 - **凭证只有一个真相**：`credential_profiles` 是 SNMP / SSH 凭证的真相来源，`switches` 只存引用。`switches` 上原有的 `*_encrypted` 列降级为**解析快照**，由服务端在登记、改绑或显式 resolve 时写入，不接受请求体直填。优先级语义见 §7.6。
 - **软删除**：不提供 `DELETE FROM switches`。`is_active = false` 后，采集、Trap 触发、阻断都跳过该设备。凭证档案同理，只停用不删除。
 
-### 7.2 表清单（30 张）
+### 7.2 表清单
+
+> **编号口径（2026-11-10 订正）**：历史上「第 N 张」是**设计登记顺序**、不是建成顺序，
+> 且 `status_rollup_state`（至今未建）、`trap_events`、`config_templates` 各自被不同章节
+> 标成过第 30 / 31 张。**本规格一律按表名引用，不再用编号作锚点**；历史条目与
+> CHANGELOG 里的旧编号是留档，不回改。
 
 **凭证与核心资产**：`credential_profiles`、`switches`、`switch_ports`、`switch_svis`、`port_config_snapshots`
 **白名单与台账**：`whitelists`、`whitelist_bindings`、`device_ledger`、`device_location_history`
@@ -3489,9 +3497,10 @@ sequenceDiagram
 **运维与审计**：`audit_logs`、`config_backups`、`alert_channels`、`task_runs`、`switches_deleted_log`
 **状态看板**：`switch_status`、`switch_status_history`、`status_rollup_state`
 **拓扑版面**：`topology_node_layout`
-**Trap 接收**：`trap_events`（第 31 张，2026-11-06 增补，判据见 §3.2 末段）
+**Trap 接收**：`trap_events`（2026-11-06 增补，判据见 §3.2 末段）
+**配置模板**：`config_templates`（2026-11-08 增补，DDL 见 `sql/dm8/022_config_templates.sql`）
 
-> 初稿写 23 张，并把未给 DDL 的表退回 V4，会丢掉 V5 才有的 `miss_rounds`。该做法已撤销。空库只执行 §7.4，31 个 `CREATE` 都在那里——其中第 30 张 `status_rollup_state` **随容量第 2 步才建（至今未建）**，第 31 张 `trap_events` **已建成**（`sql/dm8/021_trap_events.sql`，2026-11-06）。`api_clients` 用来给幂等键一个稳定主体。`switch_svis` 用来定义「这个 VLAN 的网关是哪台 L3」（V6-P1-12）。`credential_profiles` 是 SNMP / SSH 凭证预设的真相来源（§7.6），`switches` 只引用它。
+> 初稿写 23 张，并把未给 DDL 的表退回 V4，会丢掉 V5 才有的 `miss_rounds`。该做法已撤销。空库建表以 `sql/dm8/001_schema.sql` 头部清单为准：§7.4 有 31 个 `CREATE`，但 001 只落了 28 张、后续增量未全部并入，`config_templates` 的 DDL 只在 022。`status_rollup_state` **随容量第 2 步才建（至今未建）**，`trap_events` **已建成**（`sql/dm8/021_trap_events.sql`，2026-11-06）。`api_clients` 用来给幂等键一个稳定主体。`switch_svis` 用来定义「这个 VLAN 的网关是哪台 L3」（V6-P1-12）。`credential_profiles` 是 SNMP / SSH 凭证预设的真相来源（§7.6），`switches` 只引用它。
 >
 > **2026-11-06 起「第 N 张」是设计登记顺序，不是建成顺序。** 所以 `user_tables` 现在是 **30** 张，不是 31——
 > 31 号建了、30 号没建。**引用表时看表名，不要拿号去对库里的表数。**
@@ -4486,7 +4495,8 @@ WHERE NOT EXISTS (SELECT 1 FROM users WHERE username = 'admin');
 
 ### 7.5 旧库外键修正（V5-P0-1 修订）
 
-空库不要执行本节。`switches_deleted_log`、`is_active` 和全部 30 张表的 `CREATE` 只在 §7.4。
+空库不要执行本节。建表语句以 §7.4 为准，**实际执行顺序以 `sql/dm8/001_schema.sql`
+头部清单为准**（§7.4 与 001 并未完全同步，见 §30.27）；表数不再写死。
 
 **状态看板的增量脚本是 `sql/dm8/016_switch_status.sql`**：给已建过 26 张表的库补两张新表，并给 `switches` 加 `collect_paused` / `collect_paused_at` / `collect_paused_note` 三列。**加列不回填**——存量设备一律按「未停采」处理（列默认 0，`NULL` 与 0 同义）。**脚本里不建索引以外的任何东西、不发任何网络请求**：跑完只是能建表，第一份状态数据要等下一轮采集（§26.2）。
 
@@ -5078,6 +5088,7 @@ LLDP（30 分钟）与配置备份（1 小时）已经在 `P/1800` 与 `P/3600` 
 | `netpulse-enforce-worker` | `celery -A netpulse.celery_app worker -Q enforce --concurrency=2 --hostname netpulse-enforce@localhost` | SSH 任务不能被采集进程挤占，所以**阻断单独一个 unit**（§5.6.1）。本机 `inactive` 是**正常状态**：`ENFORCE_DISPATCH=inline` 时投递在采集进程内同步完成，不走这条队列。**别把「装了但没起」当成缺陷**，也别为此把它 enable——那会多开一路 SSH 连接 |
 | `netpulse-maintenance-worker` | `celery -A netpulse.celery_app worker -Q maintenance --pool=prefork --concurrency=1 --prefetch-multiplier=1 --max-tasks-per-child=20` | **2026-11-04 新增（容量第 2 步）**。原来 `status_maintenance` 挂在 `collect` 队列，unit 注释写的是「低频轻任务，不值得为它单开一个 worker」——**那句被实测推翻**：按 celery 自报的 `succeeded in`，prefork 落地后（14:54 起）16 次整班全在 **55.8~150.6 秒**，每 600 秒一班，于是每 10 分钟有一个采集槽被它占住 1~2 分钟；而派发器的 `room = W − inflight` **只数 `poll_switch` 的 claim**，看不见这个占用者。**`--concurrency=1` 是有意的**：滚动幂等、不在关键路径上，多开槽只会同时把达梦连接池与 `switch_status_history` 的行锁压上去。`--max-tasks-per-child=20` 是因为 `rollup_hours` 一次把 7 天内全部 `5m` 行读进内存（**实测 38,970 行**，2026-11-04；§26.6 那个 15.5 万是「全天在线」的上界口径，两者别互填），长跑不回收 RSS 就停在那个峰值。**`TimeoutStopSec=300`**（单班上界 150.6 秒的 2 倍；**不要照抄采集的 420**——这一班被 KILL 只是「这次没滚完」，下一班重算整桶会补上）。**任务开头有 `netpulse:maintenance:busy` 短锁**（TTL 1800 秒 > 单班上界）：拿不到就跳过并写一行 `task_runs`，**不排队**；Redis 读不到时**照跑**并在 `message.guard` 里写 `degraded`。上线用 `scripts/deploy-maintenance-worker.sh`：**必须先自检 `task_routes` 与 beat 的 `options.queue` 同值、再重启 beat**（`beat_schedule()` 在 import 时求值一次，只装 unit 不重启 beat 就是「新 worker 在听 maintenance、beat 仍投 collect」，两边都不报错） |
 | `netpulse-beat` | `celery -A netpulse.celery_app beat` | 单实例；`--schedule` / `--pidfile` 落 `backend/.runtime/`。**2026-11-03 起只当看门狗**（固定 10 秒投 `collect_tick`，节奏由 Redis `due` 键定） |
+| `netpulse-ops-worker` | `celery -A netpulse.celery_app worker -Q ops --pool=prefork --concurrency=1` | **2026-11-07 起在 `SERVICES` 里**（RUNBOOK §5.8）。下发票据 `trap_target_apply` 由它消费；没装它时 `POST …/trap-target:apply` 会一直停在 `applying`，API 不报错。`netpulse-trap-listener` 是可选接收端，**故意不在 SERVICES**，见 RUNBOOK §2.1 |
 
 三条纪律：
 
@@ -5098,8 +5109,8 @@ LLDP（30 分钟）与配置备份（1 小时）已经在 `P/1800` 与 `P/3600` 
   1. **Redis 的重启策略要写在 compose 文件里**（`restart: unless-stopped`），不能只靠 `docker update`——重建容器会把它丢掉。**2026-11-02 已写进 `docker-compose.redis.yml`**；选 `unless-stopped` 而非 `always`，是为了人工 `docker stop` 之后不要在下次开机被自愈推翻（**停采是决定，不是故障**，与 §27「`SNMP_COLLECT_ENABLED=0` 时不发采集停摆」同一条口径）。
   2. **三个 unit 原先只有 `After=network-online.target`，没有任何一条把 Redis / 达梦列进依赖**（`Requires=` / `After=` 都没有），所以「unit 起来了」不等于「能干活」。**2026-11-02 已补**：三个 unit 都加 `Wants=` / `After=docker.service`，并各带一道 **TCP 就绪门** `ExecStartPre=/bin/bash scripts/netpulse-wait-tcp.sh 90 …`（api 等 5236，worker 与 beat 等 6379；等不到就退 1，交给 `RestartSec` 重来）。**为什么 api 只等达梦、不等 Redis**：Redis 不可用时读可降级、写必须拒绝（§2.4），这种时候**界面更要开着**才能让人看见「采样过期 / 停摆」；把可降级的依赖做成启动前置条件，等于自己把它升级成致命的。**为什么 worker/beat 反而要等**：broker 断了它们无事可做，而 Celery 的自带重连让 `systemctl status` 始终显示 `active`、日志里只有退避重试——「进程活着但零轮次」正是上面那段空档读不出来的原因，就绪门退 1 反而是可见的。
   3. **Redis 不可用时 per-host 锁会静默降级成进程内锁**（§2.4 的「读可降级、写必须拒绝」），单副本部署下安全，**多副本就是「两台同时采一台」**。所以开机自启这件事在 Redis 这一环**必须有显式保障**，不能靠「上次是我手动拉起来的」。
-- **★ 启动入口已收归 systemd（2026-11-02 改，人工拍板）。** `scripts/netpulse.sh` 与 `scripts/netpulse_manager.sh` 原先只 `nohup` 一个 `python -m netpulse.main`，**这就是「启动项目之后采集不会自动开始」的真正原因**：worker 与 beat 从来不在它的管辖里，`restart` 也只换掉 Web 进程——改了采集代码或改了 `P`，界面是新的、beat 仍按旧 schedule 投。现在 `start/stop/restart/status/enable/logs` 一律是 `systemctl` 三个 unit 的包装（脚本内用 `sudo`），并且：
-  1. **不再有半启动这条路**——三个服务要么一起起，`status` 里少一个就红；`--port` 与 `foreground` 保留为**临时实例**（只 Web、明确打印「不启 worker/beat，周期采集不会跑」），用于调试而不用于部署；
+- **★ 启动入口已收归 systemd（2026-11-02 改，人工拍板）。** `scripts/netpulse.sh` 与 `scripts/netpulse_manager.sh` 原先只 `nohup` 一个 `python -m netpulse.main`，**这就是「启动项目之后采集不会自动开始」的真正原因**：worker 与 beat 从来不在它的管辖里，`restart` 也只换掉 Web 进程——改了采集代码或改了 `P`，界面是新的、beat 仍按旧 schedule 投。现在 `start/stop/restart/status/enable/logs` 一律是 `systemctl` 对 SERVICES 6 个 unit 的包装（脚本内用 `sudo`），并且：
+  1. **不再有半启动这条路**——SERVICES 里的服务要么一起起，`status` 里少一个就红；`--port` 与 `foreground` 保留为**临时实例**（只 Web、明确打印「不启 worker/beat，周期采集不会跑」），用于调试而不用于部署；
   2. **运行参数只读 `/etc/netpulse.env`**，脚本不再自带一份 8080/开关的默认值（避免「脚本里看到的」和「服务实际跑出来的」分叉）；`status` 直接把「`SNMP_COLLECT_ENABLED` 开没开、`P` 多少、beat 最近投了什么、worker 最近一轮结果」四件事一起打出来；
   3. **仓库模板 `scripts/systemd/netpulse.env` 的 `SNMP_COLLECT_ENABLED` 从 0 改成 1**——装机即「启动服务 = 采集自动开始」。代码默认值仍是关（`collect_shell.snmp_enabled()` 只认显式 `=1`，离线夹具与单测不受影响），`ENFORCE_MODE=off` 不动，所以「开采集」仍然只是只读 SNMP，不连 SSH、不下发命令。
 - **★ 「一轮多久」要以实测为准，不能拿 `P` 当轮长（2026-11-02 本机实测）。** 开发机一轮墙钟 **406 / 510 秒**（生产口径的 4~5 倍，§2.5 记过），而 `P=150`，于是~~每三轮里只有第一轮真跑~~（**此说法 2026-11-02 19:1x 更正**：实测轮间隔不是整齐的 450 秒，而是**双峰 300 秒与 450 秒混合**——同一个 40 轮窗口（CST 12:24:56~16:42:56）里 ≈300 秒 **19 个**、≈450 秒 **9 个**，**中位 344.5 秒，众数才是 300 秒**（诊断初稿把众数写成了中位数）。300 秒档是「隔一次 tick 真跑」，450 秒档才是「隔两次」。定量点也不只是轮长，还有 **`collect_shell.py:82` 的轮次锁租约 `max(180, 2×P)=300` 秒**：tick 每 150 秒投一次，锁在 300 秒到期的那一次抢到就 300 秒起跑，差一点没抢到就顺延到 450 秒——**所以「实际节奏由轮长决定」要补半句「也由 300 秒租约量化」，这与 §5.6 的轮次锁重叠是同一个缺陷的两面**）（**★ 2026-11-02 20:5x：量化节奏的那把 300 秒尺子已经没了**——租约改由 `collect_health.round_lease_sec()` 现算（**重启那一刻算出 403 秒，窗口末随 40 轮窗口回落到 300 秒 = `2×P`**）**并且每 10 秒续一次**（实测 TTL 全程稳在 375~399 秒，一次没往下掉）。但**别据此推断「间隔收敛成 `P`」**：锁不再中途失效之后，下一轮只能在**本轮结束后的第一个 tick** 起跑，所以间隔应当变成「**轮长向上取整到 `P` 的整数倍**」——双峰 300/450 会散成一串台阶，而**平均间隔比修复前更长**。这不是回归：**旧写法那部分「跑得勤」是靠锁过期放行重叠换来的**，正是 §5.6 ① 要修的东西（并行轮当场丢 39 台）。**★ 2026-11-03 01:04 已实测，推断成立但形态比推断更紧**：重启后 20 个有效轮（UTC 15:19:09 起，id #4861..#4916）的**间隔 min/中位/max = 299 / 300 / 300 秒**，轮长 `214 / 224 / 239` 秒——不是散成一串台阶，而是**被 tick 钉死在 300 秒 = `2 × P`**（每轮跑完约空等 60~86 秒才赶上下一个 tick）。**三条连带结论**：① **重叠归零实测成立**（三种配对口径均 0 次，峰值同时在跑 = 1；改前对照是同一脚本对 CST 18:30 之后 27 轮报 2 次 / 最大 16.8 秒）；② **代价是吞吐不是正确性**——本机利用率 ≈ 224/300 ≈ 75%，但这是开发机墙钟 4~5 倍的产物，**生产上轮长 < `P` 时间隔就等于 `P`，没有这个空档**；③ **间隔恰好压在新鲜度判据 `age > 2 × P` 的线上**（7/19 个间隔 > 300 秒），所以本机横幅与 `collect_stale` 仍会满——**但语义已经对了**（用的是 300 秒而不是 120 秒），这一条把 §5.6 P2 里「把『轮长已超 2×P』与『真停摆』分开显示」的价值**上调**：修完互斥之后，「间隔 = 2×P」这种压线状态在慢机器上是常态，横幅分不清这两种红就没有信息量。），另外两次 beat 拿到 `round_busy` 后 0.005 秒返回——这是全局轮次锁的正确行为（不叠加、不重复推进 `miss_rounds`，W2-4 那条修对了），**但意味着实际节奏由轮长与轮次锁租约**共同**决定，而不是 `P`**。两个连带影响：① **新鲜度判据是 `age > 2 × P`（`collect_health.py`，本例 300 秒）**，轮长 406 秒时这台机器会~~周期性显示「采样过期 / 停摆」~~（**19:1x 更正：不是「周期性亮一下」，是基本常红**——`last_collect_time` 写的是轮次的**开始**时刻，链路 `collect_worker.py:1251 moment` → `:1438 persist_round(now=moment)` → `collect_store.py:372` / `collect_shell.py:103-108`。所以 `age` 是锯齿形：**谷底 = 上一轮间隔（300/450 秒）不是 0，峰值 = 间隔 + 轮长（实测约 569~617 秒）**；按最新 7 轮（轮长 269~317 秒、间隔全 300 秒，19:37 复核）算，`age > 300` 占一个周期 **89.7%~100%**——**但也不是永远红：结算那一瞬 `age` 掉回轮长，单次采样恰好落在那一两秒会短暂显示不红（19:37:46 实测仅 4/77 台超阈值），所以拿横幅截图当证据必须带采样时刻**，复现见 `test/2026-11-02-collect-stall-diagnosis/freshness_probe.py`），那不是故障，是开发机口径——**别为此调大 `P`，也别拿这台的覆盖率当基线；同时要清楚这块横幅在开发机上几乎没有信息量**（改善选项见 `test/2026-11-02-collect-stall-diagnosis/NOTES.md` 的 P2，其中「把『轮长已超 2×P』与『真停摆』分开显示」这一项的价值比初估的高）；② `netpulse-worker` 的 `TimeoutStopSec` 从 180 提到 **420**：Celery 收到 SIGTERM 是温关机，180 秒到点就 SIGKILL，而 2026-11-02 实测一次重启正好撞上在跑的轮次（那轮 510.8 秒跑完才退，`round_id=20261102T034352975678` 正常结算），**按 180 就会被砍在写库中途**。**★ 2026-11-02 20:5x 追加（轮次锁租约变长带来的连带项）**：租约从 300 秒变成「现算，本机 512~518 秒、上限 `cap_sec=1800`」之后，**SIGKILL 留下的残锁最长要 30 分钟才自动过期**，期间 beat 每 150 秒投一次全是 `round_busy`（界面看得到：`/collect/freshness` 的 `age` 一路涨）。**不许为此在启动时清理锁 key**——那是「不比对 owner 就 DEL」，会把**别人正在跑的轮次**的锁删掉（§2.4 第 1 条）。**安全的停法已实测一遍（2026-11-03 窗口）**：`stop netpulse-beat` 先止住投新轮 → 轮询 `task_runs` 等到在跑的那轮出现新行、且轮次锁 TTL 变 `-2`（自己 `release()` 掉了）→ 再 `stop netpulse-worker`。这样**不留残锁**（停完实测 TTL 就是 `-2`），全程约 2 分钟；反过来先停 worker 会把在跑的轮次砍在半途，既留残锁又可能撞写库中途。正常路径由续租负责不留残锁：`release()` 一定跑 Lua 比对 owner，进程干净退出即释放；**只有被 SIGKILL / 断电才会留**。`TimeoutStopSec=420` 本身不用改（它管的是「温关机给多久」，与锁 TTL 是两件事），但**要知道这两把时间现在不再相等**：420 秒盖不住 518 秒的轮，被 KILL 时那轮正写到哪一步由 `persist_round` 的事务边界决定。
@@ -9432,7 +9443,7 @@ api 需重启才有该端点（前端静态文件即时生效，但页面依赖�
 
 真库冒烟（2026-11-08 第二轮）：归因 trap never 3 / unknown 74；**时区 lost 1**（历史备份判过 ok、现已无时区行——归因第一单即抓到真实丢失样本，修复参考给的就是丢失前原值 `clock timezone BJ add 08:00:00`）；trap 修复参考 77/77 全字典映射（含 blocking hazards）；syslog/时区/NTP 同固件参考 27 条、无参考 8 条。
 
-### 30.6 配置模板库（第 31 张表，2026-11-08 双层拍板）
+### 30.6 配置模板库（2026-11-08 双层拍板）
 
 用户指出：既然要做配置下发，模板要有**专用的表**，且后续要把 NTP/时区/syslog 都纳入。拍板**双层**：
 
@@ -10670,11 +10681,205 @@ pack-2 入册这次翻的是 `test_trap_readback_gate`（`True is not false` +
 `:save` 写 flash 仍不走 per-host 锁 / ops 队列，票据 `response_body` 与 apply 之间有
 丢更新竞态；会话端点只有「已登录」鉴权、没有按 `User.role` 区分写设备动作；
 `parse_target_hosts()` 与 `target_host_entries()` 对不带 `securityname` 的异常行
-结论相反；`_apply_one()` 读回失败时 `after_sha` 仍等于 `before_sha`。这四条要么
+结论相反。**`_apply_one()` 的 `after_sha` 展示偏差已在 §30.27 ④ 修正**（本版的
+「明确不做」只剩写设备路径的并发保护）。下面这几条要么
 动写设备路径（要真机验证，且 `CONFIG_PUSH_ENABLED` 当前默认关、端点 409），
 要么属产品权限模型拍板项，**不在「离线体检修复」的范围内**。`policies.store_config_text`
 是无调用点的死代码，也一并留档：接上时须复用 `store_config_backup` 的语义。
 `test/2026-11-09-capability-ifnet/render.mjs` 与
 `test/2026-11-09-trap-push-address/render.mjs` 在**改动前的 HEAD 上就已经红**
 （各 3 条，用 `git show HEAD:frontend/static/app.js` 对照实跑确认），属过期验收
-脚本，不是本次回归，需单独整理。
+脚本，不是本次回归，需单独整理。**§30.27 ⑥ 已在回归入口把这四个历史资产显式标
+为 SKIP 并写明原因，不再让它们被漏跑或被误读成 FAIL。**
+
+
+---
+
+### 30.27 全仓体检：把确定性偏差一次收敛（2026-11-10/11）
+
+**范围与口径**：`backend/netpulse` 全部模块、`frontend/static`、全部 `sql/dm8`、
+`scripts/`、V7 / CHANGELOG / RUNBOOK / AGENTS 与测试套件，分六个区只读审查后逐条
+复核证据。**只修「有确定证据、不需要真机、不需要写 /etc、能离线回归」的**；
+凡改判据、改下发命令形态、改权限模型、删整块历史代码的，一律不动，列进
+《NetPulse 全仓体检与待审核清单 2026-11-10.md》交人工审核。
+
+#### ① 判定与数据正确性
+
+- `run_enforce()` 命中「已有未释放成功记录」时原来保留 `result="failed"`，于是发
+  `enforce_failed` 告警并计入失败数。改为 `skipped`，与 `_enforce_with_host_lock`
+  同口径，留 `enforce_skipped` 一条痕；`test_enforce_service` 那条「测试名说无事件、
+  断言却写 enforce_failed」的用例一并订正。
+- `collect_health.DEFAULT_PERIOD_SEC` 原另写 60，而 `stores.configured_period()`
+  的回落值是 90。改为直接引用同一常量；`port_panel_service` 等漏传 `period_sec`
+  的新调用方不会再按错的周期算停摆阈值。
+- `status_rollup.run_maintenance()` 的一个步骤抛 `SQLAlchemyError` 后不回滚，会让
+  后续两步、三行 `task_runs` 与父任务的 `commit()` 一起失效。现在只在该类异常时
+  回滚，并按原值重放本班前面已成功的记录（不丢审计）；普通 `RuntimeError` 不触发。
+- `backup_batch.select_online()` 把 `reach == "paused"` 提到样本年龄之前：人工停采后
+  样本必然变旧，先判 `freshness` 会让「paused」这一格恒为 0。
+- **`snmp_walk.crossed_mid_walk` 本轮特意没改（此决定已于 §30.28 拍板后撤销）**：
+  实现里 `pending_cross` 累加后不复位，
+  docstring 说「只记一次」，而 `getbulk_boundary_synthetic.json` 的 `why` 明确写
+  「期望 5 而不是 1，这不是 bug，是指标语义的直接后果」。两套口径相反，属产品定义
+  问题，先回退了本轮的代码改动，交人工拍板。
+
+#### ② 输入边界与信息泄漏
+
+- `_check_webhook_target()` 原来把 `ipaddress` 解析失败的 host 一律当域名放行；
+  `127.1` / `2130706433` / `0x7f000001` / `0177.0.0.1` 会被 libc 解析成回环，
+  等于绕过整条内网拒绝规则。现在用 `socket.inet_aton()` 复解析后再判。
+  **域名 DNS rebinding 仍是残余风险**，需靠出网防火墙/代理白名单，列待审核。
+- `alert_channels.public_view()` / `test_channel()` 不再把异常原文（可能含解密后
+  配置片段或密文字节）回显给登录用户，只给错误类型名。
+- `auth.idem_key()` 非字符串票据键、`wizard_confirm*` 的 `int("abc")`、
+  `topology_layout_io._walk()` 的 `float("abc")`，原来都是 500，现在按契约给 400。
+- `app_settings.state()` 文件损坏且 env 也非法时不再吞掉后一个 warning；
+  `_timestamp()` 改走 `db.iso()` 这个跨线时间串唯一出口。
+
+#### ③ 下发链路（只动纯逻辑与展示，不碰真机）
+
+- `_apply_one()` 读回整份配置失败时 `after_sha` 不再保留 `before_sha`（那会把
+  「不知道」显示成「指纹 A → A」）：给 `None` + `readback_config_failed`，
+  前端显示「未知（读回配置失败）」。
+- `save_startup_config()` 标 `startup_saved` 前先校验票据 `op_state == "applied"`；
+  与 apply 的并发丢更新仍需真机窗口加同一把锁，列待审核。
+- `read_device()` 与 `_apply_one()` 的 `DeviceSession` 统一透传
+  `fp_timeout(firmware)`，慢固件不再出现「dry-run/apply 判不可达、verify/save 却连得上」。
+- `config_templates.harvest_from_db()` 不再把全库 `config_backups` 正文读进内存，
+  复用 `engine_id.latest_backups()` 的「每台最新」口径。
+
+#### ④ 前后不一致与已退役内容
+
+- `trap_readiness` / `firmware_profiles` / `firmware_capability` / 字典 JSON 里
+  「`PACKS` 仍只有 trap-target」全部订正为两个包；`drafts()` 恒不可执行的理由是
+  **写命令未逐固件验证**，与注册了几个包无关。`test_trap_readiness` 那条名字与
+  断言相反的用例改名。
+- `TrapListener.Snapshot` 的 docstring 写明「只在进程启动时读一次、没有 `refresh()`」，
+  与内存快照的实际行为一致；`release_service` 引用已删除的
+  `ISOLATE_VLAN_CONFIRMED_FIRMWARES`、`enforce_draft` 的「8 条固件」、
+  `enforce_plan.resolve_policy` 的「后者胜」、`barrier` 的并发描述、
+  `status_store` 的不可达注释一并订正。
+- 删除两处零调用死代码：`iprange.count_ip_range()`、`enforce_service._ISOLATE_CMD`
+  （连带无用的 `import re`）；`enforce_plan._decide` 里一次立即被覆盖的 `role` 赋值。
+  `guard.py` 一期骨架、`degraded` 死枚举、`isolate_vlan` 恢复分支等**整块残留没有删**，
+  列待审核（有测试引用，删除范围要拍板）。
+
+#### ⑤ 空库部署与表号口径
+
+- `sql/dm8/001_schema.sql` 头部原来写「空库只执行本文件」，但它只有 28 张表，
+  V7 §7.4 有 31 个 `CREATE`，`config_templates` 还只在 022。按脚本逐个核对
+  `CREATE TABLE` / `ADD COLUMN` 是否重复后，给出**空库执行顺序清单**，并订正
+  017（原写「001 已带这张表」是错的，跳过会让 019 的 ALTER 断链）、018、021、022
+  的头部说明。**只改注释与执行顺序，不改任何 DDL、不动现有库。**
+- V7 §7.2 标题去掉「30 张」，写明「第 N 张」是设计登记顺序、已被不同章节重复
+  使用，**一律按表名引用**；§7.5、§30.6 标题、`models.py` 两处、021/022 头部同步。
+  CHANGELOG 与历史段落里的旧编号是留档，不回改。
+- §11.1 的「当前装机全集」表补 `netpulse-ops-worker` 一行（漏装它时 apply 会永久
+  `applying` 且 API 不报错）；RUNBOOK / AGENTS / netpulse.env / netpulse_manager.sh /
+  deploy-ops-worker.sh / beat.service / docker-compose 里「5 个 / 三件套」统一为
+  SERVICES 6 个 + 可选 trap-listener；`AGENTS.md` 与 beat.service 里「改 P 必须重启
+  beat」那句与同段/V7 §11.1 直接冲突，改为「改 P 不用重启，只有
+  `SNMP_COLLECT_ENABLED` 这类 import 时读的开关才要」。
+
+#### ⑥ 回归入口不再漏跑、不再删真库
+
+- 新增 `scripts/regression_runner.py`：`unittest discover` 会把 `test_dm.py` 的
+  批量写套件和两组没有闸门的连库类卷进来，库静止时真会按水位线删真机轮次的
+  `task_runs`。runner 显式排除这三组，其余与 discover 完全一致。
+- `run-regression.sh` 前端把 11-09/11-10 新增的 `*.mjs`（jsdom 真 Vue 验收）纳入；
+  四个无法自动验收的历史资产显式标 SKIP 并写明原因（两个旧 UI 文案断言、一个要
+  puppeteer/CDP、一个要外部会话 token）。旧的「整批 skipped>0 就把整个后端判 SKIP
+  并归因给采集窗口」也撤了——常态零散 skip 不是「176 条没跑」。
+
+#### ⑦ 前端
+
+- `go()` 与 `hashchange` 原来各调一次 `refresh()`，点一次菜单发两轮请求且回包互相
+  覆盖；改为由 hashchange 统一驱动，点当前页才显式刷一次。
+- 能力自检页两个筛选下拉去掉 `@change="loadCapabilities"`（筛选是纯前端 computed，
+  原来每次变更都重拉全库配置备份解析）。
+- 下发弹层重开复位三个 busy ref（在 `sending` 阶段关闭会永久 loading）；
+  `preview()` 接住异常并登记 `wizard` 中文文案；保存接收地址少发一次重复 GET；
+  终端/告警/审计 200 条静默截断给显式提示；登录页与副本数页的过期文案改掉；
+  `after_sha` 为空时显示「未知」。
+
+#### ⑧ 本期明确不做（交人工审核，详见报告）
+
+改判据或改设备命令形态的：pack-1 撤销骨架未按固件分派、`parse_target_hosts()` 与
+`target_host_entries()` 两套 target-host 解析、`snapshot_firmware_ok()` 恒真、
+`pushable` 漏 pack-2 逐台前置、engineID 两套归一化。改调度/并发的：`finish()` 未传
+`interval_sec`、not_eligible 不 abort、`save` 的 per-host 锁。权限模型：`User.role`
+未参与鉴权、四个无端点的 scope、chunked 请求体无限长、DNS rebinding。清理类：
+整轮残留代码与 `guard.py` 一期骨架、能力页全库备份读入、多处 N+1、测试文本
+ratchet、两份 wheels 版本漂移、V7 章节编号结构、两个过期 jsdom 脚本。
+**本轮没有新增或提升任何真机证据等级，也没有改任何设备的配置。**
+
+#### ⑨ 回归
+
+见 CHANGELOG 2026-11-11 条目与《NetPulse 全仓体检与待审核清单 2026-11-10.md》；
+后端离线全量、前端 jsdom 验收与四个历史资产 SKIP 均由 `scripts/run-regression.sh`
+一条命令收口。
+
+
+---
+
+### 30.28 两处口径拍板后的落地：跨列事件数与按固件撤销（2026-11-11）
+
+**前提**：§30.27 把这两条列为「交人工拍板」。2026-11-11 用户按推荐方案拍板并实施。
+两条都**不需要真机窗口**：A1 的真机证据在 2026-11-10 已入册，E5① 只动纯逻辑与
+合成夹具。**本轮未连真机、未重跑任何写实验、未提升任何证据等级。**
+
+#### ① `crossed_mid_walk` 定为事件数
+
+- **定义**：一次「某包越了列 → 后面的包里又出现本列的行」记 1，越列状态随即复位；
+  **不是「跨列之后又收到多少个包」**。表尾整包无目标列仍不计入（RFC 3416 §4.2.3
+  的正常表尾探测，算进去指标恒 ≥1）。
+- **为什么定事件数**：`snmp_walk.py` 的 docstring、AGENTS、§4.3.3、测试名
+  `test_mid_crossing_is_reported_once` 全是事件口径，只有合成夹具 `why` 是包数口径，
+  且它自己也写着「这个数字不能当事件数用」。包数依赖 `max-repetitions` 与表大小，
+  跨设备跨列不可比，会把「正常应当是 0」的异常信号废掉。
+- **复核新发现：该指标生产侧零消费**。`collect_columns.py` / `mac_probe.py` 落 blob
+  只取 `completed` / `stop_reason` / `values`，`snmp_source.py` 只判 `completed`；
+  §4.3.3 承诺的「非 0 时随采集结果上报」一直没实现。⇒ 改判据不动任何线上判定或
+  告警，真机 A4 / A4′ 1540 次 walk 全 0 的历史结论不变。
+- **改动**：`pending_cross` 复位；夹具 `cross_mid_then_back` 期望 **5 → 1** 并重写
+  `why`；新增 `cross_mid_twice`（两次独立越列→回列期望 2，防实现退化成全局布尔）；
+  `test_mid_crossing_is_reported_once` 补显式断言；两处 blob 带 `crossed_mid_walk`
+  并配两条假 walk 契约测试。
+- `test_rules.py` 那条断言仍是 1：它的场景只有一个后续包，**两种口径都过、钉不住
+  差异**——这正是矛盾能长期存在的原因；新增的 `cross_mid_twice` 才钉得住。
+
+#### ② pack-1 撤销骨架按固件分派
+
+- **事实**：`TRAP_TESTED_FIRMWARES` 已有两条——R024（长形态）与 `V100R006C05`
+  （短形态 `undo snmp-agent target-host <IP> securityname <USER>`，11-10 三段闭环）。
+  但 `config_pack.undo_commands()` 恒返回长形态、`plan()` 不带固件 ⇒ 老 VRP 的票据
+  给的是**已被六试否证**的命令。同时字典 `command_drafts.undo_target_host`
+  **已经按固件分派**，`config_templates` / 能力页展示的是对的 ⇒ 同一份撤销参考在
+  产品里两套且互相矛盾。`config_push` 里 undo 只写进票 / 审计、**不自动下发**，
+  所以风险是运维照票手工撤销被拒，不是系统写坏设备；但它是下发链路最后一道安全网。
+- **复核新发现：`build_profiles.py` 与 JSON 已漂移**。生成脚本只有 `COMMON_DRAFTS`
+  的长形态，JSON 里的短形态是后补的，按脚本重建会把 A1 原样带回来。
+- **设计：形态以字典为单一真相源，命令仍以 `config_pack` 为唯一出口**。
+  ① `firmware_profiles.py` 登记 `UNDO_TARGET_HOST_DRAFTS` 两张严格模板 →
+  `UNDO_SHAPE_SHORT` / `UNDO_SHAPE_LONG`；`undo_target_host_shape()` 用**整串精确
+  匹配**，不解析占位符、不做前缀推断；`all_profiles()` 加载时遇到未登记形态直接报错。
+  ② `undo_commands(..., firmware=)` 按 shape 生成并照旧跑 `validate_target()`；
+  未建档返回 `[]`，`plan()` 在 detail 标 `undo_shape_unknown`，票里加一句可见警示
+  ——宁缺勿滥，不给可能被设备拒绝的参考。③ `plan()` 传 `DeviceFacts.firmware`
+  （该字段已存在、`prerequisites()` 已在用），**不需新读设备、不改 SSH**。
+  ④ 生成脚本补 `UNDO_TARGET_HOST_BY_FIRMWARE` 覆盖，重建不丢短形态。
+- **不新增 JSON 字段**：再写一份 `undo_shape` 只会造出第二份可漂移数据。
+  `drafts()` 恒 `executable=False` 与「形态可被引用」不冲突——引用的是枚举，
+  不是可执行命令文本。
+- **ratchet 四处**：`test_config_pack_registry`（R024 长 / 老 VRP 短 / 未知给空 /
+  plan 标记）、`test_config_push`（老 VRP 票据短形态）、`test_firmware_profiles`
+  （13 个固件的形态都登记）、`test_config_templates`（模板库与票据**逐固件对拍**，
+  占位符替换后全等，专防两套再漂移）。
+
+#### ③ 边界与回归
+
+- 未连真机、未重跑 `probe_undo_*`（项目纪律：已证实的形态也不在干净台重跑）、
+  未改 `/etc`、未改 DDL、未重启服务 ⇒ **后端 Python 改动需重启对应 unit 才生效**。
+- 下发顺序仍是先 pack-2 后 pack-1；`V100R006C05` 现在走常规通道，不需要
+  `risk_confirmed`。撤销成功**回显为空**，判成功只按读回，不许看回显。
+- 回归见 CHANGELOG 2026-11-11 09:06:44 条目。

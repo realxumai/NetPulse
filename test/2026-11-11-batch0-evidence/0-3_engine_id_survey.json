@@ -1,0 +1,167 @@
+{
+  "total_switches": 77,
+  "non_null_engine_id": 77,
+  "null_engine_id": 0,
+  "has_dot": [],
+  "has_dash": [],
+  "mixed_case": [],
+  "distinct_skeletons": {
+    "ddddAAAAdddAAdddAAAAAd": [
+      2797
+    ],
+    "ddddAAAAdddAAdddAAAdAA": [
+      2612,
+      2800,
+      2812
+    ],
+    "ddddAAAAdddAAdddAAAdAd": [
+      2798,
+      2802,
+      2804,
+      2815,
+      2818
+    ],
+    "ddddAAAAdddAAdddAAAddA": [
+      2801,
+      2809,
+      2810
+    ],
+    "ddddAAAAdddAAdddAAAddd": [
+      2799,
+      2803,
+      2808,
+      2811,
+      2816,
+      2817,
+      2874
+    ],
+    "ddddAAAAdddAAdddAAdAdd": [
+      3173
+    ],
+    "ddddAAAAdddAAdddAAdddA": [
+      2875
+    ],
+    "ddddAAAAdddAAdddAAdddd": [
+      320,
+      2825,
+      3172
+    ],
+    "ddddAAAAdddAAdddAdAddd": [
+      2893
+    ],
+    "ddddAAAAdddAAdddAddAAd": [
+      2822,
+      2891,
+      2894
+    ],
+    "ddddAAAAdddAAdddAddAdA": [
+      2882
+    ],
+    "ddddAAAAdddAAdddAddAdd": [
+      2819,
+      2820,
+      2821,
+      2884
+    ],
+    "ddddAAAAdddAAdddAdddAA": [
+      2824,
+      2826,
+      2883
+    ],
+    "ddddAAAAdddAAdddAdddAd": [
+      2813,
+      2885,
+      2887
+    ],
+    "ddddAAAAdddAAdddAddddA": [
+      2880,
+      2881,
+      2886
+    ],
+    "ddddAAAAdddAAdddAddddd": [
+      2805,
+      2814,
+      2877,
+      2878,
+      2879
+    ],
+    "ddddAAAAdddAAddddAddAd": [
+      2873
+    ],
+    "ddddAAAAdddAAddddAdddA": [
+      362
+    ],
+    "ddddAAAAdddAAdddddAddd": [
+      2892
+    ],
+    "ddddAAAAdddAAdddddddAd": [
+      2890
+    ],
+    "ddddAAAAdddAAddddddddA": [
+      2889
+    ],
+    "ddddAAAAdddAAddddddddd": [
+      2823,
+      2888
+    ],
+    "ddddddAAdAdddddddddddAAd": [
+      319,
+      820
+    ],
+    "ddddddAAdAdddddddddddAdd": [
+      822
+    ],
+    "ddddddAAddAdAdAdAdAAdA": [
+      851,
+      853
+    ],
+    "ddddddAAddAdAdAdAdAddd": [
+      881
+    ],
+    "ddddddAAddAdAdAddddddd": [
+      111
+    ],
+    "ddddddAAddAdAddAAdAAdd": [
+      848
+    ],
+    "ddddddAAddAddAAAddddAd": [
+      2895
+    ],
+    "ddddddAAddAddAAddAdddd": [
+      340,
+      882,
+      2806,
+      2807
+    ],
+    "ddddddAAddAdddAdAAdddd": [
+      407
+    ],
+    "ddddddAAddAdddAddddAAA": [
+      850
+    ],
+    "ddddddAAddAdddAddddAAd": [
+      849
+    ],
+    "ddddddAAddAdddddAdAddd": [
+      819
+    ],
+    "ddddddAAdddAdddAdddAdd": [
+      406
+    ],
+    "ddddddAAddddAddddAdAdA": [
+      2876
+    ],
+    "ddddddAAddddAddddAdddd": [
+      821
+    ],
+    "ddddddAAddddddAddAAddd": [
+      818
+    ],
+    "ddddddAAdddddddAddAAdA": [
+      852
+    ],
+    "ddddddAAdddddddAddAAdd": [
+      405
+    ]
+  }
+}

@@ -430,7 +430,19 @@ class NewFixtureTests(unittest.TestCase):
         data = load("getbulk_boundary_synthetic.json")
         self.assertEqual(data["source"]["kind"], "synthetic")
         self.assertIn("不证明设备真会那样回包", data["caveat"])
-        self.assertEqual(len(data["cases"]), 4)
+        # 不写死 case 总数：§30.28 新增 `cross_mid_twice` 后由 4 变 5，
+        # 写死数量只会把「扩展夹具」误报成「夹具坏了」。改为钉住四种基线
+        # 形态都在，且每格都自带预期 / why / 包序列（合成的自我声明）。
+        names = {case["name"] for case in data["cases"]}
+        self.assertTrue({
+            "clean", "cross_at_tail", "cross_mid_then_back",
+            "target_absent_in_packet",
+        }.issubset(names))
+        for case in data["cases"]:
+            with self.subTest(name=case["name"]):
+                self.assertIn("expect_crossed_mid", case)
+                self.assertIn("why", case)
+                self.assertTrue(case["packets"])
 
 
 class TrapNegativeTests(unittest.TestCase):

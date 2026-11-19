@@ -20,7 +20,7 @@ class DispatchFairnessTests(unittest.TestCase):
         self.redis = FakeRedis()
         self.clock = _Clock()
         self.sched = scheduler(self.redis, self.clock)
-        self.session = types.SimpleNamespace(get=self._get)
+        self.session = types.SimpleNamespace(get=self._get, scalars=self._scalars)
         self.patch = mock.patch(
             "netpulse.collect_health.device_lease_sec",
             lambda switch_id, **kwargs: 300)
@@ -32,6 +32,13 @@ class DispatchFairnessTests(unittest.TestCase):
     def _get(self, model, switch_id):
         return types.SimpleNamespace(id=switch_id, is_active=True,
                                      vendor="huawei", collect_paused=False)
+
+    def _scalars(self, stmt):
+        # §30.28 D4：dispatch_due 改一次 `in_` 批查后，假 session 需支持 `scalars`。
+        # 只处理 `Switch.id.in_(...)` 这一种形态（本测试唯一用到的地方）。
+        where = stmt._where_criteria[0]
+        ids = where.right.value
+        return [self._get(None, sid) for sid in ids]
 
     def test_inflight_device_does_not_consume_the_budget(self):
         self.redis.zadd(DUE_KEY, {"1": 900, "2": 900})

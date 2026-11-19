@@ -569,13 +569,18 @@ def persist_switch(
         summary["history"] += 1
 
     counts = port_mac_counts(sightings, {switch_id})
-    for view in (port_views or []):
-        if view.switch_id != switch_id:
-            continue
-        port = session.scalars(
-            select(SwitchPort)
-            .where(SwitchPort.switch_id == view.switch_id,
-                   SwitchPort.port_ifindex == view.port_ifindex)).one_or_none()
+    views_for_switch = [v for v in (port_views or []) if v.switch_id == switch_id]
+    # 一次批查端口，建 `port_ifindex -> port` 字典（§30.28 D4）：原来每个 view
+    # 一条 `select(...).one_or_none()`，端口视图多时是 N+1。
+    view_ifindices = [v.port_ifindex for v in views_for_switch]
+    ports_by_ifindex = {
+        port.port_ifindex: port
+        for port in session.scalars(select(SwitchPort).where(
+            SwitchPort.switch_id == switch_id,
+            SwitchPort.port_ifindex.in_(view_ifindices)))
+    } if view_ifindices else {}
+    for view in views_for_switch:
+        port = ports_by_ifindex.get(view.port_ifindex)
         if port is None:
             continue
         key = (view.switch_id, view.port_ifindex)

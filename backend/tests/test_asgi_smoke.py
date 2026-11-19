@@ -200,6 +200,75 @@ class AsgiSmokeTests(unittest.TestCase):
         self.assertEqual(headers.get("x-frame-options"), "DENY")
         self.assertEqual(headers.get("x-content-type-options"), "nosniff")
 
+    def test_chunked_body_over_limit_gets_413(self):
+        """C3（2026-11-11）：无 Content-Length 的分块大 body 也要被流式限长拦住。
+
+        原来只查 `Content-Length`，chunked 请求没有长度头，1MB 上限形同虚设。
+        这里分块发超过 `MAX_BODY_BYTES` 的 body（不带 content-length），断言：
+        ① 返回 413；② 安全头仍在（413 早返回也走 apply_security_headers）。
+        """
+        app = _app()
+        from netpulse.httpapi import MAX_BODY_BYTES
+        chunk = b"x" * (64 * 1024)
+        n = MAX_BODY_BYTES // len(chunk) + 2  # 超过上限两个分块
+        chunks = [chunk] * n
+        status, headers, payload = call(app, method="POST", path="/api/v1/session",
+                                        chunks=chunks)
+        self.assertEqual(status, 413)
+        self.assertEqual(headers.get("x-frame-options"), "DENY")
+        import json
+        decoded = json.loads(payload.decode("utf-8"))
+        self.assertEqual(decoded.get("code"), 413)
+
+    def test_chunked_body_over_limit_stops_reading(self):
+        """C3（2026-11-11）：越过上限后**不再读后续分块**（不把超大 body 整块读进来）。"""
+        app = _app()
+        from netpulse.httpapi import MAX_BODY_BYTES
+        chunk = b"y" * (128 * 1024)
+        # 分块总长远超上限，若中间件不停，会读满所有分块。
+        chunks = [chunk] * (MAX_BODY_BYTES // len(chunk) + 50)
+
+        import asyncio
+
+        read_count = 0
+        raw_headers = [(b"host", b"testserver")]
+        scope = {
+            "type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1", "method": "POST", "scheme": "http",
+            "path": "/api/v1/session", "raw_path": b"/api/v1/session",
+            "query_string": b"", "root_path": "", "headers": raw_headers,
+            "client": ["127.0.0.1", 12345], "server": ["testserver", 80],
+        }
+        incoming = [
+            {"type": "http.request", "body": c, "more_body": i < len(chunks) - 1}
+            for i, c in enumerate(chunks)
+        ] + [{"type": "http.disconnect"}]
+
+        async def drive():
+            nonlocal read_count
+
+            async def receive():
+                nonlocal read_count
+                read_count += 1
+                return incoming.pop(0) if incoming else {"type": "http.disconnect"}
+
+            sent = []
+
+            async def send(message):
+                sent.append(message)
+
+            await app(scope, receive, send)
+            status = 500
+            for m in sent:
+                if m["type"] == "http.response.start":
+                    status = m["status"]
+            return status
+
+        status = asyncio.run(drive())
+        self.assertEqual(status, 413)
+        # 越过上限即停：读到的分块数应远小于总块数（还剩大量 chunk 未读）。
+        self.assertLess(read_count, len(chunks))
+
 
 if __name__ == "__main__":
     unittest.main()

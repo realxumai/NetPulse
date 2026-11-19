@@ -197,14 +197,15 @@ class StaleEventPeriodTests(unittest.TestCase):
                                               period_sec=150), [])
 
     def test_the_same_age_is_stale_with_the_default_period(self):
-        """**反向用例**：同样的 250 秒，不传 `period_sec`（吃 60）就产出事件。
+        """**反向用例**：同样的 250 秒，不传 `period_sec`（吃默认 P=90）就产出事件。
         少了这条，上一个用例在「函数根本没看 period」时也会绿。"""
         for sid in self.ids:
             switch = self.session.get(Switch, sid)
             switch.last_collect_time = NOW - datetime.timedelta(seconds=250)
         self.session.flush()
         self.assertEqual(len(stale_collect_events(self.session, self.ids, NOW)), len(self.ids))
-        self.assertEqual(DEFAULT_PERIOD_SEC, 60)
+        # 与 stores.configured_period() 的回落值同源（§30.27）。
+        self.assertEqual(DEFAULT_PERIOD_SEC, 90)
 
     def test_age_over_two_p_is_stale_even_with_the_configured_period(self):
         for sid in self.ids:

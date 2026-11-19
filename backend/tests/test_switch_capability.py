@@ -726,6 +726,22 @@ class EndpointTests(unittest.TestCase):
         self.assertGreaterEqual(data["status_window_sec"], 60)
         self.assertNotIn("online_window_sec", data)   # 采集窗口口径已退役
 
+    def test_historical_backups_are_capped_per_switch(self):
+        """§30.28 D1：能力页归因每台只留最近 `_HISTORICAL_KEEP` 份历史正文，
+        避免备份持续增长导致无界读入。"""
+        from netpulse import httpapi_protected
+
+        historical: dict = {}
+        for i in range(10):
+            httpapi_protected._append_historical(
+                historical, mock.Mock(switch_id=1, content=f"backup-{i}"))
+        bucket = historical[1]
+        self.assertEqual(len(bucket), httpapi_protected._HISTORICAL_KEEP,
+                         "每台历史份数必须封顶，否则备份增长无界")
+        self.assertEqual(bucket, [f"backup-{i}" for i in range(
+            httpapi_protected._HISTORICAL_KEEP)],
+            "保留的应是最近的 N 份（id 升序遍历，后到的更旧）")
+
     def test_online_definition_is_shared_with_status_page(self):
         """在线判据必须与「设备状态」页同源（同一把尺子），不许各写各的。
 

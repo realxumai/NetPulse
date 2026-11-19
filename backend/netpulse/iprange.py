@@ -26,7 +26,14 @@ from netpulse.errors import ApiError
 SCAN_LIMIT = 128
 
 
-def validate_managed_ip(value: str) -> str:
+def _managed_cidrs() -> list[str]:
+    """`NETPULSE_MANAGED_CIDRS` 解析一次（§30.28 D4）：批量展开时每个地址都过
+    `validate_managed_ip`，每次都读 env + 重新解析网段是浪费。"""
+    return [part.strip() for part in
+            os.environ.get("NETPULSE_MANAGED_CIDRS", "").split(",") if part.strip()]
+
+
+def validate_managed_ip(value: str, cidrs: list[str] | None = None) -> str:
     """登记交换机管理 IP 的公共判据（2026-11-05 B2-3，H-07）。
 
     拒绝 loopback / link-local（含 169.254.169.254）/ multicast / reserved /
@@ -36,6 +43,9 @@ def validate_managed_ip(value: str) -> str:
 
     `NETPULSE_MANAGED_CIDRS`（逗号分隔）可选：配了才要求地址落在白名单网段内；
     未配置时保持现状，避免因缺配置把现网 77 台全挡掉。
+
+    `cidrs` 缺省现读 env（单次校验的场景）；批量展开时由调用方解析一次传入，
+    避免每个地址都重读 env 重解析网段。
     """
     try:
         addr = ipaddress.ip_address(str(value).strip())
@@ -44,8 +54,7 @@ def validate_managed_ip(value: str) -> str:
     if (addr.is_loopback or addr.is_link_local or addr.is_multicast
             or addr.is_reserved or addr.is_unspecified):
         raise ApiError(400, "ip_address")
-    cidrs = [part.strip() for part in
-             os.environ.get("NETPULSE_MANAGED_CIDRS", "").split(",") if part.strip()]
+    cidrs = _managed_cidrs() if cidrs is None else cidrs
     if cidrs:
         for cidr in cidrs:
             try:
@@ -89,11 +98,6 @@ def _bounds(token: str) -> tuple[int, int]:
     return single, single
 
 
-def count_ip_range(text: str, limit: int = SCAN_LIMIT) -> int:
-    """展开前就能算出这段范围有多少个地址。**不分配 IP 列表。**"""
-    return sum(end - start + 1 for start, end in _split(text))
-
-
 def _split(text: str) -> list[tuple[int, int]]:
     if not isinstance(text, str) or not text.strip():
         raise ApiError(400, "ip_range")
@@ -118,11 +122,16 @@ def expand_ip_range(text: str, limit: int = SCAN_LIMIT) -> list[str]:
         # 报出真实数量与上限。写死一句「范围太大」的话，运维不知道要拆成几次。
         raise ApiError(400, "ip_range", {"count": total, "limit": limit})
 
+    # 白名单网段解析一次，复用给每个地址（§30.28 D4）：`validate_managed_ip`
+    # 缺省每个地址重读 env 重解析网段，批量展开时这是无谓的重复。
+    cidrs = _managed_cidrs()
     ordered: dict[str, None] = {}
     for start, end in segments:
         for value in range(start, end + 1):
             # B2-3：CIDR 展开出来的**每一个**地址都过同一判据。
             # 只校验用户手写的那一段是不够的——`10.0.0.0/8` 里含 loopback 之外的
             # 保留段，批量探测会拿它们当设备去连。
-            ordered.setdefault(validate_managed_ip(str(ipaddress.IPv4Address(value))), None)
+            ordered.setdefault(
+                validate_managed_ip(str(ipaddress.IPv4Address(value)), cidrs=cidrs),
+                None)
     return list(ordered)

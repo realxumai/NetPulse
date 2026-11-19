@@ -3,7 +3,7 @@
 import logging
 import os
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from netpulse.models import Switch
@@ -115,8 +115,12 @@ def dispatch_due(*, session: Session, schedule, limit: int, period_sec: int,
     ids = [switch_id for switch_id in candidates if switch_id not in inflight][:room]
     claimed: list[int] = []
     removed: list[int] = []
+    # 一次批查全部候选设备（§30.28 D4）：原来每个 id 一次 `session.get`，
+    # 到期设备多时是 N+1。
+    switches = {sw.id: sw for sw in session.scalars(
+        select(Switch).where(Switch.id.in_(ids)))} if ids else {}
     for switch_id in ids:
-        switch = session.get(Switch, switch_id)
+        switch = switches.get(switch_id)
         if (switch is None or not switch.is_active or switch.vendor != "huawei"
                 or getattr(switch, "collect_paused", False)):
             schedule.remove(switch_id)

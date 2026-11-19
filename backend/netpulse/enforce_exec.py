@@ -281,8 +281,13 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
     # ---- 4b. 读回判据（第二道，独立于回显）
     after = parse_port_config(channel.read_port_config(port))
     applied = shutdown_applied(before, after)
+    # 幂等重投（§30.28 A6）：端口**本已 shutdown**（before 已是 down）、设备回显
+    # `Info: ... has already been shutdown`（`fb.duplicate`）、读回 after 仍是 down。
+    # `shutdown_applied` 只认「up→down 的转变」，对这种情况恒 False —— 但阻断目标
+    # 已经达成，把它判成 `readback_unchanged` 失败会误发 enforce_failed 告警。
+    idempotent = before.admin_shutdown and after.admin_shutdown and fb.duplicate
 
-    if not applied:
+    if not applied and not idempotent:
         # 回显没报错、配置却没变。§15.9 第 2 条的失败模式，**必须判失败**。
         return ExecutionResult(
             requested_action=requested, action_taken=effective, commands=commands,

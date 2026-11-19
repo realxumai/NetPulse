@@ -346,6 +346,31 @@ class FinishTests(unittest.TestCase):
         self.assertAlmostEqual(redis.zsets[DUE_KEY]["2"], 950, places=3,
                                msg="另一台设备的 due 不能被拖慢")
 
+    def test_explicit_interval_sec_counts_queueing_time(self):
+        """排队时间 Q 必须计入下一次排程（§30.28 B1）。
+
+        场景：`started_wall`（派发时刻）早于 worker 真正开始（`started_mono`），
+        中间的排队时间 Q 不计入 `finish()` 缺省的 elapsed（mono 差值）。若调用方
+        （`celery_app`）不传 `interval_sec`，`Q + 执行时长 > P` 时 `next_at < now`、
+        due 被排到过去。传 `interval_sec = time.time() - started_wall`（含 Q）后，
+        `next_at` 必须 >= 当前墙钟，绝不再排到过去。
+        """
+        redis = FakeRedis()
+        clock = _Clock(wall=1000.0, mono=0.0)
+        sched = scheduler(redis, clock)
+        redis.zadd(DUE_KEY, {"1": 900})
+        # 派发时刻 started_wall=1000；但 worker 过了 60 秒排队才开始干活（mono 仍近 0）
+        claim = sched.claim(1, lease_sec=300)
+        # 派发到现在（墙钟）已经过了 70 秒：其中 60 秒排队 + 10 秒执行。
+        clock.wait(70)
+        # 模拟 celery_app 传的 interval_sec = time.time() - started_wall（含排队 70 秒）
+        queueing_interval = clock.wall - claim.started_wall  # 70.0
+        info = sched.finish(claim, period_sec=90, interval_sec=max(90, queueing_interval))
+        # 下一轮 due = started_wall + max(P, wall 差值) = 1000 + 90 = 1090 >= now(1070)
+        self.assertAlmostEqual(info["interval_sec"], 90, places=3)
+        self.assertGreaterEqual(redis.zsets[DUE_KEY]["1"], clock.wall,
+                                msg="排队时间不计入时 due 会被排到过去")
+
     def test_urge_during_poll_brings_next_poll_forward(self):
         redis = FakeRedis()
         clock = _Clock()

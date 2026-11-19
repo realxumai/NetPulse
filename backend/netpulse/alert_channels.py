@@ -63,7 +63,15 @@ def _check_webhook_target(parts) -> None:
     try:
         addr = ipaddress.ip_address(host)
     except ValueError:
-        return  # 域名：静态判断不了解析结果
+        # `127.1` / `2130706433` / `0x7f000001` / `0177.0.0.1` 这类非标准
+        # IPv4 字面量 `ipaddress` 不认，但 libc / urllib 会解析成回环地址：
+        # 当域名放行等于把内网拒绝规则整体绕过（§30.27）。
+        try:
+            import socket
+            packed = socket.inet_aton(host)
+        except OSError:
+            return  # 真域名：静态判断不了解析结果
+        addr = ipaddress.ip_address(packed)
     cidrs = [part.strip() for part in
              os.environ.get("NETPULSE_WEBHOOK_ALLOW_CIDRS", "").split(",") if part.strip()]
     for cidr in cidrs:
@@ -167,7 +175,7 @@ def public_view(row: AlertChannel, keys) -> dict:
 
     解不开时**不抛**：一条通道的密文坏了（换了 `master.key`、被手工改过），
     不该让整张列表打不开——那样运维连「哪些通道是好的」都看不到。
-    坏通道用 `config_error=True` 显式标出来，与「没配通道」区分（§27.8）。
+    坏通道给 `config_error` 一个非空的错误类型名，与「没配通道」区分（§27.8）。
     """
     view = {
         "id": row.id,
@@ -183,7 +191,8 @@ def public_view(row: AlertChannel, keys) -> dict:
     try:
         config = decode_config(row.config_json, keys)
     except Exception as exc:                      # noqa: BLE001
-        view["config_error"] = f"{type(exc).__name__}: {exc}"[:200]
+        # 只给类型名：异常原文可能带解密后的配置片段或密文字节（§30.27）。
+        view["config_error"] = type(exc).__name__
         return view
     view["url_host"] = url_host(config.get("url") or "")
     view["has_auth"] = bool(config.get("auth"))
@@ -301,7 +310,7 @@ def test_channel(session: Session, *, operator: str, channel_id: int, keys,
         config = decode_config(row.config_json, keys)
     except Exception as exc:                      # noqa: BLE001
         raise ApiError(409, "config_unreadable",
-                       {"detail": f"{type(exc).__name__}: {exc}"[:200]}) from None
+                       {"detail": type(exc).__name__}) from None
 
     payload = alert_digest.sample_payload(now, note=note)
     body = alert_digest.encode_body(payload)

@@ -198,13 +198,21 @@ def parse_loghosts(config_text: str) -> tuple[list[str], bool]:
 
 
 def parse_timezone(config_text: str) -> dict | None:
-    """第一条 `clock timezone` 行的 `(名称, 符号, 偏移分钟)`；没有该行返回 None。"""
+    """第一条 `clock timezone` 行的 `(名称, 符号, 偏移分钟, 秒)`；没有该行返回 None。
+
+    `_TIMEZONE_RX` 已捕获秒组（第 4 组），`seconds` 一并带出；`offset_min` 保持整数
+    分钟不动，避免改下游「按分钟」的口径。
+    """
     for line in (config_text or "").splitlines():
         match = _TIMEZONE_RX.match(line)
         if match:
             sign = 1 if match.group(1).lower() == "add" else -1
             offset = sign * (int(match.group(2)) * 60 + int(match.group(3)))
-            return {"name": match.group(0).split()[2], "offset_min": offset}
+            return {
+                "name": match.group(0).split()[2],
+                "offset_min": offset,
+                "seconds": sign * int(match.group(4)),
+            }
     return None
 
 

@@ -528,5 +528,53 @@ class AddressRequirementTests(unittest.TestCase):
         engine.dispose()
 
 
+class TargetEntriesReuseTests(unittest.TestCase):
+    """§30.28 D5：`target_present` / `target_conflict` 接受已解析 entries，
+    与「不传 entries 自己解析」结果全等。"""
+
+    CONFIG = """#
+snmp-agent target-host trap address udp-domain 192.127.32.11 params securityname u2 v3 privacy
+#"""
+
+    def test_present_with_entries_matches_without(self):
+        entries = cp.target_host_entries(self.CONFIG)
+        self.assertTrue(cp.target_present(self.CONFIG, address="192.127.32.11",
+                                          user="u2"))
+        self.assertTrue(cp.target_present(self.CONFIG, address="192.127.32.11",
+                                          user="u2", entries=entries))
+        self.assertFalse(cp.target_present(self.CONFIG, address="1.2.3.4",
+                                           user="u2", entries=entries))
+
+    def test_conflict_with_entries_matches_without(self):
+        entries = cp.target_host_entries(self.CONFIG)
+        self.assertIsNone(cp.target_conflict(self.CONFIG, address="192.127.32.11",
+                                             user="u2"))
+        self.assertIsNone(cp.target_conflict(self.CONFIG, address="192.127.32.11",
+                                             user="u2", entries=entries))
+        # 形态不同（inform）仍是冲突
+        inform_config = self.CONFIG.replace("trap", "inform")
+        inform_entries = cp.target_host_entries(inform_config)
+        self.assertIsNotNone(cp.target_conflict(inform_config, address="192.127.32.11",
+                                                user="u2", entries=inform_entries))
+
+    def test_entries_are_parsed_once_in_prerequisites(self):
+        """`ConfigPack.prerequisites` 里 target-host 只解析一次（不是三遍）。
+        用 mock 包一层 `target_host_entries` 数调用次数。"""
+        from unittest import mock
+
+        # 完整前置 + 一条 target-host 行，让 prerequisites 一路走到 target 判据。
+        config = _26_config(notify_view=True) + \
+            "snmp-agent target-host trap address udp-domain 192.127.32.11 "
+        "params securityname u1 v3 privacy\n"
+        facts = _26_facts(notify_view=True, config_text=config, trap_on=True)
+        pack = cp.TRAP_TARGET
+        with mock.patch.object(cp, "target_host_entries",
+                               wraps=cp.target_host_entries) as spy:
+            pack.prerequisites(facts, address="192.127.32.11", user="u1",
+                               skip_firmware_gate=True)
+        self.assertEqual(spy.call_count, 1,
+                         "target-host entries 应只解析一次，供 conflict/present 复用")
+
+
 if __name__ == "__main__":
     unittest.main()

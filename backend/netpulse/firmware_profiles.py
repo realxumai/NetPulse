@@ -19,7 +19,8 @@
 
 ## 硬边界（三条，不许绕过）
 
-1. **不下发、不注册指令包**。`config_pack.PACKS` 仍只有 `trap-target`。
+1. **不下发写命令**。指令包注册表在 `config_pack.PACKS`（现有 `trap-target`
+   与 `snmp-link-trap` 两个包），本模块只产出恒不可执行的草案。
    `drafts()` 返回的命令模板**恒**带 `executable=False` 与
    `verification_pending=True`——本轮普查只读，一条写命令都没在配置视图里验证过。
 2. **精确匹配、无前缀/通配**（与 `config_pack` 固件白名单同一条纪律）。
@@ -74,6 +75,18 @@ BACKUP_ONLY = "backup_only"
 NOT_TESTED = "not_tested"
 EVIDENCE_LEVELS = (LIVE_PROBE, BACKUP_ONLY, NOT_TESTED)
 
+#: pack-1 `target-host` 的**撤销骨架**按代际分叉（V7 §21.6.10 / §30.28）。
+#: 这里只登记「形态」，不产出可执行命令：产品命令的唯一出口仍是
+#: `config_pack.undo_commands()`，它按本表分派并跑 `validate_target()`。
+#: `drafts()` 恒 `executable=False` 与「形态可被引用」不冲突。
+UNDO_SHAPE_SHORT = "short"       # S2700 老 VRP：target-host 后直接跟 IP
+UNDO_SHAPE_LONG = "long"         # VRP 新代：带 trap / address udp-domain / params
+UNDO_TARGET_HOST_DRAFTS = {
+    "undo snmp-agent target-host <NAC_IP> securityname <USER>": UNDO_SHAPE_SHORT,
+    "undo snmp-agent target-host trap address udp-domain <NAC_IP> "
+    "params securityname <USER>": UNDO_SHAPE_LONG,
+}
+
 #: 与 `config_pack.trap_feature_state()` 同样的三列行形，但这里**按小写比对名字**：
 #: YunShan 的 `linkup` / `linkdown` 必须能被 `linkUp` / `linkDown` 查到。
 _ROW_RX = re.compile(r"^\s*(\S+)\s+(on|off)\s+(on|off)\s*$", re.I)
@@ -102,6 +115,15 @@ class FirmwareProfile:
     @property
     def is_live(self) -> bool:
         return self.evidence_level == LIVE_PROBE
+
+    def undo_target_host_shape(self) -> str | None:
+        """本固件 `undo_target_host` 草案属于哪种骨架；未登记 ⇒ `None`。
+
+        **严格枚举匹配，不解析占位符、不做前缀/通配推断**：字典里多一个空格或
+        第三种写法都会返回 `None`，由 `all_profiles()` 加载时直接报错，避免
+        「照着似是而非的文本猜形态」再写出一条被设备拒绝的命令（§30.28）。
+        """
+        return UNDO_TARGET_HOST_DRAFTS.get(self.command_drafts.get("undo_target_host"))
 
     def min_conn_timeout(self) -> int | None:
         """本固件建议的最小 SSH 建链超时（秒）。`None` = **没测过**，不是「用默认值」。
@@ -174,7 +196,7 @@ class FirmwareProfile:
         return result
 
     def drafts(self) -> dict:
-        """命令草案。**恒不可执行**——第二个指令包尚未注册，写命令未逐固件验证。
+        """命令草案。**恒不可执行**——写命令未逐固件验证（与注册了几个包无关）。
 
         沿 `trap_readiness.Readiness` 的同一条纪律：把两个标记做成常量，
         不设任何参数能打开，调用方不可能从本模块拿到「可执行」的命令。
@@ -182,6 +204,7 @@ class FirmwareProfile:
         return {
             "firmware": self.firmware,
             "commands": dict(self.command_drafts),
+            "undo_target_host_shape": self.undo_target_host_shape(),
             "verified_writes": list(self.verified_writes),
             # 台账随草案一起走：拿到命令的人必须同时看到「撤销会留残留」
             # 和「`?` 探针会真下发」这两条 blocking 事实。
@@ -209,7 +232,7 @@ def all_profiles() -> dict[str, FirmwareProfile]:
         level = raw.get("evidence_level", NOT_TESTED)
         if level not in EVIDENCE_LEVELS:
             raise ValueError(f"{firmware} 证据等级非法：{level!r}")
-        out[firmware] = FirmwareProfile(
+        profile = FirmwareProfile(
             firmware=firmware,
             family=raw.get("family", "unknown"),
             device_count=int(raw.get("device_count", 0)),
@@ -229,6 +252,13 @@ def all_profiles() -> dict[str, FirmwareProfile]:
                 raw.get("dialect_varies_within_firmware") or {}),
             notes=tuple(raw.get("notes") or ()),
         )
+        if profile.undo_target_host_shape() is None:
+            raise ValueError(
+                f"{firmware} 的 undo_target_host 草案未登记形态："
+                f"{profile.command_drafts.get('undo_target_host')!r}；"
+                "新增形态必须先补真机「下发→读回→撤销」证据并登记到 "
+                "UNDO_TARGET_HOST_DRAFTS，不许静默按长形态下发（§30.28）")
+        out[firmware] = profile
     return out
 
 
@@ -237,6 +267,16 @@ def profile_for(firmware: str | None) -> FirmwareProfile | None:
     if not firmware:
         return None
     return all_profiles().get(firmware)
+
+
+def undo_target_host_shape_for(firmware: str | None) -> str | None:
+    """给指令包用：本固件的 target-host 撤销骨架；未建档 ⇒ `None`。
+
+    调用方拿到 `None` 必须**不给撤销命令**（宁缺勿滥），不许回退到长形态：
+    2026-11-10 `241.21` 六试已证明老 VRP 照抄正向长形态会被设备拒绝（§30.28）。
+    """
+    profile = profile_for(firmware)
+    return profile.undo_target_host_shape() if profile else None
 
 
 def link_trap_names_for(firmware: str | None) -> tuple[str, ...]:
