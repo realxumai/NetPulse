@@ -1,0 +1,56 @@
+# sysname: sysname 241.26|4#3F_ICN
+[OK  ] 前置 sysname: 241.26|4#3F_ICN  @2026-11-19T03:15:34
+# 基线 sha256=d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480
+[OK  ] 基线哈希: d7d0362155ab67ac  @2026-11-19T03:15:37
+#
+interface GigabitEthernet0/0/9
+ description xumai-SXF-box
+ port link-type access
+ port default vlan 321
+#
+return
+[OK  ] 前置 access/未关闭/无 voice-vlan: link_type=access access_vlan=321 shutdown=False voice=False  @2026-11-19T03:15:38
+[OK  ] 前置 VLAN 3500 不存在: exists=False  @2026-11-19T03:15:38
+[OK  ] 前置 无 Vlanif3500: has_svi=False  @2026-11-19T03:15:38
+[OK  ] 前置 不被 trunk/hybrid 承载: carried_all=False carried_3500=False  @2026-11-19T03:15:38
+[OK  ] 前置 无其他口在用 3500: users=[]  @2026-11-19T03:15:38
+# 基线 SNMP: {'if_admin': 1, 'if_oper': 1}
+[OK  ] 前置链路 up: {'if_admin': 1, 'if_oper': 1}  @2026-11-19T03:15:38
+# 基线 FDB: [{'mac': '24:97:ed:1b:d3:29', 'port_ifindex': 13, 'vlan': 321, 'from_tier': '② 私有 L2MAM'}]
+[OK  ] 前置 FDB 有终端: [{'mac': '24:97:ed:1b:d3:29', 'port_ifindex': 13, 'vlan': 321, 'from_tier': '② 私有 L2MAM'}]  @2026-11-19T03:15:42
+
+---- 建 VLAN ----
+Info: This operation may take a few seconds. Please wait for a moment...done.
+[OK  ] 建 VLAN 回显无 Error: errors=无  @2026-11-19T03:15:51
+[OK  ] 建 VLAN 后存在:   @2026-11-19T03:15:54
+
+---- 移端口 ----
+[OK  ] 移端口 回显无 Error: errors=无  @2026-11-19T03:16:05
+#
+interface GigabitEthernet0/0/9
+ description xumai-SXF-box
+ port link-type access
+ port default vlan 3500
+#
+return
+[OK  ] 读回 access_vlan=3500: access_vlan=3500 shutdown=False  @2026-11-19T03:16:10
+# 隔离态 SNMP: {'if_admin': 1, 'if_oper': 1}
+[OK  ] 隔离后链路仍 up: {'if_admin': 1, 'if_oper': 1}  @2026-11-19T03:16:11
+[OK  ] 哈希已变（命令生效）: 40b77b7760cbb2df（基线 d7d0362155ab67ac）  @2026-11-19T03:16:14
+
+---- display vlan 3500 ----
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+3500 common  UT:GE0/0/9(U)                                                      
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+3500 enable  default       enable  disable    VLAN 3500                         
+[OK  ] VLAN 3500 已建: --------------------------------------------------------------------------------  @2026-11-19T03:16:15
+[OK  ] 准备完成: 端口已在 VLAN 3500；请物理拔插 GE0/0/9（间隔 >10 秒），然后跑 verify  @2026-11-19T03:16:15

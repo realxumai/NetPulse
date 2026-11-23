@@ -1,0 +1,37 @@
+{
+  "switch_id": 111,
+  "port": "GigabitEthernet0/0/9",
+  "ifindex": 13,
+  "quarantine_vlan": 3500,
+  "original_vlan": 321,
+  "baseline_sha": "d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480",
+  "macs": [
+    "24:97:ed:1b:d3:29"
+  ],
+  "start_utc": "2026-11-19T03:16:15",
+  "phase": "restored",
+  "verify": {
+    "traps": [
+      [
+        215,
+        "link_down",
+        "accepted"
+      ],
+      [
+        216,
+        "link_up",
+        "accepted"
+      ]
+    ],
+    "fdb": [
+      {
+        "mac": "24:97:ed:1b:d3:29",
+        "port_ifindex": 13,
+        "vlan": 3500,
+        "from_tier": "② 私有 L2MAM"
+      }
+    ],
+    "ok": true
+  },
+  "restored_at": "2026-11-19T03:20:28"
+}

@@ -1,0 +1,14 @@
+# sysname: sysname 241.26|4#3F_ICN
+基线 sha256=d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480，当前 PVID=321
+创建 VLAN 3500：Info: This operation may take a few seconds. Please wait for a moment...done.
+隔离后 PVID=3500
+_restore: {'record_id': 990001, 'action': 'restore', 'result': 'success', 'reason': 'restored', 'vlan': 321}
+record.released=True by=system:isolate_restore
+watch.state=restored hold=True
+recorder rows=['DetectionEvent', 'AuditLog']
+恢复后 PVID=321 oper=GigabitEthernet0/0/9        up    up           0%     0%          0          0
+判定=PASS
+恢复 PVID：
+删除 VLAN 3500：Warning: The configurations of the VLAN will be deleted. Continue?[Y/N]:
+Info: This operation may ta
+最终 sha256=d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480 baseline=d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480 match=True

@@ -1,0 +1,15 @@
+# sysname: sysname 241.26|4#3F_ICN
+
+---- 恢复端口 ----
+[OK  ] 恢复端口回显无 Error:   @2026-11-19T03:20:00
+[OK  ] 读回原 VLAN: access_vlan=321  @2026-11-19T03:20:04
+[OK  ] 删除前确认无端口在用 3500: users=[]  @2026-11-19T03:20:11
+Info: This operation may take a few seconds. Please wait for a moment...done.
+
+---- 删除 VLAN ----
+Info: This operation may take a few seconds. Please wait for a moment...done.
+[OK  ] 删除 VLAN 3500: Info: This operation may take a few seconds. Please wait for a moment...done.  @2026-11-19T03:20:20
+[OK  ] running-config 哈希回基线: d7d0362155ab67ac（基线 d7d0362155ab67ac）  @2026-11-19T03:20:27
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1}
+[OK  ] 恢复后链路 up: {'if_admin': 1, 'if_oper': 1}  @2026-11-19T03:20:28
+[OK  ] 完成: 端口已回 VLAN 321，VLAN 3500 已删除（未 save）  @2026-11-19T03:20:28

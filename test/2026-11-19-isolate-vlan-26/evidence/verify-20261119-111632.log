@@ -1,0 +1,9 @@
+[OK  ] 端口仍在隔离 VLAN: access_vlan=3500 shutdown=False  @2026-11-19T03:16:38
+# 隔离期间 trap_events
+id=215 2026-11-19 03:19:02.379943 link_down admin=1 oper=2 outcome=accepted
+id=216 2026-11-19 03:19:18.684458 link_up admin=1 oper=1 outcome=accepted
+# 隔离期间 FDB: [{'mac': '24:97:ed:1b:d3:29', 'port_ifindex': 13, 'vlan': 3500, 'from_tier': '② 私有 L2MAM'}]
+[OK  ] trap link_down accepted:   @2026-11-19T03:19:27
+[OK  ] trap link_up accepted:   @2026-11-19T03:19:27
+[OK  ] FDB 在 VLAN 3500 看到原 MAC: [{'mac': '24:97:ed:1b:d3:29', 'port_ifindex': 13, 'vlan': 3500, 'from_tier': '② 私有 L2MAM'}]  @2026-11-19T03:19:27
+[OK  ] 结论: 隔离后链路事件与 FDB 可见性均成立  @2026-11-19T03:19:27

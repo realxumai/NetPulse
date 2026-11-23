@@ -1,0 +1,8 @@
+# sysname: sysname 241.26|4#3F_ICN
+基线 sha256=d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480
+创建 VLAN 3500：Info: This operation may take a few seconds. Please wait for a moment...done.
+execute: result=failed reason=vlan_carried commands=()
+recorder: [] 
+隔离未成功，进入恢复
+删除 VLAN 3500：Warning: The configurations of the VLAN will be deleted. Continue?[Y/N]:
+最终 sha256=6d670778ddd598939c8c404f18fb02e74509bedfe7a0a3e9e232006328975055 baseline=d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480 match=False

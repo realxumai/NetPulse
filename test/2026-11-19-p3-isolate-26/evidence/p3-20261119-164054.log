@@ -1,0 +1,11 @@
+# sysname: sysname 241.26|4#3F_ICN
+基线 sha256=d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480
+创建 VLAN 3500：Info: This operation may take a few seconds. Please wait for a moment...done.
+execute: result=success reason=tested_isolate commands=('interface GigabitEthernet0/0/9', 'port default vlan 3500')
+recorder: ['snapshot', 'block_record'] {'policy_id': 1, 'mac_address': 'aa:bb:cc:dd:ee:01', 'switch_id': 111, 'port_ifindex': 13, 'port_name': 'GigabitEthernet0/0/9', 'action_taken': 'isolate_vlan', 'cmd_sent': 'interface GigabitEthernet0/0/9\nport default vlan 3500', 'original_vlan': 321, 'snapshot_id': 1, 'result': 'success', 'operator': 'p3-probe', 'ticket_id': None, 'released': False, 'isolate_vlan_id': 3500}
+oper line: GigabitEthernet0/0/9        up    up           0%     0%          0          0
+SNMP PVID: 3500 (bridge=52, rows=52)
+恢复 PVID：
+删除 VLAN 3500：Warning: The configurations of the VLAN will be deleted. Continue?[Y/N]:
+Info: This operation may ta
+最终 sha256=d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480 baseline=d7d0362155ab67ac9f13fd199b02da09aa0c0e4112f91112db519e351db89480 match=True

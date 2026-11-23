@@ -1,0 +1,12 @@
+[OK  ] SNMP: {'if_admin': 1, 'if_oper': 1}  @2026-11-19T03:20:50
+[OK  ] FDB: [{'mac': '24:97:ed:1b:d3:29', 'port_ifindex': 13, 'vlan': 321, 'from_tier': '② 私有 L2MAM'}]  @2026-11-19T03:20:53
+# sysname: sysname 241.26|4#3F_ICN
+#
+interface GigabitEthernet0/0/9
+ description xumai-SXF-box
+ port link-type access
+ port default vlan 321
+#
+return
+[OK  ] 端口: link_type=access access_vlan=321 shutdown=False  @2026-11-19T03:21:02
+[OK  ] VLAN 3500 不存在:   @2026-11-19T03:21:05

@@ -1,0 +1,28 @@
+# 192.127.241.27  firmware=V200R024C00SPC500  sysname=test
+# 基线 VLAN=0 -> 测试 VLAN=3500  (只创建 VLAN，不碰端口)
+# sysname: sysname test
+# 基线 sha256=a8550edc1ad71a9b4f8b85f2efb3e42f349e4351cb913c9bc89f310b91dfd5b9
+# 创建前 display vlan 3500: True
+# 创建前 启动配置含 3500: False
+# 下发 vlan batch 3500: Info: This operation may take a few seconds. Please wait for a moment...done.
+# 读回 display vlan 3500: present=True
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+3500 common  
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+3500 enable  default       enable  disable    VLAN 3500
+# 创建后 sha256=bf9f1e728d3900a87995aac2ff0575e4b9abc73b7d89c54e5da165a5b9a763a5  changed=True
+# 撤除 undo vlan batch 3500: Warning: The configurations of the VLAN will be deleted. Continue?[Y/N]:
+Info: This operation may take a few seconds. Please wait for a moment...done.
+# 撤除后 display vlan 不存在: True
+# 最终 sha256=a8550edc1ad71a9b4f8b85f2efb3e42f349e4351cb913c9bc89f310b91dfd5b9  baseline=a8550edc1ad71a9b4f8b85f2efb3e42f349e4351cb913c9bc89f310b91dfd5b9  match=True
+# 启动配置含 3500: False
+# 结论：创建/读回/撤除通过，哈希回基线，未 save
