@@ -2789,29 +2789,39 @@ class PolicyAndRoleDmTests(DmFixture, unittest.TestCase):
             self.assertEqual(detail["after"], {"action": "shutdown"})
             self.assertFalse(detail["sends"])
 
-    def test_create_rejects_isolate_vlan(self):
-        """2026-10-21：`isolate_vlan` 暂停启用，**建策略时就要拒绝**。
-
-        不静默忽略的理由：调用方以为隔离策略建成了，实际执行的是别的东西——
-        而策略是「什么时候转阻断」的唯一凭据。
-        """
+    def test_create_isolate_vlan_defaults_and_validates(self):
+        """2026-11-19 恢复 isolate（P3）：不填默认 3500，越界/非 isolate 带值都拒绝。"""
         with Session(self.engine) as session:
             switch = self._switch(session)
             session.commit()
-            for body, message in (
-                ({"action": "isolate_vlan"}, "isolate_vlan_disabled"),
-                ({"action": "shutdown", "isolate_vlan_id": 177}, "isolate_vlan_disabled"),
+            created = create_policy(
+                session, operator=USER,
+                body={"name": "隔离策略", "scope_type": "switch",
+                      "switch_id": switch["id"], "action": "isolate_vlan"},
+                now=NOW)
+            self.assertEqual(created["action"], "isolate_vlan")
+            self.assertEqual(created["isolate_vlan_id"], 3500)
+            explicit = create_policy(
+                session, operator=USER,
+                body={"name": "隔离 177", "scope_type": "port",
+                      "switch_id": switch["id"], "port_ifindex": 9,
+                      "action": "isolate_vlan", "isolate_vlan_id": 177},
+                now=NOW)
+            self.assertEqual(explicit["isolate_vlan_id"], 177)
+            for body, field in (
+                ({"action": "shutdown", "isolate_vlan_id": 177}, "isolate_vlan_id"),
+                ({"action": "isolate_vlan", "isolate_vlan_id": 0}, "isolate_vlan_id"),
+                ({"action": "isolate_vlan", "isolate_vlan_id": "v177"}, "isolate_vlan_id"),
             ):
                 with self.subTest(body=body):
                     with self.assertRaises(ApiError) as caught:
                         create_policy(
                             session, operator=USER,
-                            body={"name": "隔离策略", "scope_type": "switch",
-                                  "switch_id": switch["id"], **body},
+                            body={"name": "坏策略", "scope_type": "global", **body},
                             now=NOW,
                         )
                     self.assertEqual(caught.exception.status, 400)
-                    self.assertEqual(caught.exception.message, message)
+                    self.assertEqual(caught.exception.message, field)
             session.rollback()
 
     def test_update_rejects_scope_and_enabled(self):
@@ -2839,10 +2849,10 @@ class PolicyAndRoleDmTests(DmFixture, unittest.TestCase):
             session.commit()
             cases = (
                 ({"action": "block"}, "action"),
-                # 2026-10-21：`isolate_vlan` 暂停启用，收到就 400，**不静默忽略**。
-                ({"action": "isolate_vlan"}, "isolate_vlan_disabled"),
-                ({"isolate_vlan_id": 0}, "isolate_vlan_disabled"),
-                ({"isolate_vlan_id": "v177"}, "isolate_vlan_disabled"),
+                # 非 isolate 策略上带目标 VLAN：不静默忽略。
+                ({"isolate_vlan_id": 177}, "isolate_vlan_id"),
+                ({"action": "isolate_vlan", "isolate_vlan_id": 0}, "isolate_vlan_id"),
+                ({"action": "isolate_vlan", "isolate_vlan_id": "v177"}, "isolate_vlan_id"),
                 ({"max_consecutive_false": 0}, "max_consecutive_false"),
                 ({"max_consecutive_false": "x"}, "max_consecutive_false"),
             )

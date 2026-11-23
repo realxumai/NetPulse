@@ -53,6 +53,11 @@ EXPECTED_DEFAULT_COLUMNS = {
     # Python 侧 UTC；DDL 里的 DB 侧默认只是非应用写入的兜底。
     ("config_templates", "created_at"),
     ("config_templates", "updated_at"),
+    # 阶段 2 隔离看护表（2026-11-19，sql/dm8/026）。两列都由 Python 写 UTC；
+    # 扫描位 `last_seen/updated_at` 必须与 `created_at` 同口径，否则「连续 N 次」
+    # 的时间窗口会按会话时区偏移。
+    ("isolate_watch", "created_at"),
+    ("isolate_watch", "updated_at"),
 }
 
 

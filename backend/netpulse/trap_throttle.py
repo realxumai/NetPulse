@@ -1,20 +1,21 @@
 """trap 的批量抑制与自激防护——**判据全在这里，全是纯函数**。
 
-## 本期只有「记录 + 计数」
+## 四条抑制从 2026-11-19 P4 起真正生效
 
-拍板 4（2026-11-06）：trap **不驱动采集**、不进判定、不改 due、不加 `miss_rounds`。
-所以下面四条抑制**本期全都失去了作用对象**：
+`TRAP_TRIGGERED_PROBE=1` 时，accepted 的链路事件会写一条按台探测请求
+（只加速发现，不改 due、不直接结算）。四条抑制的前三条在 listener 侧生效，
+第四条（队列上限）按探测 ZSET 深度判：
 
-| 抑制 | 本期 | 为什么仍然实现 |
-|---|---|---|
-| ① 按端口 10s 去抖 | 只用于**计数与日志** | 它决定「一次插拔算一条还是三条」，将来接采集时是量的闸门 |
-| ② 距最近一次 MAC 采集 <60s 丢弃 | 只用于**计数** | 它的语义是「刚采过就别再采」，不推动作时无从生效 |
-| ③ `role='uplink'` 丢弃 | **连对象都没有** | 要等 `switch_ports.role` 被用起来才有意义 |
-| ④ 采集队列有界 | **连对象都没有** | 它管的是采集队列容量，本期不投递任务 |
+| 抑制 | 作用对象 |
+|---|---|
+| ① 按端口 10s 去抖 | 合并一次状态变化引发的连发（链路类） |
+| ② 距最近一次 MAC 采集 <60s 丢弃 | 刚采过就不重采；**未释放隔离口豁免**（见 `isolate_port`） |
+| ③ `role='uplink'` 丢弃 | 上联口抖动不触发按台探测 |
+| ④ 采集队列有界 | `ZCARD(netpulse:collect:trap_probe) >= W` 时丢弃新请求 |
 
-**界面与日志不许写「四条抑制已生效」**，只能写「判据已就位，当前不驱动采集」。
-这是 `enforce_dispatch_decision()` 那条经验的第二个实例：**判据抽成函数才测得到**，
-否则「本期不生效的四条规则」会烂在注释里，接采集那一轮才发现语义是错的。
+**开关关着时仍只记录与计数**，`queue_depth` 固定 0、不检查上限。
+**隔离口豁免只跳过第 ② 条**：自激、上联、去抖、队列满照旧——理由写在 `decide` 的
+`isolate_port` 参数说明里。
 
 ## 判定顺序（有语义，不是随便排的）
 
@@ -223,6 +224,7 @@ def decide(
     queue_depth: int = 0,
     queue_limit: int | None = None,
     fault_seen_at: float | None = None,
+    isolate_port: bool = False,
 ) -> Decision:
     """**唯一的一条判定函数**：给状态，回答「收下还是按什么理由丢掉」。
 
@@ -231,6 +233,11 @@ def decide(
 
     `fault_seen_at` 是「同一台设备、同一个实体、同一条告警上一次落库」的时刻
     （进程内记忆，键由调用方算）。**只有故障类用它**，链路类仍走 `last_seen_at`。
+
+    `isolate_port`：该口处于**未释放隔离态**（Redis `netpulse:isolate:ports`）。
+    只豁免「距上次 MAC 采集 <60 秒」这一条——隔离口的全部意义就是「链路还在、
+    插拔还要看得见」，刚隔离完紧接着的插拔不能被当成「刚采过」吞掉。
+    自激、上联、10 秒去抖、队列上限**一条都不能豁免**。
     """
     trap_type = classify_trap(trap_oid)
     if trap_type is None:
@@ -254,9 +261,10 @@ def decide(
         # 这条一旦接采集就是「一次上联抖动 = 几十台重采」的入口。
         return Decision(False, SUPPRESSED_UPLINK)
 
-    if last_collect_at is not None and now - last_collect_at < RECENT_COLLECT_SEC:
+    if (not isolate_port and last_collect_at is not None
+            and now - last_collect_at < RECENT_COLLECT_SEC):
         # **丢弃，不推迟**：推迟会把「刚采过」变成「再采一次」，
-        # 与「不推迟周期轮询」的纪律相反。
+        # 与「不推迟周期轮询」的纪律相反。隔离口例外见 `isolate_port`。
         return Decision(False, SUPPRESSED_RECENT_COLLECT,
                         f"距上次采集 {now - last_collect_at:.1f}s")
 

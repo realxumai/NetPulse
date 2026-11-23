@@ -1464,10 +1464,30 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             return {"code": 0, "message": "ok", "data": list_events(session)}
 
     @app.get("/api/v1/audit-logs")
-    async def audits(request: Request):
+    async def audits(request: Request, actor_kind: str | None = None,
+                     action: str | None = None, target_type: str | None = None,
+                     since: str | None = None, until: str | None = None,
+                     limit: int = 50, offset: int = 0):
+        """审计日志分页。`total` 是过滤后的全集条数，不是这一页。
+
+        `actor_kind` = `manual` / `system` / `cli` / `client`，按 `username`
+        前缀分类（V7 §8.8）。时间串按 UTC 解释，格式错给 400（`parse_moment`）。
+        """
+        now = clock()
+        start = parse_moment(since, now) if since else None
+        end = parse_moment(until, now) if until else None
+        if start is not None and end is not None and end < start:
+            raise ApiError(400, "time_range")
         with Session(engine) as session:
             _session_user(session, request)
-            return {"code": 0, "message": "ok", "data": list_audits(session)}
+            items, total = list_audits(
+                session, limit=limit, offset=offset, actor_kind=actor_kind,
+                action=action, target_type=target_type, since=start, until=end,
+            )
+        return {"code": 0, "message": "ok", "data": {
+            "items": items, "total": total,
+            "limit": max(1, min(int(limit), 200)), "offset": max(0, int(offset)),
+        }}
 
     @app.get("/api/v1/policies")
     async def policies(request: Request):
@@ -1619,17 +1639,19 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     @app.get("/api/v1/block-records")
     async def block_records(request: Request, released: bool | None = None,
                             switch_id: int | None = None,
+                            operator_kind: str | None = None,
                             limit: int = 200, offset: int = 0):
         """阻断记录列表，新的在前。**只读**，不连设备也不改库。
 
         `released` 是库里的释放标记，**不是「端口现在是否还关着」**——那要看执行端的
         `block_effect`。`dry_run` 之后这里不会多出行（没写库），只有 `apply` 才写。
+        `operator_kind` = `manual` / `system` / `cli` / `client`（V7 §8.8）。
         """
         with Session(engine) as session:
             _session_user(session, request)
             data = list_block_records(
                 session, released=released, switch_id=switch_id,
-                limit=limit, offset=offset,
+                operator_kind=operator_kind, limit=limit, offset=offset,
             )
         return {"code": 0, "message": "ok", "data": data}
 

@@ -475,6 +475,7 @@ class StatusMaintenanceTaskTests(unittest.TestCase):
         self.rows = []
         self.rollup_calls = []
         self.digest_calls = []
+        self.admission_calls = []
         self.client = None
 
     def _patches(self, *, mode="redis", run_side=None):
@@ -498,6 +499,10 @@ class StatusMaintenanceTaskTests(unittest.TestCase):
             self.digest_calls.append(kwargs)
             return {"events": 0, "reason": "no_events", "channels": []}
 
+        def fake_admission(session, **kwargs):
+            self.admission_calls.append(kwargs)
+            return {"events": 0, "reason": "no_events", "channels": []}
+
         return [
             mock.patch("netpulse.db.make_engine",
                        lambda *_a, **_k: SimpleNamespace(dispose=lambda: None)),
@@ -509,12 +514,13 @@ class StatusMaintenanceTaskTests(unittest.TestCase):
             mock.patch("netpulse.crypto.load_keys", lambda *_a: {}),
             mock.patch("netpulse.status_rollup.run_maintenance", fake_run_maintenance),
             mock.patch("netpulse.alert_digest.run", fake_digest),
+            mock.patch("netpulse.alert_digest.run_admission", fake_admission),
         ]
 
     def _run(self, *, mode="redis", run_side=None):
         patches = self._patches(mode=mode, run_side=run_side)
         with patches[0], patches[1], patches[2], patches[3], patches[4], \
-                patches[5], patches[6], patches[7], patches[8]:
+                patches[5], patches[6], patches[7], patches[8], patches[9]:
             return celery_app.status_maintenance.run()
 
     def _parent_rows(self):
@@ -531,13 +537,16 @@ class StatusMaintenanceTaskTests(unittest.TestCase):
         payload = json.loads(row.message)
         self.assertIn("duration_sec", payload)
         self.assertEqual(payload["guard"], "redis")
-        # 2026-11-07 P0-1 接线后，这一班多了一步 90 天清理。
-        # **多出来这个键本身就是「接线生效」的证据**，不许为了凑旧断言把它删掉；
-        # 只把三个滚动步骤逐字钉住，清理那步单独判「存在且是数值」。
-        from netpulse import trap_events
+        # 2026-11-07 P0-1 接线后，这一班多了一步 90 天清理；
+        # 2026-11-23 批 1 又加了审计 180 天清理（`audit_purge`）。
+        # **多出来这两个键本身就是「接线生效」的证据**，不许为了凑旧断言把它们删掉；
+        # 只把三个滚动步骤逐字钉住，清理各步单独判「存在且是数值」。
+        from netpulse import audit_actions, trap_events
         steps = dict(payload["steps"])
-        self.assertIn(trap_events.TASK_PURGE, steps)
-        self.assertIsInstance(steps.pop(trap_events.TASK_PURGE), (int, float))
+        for step in (trap_events.TASK_PURGE, audit_actions.TASK_PURGE):
+            self.assertIn(step, steps)
+            self.assertIsInstance(steps.pop(step), (int, float))
+        self.assertEqual(payload["audit_purge"]["status"], "ok")
         self.assertEqual(steps, {"status_rollup_1h": 3.0,
                                  "status_rollup_1d": 1.0,
                                  "status_cleanup": 0.2})
@@ -592,7 +601,10 @@ class StatusMaintenanceTaskTests(unittest.TestCase):
                 mock.patch("netpulse.status_rollup.run_maintenance",
                            lambda *_a, **_k: {"status_rollup_1h": {"duration_sec": 1.0}}), \
                 mock.patch("netpulse.alert_digest.run",
-                           side_effect=RuntimeError("Webhook 炸了")):
+                           side_effect=RuntimeError("Webhook 炸了")), \
+                mock.patch("netpulse.alert_digest.run_admission",
+                           lambda *_a, **_k: {"events": 0, "reason": "no_events",
+                                              "channels": []}):
             result = celery_app.status_maintenance.run()
         self.assertTrue(result["ok"], result)
         self.assertIn("Webhook", str(result["digest"]))

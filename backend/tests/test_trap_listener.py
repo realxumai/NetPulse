@@ -21,6 +21,7 @@ import asyncio
 import json
 import socket
 import unittest
+from unittest import mock
 
 from pysnmp.carrier.asyncio.dgram import udp
 from pysnmp.entity import config, engine
@@ -166,6 +167,47 @@ class FakeRedis:
     def __init__(self):
         self.entries = []
         self.sets = {}
+        self.values = {}
+        self.zsets = {}
+
+    def set(self, key, value, nx=False, ex=None):
+        if nx and key in self.values:
+            return False
+        self.values[key] = str(value)
+        return True
+
+    def zadd(self, key, mapping):
+        self.zsets.setdefault(key, {}).update(
+            {str(m): float(s) for m, s in mapping.items()})
+        return 1
+
+    def zcount(self, key, minimum, maximum):
+        lo = float("-inf") if minimum == "-inf" else float(minimum)
+        hi = float("inf") if maximum == "+inf" else float(maximum)
+        return sum(1 for score in self.zsets.get(key, {}).values()
+                   if lo <= float(score) <= hi)
+
+    def zrangebyscore(self, key, minimum, maximum, withscores=False):
+        lo = float("-inf") if minimum == "-inf" else float(minimum)
+        hi = float("inf") if maximum == "+inf" else float(maximum)
+        rows = sorted((float(score), m) for m, score
+                      in self.zsets.get(key, {}).items() if lo <= float(score) <= hi)
+        return [(m, score) for score, m in rows] if withscores \
+            else [m for _, m in rows]
+
+    def zrem(self, key, member):
+        return int(self.zsets.get(key, {}).pop(str(member), None) is not None)
+
+    def sadd(self, key, member):
+        self.sets.setdefault(key, set()).add(str(member))
+        return 1
+
+    def srem(self, key, member):
+        self.sets.get(key, set()).discard(str(member))
+        return 1
+
+    def sismember(self, key, member):
+        return int(str(member) in self.sets.get(key, set()))
 
     def lpush(self, key, value):
         self.entries.insert(0, value)
@@ -266,6 +308,57 @@ class HandleTests(unittest.TestCase):
         self.assertEqual(snapshot["decoded_ok"], 1)
         self.assertTrue(snapshot["reconcile"]["ok"], snapshot["reconcile"])
         self.assertEqual(len(self.redis.entries), 1)
+
+    def test_accepted_link_event_writes_one_probe_request_when_enabled(self):
+        listener = self._listener()
+        with mock.patch.dict("os.environ", {"TRAP_TRIGGERED_PROBE": "1"}):
+            self._deliver(listener, varbinds())
+        from netpulse import trap_probe
+
+        self.assertEqual(listener.client.zsets[trap_probe.PROBE_KEY],
+                         {"3172": 1_000_000.0 + trap_probe.PROBE_TTL_SEC})
+
+    def test_suppressed_event_does_not_write_probe_request(self):
+        listener = self._listener()
+        with mock.patch.dict("os.environ", {"TRAP_TRIGGERED_PROBE": "1"}):
+            self._deliver(listener, varbinds())
+            second = self._deliver(listener, varbinds())
+        from netpulse import trap_probe
+
+        self.assertEqual(second.reason, tt.SUPPRESSED_DEBOUNCE)
+        self.assertEqual(listener.client.zsets[trap_probe.PROBE_KEY],
+                         {"3172": 1_000_000.0 + trap_probe.PROBE_TTL_SEC})
+
+    def test_uplink_and_recent_collect_suppression_write_no_probe(self):
+        """§3.3 第 2、3 条：uplink 与「刚采过」都不该再叠一次采集。
+
+        2026-11-20 打开联动前修：请求原先写在 `_record_event` 里、对所有结局都写，
+        等于把这两条抑制绕开了。
+        """
+        from netpulse import trap_probe
+
+        with mock.patch.dict("os.environ", {"TRAP_TRIGGERED_PROBE": "1"}):
+            uplink = self._listener(snapshot=Snapshot(roles={(3172, 8): "uplink"}))
+            uplink_decision = self._deliver(uplink, varbinds())
+            self.assertEqual(uplink_decision.reason, tt.SUPPRESSED_UPLINK)
+            self.assertEqual(uplink.client.zsets, {})
+
+            recent = self._listener(
+                snapshot=Snapshot(last_collect={3172: 1_000_000.0 - 30}))
+            recent_decision = self._deliver(recent, varbinds())
+            self.assertEqual(recent_decision.reason, tt.SUPPRESSED_RECENT_COLLECT)
+            self.assertEqual(recent.client.zsets, {})
+            self.assertNotIn(trap_probe.PROBE_KEY, recent.client.zsets)
+
+    def test_recent_collect_is_exempt_for_an_isolated_port(self):
+        """P4：隔离口「刚隔离完就插拔」不能被 60 秒 recent-collect 吞掉。"""
+        from netpulse import trap_probe
+
+        self.redis.sadd(trap_probe.ISOLATE_PORTS_KEY, "3172|8")
+        listener = self._listener(
+            snapshot=Snapshot(last_collect={3172: 1_000_000.0 - 30}))
+        decision = self._deliver(listener, varbinds())
+        self.assertTrue(decision.accepted)
 
     def test_second_event_on_the_same_port_is_debounced(self):
         listener = self._listener()

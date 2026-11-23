@@ -396,6 +396,59 @@ async def trap_target_save_ui(request: Request, username: str = Depends(require_
 # 误标「超龄，读数不可当真」，把 `backup_at` 改成今天则是伪造版本。
 
 
+@protected.post("/api/v1/switches/{switch_id}/isolate-vlan:check")
+async def isolate_vlan_check(switch_id: int, request: Request):
+    """当场核对隔离 VLAN（P2，2026-11-19）。**只读一条 `display vlan`，不写库。**
+
+    页面加载仍只读配置备份；这个端点只在人点「当场核对」时调用。走 per-host
+    锁，拿不到就返回 `unknown`（不是「不存在」）。失败时保留离线读数作证据，
+    但 `state` 只能是 `unknown`。
+    """
+    from starlette.concurrency import run_in_threadpool
+    from sqlalchemy import select
+
+    from netpulse import isolate_check
+    from netpulse import isolate_vlan as iv
+    from netpulse import switch_capability as sc
+    from netpulse.auth import parse_optional_json
+    from netpulse.errors import ApiError
+    from netpulse.models import ConfigBackup, Switch
+
+    state = request.app.state
+    body = parse_optional_json(await request.body())
+    vlan_id = body.get("vlan_id", iv.DEFAULT_ISOLATE_VLAN)
+    if isinstance(vlan_id, bool) or not isinstance(vlan_id, int) or not 1 <= vlan_id <= 4094:
+        raise ApiError(400, "vlan_id")
+
+    with Session(state.engine) as session:
+        switch = session.get(Switch, switch_id)
+        if switch is None or not switch.is_active:
+            raise ApiError(404, "switch")
+        if (switch.vendor or "").lower() != "huawei":
+            raise ApiError(400, "vendor")
+        backup = session.scalars(
+            select(ConfigBackup).where(ConfigBackup.switch_id == switch_id)
+            .order_by(ConfigBackup.id.desc()).limit(1)).first()
+
+    live = await run_in_threadpool(
+        isolate_check.check_vlan, switch, state.keys, vlan_id=vlan_id)
+    cap = sc.isolate_capability(
+        backup.content if backup is not None else None,
+        vlan_id=vlan_id,
+        firmware=switch.firmware_version,
+        live=live,
+    )
+    return {"code": 0, "message": "ok", "data": {
+        "switch_id": switch.id,
+        "name": switch.name,
+        "ip_address": switch.ip_address,
+        "firmware": switch.firmware_version,
+        "vlan_id": vlan_id,
+        "live": live,
+        "capability": sc.capability_json(cap),
+    }}
+
+
 @protected.get("/api/v1/switch-capabilities")
 async def switch_capability_list(request: Request):
     from sqlalchemy import select
@@ -469,7 +522,9 @@ async def switch_capability_list(request: Request):
         summary = {"total": len(switches), "online": 0, "offline": 0,
                    "status_unknown": 0, "stale_backup": 0,
                    "trap": {sc.OK: 0, sc.PARTIAL: 0, sc.NONE: 0, sc.NO_BACKUP: 0},
-                   "pushable": 0}
+                   "isolate_vlan": {sc.OK: 0, sc.PARTIAL: 0, sc.NONE: 0,
+                                    sc.NO_BACKUP: 0, sc.UNKNOWN: 0},
+                   "pushable": 0, "isolate_pushable": 0}
         for sw in switches:
             backup = backups.get(sw.id)
             judged = sc.judge(
@@ -506,7 +561,11 @@ async def switch_capability_list(request: Request):
                 # 修复参考：只对残缺/无给。**查表优先**（config_templates，
                 # 全件命中才用）；否则 trap 走固件字典、其余走本机历史/
                 # 同固件具备设备的真实备份行。
-                if cap.state in (sc.PARTIAL, sc.NONE):
+                if code == "isolate_vlan":
+                    # 隔离 VLAN 的下一步是独立 `isolate-vlan` 包（detail.push），
+                    # 不复用 trap 的固件字典 / 同固件备份参考。
+                    cap_json["remediation"] = None
+                elif cap.state in (sc.PARTIAL, sc.NONE):
                     if code == "trap_send":
                         missing = cap_json["detail"].get("missing") or []
                         cap_json["remediation"] = (
@@ -527,6 +586,9 @@ async def switch_capability_list(request: Request):
             summary["trap"][caps["trap_send"]["state"]] += 1
             if caps["trap_send"]["pushable"]:
                 summary["pushable"] += 1
+            summary["isolate_vlan"][caps["isolate_vlan"]["state"]] += 1
+            if caps["isolate_vlan"]["pushable"]:
+                summary["isolate_pushable"] += 1
             rows.append({
                 "switch_id": sw.id,
                 "name": sw.name,
@@ -792,6 +854,43 @@ async def config_backup_batch(request: Request, username: str = Depends(require_
         "code": 0, "message": "accepted", "data": data})
 
 
+@protected.get("/api/v1/whitelists/vlan-init/preview")
+async def whitelist_vlan_preview(request: Request):
+    """授权 VLAN 初始化的只读预演（P1，2026-11-19）。**不写库、不连设备。**
+
+    写库只走 `python -m netpulse.whitelist_vlan --confirm YES`；页面只查报告，
+    避免一个按钮就把几百条白名单的授权值改掉。挂 `protected` 而不是
+    `create_app` 里的手写会话校验，遵守 2026-11-05 B2-5 的端点鉴权纪律。
+    """
+    from netpulse.db import iso
+    from netpulse.whitelist_vlan import plan
+
+    state = request.app.state
+    with Session(state.engine) as session:
+        result = plan(session, now=state.clock())
+    return {
+        "code": 0,
+        "message": "ok",
+        "data": {
+            "total": len(result.decisions),
+            "writes": len(result.writes),
+            "counts": result.counts(),
+            "items": [
+                {
+                    "mac_address": item.mac,
+                    "authorized_vlan": item.vlan,
+                    "vlan_source": item.source,
+                    "vlan_observed_at": iso(item.observed_at),
+                    "before": item.before,
+                    "category": item.category,
+                    "detail": item.detail,
+                }
+                for item in result.decisions
+            ],
+        },
+    }
+
+
 @protected.get("/api/v1/config-backups:batch/current")
 async def config_backup_batch_current(request: Request):
     """最近一个批次 + 当前在线快照。进页面 / F5 之后靠它把进度接回来。
@@ -817,3 +916,69 @@ async def config_backup_batch_status(batch_id: str, request: Request):
     if data is None:
         raise ApiError(404, "batch_not_found")
     return {"code": 0, "message": "ok", "data": data}
+
+
+# —— 阶段 2 隔离看护（2026-11-19 P5）——————————————
+
+
+@protected.post("/api/v1/block-records/{record_id}/watch/reset")
+async def reset_isolate_watch(record_id: int, request: Request,
+                              username: str = Depends(require_session)):
+    """把 `manual_wait` 复位成 `isolated`。
+
+    **只改看护状态**：不清台账、不连设备、不解除阻断。解除仍走
+    `POST /block-records/{id}/release`（那条要读设备比对快照）。
+    """
+    from netpulse.isolate_watch import reset_manual_wait
+
+    state = request.app.state
+    with Session(state.engine) as session:
+        try:
+            data = reset_manual_wait(
+                session, record_id, operator=username, now=state.clock(),
+                ip_source=request.client.host if request.client else None,
+            )
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+    return {"code": 0, "message": "ok", "data": data}
+
+
+# —— 操作时间线（V7 §8.8，2026-11-23 批次 2）——————————————
+
+
+@protected.get("/api/v1/timeline")
+async def switch_timeline_view(request: Request, switch_id: int,
+                               port_ifindex: int | None = None, limit: int = 50):
+    """一台交换机（可窄到一个端口）的操作时间线，倒序。**只读**。
+
+    三个来源用 `source` 区分：`block` / `audit` / `event`。审计只保留 180 天、
+    记录本身没有保留期，所以「记录在、审计缺」是可能的——审计缺失不代表动作
+    没发生，界面文案要把这两件事说清。
+    """
+    from netpulse.timeline import switch_timeline
+
+    state = request.app.state
+    with Session(state.engine) as session:
+        data = switch_timeline(
+            session, switch_id=switch_id, port_ifindex=port_ifindex,
+            limit=limit, now=state.clock(),
+        )
+    return {"code": 0, "message": "ok", "data": data}
+
+
+# —— 系统能力开关清单（V7 §8.9，2026-11-23）————————————
+
+
+@protected.get("/api/v1/system/switches")
+async def system_switches_view(request: Request):
+    """当前生效的系统能力开关、默认值、重启要求与联动关系。**只读**。
+
+    清单是显式白名单（`system_switches.overview`），凭证类环境变量不在其中。
+    """
+    from netpulse.system_switches import overview
+
+    state = request.app.state
+    return {"code": 0, "message": "ok",
+            "data": overview(state.replicas, now=state.clock())}

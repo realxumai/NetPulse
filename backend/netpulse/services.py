@@ -3,9 +3,9 @@
 import json
 import secrets
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -27,6 +27,7 @@ from netpulse.checks import (
 )
 from netpulse.crypto import decrypt, encrypt
 from netpulse.collect_shell import probe_enabled
+from netpulse import audit_actions
 from netpulse import db
 from netpulse.db import reload
 from netpulse.errors import ApiError
@@ -72,6 +73,9 @@ PORT_ROLES = frozenset({
     "user", "uplink", "downlink", "trusted", "phone", "ap", "unknown", "management",
 })
 WHITELIST_STATUS = frozenset({"active", "disabled"})
+# 「配置证据有多新」的唯一判据。access_vlan 没有列级时间戳，能说明「这份值何时
+# 被设备证实」的只有该台 switches.last_backup_time；超过这个天数只允许标 stale。
+WHITELIST_VLAN_FRESH_DAYS = 7
 
 # 批量登记时同时探测几台。
 #
@@ -2143,6 +2147,10 @@ def _whitelist_payload(row: Whitelist) -> dict:
             "owner": row.owner,
             "asset_code": row.asset_code,
             "remark": row.remark,
+            "authorized_vlan": row.authorized_vlan,
+            "vlan_source": row.vlan_source,
+            "vlan_initialized_at": db.iso(row.vlan_initialized_at),
+            "vlan_observed_at": db.iso(row.vlan_observed_at),
             "status": row.status,
             "effective": row.status == "active",
             "created_at": created,
@@ -2264,10 +2272,26 @@ def create_whitelist(session: Session, *, client_id: int, client_name: str, path
     ticket = idem_key(body.get("approval_ticket_id"), headers)
     for field in ("device_name", "device_type", "department", "owner"):
         require_chars(field, body.get(field))
+    # `approval_ticket_id` 是外部入口的必填幂等键，不能按系统字段拒绝；
+    # `status` / `source` 由本入口固定为 active / api，历史行为是忽略，保持不变。
+    blocked = [
+        key for key in (
+            "vlan_source", "vlan_initialized_at", "vlan_observed_at",
+            "ip_address", "ip_source", "ip_observed_at",
+            "last_switch_ip", "last_switch_port",
+        )
+        if key in body
+    ]
+    if blocked:
+        raise ApiError(400, blocked[0])
+    authorized_vlan = _authorized_vlan(body["authorized_vlan"]) if "authorized_vlan" in body else None
     bind_type = body.get("bind_type") or "global"
     if bind_type != "global" or body.get("bindings"):
         raise ApiError(400, "bindings")
-    fingerprint = request_fingerprint("POST", path, mac)
+    fingerprint = request_fingerprint(
+        "POST", path, mac,
+        extra=f"authorized_vlan={authorized_vlan}" if "authorized_vlan" in body else None,
+    )
     replay, status, done = _claim(session, client_id, ticket, fingerprint, now)
     if done:
         return replay, status
@@ -2277,6 +2301,10 @@ def create_whitelist(session: Session, *, client_id: int, client_name: str, path
         device_type=body.get("device_type"),
         department=body.get("department"),
         owner=body.get("owner"),
+        authorized_vlan=authorized_vlan,
+        vlan_source="manual" if authorized_vlan is not None else None,
+        vlan_initialized_at=now if authorized_vlan is not None else None,
+        vlan_observed_at=None,
         bind_type="global",
         status="active",
         approval_ticket_id=ticket,
@@ -2293,7 +2321,9 @@ def create_whitelist(session: Session, *, client_id: int, client_name: str, path
     session.expunge(row)
     saved = reload(session, Whitelist, mac_address=mac)
     payload = _whitelist_payload(saved)
-    _audit(session, client_name, "whitelist.create", "whitelist", saved.id, {"mac_address": mac}, now, ip_source)
+    _audit(session, client_name, "whitelist.create", "whitelist", saved.id,
+           {"mac_address": mac, "authorized_vlan": authorized_vlan,
+            "vlan_source": saved.vlan_source}, now, ip_source)
     return _finish(session, client_id, ticket, 200, payload)
 
 
@@ -2436,6 +2466,26 @@ def confirm_period(session: Session, store, *, operator: str, period_sec: int,
     session.flush()
     store.set_period(period_sec)
     return {"period_sec": period_sec, "old": old}
+
+
+def _utc_naive(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is not None:
+        return value.astimezone(timezone.utc).replace(tzinfo=None)
+    return value
+
+
+def _current_vlan_view(*, has_port: bool, access_vlan, last_backup_time, now: datetime):
+    """白名单列表的「当前位置 VLAN」四元组。**纯计算**，方便钉住 stale 判据。
+
+    `known` 要求端口行存在、`access_vlan` 非空、且该台有配置备份时刻——缺任何
+    一项都只能说「不知道」。`stale` 只在 known 时才有意义，按 7 天配置证据窗口算。
+    """
+    observed_at = _utc_naive(last_backup_time)
+    known = bool(has_port and access_vlan is not None and observed_at is not None)
+    stale = bool(known and observed_at < (now - timedelta(days=WHITELIST_VLAN_FRESH_DAYS)))
+    return access_vlan, observed_at, known, stale
 
 
 def _iso(value) -> str | None:
@@ -2610,7 +2660,28 @@ WHITELIST_IMMUTABLE_FIELDS = (
     "ip_observed_at",
     "last_switch_ip",
     "last_switch_port",
+    # VLAN 来源与两个时间戳由系统写：人工/API 只能改 `authorized_vlan` 本身。
+    # 请求体出现这些键一律 400，不静默忽略——否则调用方会以为自己指定了来源。
+    "vlan_source",
+    "vlan_initialized_at",
+    "vlan_observed_at",
 )
+
+
+def _authorized_vlan(value) -> int | None:
+    """白名单授权 VLAN 的整数校验。`None` 是清空，**空串与字符串数字都不行**。
+
+    不接受 `"321"` / `"3500"`：JSON 里它是字符串，说明调用方没有按契约传整数；
+    宽松转换会让「字符串 0」「空串」这类值在前后端之间产生两套解释。布尔值在
+    Python 里是 int 的子类，必须显式排除，否则 `true` 会被当成 VLAN 1。
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ApiError(400, "authorized_vlan")
+    if not 1 <= value <= 4094:
+        raise ApiError(400, "authorized_vlan")
+    return value
 
 
 # 白名单单次最多读多少行。**前端据此判断有没有被截断**（取回条数 == 上限
@@ -2647,18 +2718,37 @@ def list_whitelists(session: Session, limit: int = WHITELIST_LIST_LIMIT) -> list
         select(
             Whitelist,
             Switch.ip_address,
+            Switch.last_backup_time,
             DeviceLedger.current_port_name,
             DeviceLedger.ip_address,
             DeviceLedger.ip_source,
             DeviceLedger.ip_observed_at,
+            SwitchPort.id,
+            SwitchPort.access_vlan,
         )
         .outerjoin(DeviceLedger, DeviceLedger.mac_address == Whitelist.mac_address)
         .outerjoin(Switch, Switch.id == DeviceLedger.current_switch_id)
+        .outerjoin(
+            SwitchPort,
+            and_(
+                SwitchPort.switch_id == DeviceLedger.current_switch_id,
+                SwitchPort.port_ifindex == DeviceLedger.current_port_ifindex,
+            ),
+        )
         .order_by(Whitelist.id.desc())
         .limit(limit)
     ).all()
-    return [
-        {
+    stamp = db.utcnow()
+    result = []
+    for (row, switch_ip, last_backup, port_name, device_ip, device_ip_source,
+         device_ip_observed_at, port_id, access_vlan) in rows:
+        current_vlan, current_observed_at, known, stale = _current_vlan_view(
+            has_port=port_id is not None,
+            access_vlan=access_vlan,
+            last_backup_time=last_backup,
+            now=stamp,
+        )
+        result.append({
             "id": int(row.id),
             "mac_address": row.mac_address,
             "device_name": row.device_name,
@@ -2675,13 +2765,20 @@ def list_whitelists(session: Session, limit: int = WHITELIST_LIST_LIMIT) -> list
             "ip_observed_at": _iso(device_ip_observed_at),
             "last_switch_ip": switch_ip,
             "last_switch_port": port_name,
+            "authorized_vlan": row.authorized_vlan,
+            "vlan_source": row.vlan_source,
+            "vlan_initialized_at": _iso(row.vlan_initialized_at),
+            "vlan_observed_at": _iso(row.vlan_observed_at),
+            "current_vlan": current_vlan,
+            "current_vlan_observed_at": _iso(current_observed_at),
+            "current_vlan_known": known,
+            "current_vlan_stale": stale,
             "status": row.status,
             "source": row.source,
             "approval_ticket_id": row.approval_ticket_id,
             "created_at": _iso(row.created_at),
-        }
-        for row, switch_ip, port_name, device_ip, device_ip_source, device_ip_observed_at in rows
-    ]
+        })
+    return result
 
 
 def create_manual_whitelist(
@@ -2698,11 +2795,19 @@ def create_manual_whitelist(
         value = _optional_text(body.get(field))
         require_chars(field, value)
         attrs[field] = value
+    blocked = [key for key in WHITELIST_IMMUTABLE_FIELDS if key in body and key != "mac_address"]
+    if blocked:
+        raise ApiError(400, blocked[0])
+    authorized_vlan = _authorized_vlan(body["authorized_vlan"]) if "authorized_vlan" in body else None
     if (body.get("bind_type") or "global") != "global" or body.get("bindings"):
         raise ApiError(400, "bindings")
     row = Whitelist(
         mac_address=mac,
         **attrs,
+        authorized_vlan=authorized_vlan,
+        vlan_source="manual" if authorized_vlan is not None else None,
+        vlan_initialized_at=now if authorized_vlan is not None else None,
+        vlan_observed_at=None,
         bind_type="global",
         status="active",
         approval_ticket_id=None,
@@ -2718,7 +2823,9 @@ def create_manual_whitelist(
         raise ApiError(409, "mac_address") from exc
     session.expunge(row)
     saved = reload(session, Whitelist, mac_address=mac)
-    _audit(session, operator, "whitelist.create", "whitelist", saved.id, {"mac_address": mac, "source": "manual"}, now, ip_source)
+    _audit(session, operator, "whitelist.create", "whitelist", saved.id,
+           {"mac_address": mac, "source": "manual", "authorized_vlan": authorized_vlan,
+            "vlan_source": saved.vlan_source}, now, ip_source)
     return _whitelist_payload(saved)["data"]
 
 
@@ -2790,6 +2897,23 @@ def update_manual_whitelist(
     if blocked:
         raise ApiError(400, blocked[0])
     changed = {}
+    if "authorized_vlan" in body:
+        value = _authorized_vlan(body["authorized_vlan"])
+        before = row.authorized_vlan
+        if value is None:
+            if before is not None or row.vlan_source is not None or row.vlan_initialized_at is not None:
+                changed["authorized_vlan"] = {"from": before, "to": None, "vlan_source": None}
+                row.authorized_vlan = None
+                row.vlan_source = None
+                row.vlan_initialized_at = None
+                row.vlan_observed_at = None
+        elif before != value:
+            changed["authorized_vlan"] = {"from": before, "to": value,
+                                          "vlan_source": "manual"}
+            row.authorized_vlan = value
+            row.vlan_source = "manual"
+            row.vlan_initialized_at = now
+            row.vlan_observed_at = None
     for field in WHITELIST_ATTR_FIELDS:
         if field not in body:
             continue
@@ -2857,12 +2981,72 @@ def list_events(session: Session, limit: int = 200) -> list[dict]:
     ]
 
 
-def list_audits(session: Session, limit: int = 200) -> list[dict]:
-    rows = session.scalars(select(AuditLog).order_by(AuditLog.created_at.desc()).limit(limit)).all()
+AUDIT_MAX_LIMIT = 200
+
+
+def _naive_utc(value):
+    """入站时间串解析后是 aware UTC，库里的 `created_at` 是 naive UTC。"""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def list_audits(
+    session: Session,
+    *,
+    limit=50,
+    offset=0,
+    actor_kind: str | None = None,
+    action: str | None = None,
+    target_type: str | None = None,
+    since=None,
+    until=None,
+) -> tuple[list[dict], int]:
+    """审计日志分页。返回 `(items, total)`，`total` 是**过滤后的全集条数**——
+    前端拿它算页数，不能用 `len(items)` 代替（那只是这一页）。
+
+    `actor_kind` 按用户名前缀分类（见 `actor_kind_of`）；`since` / `until`
+    是服务端已解析好的时间（aware 或 naive 均可），内部归一到 naive UTC。
+    """
+    if actor_kind:
+        kind = str(actor_kind).strip().lower()
+        if kind not in audit_actions.ACTOR_KINDS:
+            raise ApiError(400, "actor_kind")
+    else:
+        kind = None
+    try:
+        take = max(1, min(int(limit), AUDIT_MAX_LIMIT))
+    except (TypeError, ValueError):
+        take = 50
+    try:
+        skip = max(0, int(offset))
+    except (TypeError, ValueError):
+        skip = 0
+    conditions = []
+    if kind:
+        conditions.append(audit_actions.actor_condition(AuditLog.username, kind))
+    if action:
+        conditions.append(AuditLog.action == str(action))
+    if target_type:
+        conditions.append(AuditLog.target_type == str(target_type))
+    start, end = _naive_utc(since), _naive_utc(until)
+    if start is not None:
+        conditions.append(AuditLog.created_at >= start)
+    if end is not None:
+        conditions.append(AuditLog.created_at <= end)
+    total = session.scalar(
+        select(func.count()).select_from(AuditLog).where(*conditions))
+    rows = session.scalars(
+        select(AuditLog).where(*conditions)
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .offset(skip).limit(take)).all()
     return [
         {
             "id": int(row.id) if row.id is not None else None,
             "username": row.username,
+            "actor_kind": audit_actions.actor_kind_of(row.username),
             "action": row.action,
             "target_type": row.target_type,
             "target_id": row.target_id,
@@ -2870,4 +3054,4 @@ def list_audits(session: Session, limit: int = 200) -> list[dict]:
             "created_at": _iso(row.created_at),
         }
         for row in rows
-    ]
+    ], int(total or 0)

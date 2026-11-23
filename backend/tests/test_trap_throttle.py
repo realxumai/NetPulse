@@ -9,11 +9,10 @@
 产生的 linkDown 会先占掉 `(source_ip, ifindex)` 的去抖槽，紧接着的真实事件
 也被同一条规则吃掉——两条都丢，而日志上显示「去抖正常工作」。
 
-## 本期语义
+## 语义
 
-拍板 4：trap 不驱动采集。所以这些判据本期**只产生计数**，
-菜单上写「判据已就位，当前不驱动采集」，**不许写「四条抑制已生效」**。
-本文件测的是判据本身，不是「它拦住了多少采集」。
+2026-11-19 P4 起，`TRAP_TRIGGERED_PROBE=1` 时这些判据真正决定「要不要写探测请求」；
+开关关着时只产生计数。本文件测的是判据本身，与派发/任务无关。
 """
 
 import unittest
@@ -196,6 +195,19 @@ class RecentCollectTests(unittest.TestCase):
     def test_boundary_is_strict(self):
         """正好 60 秒放行：边界写成 `<=` 会让窗口永久长一秒。"""
         self.assertTrue(_decide(now=1_000_060.0, last_collect_at=1_000_000.0).accepted)
+
+    def test_isolated_port_skips_only_the_recent_collect_rule(self):
+        """P4：未释放隔离口豁免 60 秒，但上联/去抖/队列仍照常。"""
+        self.assertTrue(_decide(now=1_000_030.0, last_collect_at=1_000_000.0,
+                                isolate_port=True).accepted)
+        self.assertEqual(_decide(port_role="uplink", isolate_port=True).reason,
+                         tt.SUPPRESSED_UPLINK)
+        self.assertEqual(_decide(now=1_000_030.0, last_collect_at=1_000_000.0,
+                                 last_seen_at=1_000_028.0,
+                                 isolate_port=True).reason, tt.SUPPRESSED_DEBOUNCE)
+        with self.assertRaises(TypeError):
+            tt.decide(trap_oid=tt.LINK_DOWN, source_ip=SOURCE, ifindex=IFINDEX,
+                      now=1.0, no_such_kwarg=True)
 
 
 class DebounceTests(unittest.TestCase):

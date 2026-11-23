@@ -18,12 +18,17 @@ UDP socket ──► packets_seen（入口计数，USM 之前）
 所以回调里任何一个 `return` 之前都要 `record()`——漏一条路径，
 那个包在界面上就永久不可见，正是本轮要消灭的形状。
 
-## 本期不驱动采集（拍板 4）
+## trap 驱动即时探测（2026-11-19 P4；开关 `TRAP_TRIGGERED_PROBE` 默认关）
 
-`accepted` 只做三件事：计数、写 Redis 近期列表、按分钟落一行 `task_runs`。
-**不投 `poll_switch`、不改 due、不进判定、不加 `miss_rounds`。**
-`queue_depth` 固定 0 且 `queue_limit=None`（不检查）——队列是给将来接采集用的，
-现在造一个空队列只会让人以为「有东西在排队」。
+`accepted` 做四件事：计数、写 Redis 近期列表、按分钟落一行 `task_runs`，
+以及（开关打开时）为**链路类**事件写一条按台探测请求
+（`netpulse.collect:trap_probe`）。listener **仍不直接投 `poll_switch`、不改 due、
+不进判定、不加 `miss_rounds`**：它只表达「这台请尽快采一次」，是否派发由派发器
+按 `W − inflight` 与 30 秒请求寿命决定。
+
+`queue_depth` 从探测 ZSET 现读（`ZCARD`），`queue_limit = W`；Redis 读不到时
+深度按 0、**且不写新请求**（写路径 fail-close）。`TRAP_TRIGGERED_PROBE` 关着时
+仍是固定 0 / 不检查，与 P4 之前一致。
 
 ## 归一必须取「列实例后缀」
 
@@ -48,7 +53,7 @@ from pysnmp.carrier.asyncio.dgram import udp
 from pysnmp.entity import config, engine
 from pysnmp.entity.rfc3413 import ntfrcv
 
-from netpulse import trap_events, trap_stats, trap_throttle as tt, trap_usm
+from netpulse import trap_events, trap_probe, trap_stats, trap_throttle as tt, trap_usm
 from netpulse.db import iso
 
 log = logging.getLogger(__name__)
@@ -462,6 +467,7 @@ class TrapListener:
 
             locked, degraded = self.guard.ids()
             self.last_guard_degraded = degraded
+            queue_depth, queue_limit = self._queue_state(self.clock())
 
             decision = tt.decide(
                 trap_oid=normalized.trap_oid or "",
@@ -471,10 +477,13 @@ class TrapListener:
                 last_seen_at=self._last_seen(source_ip, normalized.ifindex),
                 last_collect_at=self.snapshot.last_collect_at(switch_id),
                 port_role=self.snapshot.port_role(switch_id, normalized.ifindex),
+                # 只有未释放隔离口跳过「刚采过」这条；其余抑制照旧。
+                isolate_port=trap_probe.is_isolated(
+                    self.client, switch_id, normalized.ifindex),
                 locked_switch_ids=locked,
                 ip_by_switch=self.snapshot.ip_by_switch,
-                queue_depth=self.queue_depth,
-                queue_limit=self.queue_limit,
+                queue_depth=queue_depth,
+                queue_limit=queue_limit,
                 fault_seen_at=self._fault_seen_at(source_ip, normalized),
             )
         except Exception as exc:  # noqa: BLE001
@@ -496,9 +505,36 @@ class TrapListener:
         # 只落 accepted 的话，「收到了但被抑制」在界面上就与「设备没发」同形。
         self._record_event(source_ip, normalized, decision.reason,
                            decision.detail, switch_id=switch_id, meta=meta)
+        # 链路类事件 → 请尽快采这一台（P4）。**只对 accepted 写请求**：
+        # `suppressed_uplink` / `suppressed_recent_collect` / `suppressed_debounce`
+        # 都不该再叠一次采集（§3.3 第 1–3 条）；写路径的 fail-close 在
+        # `trap_probe.request` 里，失败只丢这一次加速。
+        if (decision.accepted and switch_id is not None
+                and tt.classify_trap(normalized.trap_oid or "")
+                in ("link_down", "link_up")):
+            trap_probe.request(self.client, switch_id, now=self.clock())
         if decision.accepted:
             self._remember(source_ip, normalized, switch_id, decision)
         return decision
+
+    def _queue_state(self, now: float) -> tuple[int, int | None]:
+        """探测队列深度与上限。开关关着时保持「0 / 不检查」。
+
+        Redis 不可用时深度按 0（不触发 `suppressed_queue_full`），但写请求那一侧
+        是 fail-close（`trap_probe.request`），所以不会出现「队列满了却还在写」。
+        """
+        if not trap_probe.enabled():
+            self.queue_depth, self.queue_limit = 0, None
+            return 0, None
+        depth = trap_probe.depth(self.client, now=now)
+        self.queue_depth = 0 if depth is None else depth
+        try:
+            from netpulse.stores import configured_workers
+
+            self.queue_limit = max(1, int(configured_workers()))
+        except Exception:  # noqa: BLE001 —— 读不到上限就不按队列满丢弃
+            self.queue_limit = None
+        return self.queue_depth, self.queue_limit
 
     def _port_name(self, switch_id, ifindex) -> str | None:
         """按 `(switch_id, ifIndex)` 从快照反查端口名。**只用来补空**。

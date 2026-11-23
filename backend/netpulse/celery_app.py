@@ -133,6 +133,7 @@ def collect_dispatch():
     全网采样密度"的落点。
     """
     import logging
+    import time
 
     from sqlalchemy.orm import Session
 
@@ -239,8 +240,14 @@ def collect_dispatch():
                 reconcile_engine.dispose()
 
     reaped = schedule.reap()
-    if schedule.due_count() == 0:
-        return {"due": 0, "claimed": [], "reaped": reaped}
+    # 没有到期的周期轮，也可能有 trap 探测请求要派发（**不能提前返回**）。
+    from netpulse import trap_probe
+    probe_waiting = 0
+    if trap_probe.enabled():
+        probe_waiting = trap_probe.depth(client, now=time.time()) or 0
+    if schedule.due_count() == 0 and not probe_waiting:
+        return {"due": 0, "claimed": [], "reaped": reaped,
+                "probe_claimed": [], "probe_pending": 0}
 
     engine = make_engine(load_password())
     try:
@@ -252,12 +259,19 @@ def collect_dispatch():
                     "netpulse.poll_switch",
                     args=[claim.switch_id, claim.token, claim.started_wall],
                     queue="collect"),
+                enqueue_probe=lambda claim: app.send_task(
+                    "netpulse.trap_probe",
+                    args=[claim.switch_id, claim.token, claim.started_wall],
+                    queue="collect"),
             )
             session.commit()
     finally:
         engine.dispose()
     return {"due": result["due"], "claimed": result["claimed"],
-            "removed": result["removed"], "reaped": result["reaped"]}
+            "removed": result["removed"], "reaped": result["reaped"],
+            "probe_claimed": result.get("probe_claimed", []),
+            "probe_pending": result.get("probe_pending", 0),
+            "probe_expired": result.get("probe_expired", 0)}
 
 
 #: `-6403`（达梦死锁）最多几次尝试，含第一次。**只重试这一种错误码**：
@@ -284,7 +298,7 @@ def _is_deadlock(exc: BaseException) -> bool:
 
 
 def _record_deadlock(engine, *, switch_id: int, started_at, error: BaseException,
-                     attempts: int, session_factory=None) -> None:
+                     attempts: int, session_factory=None, probe: bool = False) -> None:
     """两次都失败时**另起一个会话**留一行 `status='deadlock'`。
 
     这一行的意义只有「不再静默」：死锁让整任务一次 commit 回滚，`record_poll` 那行
@@ -316,6 +330,8 @@ def _record_deadlock(engine, *, switch_id: int, started_at, error: BaseException
                     # **这一行是「尝试过但一行都没落下」的凭据**：整任务已经回滚，
                     # 台账、端口、事件、状态全还是上一轮的。
                     "rolled_back": True,
+                    # 探测失败也留这一行，但要能和周期轮分开。
+                    **({"probe": True, "probe_reason": "trap"} if probe else {}),
                 }, ensure_ascii=False),
                 started_at=started_at,
                 finished_at=datetime.now(timezone.utc),
@@ -368,8 +384,13 @@ def run_with_deadlock_retry(*, attempt, max_attempts: int = DEADLOCK_ATTEMPTS,
 
 
 @app.task(name="netpulse.poll_switch")
-def poll_switch_task(switch_id, token, started_wall):
+def poll_switch_task(switch_id, token, started_wall, probe=False):
     """一次设备轮询。**一台一个任务**，失败只影响这一台。
+
+    `probe=True`（2026-11-19 P4）由 `netpulse.trap_probe` 触发：取数与结算照常，
+    但**不推进 `poll_seq`、不刷新 `last_collect_time`、不写状态/可用性样本、
+    不跑旁路列与负载列，也绝不调用 `schedule.finish()`**——否则一次插拔会
+    把下一轮 due 推后（那是周期轮才有的语义）。
 
     **`-6403` 死锁的处置（2026-11-04，容量整改 P1）**：整任务重试，最多 `DEADLOCK_ATTEMPTS`
     次尝试；每次失败先放去重键，用尽才 `abort` 并留一行 `status='deadlock'`。
@@ -422,10 +443,11 @@ def poll_switch_task(switch_id, token, started_wall):
                 outcome = poll_switch(
                     job, session=session, schedule=schedule,
                     keys=load_keys(load_master().decode("ascii")),
-                    dedupe_claims=dedupe_claims, runtime=runtime)
+                    dedupe_claims=dedupe_claims, runtime=runtime, probe=probe)
                 record_poll(session, switch_id=int(switch_id),
                             started_at=started_at,
-                            finished_at=datetime.now(timezone.utc), result=outcome)
+                            finished_at=datetime.now(timezone.utc), result=outcome,
+                            probe=probe)
                 session.commit()
                 # 2026-11-05 B3-4（H-14）：**只有 commit 成功才写 2P flap 窗口**。
                 # 原来 `poll_switch` 在落库前就写了；`-6403` / `LedgerRace` 回滚后
@@ -457,7 +479,7 @@ def poll_switch_task(switch_id, token, started_wall):
         schedule.abort(job)
         if is_deadlock:
             _record_deadlock(engine, switch_id=int(switch_id), started_at=started_at,
-                             error=exc, attempts=attempts)
+                             error=exc, attempts=attempts, probe=probe)
             log.error("poll_switch %s deadlock after %d attempt(s)", switch_id, attempts)
 
     try:
@@ -467,10 +489,13 @@ def poll_switch_task(switch_id, token, started_wall):
         log.warning("poll_switch %s ledger race: %s", switch_id, exc)
         result = {"dispatched": False, "reason": "ledger_race", "reschedule": False}
     finally:
+        # 探测**只还 inflight、绝不动 due**：它没有「下一次该什么时候跑」的语义。
+        if probe:
+            schedule.abort(job)
         # **`dispose` 放在重试之外、整个任务一次**：回滚发生在 `Session` 那一层，
         # 连接池本身没坏；每次尝试新建 engine 反而把旧池的连接丢在那儿没人关。
         engine.dispose()
-    if result is not None and result.get("reschedule", True):
+    if not probe and result is not None and result.get("reschedule", True):
         # 排队时间 Q 计入 interval（§30.28 B1）：`finish()` 缺省用 `started_mono`
         # （worker 任务真正开始的时刻）算 elapsed，派发到真正开始之间的排队不计入，
         # 队列积压时 `next_at < now`、due 被排到过去，10 秒内用新 token 再投同一台。
@@ -478,6 +503,12 @@ def poll_switch_task(switch_id, token, started_wall):
         schedule.finish(job, period_sec=period,
                         interval_sec=max(period, time.time() - job.started_wall))
     return _public(result)
+
+
+@app.task(name="netpulse.trap_probe")
+def trap_probe_task(switch_id, token, started_wall):
+    """trap 触发的即时探测（2026-11-19 P4）。**不结算周期、不排下一次**。"""
+    return poll_switch_task.run(switch_id, token, started_wall, probe=True)
 
 
 #: 维护班次的重叠保护键（2026-11-04，容量第 2 步）。
@@ -591,7 +622,7 @@ def status_maintenance():
 
     from sqlalchemy.orm import Session
 
-    from netpulse import alert_digest, status_rollup, trap_events
+    from netpulse import alert_digest, audit_actions, status_rollup, trap_events
     from netpulse.crypto import load_keys
     from netpulse.db import make_engine
     from netpulse.host_lock import redis_client
@@ -609,7 +640,9 @@ def status_maintenance():
     engine = make_engine(load_password())
     result: dict = {}
     digest: dict = {}
+    admission: dict = {}
     purge: dict = {}
+    audit_purge: dict = {}
     errors: list[str] = []
     status = "ok"
     try:
@@ -637,6 +670,14 @@ def status_maintenance():
                 except Exception as exc:          # noqa: BLE001
                     session.rollback()
                     purge = {"error": f"{type(exc).__name__}: {exc}"[:300]}
+                # **审计保留 180 天（2026-11-23）**：同样自己写一行
+                # `task_runs(task_name='audit_purge')`，0 行也记；失败不抛给父任务。
+                try:
+                    audit_purge = audit_actions.run_audit_purge(session, now=now)
+                    session.commit()
+                except Exception as exc:          # noqa: BLE001
+                    session.rollback()
+                    audit_purge = {"error": f"{type(exc).__name__}: {exc}"[:300]}
                 try:
                     digest = alert_digest.run(
                         session, now=now, period_sec=period,
@@ -648,9 +689,25 @@ def status_maintenance():
                 except Exception as exc:          # noqa: BLE001
                     session.rollback()
                     digest = {"error": f"{type(exc).__name__}: {exc}"[:300]}
+                # **准入摘要独立一条 `task_runs`（2026-11-19 P5）**：与状态摘要
+                # 分开提交，一边失败不影响另一边；通道按 `alert_channels.kinds` 订阅。
+                try:
+                    admission = alert_digest.run_admission(
+                        session, now=now,
+                        keys=load_keys(load_master().decode("ascii")),
+                        redis=client,
+                    )
+                    session.commit()
+                except Exception as exc:          # noqa: BLE001
+                    session.rollback()
+                    admission = {"error": f"{type(exc).__name__}: {exc}"[:300]}
             errors = [name for name, item in result.items() if item.get("error")]
+            if admission.get("error"):
+                errors.append(alert_digest.TASK_NAME_ADMISSION)
             if purge.get("error"):
                 errors.append(trap_events.TASK_PURGE)
+            if audit_purge.get("error"):
+                errors.append(audit_actions.TASK_PURGE)
             status = "ok" if not errors else "failed"
     except Exception as exc:                       # noqa: BLE001
         # 建会话 / 读 `P` / 提交本身失败：父行必须记 `failed`，否则库里只剩
@@ -667,6 +724,16 @@ def status_maintenance():
         if purge:
             summary["steps"][purge.get("task", "trap_events_purge")] = purge.get("duration_sec")
             summary["trap_purge"] = {k: purge.get(k) for k in ("status", "deleted", "cutoff")}
+        if audit_purge:
+            summary["steps"][audit_actions.TASK_PURGE] = audit_purge.get("duration_sec")
+            summary["audit_purge"] = {k: audit_purge.get(k)
+                                      for k in ("status", "deleted", "cutoff")}
+        if admission:
+            summary["admission_digest"] = {
+                "events": admission.get("events"),
+                "reason": admission.get("reason"),
+                "error": admission.get("error"),
+            }
         if not handle["acquired"]:
             summary["skipped"] = "previous_run_alive"
         # **父行在 `finally` 里写、engine 还没 dispose**：成功、失败、被跳过三条路
@@ -684,7 +751,8 @@ def status_maintenance():
             "rollup_1d": result.get("status_rollup_1d"),
             "cleanup": result.get("status_cleanup"),
             "trap_purge": purge,
-            "digest": digest}
+            "digest": digest,
+            "admission_digest": admission}
 
 
 @app.task(name="netpulse.enforce_round")
@@ -737,9 +805,13 @@ def enforce_round_task(payloads):
                 session=session,
                 open_blocks=enforce_service.load_open_blocks(session),
                 firmware_by_switch={switch.id: switch.firmware_version for switch in switches},
-                operator="system:celery",
+                operator="system:collect",
                 now=now,
                 dry_run=False,
+                # 审计归属（V7 §8.8）：enforce worker 拿不到采集轮 token，
+                # 由投递方随消息带过来；缺字段时按周期轮兜底。
+                trigger=str(((items[0] if items else {}) or {}).get("trigger") or "periodic"),
+                request_id=((items[0] if items else {}) or {}).get("request_id"),
             )
             pool = enforce_service.ChannelPool(
                 switches, keys=load_keys(master.decode("ascii")))

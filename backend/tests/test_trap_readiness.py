@@ -190,9 +190,10 @@ class NoExpansionTests(unittest.TestCase):
     def test_pack_registry_does_not_expand_after_the_fix(self):
         # 2026-11-07 B 拍板：`snmp-link-trap` 已注册（例外通道 = 逐台票据 +
         # risk_confirmed）。**这条钉的是「注册表不因本模块的解析修复而扩大」**：
-        # 注册表仍只有这两个包，且解析层修复（本文件覆盖的别名/语法）没有
-        # 偷偷给任何包增加下发能力。
-        self.assertEqual(set(cp.PACKS), {"trap-target", "snmp-link-trap"})
+        # 解析层修复（本文件覆盖的别名/语法）没有偷偷给任何包增加下发能力。
+        # 2026-11-19：`isolate-vlan` 是第三个包，只建 VLAN 表项、与 trap 下发面无关。
+        self.assertEqual(set(cp.PACKS),
+                         {"trap-target", "snmp-link-trap", "isolate-vlan"})
 
     def test_missing_notify_view_still_refused_after_the_fix(self):
         """主力机型修好别名/语法后，缺 `notify-view` 仍必须 `refused`。"""
