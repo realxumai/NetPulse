@@ -18,6 +18,134 @@
 
 ## 2026-11
 
+### 2026-11-23 14:19:27 — 系统能力开关查询页
+
+- 新增 `GET /api/v1/system/switches`（挂 `protected`）与「系统 → 能力开关」页：19 项开关的 `raw / 生效 / 默认 / 联动 / 改动后重启哪些 unit`。清单是显式白名单，凭据类环境变量不进入响应。
+- 生效值由服务端算：`TRAP_TRIGGERED_PROBE` 未配置时显示「开（跟随 ENFORCE_MODE=apply）」；`P`/`W` 只在 `source=stored` 时把值当配置原文，回落不当「已确认」。
+- `system_switches.py` + `test_system_switches.py` 6 例（跟随语义、显式覆盖、回落值、未知 ENFORCE_MODE、哨兵不泄漏）。V7 §8.3/§8.9、AGENTS 同步。
+
+### 2026-11-23 12:56:06 — 批次 2：审计筛选分页、阻断记录来源列、操作时间线
+
+- `GET /audit-logs` 增服务端筛选（`actor_kind` 按 `username` 前缀判人/系统/CLI/客户端、`action`、`target_type`、UTC 时间窗）与分页，返回 `{items,total}`；非法值 400，不再「先截 200 再说」。
+- `GET /block-records` 增 `operator_kind` 过滤与 `operator_kind/operator_source/trigger/related{snapshot_id,audit_id}`；触发者从该记录**最新一条**审计批量反查，审计已清时是 `null`（不知道），不写成「没有触发者」。
+- 新增 `GET /api/v1/timeline`（挂 `protected`）：`switch_id` 必填，倒序聚合 `block`/`audit`/`event` 三类来源；审计无 `switch_id` 列，经记录 `target_id IN` 关联，policy 审计不进。迁移 `029` 加 `detection_events(switch_id, created_at)` 索引（唯一 DDL）。
+- 前端：审计页筛选+分页（缺 `total` 整块不画）、阻断页来源/关联列与主体筛选、台账行「时间线」抽屉。`tests/test_timeline.py` 13 例；真发请求 + 浏览器实测通过；全量回归 1784 例 0 失败。V7 §8.3/§8.8、AGENTS 同步。
+
+### 2026-11-23 12:02:06 — 批次 1：自动阻断入审计 + 审计保留 180 天
+
+- 新增 `audit_actions.py`：自动下发成功写 `block.apply`、失败写 `block.apply_failed`（`username=system:enforce`，detail 带 `request_id/trigger/operator_source/block_record_id/commands/snapshot_id/result`）；判定与前置拒绝仍只进 `detection_events`。
+- **审计写入包 SAVEPOINT**（`begin_nested` 在 `add` 之前）：与 `block_records` 同事务，裸 try/except 挡不住 flush 失败，会把阻断记录一起回滚成「端口被关、库无记录」。
+- `block_records.operator` 新行统一 `system:enforce`（C1），触发者进审计的 `operator_source`；历史 12 条不回改。`decision_payload`/`EnforceContext` 增 `request_id`/`trigger`（celery 路径不丢轮次归属）。
+- 自动恢复/升级补 `request_id`/`trigger`/`operator_source`；新增失败审计 `isolate.auto_restore_failed` / `isolate.auto_shutdown_failed`。
+- `status_maintenance` 增 `audit_purge`（180 天；0 行也写 `task_runs`，失败不抛父任务）。V7 §8.8、AGENTS 同步；后端 1771 用例 0 失败。
+
+### 2026-11-20 19:51:40 — Trap 加速改为跟随准入，并修「绕开抑制」的探测请求
+
+- `trap_probe.enabled()` 改为**未配 `TRAP_TRIGGERED_PROBE` 时跟随 `ENFORCE_MODE`**（`dry_run`/`apply` 开、`off` 关）；显式 `=0` 仍可单独关，`=1` 在 `off` 下强制开。用户要求「对交换机开准入就联动打开」。
+- **修一处静默绕开**：探测请求原先写在 `_record_event`、对所有结局都写，导致 `suppressed_uplink` / `suppressed_recent_collect` / `suppressed_debounce` 也会触发补采（违反 V7 §3.3 第 1–3 条）。现只对 accepted 的链路事件写（`trap_listener.py`），并补 uplink / recent-collect 两条反向用例。
+- `.27` 真机验证：trap 380/381 落库后，投一条请求 10 秒内跑出 `probe=true / probe_reason=trap`，`poll_seq` 与 `last_collect_time` 均未变。V7 §3.3 / §30.31、AGENTS 与 `scripts/systemd/netpulse.env` 同步。
+- 变更需同时重启 `netpulse-trap-listener` 与 `netpulse-worker`（`ENFORCE_MODE` 也在这两个进程的 env 里）。
+
+### 2026-11-20 11:57:13 — `.27` 454 打开白名单自动恢复，实测按授权 VLAN 321 复原
+
+- 454 `auto_restore` 打开（`escalate_after` 仍不开）；`a8:4a:63:0f:d5:1a` 白名单 `authorized_vlan=321` 后，11:45:36 先记 `auto_restore_off`，11:50:56 按 `whitelist_only` 下发 `port default vlan 321`、读回一致、链路 up，记录 555 标 `released`、看护转 `restored`。
+- 同时把 454 的 `scope_key` 补回 `switch:3172`（此前为空，唯一约束处于失效状态）。
+- 结论回写 V7 §30.34 ③（含「插拔网线不触发、DB PVID 按档位采样滞后」）。后端无代码改动。
+
+### 2026-11-20 11:19:46 — `.27` 隔离动作入册（8→9），准入改走 isolate_vlan 3500
+
+- `.27` 的 `GE0/0/2` 按 C3-1～C3-10 跑完 `port default vlan 3500`：读回 3500 / `ifOper=1` / 无 `shutdown`，改回 321 后整机哈希逐字节回基线 `bf9f1e72…`，**未 save**；证据 `test/2026-10-21-firmware-whitelist/`（8 条→9 条）。
+- `checks.ISOLATE_VLAN_CONFIRMED_FIRMWARES` 由 8 条增到 9 条（加入 `V200R024C00SPC500`）。这打破了「两份清单互不相同」，因为 `.27` 的 `port default vlan` 现在有实测证据，不是抄 024 的包能力。
+- **显式例外**：该口 `mac_count=1`（插着测试笔记本）。`.27` 是纯测试机且用户授权断网，才允许这条例外；生产仍必须 `mac_count=0`。
+- `.27` 454 策略改 `isolate_vlan(3500)` 并临时 `ENFORCE_MODE=apply`：未授权 MAC `24:97:ed:1b:d3:29` 落 555 记录、设备 PVID 3500 且链路 up；`GE0/0/1` 白名单设备仍 321、无记录。V7 §30.34。
+
+### 2026-11-20 10:15:06 — `.27` 隔离 VLAN 下发包入册（R024），能力页变为可下发
+
+- `.27`（`V200R024C00SPC500`）跑通本包命令形态：`vlan batch 3500` → 读回存在且 Ports 列为空 → `undo` → 哈希逐字节回基线 `a8550edc…`，启动配置无 3500、**未 save、未碰端口**；证据 `test/2026-11-20-isolate-vlan-27/`。
+- `config_pack.ISOLATE_VLAN_TESTED_FIRMWARES` 加入 R024；`isolate_pushable` 1→2，能力页 `.27` 行显示「无 VLAN 3500 / 可下发」，产品 dry-run 返回 `planned: vlan batch 3500`（未执行）。
+- **两份清单仍不同**：`ISOLATE_VLAN_CONFIRMED_FIRMWARES`（端口 `port default vlan` 动作）仍是 8 条、不含 R024；`.27` 的准入动作目前仍只能用 `shutdown`。（**11:19:46 已被取代**：`.27` 动作证据补齐后该清单增至 9 条，见上一条。）
+- 后端 1759 用例 0 失败；V7 §30.29⑥、AGENTS 与 `NOTES.md` 同步。
+
+### 2026-11-20 09:14:04 — P2/P3/P5 真机闭环 + 修旧 token 栅栏与升级快照两处静默缺陷
+
+- `.26` 首次 apply `isolate-vlan`（VLAN 3500，readback ok、未 save）；周期轮走通「隔离 → 白名单自动恢复 → 3 次扫描升级 shutdown → 人工恢复」，`ENFORCE_MODE` 测完已回 `off`，证据 `test/2026-11-20-p5-escalation-26/`。
+- **栅栏缺陷**：11-05 token 改格式未处理存量，旧的 32 位十六进制恒大于新 token，**73/77 台 15 天 `applied=false`**（台账 / `poll_seq` / `last_collect_time` 冻结，检测仍出事件）；栅栏按长度放行旧值一次，上线 15 分钟 76/77 追平、0 死锁（V7 §2.5.2 / §30.33②）。
+- **升级换快照缺陷**：升级后 `snapshot_id` 指向隔离态（PVID 3500），端口恢复后解除仍 `config_differs`；改为保留隔离前快照并补断言（§30.33③）。
+- 部署：`netpulse-ops-worker` 旧模块缓存导致 `ImportError`、票据永久 `applying`；**六个 unit 都要重启**，卡票按同一 `ticket_id + digest` 重投（§30.33④）。
+- 后端 1759 用例 0 失败；V7 §2.5.2/§5.2.2/§30.32/§30.33、AGENTS 与两份 NOTES 同步；未覆盖「升级失败保持隔离」与多 MAC 转人工真机。
+
+### 2026-11-19 19:51:28 — 二次复核 P5：锁忙仍下发、护栏缺口与探测轮 held
+
+- **拿不到 per-host 锁时一条命令都不发**：初版把记录标 `skipped` 却仍走执行循环，等于绕开跨进程锁；现在 `allowed` 集合把未入选记录挡在执行段外（`test_host_lock_busy_never_touches_the_device`）。
+- 恢复/升级补 `role='user'` + access 口护栏（不满足转 `manual_wait`）；白名单 MAC 抖动时同样不恢复；trap 探测轮按 `manual_wait_ports` 把口交给 `plan_round` 记 held，避免人工 `undo shutdown` 后又被探测关回去。
+- 人工解除（含升级成 shutdown 的记录）清看护 `restored`，`reset` 对 shutdown 记录返回 409；策略开关严格布尔（`"false"` 不再当开）、VLAN 空读判 `vlan_unreadable` 不下发、`watch.mac_count` 保留 NULL。
+- 后端 1758 用例 0 失败；前端 OK 17 / SKIP 7 / FAIL 0（SKIP 不算通过）；`dedup_check.py` PASS。V7 §5.2.2/§30.32⑨ 与两份 NOTES、AGENTS 同步；**自动升级 shutdown 仍未上真机**。
+
+### 2026-11-19 18:53:58 — 复核 P5：六处判定/接线纠正 + 计划文档收口
+
+- **求值改到结算之后**（`assemble_round(isolate_fn=…)`）：初版在取数前算，`suspect_cascade` 与 `mac_flap` 用的是上一轮/旧快照数据，与计划接线顺序不符。补 `mac_flap` 守卫（抖动轮不升级、计数照 +1）与单台单轮升级配额（`skipped_quota`）。
+- **看护行改按端口复用**：初版按 `block_record_id` 查，同口旧记录释放后再隔离会 INSERT 同端口 → 撞 `uq_isolate_watch_port`，整个 poll 事务回滚。现重绑旧行并清零（用例 `test_watch_row_rebinds_when_new_record_on_same_port`）。
+- **`manual_wait` 先于动作过滤**：升级后记录已是 `shutdown`，先按动作过滤会漏掉抑制承诺——人工 `undo shutdown` 后下一轮会被普通策略再次关掉。策略停用也一并关闭 `auto_restore/escalate_after`。
+- **计划 D3 两处判据纠正**：恢复**不校验「无 SVI」与「未被 trunk 承载」**（那是隔离预检；业务 VLAN 有网关/被上联承载是常态，照抄会让自动恢复永不生效）。只保留「VLAN 存在 + 端口仍 access/无 voice VLAN」；**恢复目标只有白名单 `authorized_vlan`**，不提供界面手填 VLAN 立即恢复。
+- 附带：`watch` 块补 `mac_count`（上一轮采集值）；`reset` 对已升级 shutdown 记录返回 `409 port_shutdown_manual`；释放时清 `manual_wait`；审计 `detail` 改 JSON；准入摘要补 `isolate_applied`。后端 1750 用例全过；V7 §5.2.2/§27.7/§30.32 与计划文档同步。
+
+### 2026-11-19 18:16:10 — P5 隔离口看护与准入摘要（自动动作默认关，升级 shutdown 未上真机）
+
+- 新增 `isolate_watch`（一端口一行，`026`）、策略 `auto_restore / escalate_after`（`027`）、通道 `kinds`（`028`）。判定按端口聚合：**有未授权就不恢复；多 MAC 或 `suspect_cascade` 一律转人工**；只剩白名单且开关打开才 `port default vlan <authorized_vlan>`；连续成功扫描达阈值且固件在 `SHUTDOWN_TESTED_FIRMWARES` 才升级 shutdown，失败保持隔离、不降级。
+- 计数只在 `persist_switch` 幂等栅栏通过后推进（`commit_scans`），同 token 不重复、trap 探测不算扫描、无 MAC 清零；阶段 2 动作先于普通阻断，占用端口在 `plan_round` 记 `held_by_isolate_watch`，同一轮不会既恢复又重投。
+- **恢复目标只判 VLAN 存在**：`vlan_has_gateway / vlan_carried_by_trunk` 是隔离预检的判据，用在恢复上会把「有网关、被 trunk 承载」的正常业务 VLAN 全拒掉（真机前发现并移除，回归用例钉住）。
+- `.26` 真机：`isolate_watch._restore` 返回 `success/restored`、`released=True`、PVID 回 321、链路 up，删 VLAN 后 running-config 哈希 `d7d03621…` 回基线、未 save（`test/2026-11-19-p5-watch-26/`）。**自动升级 shutdown 未上真机**，仅离线用例覆盖。
+- 阻断记录接口多 `watch` 块与「复位看护」端点（`POST /block-records/{id}/watch/reset`，挂 `protected`）；准入摘要 `run_admission` 按事件 id 去重、独立写 `admission_digest` 行，通道默认不订阅。后端 1740 用例全过；V7 §5.2.2/§7.4.1/§27.10/§30.32。
+
+### 2026-11-19 17:30:52 — P4 trap 按台即时探测（默认关，物理插拔待验）
+
+- accepted 的 `link_up/link_down` 写 `netpulse:collect:trap_probe`（ZSET，30 秒过期、同台 10 秒合并）；Redis 不可用时不写请求。派发器先 `claim_probe`（只避让 inflight、不读写 due）再用剩余 `W − inflight` 派周期轮，新任务 `netpulse.trap_probe`。
+- `poll_switch(probe=True)` 取数/结算/台账/事件/阻断照常，但**不推进 `poll_seq`、不刷新 `last_collect_time`、不写状态与可用性样本、不跑旁路/负载列**；任务结束只 `abort()` 绝不 `finish()`。`task_runs.message` 带 `probe=True/probe_reason=trap` 供 P5 排除。
+- 隔离口豁免 60 秒 recent-collect：Redis SET `netpulse:isolate:ports`，隔离成功写入、PVID 离开目标或释放后移除；**只豁免这一条**，自激/上联/去抖/队列上限不变。开关 `TRAP_TRIGGERED_PROBE=0` 已写进 `scripts/systemd/netpulse.env`。
+- 后端 1702 用例 0 失败；真实 Redis 验过 `claim_probe → abort` 前后 `due` 不变、listener 产物进 ZSET。**物理拔插未做**：`.26` 只有测试箱口与上联口是 up，需现场拔插一次（V7 §30.31）。
+
+### 2026-11-19 16:56:20 — P3 隔离动作恢复：策略入口、实时 PVID、三态效果与 .26 真机执行
+
+- `isolate_vlan` 从退场恢复为第三个动作（`BLOCK_ACTIONS`），策略接口接受目标 VLAN（缺省 3500），**任何失败都不降级 `shutdown`**；8 条隔离白名单从 8 份 `c3_*.txt` 重建并通过 `check_isolate_evidence.py`（不含 `.27` R024）。
+- 迁移 `024_switch_port_pvid.sql` / `025_block_record_isolate.sql`：采集按 `dot1qPvid` + `dot1dBasePortIfIndex` 写实时 PVID，带未释放隔离记录的台强制每轮 T4；`block_effect` 三态（True/False/None），`None` 只公告一次。
+- 执行器全程实读预检（VLAN 存在 / 无 SVI / Ports 列无 `TG:`）、下发 `port default vlan`、回显 + PVID 读回 + 链路 up 才成功；解除草稿按白名单 `authorized_vlan`，仍不自动恢复。**修一个真机抓到的假拒绝**：`display vlan` 表头图例自带 `TG:`，扫全文会把每个 VLAN 判成被 trunk 承载（`enforce_exec.py`，用例 `test_vlan_carried_ignores_header_legend`）。
+- `.26` 用产品执行器跑通隔离：`success / tested_isolate`，SNMP PVID 读回 3500、PHY up，恢复后 running-config 哈希 `d7d03621…` 回基线，未 save；证据 `test/2026-11-19-p3-isolate-26/`。浏览器已验策略页 isolate 选项与目标 VLAN、阻断记录「原 VLAN / 隔离 VLAN」列。
+- 后端 1682 用例 0 失败；V7 更新 §5.2/§5.5/§5.6.2/§7.4/§15.9.2/§30.30。`ENFORCE_MODE=off` 未改——动作可用不等于自动下发。
+
+### 2026-11-19 15:25:04 — P2 隔离 VLAN 五态判据、当场核对与 isolate-vlan 下发包
+
+- 能力页第五列「隔离 VLAN（3500）」：离线五态 `ok/partial/none/no_backup/unknown`（`isolate_vlan.py`，读最新备份的 `vlan batch` / `Vlanif` / trunk-hybrid 承载）；`partial` 不可下发，`pushable` 只在 `none` 且固件在 `isolate-vlan` 白名单时为真。真库 77 台全 `none`，`isolate_pushable=1`（`.26`）。
+- 当场核对端点 `POST /api/v1/switches/{id}/isolate-vlan:check`：**由 SNMP 定点 GET 改为 SSH 只读 `display vlan <vid>`**——`.26`（`V200R010C00SPC600`）实测 Q-BRIDGE 静态/current 表对不存在的 3500/3999 也返回 `present`（rowStatus=1、egress 与 VLAN 1 相同），只有越界索引才 `noSuchInstance`，CLI 才有判别力；证据 `test/2026-11-19-isolate-vlan-26/evidence/vlan_oid_probe.json`。仅 `does not exist` 判 `absent`，其余一律 `unknown`。
+- 新指令包 `isolate-vlan`：只发 `vlan batch <id>`、默认不 save、不碰端口/trunk；`needs_user / needs_target_address / needs_trap_facts` 均假，`config_push` 不再为它读 trap all 与 engineID。白名单暂只有 `V200R010C00SPC600`。`.26` dry-run 真跑通过（计划 `vlan batch 3500`）；**未对任何设备 apply，VLAN 3500 不存在**。复核 `/etc/netpulse.env` 现为 `CONFIG_PUSH_ENABLED=1`（P1 条目里「未开」不再成立，本轮仍以只读预演为限）。
+- 前端：五态筛选与「隔离可下发」汇总、抽屉当场核对、下发对话框隐藏地址/securityname/风险确认；修 `switch_id`/`id` 未归一导致的 `400 switch_ids`。测试 `tests/test_isolate_vlan.py` 24 条；三处「指令包注册表只有两个包」的 ratchet 同步为三个包。`scripts/run-regression.sh all` → **OK 18 / SKIP 7 / FAIL 0**（后端 1666 用例 0 失败）；浏览器已验当场核对（3500 absent）与 dry-run（计划 `vlan batch 3500`）。
+- V7 §5.5 补 2026-11-19 更正（SNMP 不能证明 VLAN 存在）、新增 §30.29；动作能力仍退场，P3 才做端口划入与运行时 PVID。
+
+### 2026-11-19 14:11:01 — P1 白名单授权 VLAN 落地
+
+- `sql/dm8/023_whitelist_vlan.sql` + `models.Whitelist`：四列可空；人工/API 只写整数 1–4094 或 `null`，`vlan_source` 与两个时间戳是系统字段（请求体出现即 400）；外部创建指纹含 VLAN（同票换 VLAN 409）。迁移已在开发库执行。
+- 列表加 `authorized_vlan` 与当前位置 VLAN 四判据（`current_vlan_known/stale`，取 `switches.last_backup_time`，超 7 天标“证据超龄”）；前端加列、编辑项与只读初始化预演（`GET /api/v1/whitelists/vlan-init/preview`）。
+- 初始化命令 `python -m netpulse.whitelist_vlan`（默认 dry-run；`--refresh-observed` 才刷非 manual；manual 永不覆盖）。2026-11-19 只读预演：912 条 → 685 可写（备份均已 8 天，全部 `observed_stale`）/ 217 无位置 / 1 VLAN 未知 / 9 非终端；**未执行 `--confirm`，未写授权值**。
+- 判定路径零变化：`effective_authorized_macs` 仍只看 MAC。测试 `tests/test_whitelist_vlan.py` 13 条通过；全量回归 OK 18 / SKIP 7 / FAIL 0（后端 1642）；路由扫描无未解析全局名。V7 §5.3.2 / §7.4 / §8.3 / §8.7 已回写。
+
+### 2026-11-19 13:31:23 — 隔离 VLAN 改造计划复核修订（6 个阻塞项收口）
+
+- 改 `test/2026-11-19-plan/`：隔离 `block_effect` 改用实时 `pvid`（新增 `switch_ports.pvid`/`pvid_observed_at`）；trap 探测新增 `claim_probe`、不走 `schedule.finish`；P5 改按端口聚合；升级 shutdown 保留 `original_vlan` 与 `isolate_vlan_id`；`config_push` 为 VLAN 包解耦 address/user/trap 前置；P3 先重建 8 条固件证据。
+- 同步收口 P1 观测时效/角色谓词/外部幂等指纹、P2 `unknown` 态与 `partial` 不可下发、P3 `policies.py` 与解除草稿、P4 60 秒抑制、P5 `manual_wait` 抑制与 `alert_channels.kinds`。
+- 明确边界：shutdown 口无 link trap/FDB，阶段 2 自动恢复只对隔离 VLAN 口成立；P5 自动动作默认关。
+- **未改产品代码、数据库或设备配置**；当前仍 `ENFORCE_MODE=off`、`isolate_vlan` 退场、`CONFIG_PUSH_ENABLED` 未开。回归：`scripts/run-regression.sh all` → OK 18 / SKIP 7 / FAIL 0，后端 1629 用例 0 失败；`dedup_check.py` PASS。P3 证据闸门仍为红：`results.json` 3/8，开工前必须先重建。
+
+### 2026-11-19 12:38:02 — 白名单 VLAN + 隔离 VLAN 改造计划拍板（D1–D10，待实施）
+
+- 计划落盘 `test/2026-11-19-plan/`：P1 白名单 `authorized_vlan` 初始化（静态属性、离线标 `observed_stale`、NULL 不猜 1）；P2 能力页加隔离 VLAN 检查与下发（默认不 save）；P3 恢复 `isolate_vlan`（策略级 VLAN，默认 3500，本机共享）；P4 trap 按台即时探测；P5 白名单恢复 / 3 次成功周期轮后 shutdown 状态机。
+- 关键约束：`authorized_vlan` 无效时**保持隔离并告警、不回退原 VLAN**；trap 探测**不计入** 3 次扫描；自动恢复/自动升级默认关、`ENFORCE_MODE=apply` 才写设备；多 MAC/`suspect_cascade` 口不自动 shutdown。
+- **未改产品代码、数据库或设备配置**，当前仍 `ENFORCE_MODE=off`、`isolate_vlan` 退场、`CONFIG_PUSH_ENABLED` 未开；各阶段完成后按计划回写 V7 并另记条目。
+
+### 2026-11-19 11:22:29 — 隔离 VLAN 在 .26 完成最小验证（产品动作仍未恢复）
+
+- 在 `.26`（`V200R010C00SPC600`）`GE0/0/9` 新建本机 VLAN 3500（无 SVI、不在任何 trunk/hybrid 放行集合），`port default vlan 3500` 后 **ifAdmin/ifOper 均为 1**，私有 FDB 在 **VLAN 3500** 仍看到原 MAC；物理拔插产生 `trap_events` 215/216 两条 `link_down`/`link_up` 均 `accepted`；`undo` 后 running-config 哈希逐字节回基线，全程未 `save`。
+- 结论：隔离口的链路事件不会消失，可作阶段 2「被阻断端口仍能看见接入设备」的形态；**不改变 `isolate_vlan` 的退场状态**（策略接口仍 `400`、执行器仍 `action_disabled`），恢复仍按 V7 §5.2 三条前置。
+- 证据：`test/2026-11-19-isolate-vlan-26/`；V7 §5.6 已补同款验证框。
+
 ### 2026-11-19 09:43:00 — CHANGELOG 按月分卷：主文件 1.3 MB → 470 KB
 
 - 主文件只留当月（`## 2026-11`），2026-10 及更早的 3775 行迁到 `docs/changelog/2026-10.md`；顺带修掉错位的 `## [未发布]`——11-09~11-11 的 90 条原本写在它**上面**，按 Keep a Changelog 读会得出「最新改动不在未发布区」的误判。
