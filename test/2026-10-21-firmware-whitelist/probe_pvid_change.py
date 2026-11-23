@@ -88,6 +88,11 @@ TARGETS: list[dict] = [
      "base": 300, "target": 190},
     {"switch_id": 2892, "ifindex": 15, "port": "GigabitEthernet0/0/10",
      "base": 180, "target": 179},
+    # 2026-11-20 `.27`（R024）补隔离动作证据。**这是一次显式例外**：该口上插着
+    # 测试笔记本（mac_count=1），`.27` 是纯测试机、用户明确授权可断网；
+    # 仍然只有这一台测试终端，且只改 VLAN、链路保持 up、跑完立刻改回 321。
+    {"switch_id": 3172, "ifindex": 8, "port": "GigabitEthernet0/0/2",
+     "base": 321, "target": 3500},
 ]
 
 steps: list[dict] = []
@@ -107,27 +112,21 @@ def raw(line: str = "") -> None:
             fh.write(line + "\n")
 
 
-def snmp_if_state(credentials, userdata, ifindex: int) -> dict:
-    """`ifAdminStatus` / `ifOperStatus`。**读的是运行态**，不是配置。"""
-    import asyncio
+def cli_if_state(channel, port: str) -> dict:
+    """`ifAdminStatus` / `ifOperStatus` 的 CLI 等价读数（2026-11-20）。
 
-    from netpulse.snmp_walk import get_instance
-
-    async def go():
-        out = {}
-        for label, base in (("if_admin", IF_ADMIN), ("if_oper", IF_OPER)):
-            read = await get_instance(credentials, userdata, f"{base}.{ifindex}",
-                                      timeout=15.0)
-            if read["state"] != "value":
-                out[label] = None
-            else:
-                try:
-                    out[label] = int(read["value"])
-                except (TypeError, ValueError):
-                    out[label] = None
-        return out
-
-    return asyncio.run(go())
+    原来走 SNMP `get_instance`，该接口已不存在，脚本在**下发前**就 ImportError。
+    改读 `display interface brief` 的 PHY/Protocol 两列：`*down` = 管理关，
+    两列都 `up` = admin/oper 均为 1。这是运行态，不是配置。
+    """
+    line = channel.read_port_oper_line(port).strip()
+    parts = line.split()
+    if len(parts) < 3:
+        return {"if_admin": None, "if_oper": None, "raw": line}
+    phy, proto = parts[1], parts[2]
+    return {"if_admin": 0 if phy.startswith("*") else 1,
+            "if_oper": 1 if proto == "up" else 0,
+            "raw": line}
 
 
 def sha256_of(config: str) -> str:
@@ -218,8 +217,7 @@ def run_one(target: dict, session: Session, keys) -> dict:
             restore("目标 VLAN 不满足存在/无网关")
             return result
 
-        state0 = snmp_if_state(_credentials(switch, keys), _userdata_of(switch, keys),
-                                target["ifindex"])
+        state0 = cli_if_state(channel, port)
         raw(f"# 前置 SNMP: {state0}")
         log("前置 ifOper=up", state0.get("if_oper") == 1, str(state0))
         if state0.get("if_oper") != 1:
@@ -250,8 +248,7 @@ def run_one(target: dict, session: Session, keys) -> dict:
             return result
 
         # ---- C3-3 ★ 链路必须保持 up
-        state1 = snmp_if_state(_credentials(switch, keys), _userdata_of(switch, keys),
-                                target["ifindex"])
+        state1 = cli_if_state(channel, port)
         raw(f"# 隔离态 SNMP: {state1}")
         log("C3-3 ★ ifOper 仍为 up(1)", state1.get("if_oper") == 1,
             f"ifOper={state1.get('if_oper')} ifAdmin={state1.get('if_admin')}")
@@ -289,8 +286,7 @@ def run_one(target: dict, session: Session, keys) -> dict:
         log("C3-8 哈希回到基线", sha2 == sha0,
             f"{sha2[:16]}（基线 {sha0[:16]}）")
 
-        state2 = snmp_if_state(_credentials(switch, keys), _userdata_of(switch, keys),
-                                target["ifindex"])
+        state2 = cli_if_state(channel, port)
         raw(f"# 恢复态 SNMP: {state2}")
         log("C3-10 ifOper 回到 up", state2.get("if_oper") == 1, str(state2))
 
@@ -307,16 +303,6 @@ def run_one(target: dict, session: Session, keys) -> dict:
     return result
 
 
-def _credentials(switch, keys):
-    from netpulse.services import _probe_credentials
-
-    return _probe_credentials(keys, switch)
-
-
-def _userdata_of(switch, keys):
-    from netpulse.mac_probe import _userdata
-
-    return _userdata(_credentials(switch, keys))
 
 
 def main() -> int:

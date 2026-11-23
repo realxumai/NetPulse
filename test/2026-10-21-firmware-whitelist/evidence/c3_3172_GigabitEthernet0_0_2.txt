@@ -1,0 +1,67 @@
+# 3-5 PVID 变更实测  2026-11-20T11:11:09
+# 192.127.241.27  firmware=V200R024C00SPC500  port=GigabitEthernet0/0/2 (ifIndex 8)
+# 基线 VLAN=321 -> 测试 VLAN=3500
+
+# sysname: sysname test
+#
+interface GigabitEthernet0/0/2
+ port link-type access
+ port default vlan 321
+#
+return
+
+---- display vlan 3500 ----
+--------------------------------------------------------------------------------
+U: Up;         D: Down;         TG: Tagged;         UT: Untagged;
+MP: Vlan-mapping;               ST: Vlan-stacking;
+#: ProtocolTransparent-vlan;    *: Management-vlan;
+--------------------------------------------------------------------------------
+
+VID  Type    Ports                                                          
+--------------------------------------------------------------------------------
+3500 common  
+
+VID  Status  Property      MAC-LRN Statistics Description      
+--------------------------------------------------------------------------------
+3500 enable  default       enable  disable    VLAN 3500                         
+
+---- display ip interface brief ----
+*down: administratively down
+^down: standby
+(l): loopback
+(s): spoofing
+(E): E-Trunk down
+The number of interface that is UP in Physical is 2
+The number of interface that is DOWN in Physical is 2
+The number of interface that is UP in Protocol is 2
+The number of interface that is DOWN in Protocol is 2
+
+Interface                         IP Address/Mask      Physical   Protocol  
+MEth0/0/1                         unassigned           down       down      
+NULL0                             unassigned           up         up(s)     
+Vlanif1                           unassigned           down       down      
+Vlanif241                         192.127.241.27/24    up         up        
+
+# 前置 SNMP: {'if_admin': 1, 'if_oper': 1, 'raw': 'GigabitEthernet0/0/2        up    up           0%  0.01%          3          0'}
+# 基线 sha256=bf9f1e728d3900a87995aac2ff0575e4b9abc73b7d89c54e5da165a5b9a763a5
+
+---- C3-1 下发：port default vlan 3500 ----
+
+#
+interface GigabitEthernet0/0/2
+ port link-type access
+ port default vlan 3500
+#
+return
+# 隔离态 SNMP: {'if_admin': 1, 'if_oper': 1, 'raw': 'GigabitEthernet0/0/2        up    up           0%  0.01%          3          0'}
+GigabitEthernet0/0/2        up    up           0%  0.01%          3          0
+
+---- C3-6 改回：port default vlan 321 ----
+
+#
+interface GigabitEthernet0/0/2
+ port link-type access
+ port default vlan 321
+#
+return
+# 恢复态 SNMP: {'if_admin': 1, 'if_oper': 1, 'raw': 'GigabitEthernet0/0/2        up    up           0%  0.01%          3          0'}
