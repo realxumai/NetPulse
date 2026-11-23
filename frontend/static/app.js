@@ -404,7 +404,8 @@ createApp({
     // 阻断记录（W1-1）。**只读列表 + 两个动作**（解除、标误判）。
     // 三个筛选值都直接送后端：`released` 是**库里的释放标记**，不是「端口还关着」。
     const blockRecords = ref([])
-    const blockFilter = ref({ released: "", switch_id: null })
+    // `operator_kind`：按 `operator` 前缀分「人 / 系统 / CLI / 客户端」（V7 §8.8）。
+    const blockFilter = ref({ released: "", switch_id: null, operator_kind: "" })
     // 2026-11-05 B4（M-04）：后端先按 released 过滤全库再 limit=200，
     // 筛选结果超 200 条时静默截断；不提示的话表头计数会被读成总数。
     // 同白名单页 whiteTruncated 的形态。
@@ -426,7 +427,9 @@ createApp({
     const trapAddrNotice = ref("")
     const TRAP_ADDR_API = "/api/v1/settings/trap-receive-address"
     const capRows = ref([])
-    const capFilter = ref({ trapState: "", firmware: "", query: "" })
+    const capFilter = ref({ trapState: "", isolateState: "", firmware: "", query: "" })
+    const capIsolateCheckBusy = ref(false)
+    const capIsolateCheckMsg = ref("")
     const capDrawer = ref({ visible: false, row: null, code: "", cap: null, title: "", evidence: {} })
     // —— trap 事件页（V7 §3.2 / §3.4，第 30 张表 trap_events，2026-11-06）——
     // 列表走服务端分页：`trapTotal` 是**过滤后的全集条数**，不是这一页的条数。
@@ -1217,11 +1220,43 @@ createApp({
     // 合成一句「已解除」会把 `dry_run` 下「配置已一致但库没动」说成成功。
     const releaseResult = ref(null)
     const releaseVisible = ref(false)
-    const policyForm = ref({ name: "", scope_type: "global", action: "alert", switch_id: null, port_ifindex: null })
+    const policyForm = ref({ name: "", scope_type: "global", action: "alert",
+                            switch_id: null, port_ifindex: null, isolate_vlan_id: 3500,
+                            // 阶段 2（P5）：两项默认都关，只有隔离动作可填。
+                            auto_restore: false, escalate_after: null })
     // 建策略时选的端口。**必须从库里选，不能手打 ifIndex**：
     // 作用域写错等于把策略挂到另一台设备的另一个口上，而那份清单在界面上看不出来。
     const policyPorts = ref([])
+    // 审计页（2026-11-23 批次 2）：服务端筛选 + 分页。`total` 是过滤后的全集条数，
+    // **缺它时分页不画**（新前端 + 旧后端是真实会出现的状态，D11 同口径）。
     const audits = ref([])
+    const auditTotal = ref(0)
+    const auditFilter = ref({ actor_kind: "", action: "", target_type: "", since: null, until: null })
+    const auditLimit = ref(50)
+    const auditPageSizes = [20, 50, 100, 200]
+    const auditOffset = ref(0)
+    const auditLoading = ref(false)
+    const auditContractError = ref("")
+    // 操作时间线（V7 §8.8，C2）：台账行入口，三类来源用 `source` 区分。
+    const timelineVisible = ref(false)
+    const timelineRow = ref(null)
+    const timelineItems = ref([])
+    const timelineWindowStart = ref("")
+    const timelineLoading = ref(false)
+    const timelineError = ref("")
+    // 系统能力开关（V7 §8.9，2026-11-23）：只读清单，服务端算好「生效值 / 默认值 /
+    // 联动 / 重启要求」。缺 `items` 整块不画（新前端 + 旧后端是真实会出现的状态）。
+    const systemSwitches = ref({ groups: [], items: [], notes: [] })
+    const systemSwitchQuery = ref("")
+    const systemSwitchesLoading = ref(false)
+    const systemSwitchesError = ref("")
+    const systemSwitchRows = computed(() => {
+      const rows = systemSwitches.value.items || []
+      const query = systemSwitchQuery.value.trim().toLowerCase()
+      if (!query) return rows
+      return rows.filter((item) => [item.key, item.label, item.group,
+        item.description, item.effective_text].join(" ").toLowerCase().includes(query))
+    })
     const currentReplicas = ref(null)
     // 登记交换机只填名称、IP、型号，再各选一个档案。community 与 SSH 口令不再手填。
     // name 与 model 都可以留空：留空时服务端用设备自报的 sysName / sysDescr 回填。
@@ -1281,6 +1316,7 @@ createApp({
       owner: "",
       asset_code: "",
       remark: "",
+      authorized_vlan: null,
     })
     const emptyWhiteForm = () => ({
       mac_address: "",
@@ -1293,6 +1329,7 @@ createApp({
       owner: "",
       asset_code: "",
       remark: "",
+      authorized_vlan: null,
     })
     // 编辑弹窗。**只装 8 个可改的资产属性**：MAC、状态、位置两项都不放进来，
     // 放进来就等于给「改错键」开了一条后门（后端也会 400）。
@@ -1321,6 +1358,20 @@ createApp({
     const whiteSortOrders = ["ascending", "descending"]
     const whiteTableRef = ref(null)
     const whiteAddVisible = ref(false)
+    // 授权 VLAN 初始化的只读预演（2026-11-19）。写库只走 CLI，页面只有报告。
+    const whiteVlanPreview = ref(null)
+    const whiteVlanPreviewVisible = ref(false)
+    const whiteVlanPreviewLoading = ref(false)
+    const whiteVlanCategories = [
+      { key: "observed_filled", label: "在线已填" },
+      { key: "observed_stale_filled", label: "陈旧已填" },
+      { key: "manual_skipped", label: "人工跳过" },
+      { key: "no_ledger_or_port", label: "无台账/无位置" },
+      { key: "vlan_unknown", label: "VLAN 未知" },
+      { key: "non_terminal", label: "非终端" },
+      { key: "no_config_evidence", label: "无配置证据" },
+      { key: "already_set", label: "已有值跳过" },
+    ]
     const wizard = ref({ n: 20, period_sec: 60, w_init: null, value: 8, confirm: false, capacity: null })
     // 手工触发的一轮（计划 2-2）与最近轮次（2-3）。
     const manualRound = ref(null)
@@ -1536,6 +1587,7 @@ createApp({
           row.mac_address, row.hostname, row.device_name, row.device_type, row.device_model,
           row.location, row.department, row.owner, row.asset_code, row.remark,
           row.ip_address, row.last_switch_ip, row.last_switch_port,
+          row.authorized_vlan, row.current_vlan,
         ].some((value) => String(value || "").toLowerCase().includes(q))
       })
     })
@@ -1547,6 +1599,12 @@ createApp({
       if (prop === "ip_address") return compareIpText(left.ip_address, right.ip_address)
       if (prop === "last_switch_ip") return compareIpText(left.last_switch_ip, right.last_switch_ip)
       if (prop === "status") return (left.status === "active" ? 1 : 0) - (right.status === "active" ? 1 : 0)
+      // VLAN 按数值比，空值当 -1 沉底；字符串序会把 409 排到 3500 前面。
+      if (prop === "authorized_vlan" || prop === "current_vlan") {
+        const a = left[prop] == null ? -1 : Number(left[prop])
+        const b = right[prop] == null ? -1 : Number(right[prop])
+        return a - b
+      }
       // 中文按拼音比（zh-CN 排序规则）；按码位比出来的顺序在人看来是乱的。
       return String(left[prop] || "").localeCompare(String(right[prop] || ""), "zh-CN")
     }
@@ -1643,6 +1701,7 @@ createApp({
       capabilities: { group: "运维", title: "设备能力自检", lead: "能力判据来自每台最新一份配置备份的离线解析，页面加载不连设备；「在线」一列与设备状态页同源，读状态探测样本（样本过期显示「未知」，不拿它冒充失联）。残缺 = 有部分命令但使能不完整（配置维度）；可下发 = 缺的件产品有指令包能补（动作角标，当前只有 trap）。残缺会附成因线索（配置丢失 / 未配置过 / 不可考，按历史备份归因）与修复参考（模板库优先，回退固件命令字典 / 同固件具备设备的真实备份行）——参考恒不可直接执行，下发必须走 dry-run → apply 闸门。抽屉里「去下发」会按缺件预选指令包并预填接收地址；缺件里有补不了的项时角标写「部分可下发」，不会含糊成一句「可下发」。备份超龄只红显时效、不隐藏读数。" },
       audits: { group: "系统", title: "审计", lead: "记录谁在什么时候改了登记、白名单和副本数。口令原文不会出现在这里。" },
       wizard: { group: "系统", title: "采集副本", lead: "W_init 按单次 15 秒占位预填，不是建议副本数。建议副本数看下方已测批次返回的现场值，不把某次 Load 实测写死。勾选确认后才写入 COLLECT_REPLICAS。应用不会自己启停容器。" },
+      "system-switches": { group: "系统", title: "能力开关", lead: "当前生效的系统开关、默认值与联动关系。只读：这一页不改环境变量、不连设备。「未配置」不等于「关」——像 Trap 插拔加速不配时是跟随准入模式。改环境变量后要重启清单里写明的 unit 才生效（P 例外，每轮现读）。" },
     }
     const pageMeta = computed(() => pageCopy[page.value] || pageCopy.credentials)
 
@@ -2097,7 +2156,8 @@ createApp({
           await loadTopology()
         }
         if (page.value === "status") await loadStatus()
-        if (page.value === "audits") audits.value = (await api("/api/v1/audit-logs")).data
+        if (page.value === "audits") await loadAudits()
+        if (page.value === "system-switches") await loadSystemSwitches()
         if (page.value === "wizard") {
           currentReplicas.value = (await api("/api/v1/wizard/replicas/current")).data.value
           await preview()
@@ -2553,6 +2613,49 @@ createApp({
       if (ipSourceText[row.ip_source]) parts.push("来源：" + ipSourceText[row.ip_source])
       if (row.ip_observed_at) parts.push("观测于 " + fmtTime(row.ip_observed_at))
       return parts.join(" · ")
+    }
+
+    // ---- 白名单授权 VLAN / 当前 VLAN（2026-11-19）----
+    // **两列是两件事**：当前 VLAN 来自 `switch_ports.access_vlan` + 该台
+    // `switches.last_backup_time`，只在配置备份刷新；授权 VLAN 是白名单上的
+    // 静态属性，隔离 VLAN 恢复时以它为目标。当前值证据超龄必须标出来，
+    // 否则「这台现在在 321」会被当成刚核过。
+    const vlanSourceText = { manual: "人工设置", observed: "初始化观测", observed_stale: "初始化观测（当时已陈旧）" }
+    const whiteVlanCategoryLabel = (key) => {
+      const hit = whiteVlanCategories.find((item) => item.key === key)
+      return hit ? hit.label : (key || "—")
+    }
+    const whiteVlanSourceLabel = (key) => (key ? (vlanSourceText[key] || key) : "—")
+    function whiteVlanHint(row) {
+      if (!row || row.authorized_vlan == null) return "没有授权 VLAN；隔离后不会自动恢复"
+      const parts = ["来源：" + (vlanSourceText[row.vlan_source] || row.vlan_source || "未标注")]
+      if (row.vlan_initialized_at) parts.push("写入于 " + fmtTime(row.vlan_initialized_at))
+      if (row.vlan_observed_at) parts.push("配置证据 " + fmtTime(row.vlan_observed_at))
+      return parts.join(" · ")
+    }
+    function whiteCurrentVlanText(row) {
+      if (!row || row.current_vlan == null) return "—"
+      if (!row.current_vlan_known) return String(row.current_vlan) + "（无证据）"
+      return String(row.current_vlan) + (row.current_vlan_stale ? "（证据超龄）" : "")
+    }
+    function whiteCurrentVlanHint(row) {
+      if (!row || !row.current_vlan_known) return "没有可用的当前位置 VLAN（缺位置、端口行或配置证据）"
+      const parts = ["来自该台最近一次配置备份"]
+      if (row.current_vlan_observed_at) parts.push("证据于 " + fmtTime(row.current_vlan_observed_at))
+      if (row.current_vlan_stale) parts.push("已超过 7 天，建议先备份再判断")
+      return parts.join(" · ")
+    }
+    async function openWhiteVlanPreview() {
+      error.value = ""
+      whiteVlanPreviewLoading.value = true
+      try {
+        whiteVlanPreview.value = (await api("/api/v1/whitelists/vlan-init/preview")).data
+        whiteVlanPreviewVisible.value = true
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        whiteVlanPreviewLoading.value = false
+      }
     }
 
     // 探测结论的时效。**超过这个天数就标黄提示该重探**——
@@ -3206,7 +3309,7 @@ createApp({
     async function trapPushDryRun() {
       if (!trapPushRow.value) return
       // 需要风险确认的包，没勾就不走查：后端会 400，前端先拦住并说清为什么。
-      if (trapPushPack.value !== "trap-target" && !trapPushRisk.value) {
+      if (trapPushPack.value === "snmp-link-trap" && !trapPushRisk.value) {
         trapPushError.value = "这个指令包要求显式风险确认（feature 级开关的撤销会留残留），先勾下面的确认框。"
         return
       }
@@ -3427,6 +3530,9 @@ createApp({
     // 白名单外的固件上**没有入口**（241.21 就卡在这：缺 target-host，却只能看着
     // 「连设备核对」说无需下发）。现在给一个只在被拒之后才出现的确认入口。
     function trapPushNeedsException(plan) {
+      // B 例外通道只属于两个 trap 包。隔离 VLAN 不在实测固件上就不下发，
+      // 没有「确认风险后创建」这条路——建 VLAN 的撤销证据不能跨包借用。
+      if (trapPushPack.value === "isolate-vlan") return false
       const items = (plan && plan.items) || []
       return items.some((item) => item.reason === "firmware_not_tested")
         && !trapPushRisk.value
@@ -3865,6 +3971,11 @@ createApp({
         owner: row.owner || "",
         asset_code: row.asset_code || "",
         remark: row.remark || "",
+        authorized_vlan: row.authorized_vlan == null ? null : Number(row.authorized_vlan),
+        current_vlan: row.current_vlan,
+        current_vlan_known: row.current_vlan_known,
+        current_vlan_stale: row.current_vlan_stale,
+        current_vlan_observed_at: row.current_vlan_observed_at,
       }
       whiteEditVisible.value = true
     }
@@ -3885,6 +3996,8 @@ createApp({
         owner: form.owner,
         asset_code: form.asset_code,
         remark: form.remark,
+        // null 是显式清空；有值必须是整数。后端拒绝字符串数字与 0/4095。
+        authorized_vlan: form.authorized_vlan == null ? null : form.authorized_vlan,
       }
       // 2026-11-05 B4（M-05）：同 addWhite，加互斥 + loading。
       await withBusy(async () => {
@@ -3930,8 +4043,23 @@ createApp({
     async function savePolicy() {
       error.value = ""
       try {
-        await api("/api/v1/policies", { method: "POST", body: JSON.stringify(policyForm.value) })
-        policyForm.value = { name: "", scope_type: "global", action: "alert", switch_id: null, port_ifindex: null }
+        // 非隔离策略必须**不带**目标 VLAN（后端 400，不静默忽略）；隔离策略不填时默认 3500。
+        const body = { ...policyForm.value }
+        if (body.action !== "isolate_vlan") {
+          delete body.isolate_vlan_id
+          delete body.auto_restore
+          delete body.escalate_after
+        } else {
+          if (!body.isolate_vlan_id) body.isolate_vlan_id = 3500
+          // 输入框清空时是空串，后端只认 null / 正整数（空串会 400）。
+          const escalate = Number(body.escalate_after)
+          body.escalate_after = escalate >= 1 ? escalate : null
+          body.auto_restore = !!body.auto_restore
+        }
+        await api("/api/v1/policies", { method: "POST", body: JSON.stringify(body) })
+        policyForm.value = { name: "", scope_type: "global", action: "alert",
+                             switch_id: null, port_ifindex: null, isolate_vlan_id: 3500,
+                             auto_restore: false, escalate_after: null }
         policyPorts.value = []
         await refresh()
       } catch (exc) {
@@ -4520,6 +4648,7 @@ createApp({
       // 那会把已释放的记录藏起来，而这一页最常见的用法是「昨天关的那台放了没」。
       if (blockFilter.value.released !== "") params.set("released", blockFilter.value.released)
       if (blockFilter.value.switch_id) params.set("switch_id", blockFilter.value.switch_id)
+      if (blockFilter.value.operator_kind) params.set("operator_kind", blockFilter.value.operator_kind)
       params.set("limit", "200")
       try {
         const rows = (await api("/api/v1/block-records?" + params.toString())).data
@@ -4528,6 +4657,111 @@ createApp({
         blockTruncated.value = Array.isArray(rows) && rows.length >= 200
       } catch (exc) {
         error.value = exc.message
+      }
+    }
+
+    async function loadAudits() {
+      auditLoading.value = true
+      auditContractError.value = ""
+      try {
+        const params = new URLSearchParams()
+        params.set("limit", String(auditLimit.value))
+        params.set("offset", String(auditOffset.value))
+        const filter = auditFilter.value
+        if (filter.actor_kind) params.set("actor_kind", filter.actor_kind)
+        if (filter.action && filter.action.trim()) params.set("action", filter.action.trim())
+        if (filter.target_type && filter.target_type.trim()) {
+          params.set("target_type", filter.target_type.trim())
+        }
+        // 选的是本地时间，送出去的必须是 UTC——服务端按 UTC 解释无时区串。
+        if (filter.since) params.set("since", new Date(filter.since).toISOString())
+        if (filter.until) params.set("until", new Date(filter.until).toISOString())
+        const body = await api("/api/v1/audit-logs?" + params.toString())
+        const data = body.data || {}
+        // D11 同口径：缺 `items` / `total` 就整块不画。新前端 + 旧后端只回数组，
+        // 拿 `data.length` 当总数会让分页永远停在第 1 页、看上去像「只有这些」。
+        if (!Array.isArray(data.items) || typeof data.total !== "number") {
+          auditContractError.value = "审计接口没有返回 items/total（后端可能还没升级），列表与分页不显示。"
+          audits.value = []
+          auditTotal.value = 0
+          return
+        }
+        audits.value = data.items
+        auditTotal.value = data.total
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        auditLoading.value = false
+      }
+    }
+
+    function auditPageNumber() {
+      return Math.floor(auditOffset.value / auditLimit.value) + 1
+    }
+    const auditPage = computed(auditPageNumber)
+
+    async function loadSystemSwitches() {
+      systemSwitchesLoading.value = true
+      systemSwitchesError.value = ""
+      try {
+        const body = await api("/api/v1/system/switches")
+        const data = body.data || {}
+        if (!Array.isArray(data.items) || !Array.isArray(data.groups)) {
+          systemSwitchesError.value = "开关接口没有返回 items/groups（后端可能还没升级），本页不显示。"
+          systemSwitches.value = { groups: [], items: [], notes: [] }
+          return
+        }
+        systemSwitches.value = data
+      } catch (exc) {
+        systemSwitchesError.value = exc.message
+      } finally {
+        systemSwitchesLoading.value = false
+      }
+    }
+
+    function onAuditPage(page) {
+      auditOffset.value = Math.max(0, (page - 1) * auditLimit.value)
+      loadAudits()
+    }
+
+    function onAuditSize(size) {
+      auditLimit.value = size
+      auditOffset.value = 0
+      loadAudits()
+    }
+
+    function applyAuditFilter() {
+      auditOffset.value = 0
+      loadAudits()
+    }
+
+    const timelineSourceLabel = (source) => (
+      { block: "阻断记录", audit: "审计", event: "事件" }[source] || source || "—"
+    )
+
+    async function openTimeline(row) {
+      timelineVisible.value = true
+      timelineRow.value = row
+      timelineItems.value = []
+      timelineWindowStart.value = ""
+      timelineError.value = ""
+      timelineLoading.value = true
+      try {
+        const params = new URLSearchParams()
+        params.set("switch_id", String(row.id))
+        params.set("limit", "50")
+        const body = await api("/api/v1/timeline?" + params.toString())
+        const data = body.data || {}
+        if (!Array.isArray(data.items)) {
+          timelineError.value = "时间线接口没有返回 items（后端可能还没升级）。"
+          return
+        }
+        timelineItems.value = data.items
+        timelineWindowStart.value = data.window_start || ""
+      } catch (exc) {
+        timelineError.value = exc.message
+      } finally {
+        timelineLoading.value = false
       }
     }
 
@@ -4543,7 +4777,7 @@ createApp({
         const rows = (capData.value && capData.value.rows) || []
         capRows.value = rows.map((row) => {
           const caps = { ...((row && row.capabilities) || {}) }
-          for (const code of ["trap_send", "syslog_center", "clock_timezone", "ntp_server"]) {
+          for (const code of ["trap_send", "syslog_center", "clock_timezone", "ntp_server", "isolate_vlan"]) {
             if (!caps[code] || typeof caps[code] !== "object") {
               caps[code] = { state: "unknown", summary: "", detail: {}, pushable: false }
             }
@@ -4658,6 +4892,10 @@ createApp({
       const cap = row.capabilities && row.capabilities.trap_send
       if (f.trapState === "pushable" && !(cap && cap.pushable)) return false
       if (f.trapState && f.trapState !== "pushable" && (!cap || cap.state !== f.trapState)) return false
+      const isolate = row.capabilities && row.capabilities.isolate_vlan
+      if (f.isolateState === "pushable" && !(isolate && isolate.pushable)) return false
+      if (f.isolateState && f.isolateState !== "pushable"
+          && (!isolate || isolate.state !== f.isolateState)) return false
       if (f.firmware && row.firmware !== f.firmware) return false
       if (f.query) {
         const q = f.query.toLowerCase()
@@ -4717,6 +4955,16 @@ createApp({
       source_line_only: "仅有通道行未指 IP",
       timezone: "时区行读数",
       ntp_servers: "NTP 服务器",
+      vlan_id: "隔离 VLAN ID",
+      vlans: "配置里的 VLAN 集合",
+      svi_lines: "占用该 VLAN 的 SVI",
+      carried_by: "承载该 VLAN 的 trunk/hybrid",
+      source: "判据来源",
+      checked_at: "当场核对时刻",
+      check_kind: "当场核对结果",
+      check_error: "核对错误 / 冲突",
+      previous_state: "核对前的离线结论",
+      firmware: "固件",
     }
     function capDetailLabel(key) {
       return _capDetailLabels[key] || key
@@ -4760,7 +5008,8 @@ createApp({
         cap,
         title: (row.name || row.switch_id) + " · " +
           ({ trap_send: "trap 发送", syslog_center: "syslog 中心",
-             clock_timezone: "时区", ntp_server: "NTP 校时" }[code] || code),
+             clock_timezone: "时区", ntp_server: "NTP 校时",
+             isolate_vlan: "隔离 VLAN" }[code] || code),
         // 抽屉给全量证据（receive_address 帮运维核对指向）。
         // **嵌套对象不进证据表**：`push`（缺件 → 指令包的映射）在下面有专门的
         // 结构化区块，原样塞进 descriptions 会渲染成一串 JSON（2026-11-09 实测）。
@@ -4794,6 +5043,7 @@ createApp({
       return {
         "snmp-link-trap": "snmp-link-trap（补 notify-view / 全局开关 / IFNET 开关）",
         "trap-target": "trap-target（补 target-host）",
+        "isolate-vlan": "isolate-vlan（创建本机隔离 VLAN，不碰端口）",
       }[id] || id
     }
 
@@ -4830,6 +5080,63 @@ createApp({
         readonly: verify,
         intent: verify ? "verify" : "push",
       })
+    }
+
+    function capGotoIsolatePush(row) {
+      if (!row) return
+      // 能力行用的是 `switch_id`，而下发对话框按 `id` 取设备（`trapPushDryRun`
+      // 直接发 `[trapPushRow.value.id]`）。这里必须归一，否则后端只回一个
+      // `switch_ids` 的 400，看起来像没选设备。
+      const target = switches.value.find((item) => item.id === row.switch_id) || {
+        id: row.switch_id,
+        name: row.name,
+        ip_address: row.ip_address,
+      }
+      openTrapPush(target, {
+        pack: "isolate-vlan",
+        readonly: false,
+        intent: "push",
+      })
+    }
+
+    // P2（2026-11-19）：当场核对只发一条 display vlan（不走完整 dry-run），
+    // 也不计采集轮次。结论只回填这一行；失败保留离线读数但状态写「无法核对」。
+    async function checkIsolateVlan(row) {
+      if (!row || capIsolateCheckBusy.value) return
+      capIsolateCheckBusy.value = true
+      capIsolateCheckMsg.value = ""
+      try {
+        const body = await api(
+          "/api/v1/switches/" + row.switch_id + "/isolate-vlan:check",
+          { method: "POST", body: JSON.stringify({ vlan_id: 3500 }) })
+        const next = body.data && body.data.capability
+        if (!next) throw new Error("响应缺少 capability")
+        const prev = row.capabilities && row.capabilities.isolate_vlan
+        row.capabilities = { ...(row.capabilities || {}), isolate_vlan: next }
+        const summary = capData.value && capData.value.summary
+        if (summary && summary.isolate_vlan && prev) {
+          if (summary.isolate_vlan[prev.state] > 0) summary.isolate_vlan[prev.state] -= 1
+          summary.isolate_vlan[next.state] = (summary.isolate_vlan[next.state] || 0) + 1
+          if (prev.pushable !== next.pushable) {
+            summary.isolate_pushable = Math.max(
+              0, (summary.isolate_pushable || 0) + (next.pushable ? 1 : -1))
+          }
+        }
+        if (capDrawer.value.visible && capDrawer.value.row
+            && capDrawer.value.row.switch_id === row.switch_id) {
+          capDrawer.value.cap = next
+          capDrawer.value.evidence = Object.fromEntries(
+            Object.entries(next.detail || {}).filter(
+              ([, v]) => v === null || typeof v !== "object" || Array.isArray(v)))
+        }
+        capIsolateCheckMsg.value = next.state === "unknown"
+          ? "当场核对没有得出结论：" + (next.detail.check_error || "未知原因") + "。离线读数仍保留，但没有被这次核对证实。"
+          : "当场核对完成：" + next.summary + "。"
+      } catch (exc) {
+        capIsolateCheckMsg.value = "当场核对失败：" + exc.message
+      } finally {
+        capIsolateCheckBusy.value = false
+      }
     }
 
     async function releaseBlock(row) {
@@ -4869,6 +5176,22 @@ createApp({
         notice.value = data.suppressed
           ? "已标误判，连续 " + data.streak + " 次，该端口已降级为只告警。"
           : "已标误判，连续 " + (data.streak || 0) + " 次。"
+        await loadBlockRecords()
+      })
+    }
+
+    // 阶段 2：把 `manual_wait` 复位成 `isolated`（2026-11-19 P5）。
+    // **只改看护状态**，不解除、不连设备——解除仍走 `releaseBlock`（要读设备比对）。
+    async function resetIsolateWatch(row) {
+      error.value = ""
+      notice.value = ""
+      const prompt = "把记录 " + row.id + "（" + (row.switch_name || row.switch_id) + " / "
+        + row.port_name + "）的隔离看护复位成「自动」？\n\n"
+        + "只清看护状态与连续计数，不改设备、不解除阻断。"
+      if (!window.confirm(prompt)) return
+      await withBusy(async () => {
+        await api("/api/v1/block-records/" + row.id + "/watch/reset", { method: "POST" })
+        notice.value = "已复位：阶段 2 会重新按白名单 / 升级阈值处理该端口。"
         await loadBlockRecords()
       })
     }
@@ -5098,8 +5421,11 @@ createApp({
       snmpVersions, authProtocols, privProtocols, derivedLevel,
       devices, events, policies, policyForm, policyPorts, onPolicySwitchChange,
       audits, currentReplicas, switchForm, whiteForm, wizard, retire,
+      systemSwitches, systemSwitchQuery, systemSwitchRows, systemSwitchesLoading,
+      systemSwitchesError, loadSystemSwitches,
       // 设备能力自检页（§26，2026-11-08）
       capData, capRows, capRowsView, capFirmwares, capSummary, capFilter, capDrawer,
+      capIsolateCheckBusy, capIsolateCheckMsg, checkIsolateVlan, capGotoIsolatePush,
       loadCapabilities, capStateLabel, capDetailLabel, openCapDrawer,
       // §30.14：设置卡的 ref / computed / 动作**全部要从 setup 导出**，
       // 模板里用了却没导出会抛 TypeError 把整页渲染打断（capSummary 事故）。
@@ -5114,6 +5440,9 @@ createApp({
       whiteSort, whiteSortOrders, whiteTableRef, whiteRows, whiteTotal, whiteRowIndex,
       whiteFilterActive, whiteFiltered, whiteTruncated, whiteAddVisible, openWhiteAdd,
       resetWhiteFilters, onWhiteSortChange, ipHint,
+      whiteVlanPreview, whiteVlanPreviewVisible, whiteVlanPreviewLoading, whiteVlanCategories,
+      whiteVlanCategoryLabel, whiteVlanSourceLabel,
+      whiteVlanHint, whiteCurrentVlanText, whiteCurrentVlanHint, openWhiteVlanPreview,
       manualRound, taskRuns, startManualRound, manualProgressText, runCountsText, rowSeconds,
       // 批量登记
       batchForm, batchResult, batchNotice, batchRegister, batchReasonText, previewBatchRange,
@@ -5140,6 +5469,12 @@ createApp({
       PROBE_BATCH_CHUNK, PROBE_BATCH_SECONDS,
       // 阻断记录（W1-1）
       blockRecords, blockFilter, blockTruncated, loadBlockRecords, releaseBlock, flagFalsePositive,
+      resetIsolateWatch,
+      // 审计筛选/分页与操作时间线（2026-11-23 批次 2，V7 §8.8）
+      auditTotal, auditFilter, auditLimit, auditOffset, auditLoading, auditContractError,
+      auditPageSizes, loadAudits, auditPage, onAuditPage, onAuditSize, applyAuditFilter,
+      timelineVisible, timelineRow, timelineItems, timelineWindowStart, timelineLoading,
+      timelineError, openTimeline, timelineSourceLabel,
       // trap destination 下发（P3，V7 §21.6.4）
       trapPushVisible, trapPushStage, trapPushRow, trapPushAddress, trapPushUser,
       trapPushBusy, trapPushError, trapPushPlan, trapPushTicket, trapPushResult,

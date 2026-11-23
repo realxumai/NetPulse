@@ -66,6 +66,7 @@
           <a :class="{ on: page === 'blocks' }" href="#blocks">阻断记录</a>
           <a :class="{ on: page === 'audits' }" href="#audits">审计</a>
           <a :class="{ on: page === 'wizard' }" href="#wizard">采集副本</a>
+          <a :class="{ on: page === 'system-switches' }" href="#system-switches">能力开关</a>
         </nav>
         <el-menu :key="page" :default-active="page" :default-openeds="['asset','access','ops','system']" @select="go">
           <el-sub-menu index="asset">
@@ -98,6 +99,7 @@
             <template #title>系统</template>
             <el-menu-item index="audits">审计</el-menu-item>
             <el-menu-item index="wizard">采集副本</el-menu-item>
+            <el-menu-item index="system-switches">能力开关</el-menu-item>
           </el-sub-menu>
         </el-menu>
       </el-aside>
@@ -575,8 +577,9 @@
                     <span :class="{ 'stale-mark': collectStale(scope.row.last_collect_time) }">{{ fmtCollect(scope.row.last_collect_time) }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="" width="200" fixed="right">
+                <el-table-column label="" width="250" fixed="right">
                   <template #default="scope">
+                    <el-button link @click="openTimeline(scope.row)">时间线</el-button>
                     <el-button v-if="scope.row.is_active" link @click="probeMacSource(scope.row)">重新探测</el-button>
                     <el-button v-if="scope.row.is_active" link @click="openRebind(scope.row)">改档案</el-button>
                     <el-button v-if="scope.row.is_active" link type="danger" @click="openRetire(scope.row)">停用</el-button>
@@ -830,7 +833,7 @@
                  跟着 `v-show="page==='switches'"` 的 section 一起 display:none。
                  加上它弹层渲染到 body，能力自检页也能就地打开。 -->
             <el-dialog v-model="trapPushVisible"
-                       :title="'Trap 下发 · ' + (trapPushRow ? trapPushRow.name : '')"
+                       :title="(trapPushPack === 'isolate-vlan' ? '隔离 VLAN 下发 · ' : 'Trap 下发 · ') + (trapPushRow ? trapPushRow.name : '')"
                        width="820px" append-to-body :close-on-click-modal="false" @close="closeTrapPush">
               <!-- §30.15：`verify` 是「连设备核对」而不是「不能下发所以凑合读一下」——
                    两种入口共用对话框，但必须先说清这次到底要干什么，否则又会回到
@@ -846,8 +849,14 @@
               <!-- ① 只读预演：填接收端参数 -->
               <template v-if="trapPushStage === 'form'">
                 <p class="hint">
-                  <b>只读预演（dry-run）</b>：连设备读 <code>display current-configuration</code>、
-                  <code>display snmp-agent trap all</code> 与 <code>local-engineid</code>，
+                  <b>只读预演（dry-run）</b>：连设备读
+                  <template v-if="trapPushPack === 'isolate-vlan'">
+                    <code>display current-configuration</code>（不读 trap all 与 engineID），
+                  </template>
+                  <template v-else>
+                    <code>display current-configuration</code>、
+                    <code>display snmp-agent trap all</code> 与 <code>local-engineid</code>，
+                  </template>
                   由后端算出「这台还缺哪几块、将要发哪些命令」，<b>一条配置命令都不发</b>。
                   计划要人看过并勾选确认，才会进入真正的下发。
                 </p>
@@ -858,6 +867,8 @@
                                  value="trap-target"></el-option>
                       <el-option label="snmp-link-trap：补 notify-view / 全局开关 / IFNET 开关（必须在下发 target-host 之前）"
                                  value="snmp-link-trap"></el-option>
+                      <el-option label="isolate-vlan：创建本机隔离 VLAN 3500（不碰端口、不需要 SNMPv3 用户）"
+                                 value="isolate-vlan"></el-option>
                     </el-select>
                   </el-form-item>
                   <el-form-item v-if="trapPushPack === 'snmp-link-trap'" label="风险确认">
@@ -874,7 +885,8 @@
                   <el-alert v-if="trapPushPack === 'trap-target' && !capData.receive_address && !trapPushAddress"
                     type="warning" :closable="false" class="page-hint"
                     title="接收地址未配置，本次没有自动预填。请在「设备能力自检」页顶部的「trap 接收地址」里设一次（保存后立即生效），或临时在这里手填本机 NAC 的 IPv4；填错会把 trap 发到别的主机。也可由运维在 /etc/netpulse.env 配 TRAP_RECEIVE_ADDRESS 作兜底。选 snmp-link-trap 包时不需要这个地址。"></el-alert>
-                  <el-form-item label="securityname（必须与设备上的 usm-user 一致）">
+                  <el-form-item v-if="trapPushPack !== 'isolate-vlan'"
+                                label="securityname（必须与设备上的 usm-user 一致）">
                     <!-- §30.16：不再让人面对一个空的 `u1` 默认值。候选来自两处：
                          交换机台账的 SNMPv3 用户名（`switches.snmp_v3_user`，轮询在用
                          的就是它）与这台最新配置备份里出现过的 usm-user。两个都只是
@@ -902,10 +914,15 @@
                   设备缺 <code>notify-view</code> 时这里会判「拒绝下发」——那是正确拒绝，不是故障：
                   补 group 不在这个包里，先去跑 <code>snmp-link-trap</code>。
                 </p>
-                <p class="hint" v-else>
+                <p class="hint" v-else-if="trapPushPack === 'snmp-link-trap'">
                   本包不改 target-host，也不重写 group 行原有的 <code>privacy</code> / <code>read-view</code>；
                   它只把缺的那几块补上。补完之后<strong>回到能力自检页再跑一次</strong>，
                   缺 target-host 的台还要再走一次 <code>trap-target</code>。
+                </p>
+                <p class="hint" v-else>
+                  <code>isolate-vlan</code> 只创建 VLAN 3500 这一条表项，<b>不碰端口、不改 trunk、不读 trap 事实</b>；
+                  默认不保存，设备重启后 VLAN 会消失。端口真正划入隔离 VLAN 是 P3 的动作，不在本包里。
+                  补完之后回到能力自检页点「当场核对」或刷新离线读数。
                 </p>
               </template>
 
@@ -948,6 +965,9 @@
                     <template v-if="trapPushPack === 'trap-target'">
                       将要下发的命令（<b>只有这一条</b>，全局配置；不含 <code>trap enable</code>，
                       也不改 group / view）：
+                    </template>
+                    <template v-else-if="trapPushPack === 'isolate-vlan'">
+                      将要下发的命令（<b>只建 VLAN 表项</b>，不碰任何端口；默认不保存）：
                     </template>
                     <template v-else>
                       将要下发的命令（<b>按缺件逐条生成</b>：只补缺的那几块，缺就不发；
@@ -1105,7 +1125,7 @@
                 <!-- §30.16：下发完之后再读一遍设备。**只读**，与 dry-run 的区别是
                      时刻与目的：dry-run 是「还没写、算计划」，这里是「写完了，
                      现在到底是不是这样」。 -->
-                <div class="cap-rem-item" style="margin-top: 12px">
+                <div v-if="trapPushPack !== 'isolate-vlan'" class="cap-rem-item" style="margin-top: 12px">
                   <div class="hint">
                     下发结果只说明设备当时接受了命令。要确认<b>此刻</b>的状态，点下面这个按钮：
                     它会重新连一次设备，只读 running config 与
@@ -1396,6 +1416,7 @@
                     <el-option label="未定位" value="unlocated"></el-option>
                   </el-select>
                   <el-button :disabled="!whiteFilterActive" @click="resetWhiteFilters">重置</el-button>
+                  <el-button :loading="whiteVlanPreviewLoading" @click="openWhiteVlanPreview">授权 VLAN 预演</el-button>
                   <!-- 筛选结果条数，紧跟在「重置」后面（2026-10-26）。**只在筛选时出现**：
                        没筛选时「共 293 条」与分页条的「共 293 条」是同一个数，
                        刚按需求把标题栏那个重复数字删掉，再在工具条里加回来就白删了。
@@ -1470,6 +1491,23 @@
                   <el-table-column prop="last_switch_port" label="所在端口" min-width="170" class-name="col-port-name"
                                    show-overflow-tooltip sortable="custom" :sort-orders="whiteSortOrders">
                     <template #default="scope">{{ scope.row.last_switch_port || '—' }}</template>
+                  </el-table-column>
+                  <!-- 当前 VLAN 与授权 VLAN **是两件事**（2026-11-19）：
+                       当前值来自 switch_ports.access_vlan + 该台最后一次配置备份，
+                       只在配置刷新时回写，所以证据超龄必须标出来；授权值是白名单上的
+                       静态属性，隔离恢复时以它为目标。两个数字相同时也仍然分两列，
+                       因为「此刻在哪」与「被允许去哪」来源不同。 -->
+                  <el-table-column prop="current_vlan" label="当前位置 VLAN" width="135"
+                                   sortable="custom" :sort-orders="whiteSortOrders">
+                    <template #default="scope">
+                      <span :title="whiteCurrentVlanHint(scope.row)">{{ whiteCurrentVlanText(scope.row) }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="authorized_vlan" label="授权 VLAN" width="120"
+                                   sortable="custom" :sort-orders="whiteSortOrders">
+                    <template #default="scope">
+                      <span :title="whiteVlanHint(scope.row)">{{ scope.row.authorized_vlan == null ? '—' : scope.row.authorized_vlan }}</span>
+                    </template>
                   </el-table-column>
                   <el-table-column prop="remark" label="备注" min-width="150" show-overflow-tooltip></el-table-column>
                   <el-table-column prop="status" label="状态" width="90"
@@ -1704,23 +1742,140 @@
             </el-card>
           </section>
 
+          <section v-show="page === 'system-switches'" class="stack">
+            <el-card shadow="never">
+              <template #header>能力开关 <span class="count">{{ systemSwitches.items.length }}</span></template>
+              <!-- 只读清单（V7 §8.9）。服务端算好「生效值」，页面不再自己推导联动——
+                   尤其 TRAP_TRIGGERED_PROBE 的「未配置但生效=开」不能由前端猜。 -->
+              <el-alert v-if="systemSwitchesError" type="error" :closable="false" class="page-hint">
+                {{ systemSwitchesError }}
+              </el-alert>
+              <div class="table-tools">
+                <el-input v-model="systemSwitchQuery" style="width: 280px" clearable
+                          placeholder="搜索开关名 / 键名 / 作用"></el-input>
+                <el-button :loading="systemSwitchesLoading" @click="loadSystemSwitches">刷新</el-button>
+                <span v-if="systemSwitchQuery" class="filter-tally">
+                  命中 {{ systemSwitchRows.length }} / {{ systemSwitches.items.length }}
+                </span>
+              </div>
+              <el-alert v-for="(note, index) in systemSwitches.notes" :key="index"
+                        type="info" :closable="false" class="page-hint">{{ note }}</el-alert>
+              <el-table v-if="!systemSwitchesError" v-loading="systemSwitchesLoading"
+                        :data="systemSwitchRows" row-key="key">
+                <el-table-column type="expand" width="36">
+                  <template #default="scope">
+                    <div class="switch-card">
+                      <p><strong>作用</strong>{{ scope.row.description }}</p>
+                      <template v-if="scope.row.coupling && scope.row.coupling.length">
+                        <p><strong>联动</strong></p>
+                        <p v-for="couple in scope.row.coupling" :key="couple.key" class="hint">
+                          · {{ couple.key }}：{{ couple.text }}
+                        </p>
+                      </template>
+                      <p v-if="scope.row.risk" class="hint"><strong>注意</strong>{{ scope.row.risk }}</p>
+                      <p v-if="scope.row.doc" class="hint">来源 {{ scope.row.doc }}</p>
+                    </div>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="group" label="分组" width="120"></el-table-column>
+                <el-table-column label="开关" min-width="230">
+                  <template #default="scope">
+                    <div>{{ scope.row.label }}</div>
+                    <div class="hint mono">{{ scope.row.key }}</div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="当前配置" width="150">
+                  <template #default="scope"><span class="mono">{{ scope.row.raw_text }}</span></template>
+                </el-table-column>
+                <el-table-column label="生效" min-width="220">
+                  <template #default="scope">
+                    <el-tag size="small" effect="plain"
+                            :type="scope.row.effective === false ? 'info'
+                              : (scope.row.kind && scope.row.kind.indexOf('bool') === 0 ? 'success' : 'warning')"
+                    >{{ scope.row.effective_text }}</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column label="默认" min-width="150">
+                  <template #default="scope"><span class="hint">{{ scope.row.default_text }}</span></template>
+                </el-table-column>
+                <el-table-column label="改动后重启" min-width="230">
+                  <template #default="scope">
+                    <span v-if="scope.row.restart && scope.row.restart.length" class="hint mono">{{ scope.row.restart.join("、") }}</span>
+                    <span v-else class="hint">无需重启</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="联动" min-width="170">
+                  <template #default="scope">
+                    <template v-if="scope.row.coupling && scope.row.coupling.length">
+                      <el-tag v-for="couple in scope.row.coupling" :key="couple.key"
+                              size="small" effect="plain" class="switch-couple">{{ couple.key }}</el-tag>
+                    </template>
+                    <span v-else class="hint">—</span>
+                  </template>
+                </el-table-column>
+              </el-table>
+            </el-card>
+          </section>
+
           <section v-show="page === 'audits'" class="stack">
             <el-card shadow="never">
-              <template #header>审计 <span class="count">{{ audits.length }}</span></template>
-              <el-alert v-if="audits.length >= 200" type="warning" :closable="false" class="page-hint">后端只回最新 200 条审计，这里显示的是截断后的数量，不是总数。</el-alert>
-              <el-empty v-if="!audits.length" description="还没有审计"></el-empty>
-              <el-table v-else :data="audits">
+              <template #header>审计 <span class="count">{{ auditTotal }}</span></template>
+              <!-- 2026-11-23 批次 2：筛选与分页都在服务端；`total` 是过滤后全集条数。
+                   **缺 items/total 就整块不画**（新前端 + 旧后端是真实会出现的状态），
+                   拿数组长度当总数会让分页永远停在第 1 页、看上去像「只有这些」。 -->
+              <el-alert v-if="auditContractError" type="error" :closable="false" class="page-hint">
+                {{ auditContractError }}
+              </el-alert>
+              <div class="table-tools">
+                <el-select v-model="auditFilter.actor_kind" style="width: 150px" @change="applyAuditFilter">
+                  <el-option label="全部主体" value=""></el-option>
+                  <el-option label="人工" value="manual"></el-option>
+                  <el-option label="系统" value="system"></el-option>
+                  <el-option label="CLI 工具" value="cli"></el-option>
+                  <el-option label="API 客户端" value="client"></el-option>
+                </el-select>
+                <el-input v-model="auditFilter.action" style="width: 180px" clearable
+                          placeholder="动作（如 block.apply）" @keyup.enter="applyAuditFilter" />
+                <el-input v-model="auditFilter.target_type" style="width: 160px" clearable
+                          placeholder="对象（如 block_record）" @keyup.enter="applyAuditFilter" />
+                <el-date-picker v-model="auditFilter.since" type="datetime"
+                                placeholder="起始时间" style="width: 190px" />
+                <el-date-picker v-model="auditFilter.until" type="datetime"
+                                placeholder="截止时间" style="width: 190px" />
+                <el-button type="primary" :loading="auditLoading" @click="applyAuditFilter">筛选</el-button>
+                <el-button @click="loadAudits">刷新</el-button>
+              </div>
+              <el-empty v-if="!auditContractError && !audits.length && !auditLoading" description="没有符合条件的审计"></el-empty>
+              <el-table v-if="!auditContractError" v-loading="auditLoading" :data="audits">
                 <el-table-column label="时间" min-width="130">
                   <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
                        统一走 fmtTime（本地时区，空值回「—」）。 -->
                   <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
                 </el-table-column>
-                <el-table-column prop="username" label="操作者" width="120"></el-table-column>
+                <el-table-column label="主体" width="110">
+                  <template #default="scope">
+                    <el-tag v-if="scope.row.actor_kind === 'system'" size="small" type="warning" effect="plain">系统</el-tag>
+                    <el-tag v-else-if="scope.row.actor_kind === 'cli'" size="small" type="info" effect="plain">CLI</el-tag>
+                    <el-tag v-else-if="scope.row.actor_kind === 'client'" size="small" type="info" effect="plain">客户端</el-tag>
+                    <el-tag v-else size="small" effect="plain">人工</el-tag>
+                  </template>
+                </el-table-column>
+                <el-table-column prop="username" label="操作者" width="150"></el-table-column>
                 <el-table-column prop="action" label="动作" min-width="140"></el-table-column>
                 <el-table-column prop="target_type" label="对象" width="110"></el-table-column>
                 <el-table-column prop="target_id" label="编号" width="100"></el-table-column>
                 <el-table-column prop="detail" label="详情" min-width="200"></el-table-column>
               </el-table>
+              <div v-if="!auditContractError" class="table-pager">
+                <el-pagination background
+                               layout="total, sizes, prev, pager, next, jumper"
+                               :total="auditTotal"
+                               :page-sizes="auditPageSizes"
+                               :current-page="auditPage"
+                               :page-size="auditLimit"
+                               @current-change="onAuditPage"
+                               @size-change="onAuditSize"></el-pagination>
+              </div>
             </el-card>
           </section>
 
@@ -1781,7 +1936,28 @@
                       <el-select v-model="policyForm.action">
                         <el-option label="告警" value="alert"></el-option>
                         <el-option label="关闭端口（未投递）" value="shutdown"></el-option>
+                        <el-option label="划入隔离 VLAN（未投递）" value="isolate_vlan"></el-option>
                       </el-select>
+                    </el-form-item>
+                  </el-col>
+                  <el-col v-if="policyForm.action === 'isolate_vlan'" :xs="24" :md="8">
+                    <el-form-item label="隔离 VLAN">
+                      <el-input v-model.number="policyForm.isolate_vlan_id" type="number"
+                                :min="1" :max="4094" placeholder="3500"></el-input>
+                    </el-form-item>
+                  </el-col>
+                  <!-- 阶段 2（2026-11-19 P5）：两项**默认都不开**。 -->
+                  <el-col v-if="policyForm.action === 'isolate_vlan'" :xs="24" :md="8">
+                    <el-form-item label="白名单自动恢复">
+                      <el-switch v-model="policyForm.auto_restore"></el-switch>
+                      <div class="hint">只剩白名单设备时，按白名单授权 VLAN 改回 PVID</div>
+                    </el-form-item>
+                  </el-col>
+                  <el-col v-if="policyForm.action === 'isolate_vlan'" :xs="24" :md="8">
+                    <el-form-item label="连续未授权升级 shutdown">
+                      <el-input v-model.number="policyForm.escalate_after" type="number"
+                                :min="1" placeholder="不启用（留空）"></el-input>
+                      <div class="hint">按成功采集轮计数；多 MAC 端口一律转人工，不自动关</div>
                     </el-form-item>
                   </el-col>
                 </el-row>
@@ -1808,7 +1984,22 @@
                     >
                       <el-option label="告警" value="alert"></el-option>
                       <el-option label="关闭端口" value="shutdown"></el-option>
+                      <el-option label="隔离 VLAN" value="isolate_vlan"></el-option>
                     </el-select>
+                  </template>
+                </el-table-column>
+                <el-table-column label="隔离 VLAN" width="110">
+                  <template #default="scope">{{ scope.row.isolate_vlan_id || "—" }}</template>
+                </el-table-column>
+                <el-table-column label="阶段 2" width="160">
+                  <template #default="scope">
+                    <template v-if="scope.row.action === 'isolate_vlan'">
+                      <div>{{ scope.row.auto_restore ? "白名单自动恢复" : "不自动恢复" }}</div>
+                      <div class="hint">{{ scope.row.escalate_after
+                        ? "连续 " + scope.row.escalate_after + " 次升级 shutdown"
+                        : "不自动升级" }}</div>
+                    </template>
+                    <span v-else class="hint">—</span>
                   </template>
                 </el-table-column>
                 <el-table-column prop="scope_key" label="范围键" min-width="160"></el-table-column>
@@ -1885,6 +2076,14 @@
                   <el-option label="无备份" value="no_backup"></el-option>
                   <el-option label="仅看可下发" value="pushable"></el-option>
                 </el-select>
+                <el-select v-model="capFilter.isolateState" style="width: 185px" clearable placeholder="隔离 VLAN：全部">
+                  <el-option label="存在且可用" value="ok"></el-option>
+                  <el-option label="存在但不可用" value="partial"></el-option>
+                  <el-option label="不存在" value="none"></el-option>
+                  <el-option label="无备份" value="no_backup"></el-option>
+                  <el-option label="无法核对" value="unknown"></el-option>
+                  <el-option label="仅看可下发" value="pushable"></el-option>
+                </el-select>
                 <el-select v-model="capFilter.firmware" style="width: 200px" clearable filterable placeholder="固件：全部">
                   <el-option v-for="fw in capFirmwares" :key="fw" :label="fw" :value="fw"></el-option>
                 </el-select>
@@ -1903,6 +2102,8 @@
                 <el-tag size="small" :type="capSummary.stale_backup > 0 ? 'warning' : 'info'" effect="plain">证据超龄/缺失 {{ capSummary.stale_backup || 0 }}（>{{ capData.backup_stale_days || 7 }} 天未核对）</el-tag>
                 <el-tag size="small" type="primary" effect="plain">trap 可下发 {{ capSummary.pushable || 0 }}（含部分）</el-tag>
                 <el-tag size="small" type="info" effect="plain">trap 具备 {{ (capSummary.trap && capSummary.trap.ok) || 0 }} · 残缺 {{ (capSummary.trap && capSummary.trap.partial) || 0 }} · 无 {{ (capSummary.trap && capSummary.trap.none) || 0 }}</el-tag>
+                <el-tag size="small" type="primary" effect="plain">隔离可下发 {{ capSummary.isolate_pushable || 0 }}</el-tag>
+                <el-tag size="small" type="info" effect="plain">隔离 VLAN 可用 {{ (capSummary.isolate_vlan && capSummary.isolate_vlan.ok) || 0 }} · 不可用 {{ (capSummary.isolate_vlan && capSummary.isolate_vlan.partial) || 0 }} · 无 {{ (capSummary.isolate_vlan && capSummary.isolate_vlan.none) || 0 }} · 未知 {{ (capSummary.isolate_vlan && capSummary.isolate_vlan.unknown) || 0 }}</el-tag>
               </div>
               <el-empty v-if="!capRows.length" description="还没有在册交换机"></el-empty>
               <el-table v-else :data="capRowsView" size="small">
@@ -1983,6 +2184,23 @@
                       @click="openCapDrawer(scope.row, 'ntp_server')">{{ scope.row.capabilities.ntp_server.summary }}</el-button>
                   </template>
                 </el-table-column>
+                <!-- P2（2026-11-19）：隔离 VLAN 是第五项能力。五态里 `unknown`
+                     只能写「无法核对」——当场核对超时/报错不是「不存在」。 -->
+                <el-table-column label="隔离 VLAN（3500）" min-width="205">
+                  <template #default="scope">
+                    <el-button size="small" link
+                      :class="'cap-btn-' + scope.row.capabilities.isolate_vlan.state"
+                      @click="openCapDrawer(scope.row, 'isolate_vlan')">
+                      {{ scope.row.capabilities.isolate_vlan.summary }}
+                    </el-button>
+                    <div v-if="scope.row.capabilities.isolate_vlan.pushable" class="cap-push-line">
+                      <el-tag size="small" effect="plain" type="primary"
+                        style="cursor: pointer" @click="capGotoIsolatePush(scope.row)">
+                        可下发
+                      </el-tag>
+                    </div>
+                  </template>
+                </el-table-column>
               </el-table>
             </el-card>
             <el-drawer v-model="capDrawer.visible" :title="capDrawer.title" size="460px">
@@ -2044,7 +2262,7 @@
                       title="参考行来自配置备份（backup 证据，未经写验证）；行内 IP/参数属于来源设备，照抄前必须按目标设备核实。产品暂无该能力指令包，不做自动下发。"></el-alert>
                   </template>
                 </template>
-                <el-alert v-else-if="capDrawer.cap && capDrawer.cap.state !== 'ok' && capDrawer.cap.state !== 'no_backup' && capDrawer.code !== 'trap_send'"
+                <el-alert v-else-if="capDrawer.cap && capDrawer.cap.state !== 'ok' && capDrawer.cap.state !== 'no_backup' && capDrawer.code !== 'trap_send' && capDrawer.code !== 'isolate_vlan'"
                   type="info" :closable="false" class="page-hint"
                   title="字典未收录该能力命令，同固件也没有具备样本——修复参考待字典补录。"></el-alert>
                 <!-- §30.12（2026-11-09）：下发入口留在**本抽屉**，不再指路到「交换机」
@@ -2082,6 +2300,28 @@
                       ? '这台的三件套（target-host / notify-view / 全局开关）都已就绪，没有要补的件，所以不显示下发入口。想确认 IFNET 段的真实开关，用上面的「连设备核对（只读预演）」读一次设备即可。'
                       : '这台缺的件没有实测白名单内的指令包，产品不放行确认下发；只读预演仍可连设备读 running config / trap all / engineID，一条写命令都不会发。如需变更走现场人工或按例外流程逐台评估。'"></el-alert>
                 </template>
+                <template v-else-if="capDrawer.code === 'isolate_vlan'">
+                  <el-alert type="info" :closable="false" class="page-hint"
+                    title="判据来自最新配置备份的离线解析：VLAN 存在、无 Vlanif、且不被任何 trunk/hybrid 承载，才算「可用」。当场核对只发一条 display vlan（SSH 只读，不 save、不写库、不覆盖备份）；回显认不出、超时或报错只会是「无法核对」，不是「不存在」。"></el-alert>
+                  <el-alert v-if="capDrawer.cap.state === 'partial'" type="warning" :closable="false" class="page-hint"
+                    :title="'配置了但不可用于隔离：' +
+                      ((capDrawer.cap.detail.svi_lines && capDrawer.cap.detail.svi_lines.length) ? '有 SVI ' + capDrawer.cap.detail.svi_lines.join('、') + '；' : '') +
+                      ((capDrawer.cap.detail.carried_by && capDrawer.cap.detail.carried_by.length) ? '被 ' + capDrawer.cap.detail.carried_by.join('、') + ' 承载' : '')"></el-alert>
+                  <el-alert v-if="capDrawer.cap.state === 'unknown'" type="warning" :closable="false" class="page-hint"
+                    :title="'无法核对：' + (capDrawer.cap.detail.check_error || '设备没有给出结论') + '。离线读数仍保留，但不代表设备此刻。'"></el-alert>
+                  <p v-if="capIsolateCheckMsg" class="hint">{{ capIsolateCheckMsg }}</p>
+                  <div class="cap-actions">
+                    <el-button size="small" :loading="capIsolateCheckBusy"
+                      @click="checkIsolateVlan(capDrawer.row)">当场核对（只读）</el-button>
+                    <el-button v-if="capDrawer.cap.pushable" type="primary" size="small"
+                      @click="capGotoIsolatePush(capDrawer.row)">在此下发（预填这台）</el-button>
+                  </div>
+                  <el-alert v-if="capDrawer.cap.state === 'none' && !capDrawer.cap.pushable"
+                    type="warning" :closable="false" class="page-hint"
+                    :title="'VLAN 3500 不存在，但这台固件不在 isolate-vlan 包实测白名单内（' + (capDrawer.row.firmware || '固件未知') + '），产品不放行创建；只能现场人工或按例外流程评估。'"></el-alert>
+                  <el-alert v-if="capDrawer.cap.pushable" type="info" :closable="false" class="page-hint"
+                    title="本包只创建 VLAN 表项，不碰端口、不改 trunk、默认不保存；端口划入隔离 VLAN 属于 P3 的动作，不在这个包里。"></el-alert>
+                </template>
                 <el-alert v-else-if="capDrawer.code !== 'trap_send'" type="info" :closable="false" class="page-hint"
                   title="该能力暂无指令包，产品不做下发（按 2026-11-08 拍板预留入口、保持禁用）。"></el-alert>
               </template>
@@ -2105,6 +2345,15 @@
                   @change="loadBlockRecords"
                 >
                   <el-option v-for="item in activeSwitches" :key="item.id" :label="item.name" :value="item.id"></el-option>
+                </el-select>
+                <!-- 2026-11-23 批次 2：按操作主体筛（V7 §8.8）。历史行 operator 本身就是
+                     触发者；新行的 operator 恒为 system:enforce，真正的触发者在审计里。 -->
+                <el-select v-model="blockFilter.operator_kind" style="width: 150px" @change="loadBlockRecords">
+                  <el-option label="全部主体" value=""></el-option>
+                  <el-option label="人工" value="manual"></el-option>
+                  <el-option label="系统自动" value="system"></el-option>
+                  <el-option label="CLI 工具" value="cli"></el-option>
+                  <el-option label="API 客户端" value="client"></el-option>
                 </el-select>
                 <el-button @click="loadBlockRecords">刷新</el-button>
               </div>
@@ -2158,13 +2407,80 @@
                 </el-table-column>
                 <el-table-column prop="port_name" label="端口" min-width="180" class-name="col-port-name" show-overflow-tooltip></el-table-column>
                 <el-table-column prop="mac_address" label="MAC" min-width="150"></el-table-column>
-                <el-table-column prop="action_taken" label="动作" width="100"></el-table-column>
+                <el-table-column prop="action_taken" label="动作" width="110"></el-table-column>
+                <el-table-column label="原 VLAN / 隔离 VLAN" width="150">
+                  <template #default="scope">
+                    {{ scope.row.original_vlan == null ? "—" : scope.row.original_vlan }}
+                    /
+                    {{ scope.row.isolate_vlan_id == null ? "—" : scope.row.isolate_vlan_id }}
+                  </template>
+                </el-table-column>
                 <el-table-column prop="result" label="结果" width="90"></el-table-column>
+                <!-- 2026-11-23 批次 2（V7 §8.8）：「谁触发的」与「记录本身是谁写的」分开。
+                     新记录 operator 恒为 system:enforce，触发者/来源在审计里；历史行没有审计，
+                     operator 就是触发者。审计只留 180 天，`operator_source` 为「—」是
+                     「不知道」，不是「没有触发者」。 -->
+                <el-table-column label="操作者" width="170">
+                  <template #default="scope">
+                    <el-tag v-if="scope.row.operator_kind === 'system'" size="small" type="warning" effect="plain">系统自动</el-tag>
+                    <el-tag v-else-if="scope.row.operator_kind === 'cli'" size="small" type="info" effect="plain">CLI</el-tag>
+                    <el-tag v-else-if="scope.row.operator_kind === 'client'" size="small" type="info" effect="plain">客户端</el-tag>
+                    <el-tag v-else size="small" effect="plain">人工</el-tag>
+                    <div class="hint mono">{{ scope.row.operator || "—" }}</div>
+                  </template>
+                </el-table-column>
+                <el-table-column label="触发 / 来源" width="190">
+                  <template #default="scope">
+                    <div v-if="scope.row.operator_source || scope.row.trigger">
+                      <span v-if="scope.row.trigger" class="hint">触发 {{ scope.row.trigger }}</span>
+                      <div class="hint mono">{{ scope.row.operator_source || "—" }}</div>
+                    </div>
+                    <span v-else class="hint">—</span>
+                  </template>
+                </el-table-column>
+                <el-table-column label="关联" width="150">
+                  <template #default="scope">
+                    <div class="hint">审计 {{ scope.row.related && scope.row.related.audit_id ? scope.row.related.audit_id : "—" }}</div>
+                    <div class="hint">快照 {{ scope.row.related && scope.row.related.snapshot_id ? scope.row.related.snapshot_id : "—" }}</div>
+                  </template>
+                </el-table-column>
                 <el-table-column label="释放" width="150">
                   <template #default="scope">
                     <el-tag v-if="scope.row.released" size="small" type="success" effect="plain">已释放</el-tag>
                     <el-tag v-else size="small" type="warning" effect="plain">未释放</el-tag>
                     <div v-if="scope.row.released_at" class="hint">{{ fmtTime(scope.row.released_at) }}</div>
+                  </template>
+                </el-table-column>
+                <!-- 阶段 2 看护（2026-11-19 P5）：三态分开显示，不合并成「未释放」。
+                     `next_step` 由服务端下发固定文案，页面不再自己算阈值。 -->
+                <el-table-column label="看护" min-width="200">
+                  <template #default="scope">
+                    <template v-if="scope.row.watch">
+                      <el-tag
+                        size="small"
+                        effect="plain"
+                        :type="scope.row.watch.state === 'restored' ? 'success'
+                          : scope.row.watch.state === 'manual_wait' ? 'warning' : 'info'"
+                      >{{ scope.row.watch.state === 'restored' ? '已自动恢复'
+                        : scope.row.watch.state === 'manual_wait' ? '人工处理' : '保持隔离' }}</el-tag>
+                      <div v-if="scope.row.watch.state !== 'restored'" class="hint">
+                        连续未授权 {{ scope.row.watch.consecutive_scans }} 次
+                        <template v-if="scope.row.watch.escalate_after">
+                          / 阈值 {{ scope.row.watch.escalate_after }}
+                        </template>
+                        <template v-if="scope.row.watch.mac_count != null">
+                          · 端口 MAC {{ scope.row.watch.mac_count }}
+                        </template>
+                      </div>
+                      <div class="hint">{{ scope.row.watch.next_step }}</div>
+                      <el-button
+                        v-if="scope.row.watch.state === 'manual_wait'"
+                        link
+                        :loading="busy"
+                        @click="resetIsolateWatch(scope.row)"
+                      >复位看护</el-button>
+                    </template>
+                    <span v-else class="hint">—</span>
                   </template>
                 </el-table-column>
                 <el-table-column prop="cmd_sent" label="下发命令" min-width="180"></el-table-column>
@@ -2769,6 +3085,7 @@
           <el-col :xs="24" :md="8"><el-form-item label="资产编码"><el-input v-model="whiteForm.asset_code"></el-input></el-form-item></el-col>
           <el-col :xs="24" :md="8"><el-form-item label="部门"><el-input v-model="whiteForm.department"></el-input></el-form-item></el-col>
           <el-col :xs="24" :md="8"><el-form-item label="使用人"><el-input v-model="whiteForm.owner"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8"><el-form-item label="授权 VLAN"><el-input-number v-model="whiteForm.authorized_vlan" :controls="false" :min="1" :max="4094" placeholder="留空表示未授权" style="width: 100%"></el-input-number></el-form-item></el-col>
           <el-col :xs="24" :md="16"><el-form-item label="位置"><el-input v-model="whiteForm.location" placeholder="3F 东区 305 工位"></el-input></el-form-item></el-col>
           <el-col :xs="24" :md="24"><el-form-item label="备注"><el-input v-model="whiteForm.remark" type="textarea" :rows="2" placeholder="临时借用 / 待报废 / 无资产标签"></el-input></el-form-item></el-col>
         </el-row>
@@ -2791,7 +3108,14 @@
           <el-col :xs="24" :md="8"><el-form-item label="部门"><el-input v-model="whiteEdit.department"></el-input></el-form-item></el-col>
           <el-col :xs="24" :md="8"><el-form-item label="使用人"><el-input v-model="whiteEdit.owner"></el-input></el-form-item></el-col>
           <el-col :xs="24" :md="8"><el-form-item label="资产编码"><el-input v-model="whiteEdit.asset_code"></el-input></el-form-item></el-col>
-          <el-col :xs="24" :md="24"><el-form-item label="位置"><el-input v-model="whiteEdit.location" placeholder="3F 东区 305 工位"></el-input></el-form-item></el-col>
+          <el-col :xs="24" :md="8">
+            <el-form-item label="授权 VLAN">
+              <el-input-number v-model="whiteEdit.authorized_vlan" :controls="false" :min="1" :max="4094"
+                               placeholder="留空表示未授权" style="width: 100%"></el-input-number>
+            </el-form-item>
+            <p class="hint">当前位置 VLAN：{{ whiteCurrentVlanText(whiteEdit) }}。授权 VLAN 只在隔离恢复时作为目标；留空表示不自动恢复。</p>
+          </el-col>
+          <el-col :xs="24" :md="16"><el-form-item label="位置"><el-input v-model="whiteEdit.location" placeholder="3F 东区 305 工位"></el-input></el-form-item></el-col>
           <el-col :xs="24" :md="24"><el-form-item label="备注"><el-input v-model="whiteEdit.remark" type="textarea" :rows="2" placeholder="临时借用 / 待报废 / 无资产标签"></el-input></el-form-item></el-col>
         </el-row>
       </el-form>
@@ -2799,6 +3123,37 @@
       <template #footer>
         <el-button @click="whiteEditVisible = false">取消</el-button>
         <el-button type="primary" :loading="busy" @click="saveWhiteEdit">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 授权 VLAN 初始化预演（2026-11-19）。**只读**：页面没有写入口，
+         写库只走 `python -m netpulse.whitelist_vlan --confirm YES`。
+         报告把「为什么没填」按七类分开，避免把「没数据」看成「都填好了」。 -->
+    <el-dialog v-model="whiteVlanPreviewVisible" title="授权 VLAN 初始化预演（只读）" width="min(1080px, 94vw)" top="6vh">
+      <template v-if="whiteVlanPreview">
+        <el-alert type="info" :closable="false" show-icon class="page-hint"
+                  title="这里只算计划，不写库。真正写库要在服务器执行 `python -m netpulse.whitelist_vlan --confirm YES`；默认不会覆盖人工值，已有观测值需要 --refresh-observed。"></el-alert>
+        <div class="table-tools" style="flex-wrap: wrap">
+          <el-tag v-for="item in whiteVlanCategories" :key="item.key" effect="plain">
+            {{ item.label }}：{{ (whiteVlanPreview.counts && whiteVlanPreview.counts[item.key]) || 0 }}
+          </el-tag>
+          <span class="filter-tally">合计 {{ whiteVlanPreview.total }} 条，计划写入 {{ whiteVlanPreview.writes }} 条</span>
+        </div>
+        <el-table :data="whiteVlanPreview.items" size="small" height="460" empty-text="没有数据">
+          <el-table-column prop="mac_address" label="MAC" width="150"></el-table-column>
+          <el-table-column prop="category" label="分类" width="160">
+            <template #default="scope">{{ whiteVlanCategoryLabel(scope.row.category) }}</template>
+          </el-table-column>
+          <el-table-column prop="authorized_vlan" label="拟写 VLAN" width="100"></el-table-column>
+          <el-table-column prop="vlan_source" label="拟写来源" width="150">
+            <template #default="scope">{{ whiteVlanSourceLabel(scope.row.vlan_source) }}</template>
+          </el-table-column>
+          <el-table-column prop="vlan_observed_at" label="配置证据时刻" width="170"></el-table-column>
+          <el-table-column prop="detail" label="原因" min-width="240" show-overflow-tooltip></el-table-column>
+        </el-table>
+      </template>
+      <template #footer>
+        <el-button @click="whiteVlanPreviewVisible = false">关闭</el-button>
       </template>
     </el-dialog>
 
@@ -2810,6 +3165,40 @@
                width="min(1080px, 94vw)" top="6vh" destroy-on-close>
       <port-panel-body :panel="portPanelData" :loading="portPanelLoading" :error="portPanelError"></port-panel-body>
     </el-dialog>
+
+    <!-- 操作时间线（V7 §8.8，2026-11-23 批次 2，C2）。**只读聚合**，入口在台账行。
+         三类来源分开标注：`block_records` 本身没有保留期，审计只留 180 天，
+         `detection_events` 只取时间线窗口内的四类阻断事件——「审计缺了」
+         不等于「动作没发生」，空态文案要把这两件事说清。 -->
+    <el-drawer v-model="timelineVisible"
+               :title="'操作时间线 · ' + ((timelineRow && timelineRow.name) || '')"
+               size="520px">
+      <p class="hint">
+        按时间倒序。阻断记录本身长期保留；审计只留 180 天；事件只列隔离/下发/漂移四类。
+        <template v-if="timelineWindowStart">本页事件从 {{ fmtTime(timelineWindowStart) }} 起。</template>
+      </p>
+      <el-alert v-if="timelineError" type="error" :closable="false" class="page-hint">{{ timelineError }}</el-alert>
+      <el-empty v-if="!timelineError && !timelineLoading && !timelineItems.length"
+                description="这台没有阻断相关记录，或相关审计已超过 180 天保留期"></el-empty>
+      <div v-loading="timelineLoading">
+        <div v-for="(item, index) in timelineItems" :key="index" class="timeline-item">
+          <div class="timeline-head">
+            <el-tag size="small" effect="plain"
+                    :type="item.source === 'block' ? 'danger' : item.source === 'audit' ? 'warning' : 'info'"
+            >{{ timelineSourceLabel(item.source) }}</el-tag>
+            <span class="mono">{{ fmtTime(item.at) }}</span>
+          </div>
+          <div class="timeline-title">{{ item.title }}</div>
+          <div v-if="item.port_name || item.port_ifindex != null || item.mac_address" class="hint mono">
+            <template v-if="item.port_name || item.port_ifindex != null">
+              端口 {{ item.port_name || item.port_ifindex }} ·
+            </template>
+            <template v-if="item.mac_address">MAC {{ item.mac_address }}</template>
+          </div>
+          <div v-if="item.detail" class="hint">{{ item.detail }}</div>
+        </div>
+      </div>
+    </el-drawer>
 
     <el-dialog v-model="retire.open" title="停用交换机" width="420px">
       <p class="hint">停用后不再调度。不从库里删除这台交换机。</p>

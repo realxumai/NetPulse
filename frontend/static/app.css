@@ -517,11 +517,12 @@ button, input, textarea { font-family: inherit; }
 .st-events li { padding: 3px 0; border-bottom: 1px dashed var(--np-line); }
 
 /* —— 设备能力自检（§26，2026-11-08）—— */
-/* 四态配色与项目里既有 tag 语义一致：具备=绿、残缺=橙、无=灰、无备份=红。 */
+/* 五态配色：具备=绿、残缺/不可用=橙、无=灰、无备份=红、无法核对=蓝灰。 */
 .cap-btn-ok { color: #2f9e64; }
 .cap-btn-partial { color: #e3a33c; }
 .cap-btn-none { color: var(--np-mute, #909399); }
 .cap-btn-no_backup { color: #d9534f; }
+.cap-btn-unknown { color: #5c7c9a; }
 .cap-push { color: #1668dc; font-weight: 600; }
 /* 角标独占一行（2026-11-09）：挤在「残缺 缺 …」后面会被列宽裁掉，「部分」两个字
    恰恰是最要紧的信息。这里只负责换行与缩进，不抢按钮的点击区。 */
@@ -549,3 +550,19 @@ button, input, textarea { font-family: inherit; }
 .cap-rem-undo { color: var(--np-mute, #909399); font-size: 12px; word-break: break-all; }
 /* 补不了的项（Phase B，2026-11-09）：红色是提醒不是报警——这些缺件本来就不该点。 */
 .cap-rem-warn { color: #d9534f; }
+
+/* 操作时间线（V7 §8.8，2026-11-23 批次 2）。三类来源用标签区分，条目按时间倒序；
+   来源标签不能合并成一种颜色——「审计缺了」与「记录没发生」是两件事。 */
+.timeline-item { padding: 10px 0; border-bottom: 1px solid var(--np-line, #e9ebef); }
+.timeline-item:last-child { border-bottom: none; }
+.timeline-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+.timeline-head .mono { color: var(--np-mute); font-size: 12px; }
+.timeline-title { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
+.timeline-item .hint { margin: 2px 0; line-height: 1.6; }
+
+/* 能力开关页（V7 §8.9，2026-11-23）。展开行里是「作用 / 联动 / 注意 / 来源」，
+   联动标签在窄屏要能折行——键名很长，不折会把列撑爆。 */
+.switch-card { padding: 2px 10px 6px; }
+.switch-card p { margin: 4px 0; line-height: 1.65; }
+.switch-card strong { margin-right: 8px; }
+.switch-couple { margin: 1px 6px 1px 0; }
