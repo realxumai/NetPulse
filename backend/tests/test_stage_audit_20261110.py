@@ -157,7 +157,7 @@ class FrontendRegressionTests(unittest.TestCase):
 
     def test_capabilities_are_normalized_before_rendering(self):
         self.assertIn('for (const code of ["trap_send", "syslog_center", '
-                      '"clock_timezone", "ntp_server"])', APP_JS)
+                      '"clock_timezone", "ntp_server", "isolate_vlan"])', APP_JS)
         self.assertIn("return { ...row, capabilities: caps }", APP_JS)
 
 

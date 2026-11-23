@@ -69,10 +69,18 @@ class RegistryTests(unittest.TestCase):
     def test_only_trap_is_registered_this_phase(self):
         # 2026-11-07 B 拍板：第二个包 `snmp-link-trap` 注册（例外通道 =
         # 逐台票据 + risk_confirmed，见 test_config_pack_link_trap）。
-        # **注册表仍不许私自扩容**——再加包必须先有对应真机写证据与拍板记录。
-        self.assertEqual(set(cp.PACKS), {"trap-target", "snmp-link-trap"})
+        # 2026-11-19 P2：第三个包 `isolate-vlan` 注册，写证据在 `.26`
+        # V200R010C00SPC600（只建 VLAN，不碰端口）。**注册表仍不许私自扩容**——
+        # 再加包必须先有对应真机写证据与拍板记录。
+        self.assertEqual(set(cp.PACKS), {"trap-target", "snmp-link-trap", "isolate-vlan"})
         self.assertEqual(cp.TRAP_TARGET.form, "trap")
         self.assertIs(cp.get_pack("snmp-link-trap").requires_risk_confirmation, True)
+        isolate = cp.get_pack("isolate-vlan")
+        self.assertFalse(isolate.needs_user)
+        self.assertFalse(isolate.needs_trap_facts)
+        # 2026-11-20 `.27` 补了本包的创建/撤除/回基线证据（不碰端口）。
+        self.assertEqual(isolate.tested_firmwares,
+                         {"V200R010C00SPC600", "V200R024C00SPC500"})
 
     def test_firmware_is_exact_match(self):
         pack = cp.TRAP_TARGET

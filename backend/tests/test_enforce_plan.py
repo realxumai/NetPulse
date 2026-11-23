@@ -51,12 +51,13 @@ class Policy:
     """策略替身。只带判定用到的列。"""
 
     def __init__(self, scope_type, action="shutdown", switch_id=None,
-                 port_ifindex=None, policy_id=1):
+                 port_ifindex=None, policy_id=1, isolate_vlan_id=None):
         self.id = policy_id
         self.scope_type = scope_type
         self.action = action
         self.switch_id = switch_id
         self.port_ifindex = port_ifindex
+        self.isolate_vlan_id = isolate_vlan_id
 
 
 def port(switch_id=1, ifindex=7, role="user", *, cascade=False, suppressed=False,
@@ -187,26 +188,33 @@ class PolicySelectionTests(unittest.TestCase):
         self.assertEqual(decision.reason, "no_policy")
 
 
-class DisabledActionTests(unittest.TestCase):
-    """★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2，退场计划第 5 步）。
+class IsolateActionTests(unittest.TestCase):
+    """★ `isolate_vlan` 2026-11-19 恢复（P3，V7 §5.2 恢复条件②）。
 
-    退场前的口径是「固件未实测 → 降级 `shutdown` 并留痕」。**现在改成「不下发任何命令」**：
-    停用的动作**一条都不该执行**——降级等于「温和的动作被悄悄换成断链路的动作」。
-    库里可能还留着**手工插进去**的历史行（当前 0 条），它们按 `action_disabled` 跳过。
+    恢复不等于放行一切：目标 VLAN 必须有效；不在 `BLOCK_ACTIONS` 的动作仍一律跳过。
     """
 
-    def test_isolate_policy_is_skipped_and_nothing_is_enqueued(self):
+    def test_isolate_policy_with_target_is_queued(self):
         decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
-                        policies=[Policy("global", "isolate_vlan")]).for_mac(
+                        policies=[Policy("global", "isolate_vlan",
+                                         isolate_vlan_id=3500)]).for_mac(
                             "aa:bb:cc:dd:ee:01")
-        self.assertFalse(decision.enqueues)
-        self.assertEqual(decision.kind, "skip")
-        self.assertEqual(decision.reason, "action_disabled")
-        self.assertIsNone(decision.action_taken)
-        self.assertIn("isolate_vlan", decision.detail)
+        self.assertTrue(decision.enqueues)
+        self.assertEqual(decision.requested_action, "isolate_vlan")
+        self.assertEqual(decision.action_taken, "isolate_vlan")
 
-    def test_any_unknown_action_is_skipped_the_same_way(self):
-        for action in ("isolate_vlan", "reboot", "erase"):
+    def test_isolate_without_valid_target_is_skipped(self):
+        for target in (None, 0, 4095, "3500", True):
+            with self.subTest(target=target):
+                decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
+                                policies=[Policy("global", "isolate_vlan",
+                                                 isolate_vlan_id=target)]).for_mac(
+                                    "aa:bb:cc:dd:ee:01")
+                self.assertFalse(decision.enqueues)
+                self.assertEqual(decision.reason, "isolate_vlan_missing")
+
+    def test_unknown_actions_are_still_skipped(self):
+        for action in ("reboot", "erase"):
             with self.subTest(action=action):
                 decision = plan([unauthorized("aa:bb:cc:dd:ee:01")],
                                 policies=[Policy("global", action)]).for_mac(
@@ -222,10 +230,12 @@ class DisabledActionTests(unittest.TestCase):
         self.assertEqual(decision.action_taken, "shutdown")
         self.assertEqual(decision.requested_action, "shutdown")
 
-    def test_the_action_whitelist_holds_only_alert_and_shutdown(self):
+    def test_the_action_whitelist_holds_alert_shutdown_and_isolate(self):
         from netpulse.checks import BLOCK_ACTIONS
 
-        self.assertEqual(set(BLOCK_ACTIONS), {"alert", "shutdown"})
+        # 2026-11-19 恢复 isolate（P3）；默认动作仍是 alert，shutdown 仍只在
+        # 有策略命中且过完护栏时才发。
+        self.assertEqual(set(BLOCK_ACTIONS), {"alert", "shutdown", "isolate_vlan"})
 
 
 class PortTypeGuardTests(unittest.TestCase):

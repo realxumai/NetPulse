@@ -32,18 +32,29 @@ AUTH_PROTOCOLS = frozenset({"MD5", "SHA"})
 PRIV_PROTOCOLS = frozenset({"DES", "3DES", "AES-128", "AES-192", "AES-256"})
 PROFILE_KINDS = frozenset({"snmp", "ssh"})
 
-# ★ 隔离 VLAN 预检与固件白名单已随 isolate_vlan 一起退场（2026-10-21，退场计划第 5 步）。
+# ★ `isolate_vlan` 已于 2026-11-19 恢复（计划 P3，V7 §5.2 恢复条件②已拍板）。
 #
-# - PRECHECK_TTL：只服务于隔离 VLAN 预检（V7 §5.5），预检服务与执行端的三列判定都已删。
-# - ISOLATE_VLAN_CONFIRMED_FIRMWARES：隔离动作的固件白名单（当时 8 条）。
-#
-# **恢复条件写在 V7 §5.2**：若重新拍板要「保留二层可达的温和阻断」，
-# 白名单的 8 个固件串从 test/2026-10-21-firmware-whitelist/results.json 取，**就取那 8 条**。
-# **别再照抄「与 SHUTDOWN_TESTED_FIRMWARES 固件串完全相同」**：隔离清单随退场冻结在 8 条，
-# 而 SHUTDOWN_TESTED_FIRMWARES 2026-10-27 起是 9 条（多一条 V200R024C00SPC500，只在 .27 那台上实测过
-# **shutdown**，隔离预检在那台上一次都没跑过）。抄 9 条等于把没有证据的能力写进白名单。
-# 预检设计与实测证据在 V7 §15.9.2，两清单分叉的理由见 V7 §5.2 恢复条件 ③。
-# **删掉的是代码，不是证据：证据在 test/ 与 V7 里，删干净就再也拼不回来。
+# ISOLATE_VLAN_CONFIRMED_FIRMWARES：隔离动作的固件白名单，**9 条**，
+# 来源 `test/2026-10-21-firmware-whitelist/results.json`（2026-11-19 从 8 份
+# `c3_*.txt` 重建；2026-11-20 追加 `.27` 的 R024；校验
+# `test/2026-11-19-plan/check_isolate_evidence.py`）。
+# 入册只认行为证据：下发 → 读回 → 链路仍 up → 恢复 → 配置块回基线。
+# **R024 这一条是用户授权的测试环境例外**：`.27` 是纯测试机、口上是测试笔记本，
+# 明确同意可断网；仍然是单台单口、只改 VLAN、链路保持 up、跑完立刻回 321。
+ISOLATE_VLAN_CONFIRMED_FIRMWARES: frozenset[str] = frozenset({
+    "V100R006C05",         # 319
+    "V200R010C00SPC600",   # 111
+    "V200R019C10SPC500",   # 848
+    "V200R020C10SPC500",   # 882
+    "V200R021C00SPC100",   # 2873
+    "V200R021C01SPC200",   # 2820
+    "V200R021C10SPC600",   # 2815
+    "V200R022C00SPC500",   # 2892
+    "V200R024C00SPC500",   # 3172（`.27`，2026-11-20）
+})
+
+#: 隔离 VLAN 预检的有效期（V7 §5.5）。写 `precheck_time` 与判过期用同一个数。
+PRECHECK_TTL = 3600
 
 # 已实测可以下发 `shutdown` 的固件。**与上面的隔离清单是两回事**：
 # `shutdown` 是通用命令，每个固件上都实测过完整的「下发 → 独立 ` shutdown` 行 → `*down`
@@ -80,12 +91,12 @@ SHUTDOWN_TESTED_FIRMWARES: frozenset[str] = frozenset({
 })
 
 # 阻断动作枚举。**`alert` 必须是默认**。
-# 2026-10-21 起 `isolate_vlan` **已退场**（退场计划 2026-10-21-shutdown-first 第 5 步）：
-# 预检三列全网 2469 行全 `unknown`，隔离路径一台都执行不了；而 `shutdown` 实测
-# 已覆盖 8 种固件（71/77 台；**2026-10-27 起本清单是 9 条，覆盖台数不变**，
-# 见上面「2026-10-27 扩充 1 条」那段注释）。接口、界面与引擎都只认 `alert` / `shutdown`——
-# 库里手工插进来的历史 `isolate_vlan` 策略按 `action_disabled` 跳过，**一条命令都不发**。
-BLOCK_ACTIONS = ("alert", "shutdown")
+# 2026-11-19 起 `isolate_vlan` 恢复（计划 P3）：隔离只在
+# `ISOLATE_VLAN_CONFIRMED_FIRMWARES` 的 9 条固件上执行（2026-11-20 补 `.27`），其余固件仍
+# `firmware_not_tested`、一条命令都不发。历史行不再一律 `action_disabled`：
+# 有目标 VLAN 且能读到实时 PVID 就正常判，两者都不可知才保守跳过并留痕
+# （`block_effect_unknown`，见 enforce_plan）。
+BLOCK_ACTIONS = ("alert", "shutdown", "isolate_vlan")
 
 # 单台交换机**单轮**最多投递多少个阻断决策。超出部分只记 `skipped_quota` 告警，不投递。
 # 为什么需要：隔离动作时代靠预检天然限流，`shutdown` 没有这道闸；

@@ -2,6 +2,7 @@
 
 import math
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from netpulse.portname import is_aggregate_port
 
@@ -68,6 +69,10 @@ class PortState:
     #: 放在最后带默认值，不破坏现有构造点。
     admin_status: str | None = None
     access_vlan: int | None = None
+    #: 实时 PVID（2026-11-19，P3）：`block_effect` 判 isolate 的唯一运行态。
+    #: `None` / 超龄 → 未知，**不当成 False 反复重投**。
+    pvid: int | None = None
+    pvid_observed_at: datetime | None = None
 
 
 @dataclass

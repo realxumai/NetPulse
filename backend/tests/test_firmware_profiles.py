@@ -183,7 +183,9 @@ class NoExpansionTests(unittest.TestCase):
         # 2026-11-07 B 拍板后注册表为两个包；字典仍然只是参考数据，
         # **字典里的写命令草案不因为注册而自动变成可下发**——
         # `snmp-link-trap` 的命令只从实测形态出，且必须过 risk_confirmed 闸门。
-        self.assertEqual(["snmp-link-trap", "trap-target"], sorted(cp.PACKS))
+        # 2026-11-19：`isolate-vlan`（只建 VLAN 表项）是第三个包，与字典无关。
+        self.assertEqual(["isolate-vlan", "snmp-link-trap", "trap-target"],
+                         sorted(cp.PACKS))
         # pack-1 白名单 = 该包自己跑通过「下发 → 读回 → 撤销/恢复」的固件串。
         # 2026-11-10 起两条：`.27`（R024）与 241.21（`V100R006C05`，3 台）。
         # **新增必须先在真机补齐三段**，不是改常量就能加。

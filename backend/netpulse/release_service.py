@@ -36,11 +36,10 @@
 ## 不一致时不发恢复命令
 
 §5.6 第 5 条的目标形态是「运行态不同则按快照恢复，设备确认成功后才标 released」。
-本版**只给草稿、不下发**：`isolate_vlan` 及其固件白名单已于 2026-10-21 退场
-（`checks.py` 的 `BLOCK_ACTIONS` 只剩 `alert` / `shutdown`），草稿里根本没有
-`port default vlan` 这条命令，也没有任何固件有「下发 → 读回 → 恢复」实测。
-**先让人看过草稿再决定**——自动恢复要等补偿命令的实测补进清单之后再做
-（V7 §5.6.2 的「仍未做」与 §15.9.2）。
+本版**只给草稿、不下发**。隔离记录（2026-11-19 恢复）的补偿是
+`port default vlan <authorized_vlan>`，目标取白名单该设备的**授权 VLAN**——
+不拿快照的 `original_vlan` 猜（它不一定等于现在的业务 VLAN）；没有授权 VLAN 时
+`sendable=False`。**先让人看过草稿再决定**（V7 §5.6.2 与 §15.9.2）。
 
 ## 失败也要留痕
 
@@ -53,6 +52,8 @@
 from __future__ import annotations
 
 from datetime import datetime
+
+from sqlalchemy import select
 
 from netpulse.enforce_draft import decide_release, draft_view
 from netpulse.enforce_service import ENFORCE_MODES, close_channel, connect, mode as enforce_mode
@@ -167,13 +168,42 @@ def run_release(
                 "detail": "设备读回的端口配置为空，不参与比对", "sendable": False,
                 "untested": [], "steps": [], "saves": False}
 
-    decision = decide_release(snapshot, current_text, port_name=port_name)
+    # 恢复目标按 D3：白名单授权 VLAN 优先；无效/缺失就只给「需人工选择」，**不猜原 VLAN**。
+    # 目标与隔离目标相同的草稿是无效的（那只是「继续隔离」），由 decide_release 拦掉。
+    from netpulse.models import Whitelist
+    from netpulse.enforce_service import isolate_target_of
+
+    authorized = session.scalar(
+        select(Whitelist.authorized_vlan).where(
+            Whitelist.mac_address == record.mac_address))
+    decision = decide_release(
+        snapshot, current_text, port_name=port_name,
+        authorized_vlan=authorized, isolate_vlan_id=isolate_target_of(record))
     matched = bool(decision.mark_released)
     applied = bool(matched and mode == "apply")
     if applied:
         record.released = True
         record.released_at = now
         record.released_by = operator
+        if getattr(record, "action_taken", None) == "isolate_vlan":
+            # 端口已不再处于隔离态：撤掉 trap 抑制豁免（P4，Redis 失败无碍）。
+            from netpulse import trap_probe
+            from netpulse.host_lock import redis_client
+
+            trap_probe.clear_isolated(redis_client(), record.switch_id,
+                                      record.port_ifindex)
+        # **人工解除结束阶段 2 看护（P5）**：升级 shutdown 后 `action_taken` 已是
+        # `shutdown`，若只在 isolate 分支清，`manual_wait` 会留在已释放记录上，
+        # 列表出现「已释放 + 人工处理中」两句话互相矛盾。
+        from netpulse.models import IsolateWatch
+
+        watch = session.scalars(
+            select(IsolateWatch).where(
+                IsolateWatch.block_record_id == record.id)).first()
+        if watch is not None:
+            watch.state = "restored"
+            watch.hold_enforce = False
+            watch.updated_at = now
 
     view = draft_view(decision)
     view.update(base)

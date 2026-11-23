@@ -216,13 +216,18 @@ class SwitchPort(Base):
     suspect_cascade = Column(Boolean, default=False)
     enforce_suppressed = Column(Boolean, default=False)
     mac_count_threshold = Column(Integer, default=5)
-    # ★ 以下三列随 `isolate_vlan` 一起退场（2026-10-21），**保留但已无代码写入**：
-    #   `isolate_vlan_id` / `precheck_status` / `precheck_time`。
-    #   **不 `DROP`**：库里还有历史值（2469 行 `precheck_status='unknown'`），
-    #   带数据的迁移不值得做。恢复条件写在 V7 §5.2。
+    # 隔离动作三列（2026-11-19 恢复写入）：`isolate_vlan_id` 记该口被划入的 VLAN，
+    #   `precheck_status` / `precheck_time` 由成功下发回写为 pass/now。
+    #   **不 `DROP`**：列上还有 2026-10-21 之前的历史值（`precheck_status='unknown'`）。
+    #   语义与恢复条件见 V7 §5.2 / §5.5。
     isolate_vlan_id = Column(Integer)
     precheck_status = Column(String(10), default="unknown")
     precheck_time = Column(DateTime(timezone=True))
+    # 实时 PVID（2026-11-19，sql/dm8/024）。只由采集轮写：列采到才写，
+    # 列残 / 本轮没采（T4 降频）保留旧值。**不是 `access_vlan` 的副本**——
+    # 后者来自配置备份、隔离下发后不回写；`block_effect` 只认这一列。
+    pvid = Column(Integer)
+    pvid_observed_at = Column(DateTime(timezone=True))
     last_poll_time = Column(DateTime(timezone=True))
 
 
@@ -258,6 +263,20 @@ class Whitelist(Base):
     # 当前都没接（见 §5.3.1）。**所以不做「台账回落」**：能回落的话，编辑弹窗
     # 里是空框、列表上有值，看起来像保存失败。
     hostname = Column(String(300))
+    # 授权 VLAN（2026-11-19，见 sql/dm8/023_whitelist_vlan.sql）。
+    # **这是授权属性，不是采集观测值**：初始化一次后人工维护，不随每轮采集刷新。
+    # 当前位置的 VLAN 仍只在 `switch_ports.access_vlan`，列表接口现查现拼。
+    #
+    # `vlan_source` 只认 `manual` / `observed` / `observed_stale`：
+    #   `observed`        = 初始化时该台配置证据新鲜、终端在线；
+    #   `observed_stale`  = 初始化时证据超龄或终端离线，值保留但不冒充实时；
+    #   `manual`          = 人工或外部 API 显式设置。
+    # 两个时间戳不许混用：`vlan_initialized_at` 是「这条授权值何时被写入」，
+    # `vlan_observed_at` 是「这个值来自哪一刻的配置证据」。
+    authorized_vlan = Column(Integer)
+    vlan_source = Column(String(20))
+    vlan_initialized_at = Column(DateTime(timezone=True))
+    vlan_observed_at = Column(DateTime(timezone=True))
     bind_type = Column(String(20), default="global")
     status = Column(String(20), default="active")
     valid_from = Column(DateTime(timezone=True))
@@ -438,9 +457,17 @@ class BlockPolicy(Base):
     switch_id = Column(Integer)
     port_ifindex = Column(Integer)
     action = Column(String(20), default="alert")
-    # ★ 随 `isolate_vlan` 一起退场（2026-10-21）：保留但**不再写入**（建策略时恒为 NULL），
-    #   接口收到它一律 `400 isolate_vlan_disabled`。不 `DROP`：见 V7 §5.2 与 §7.3。
+    # 隔离目标 VLAN（2026-11-19 恢复 isolate 动作，P3/D10）。策略级字段：
+    #   - `action='isolate_vlan'` 时必填（新建不填默认 3500），1–4094；
+    #   - 非 isolate 时必须为空（接口 400，不静默忽略）。
+    # 本机隔离、同台共用一个 VLAN；实际是否执行还要过固件白名单与端口预检。
     isolate_vlan_id = Column(Integer)
+    # 阶段 2 两个开关（2026-11-19 P5，sql/dm8/027）：**只能人工显式开启**。
+    # `auto_restore=1` 才按白名单 authorized_vlan 自动恢复；
+    # `escalate_after=N`（最小 1）才在未授权连续 N 次成功扫描后尝试 shutdown。
+    # 两者都不开时系统只告警/保持隔离，一条写命令都不发。
+    auto_restore = Column(Boolean, default=False)
+    escalate_after = Column(Integer)
     enabled = Column(Boolean, default=True)
     scope_key = Column(String(80))
     max_consecutive_false = Column(Integer, default=3)
@@ -478,6 +505,9 @@ class BlockRecord(Base):
     action_taken = Column(String(20))
     cmd_sent = Column(Text)
     original_vlan = Column(Integer)
+    # 隔离动作的目标 VLAN（2026-11-19，sql/dm8/025）。升级为 shutdown 时**保留**，
+    # 否则 `block_effect` 与解除草稿都失去目标。历史行可空，回退读 `cmd_sent`。
+    isolate_vlan_id = Column(Integer)
     snapshot_id = Column(Integer)
     result = Column(String(20))
     is_false_positive = Column(Boolean, default=False)
@@ -487,6 +517,35 @@ class BlockRecord(Base):
     released_by = Column(String(150))
     released_at = Column(DateTime(timezone=True))
     created_at = Column(DateTime(timezone=True))
+
+
+class IsolateWatch(Base):
+    """阶段 2 的按端口状态（2026-11-19 P5，sql/dm8/026）。
+
+    **一个端口一行**，不按 MAC 建行：同口同时存在白名单与未授权设备时，
+    按单条 MAC 判会得出相反结论。`consecutive_scans` 只由该台**成功的周期轮**
+    推进；失败/不可达/被跳过/同 token 不 +1，trap 探测不 +1，无 MAC 清零。
+    """
+
+    __tablename__ = "isolate_watch"
+    __table_args__ = (
+        UniqueConstraint("switch_id", "port_ifindex", name="uq_isolate_watch_port"),
+        UniqueConstraint("block_record_id", name="uq_isolate_watch_record"),
+    )
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    switch_id = Column(Integer, nullable=False)
+    port_ifindex = Column(Integer, nullable=False)
+    block_record_id = Column(Integer, nullable=False)
+    last_unauthorized_mac = Column(String(17))
+    consecutive_scans = Column(Integer, default=0)
+    last_scan_token = Column(String(64))
+    # isolated / restored / manual_wait
+    state = Column(String(20), default="isolated")
+    hold_enforce = Column(Boolean, default=False)
+    first_seen = Column(DateTime(timezone=True))
+    last_seen = Column(DateTime(timezone=True))
+    created_at = Column(DateTime(timezone=True), default=utcnow)
+    updated_at = Column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
 
 class ConfigBackup(Base):
@@ -600,6 +659,9 @@ class AlertChannel(Base):
     name = Column(String(192), nullable=False)
     channel_type = Column(String(20), nullable=False, default="webhook")
     config_json = Column(Text)
+    # 收哪一类摘要（2026-11-19 P5，sql/dm8/028）：默认只收设备状态；
+    # 准入事件要通道显式含 `admission` 才投，不能因为加列而扩大现有通道的行为。
+    kinds = Column(String(64), default="device_status")
     enabled = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=utcnow)
 

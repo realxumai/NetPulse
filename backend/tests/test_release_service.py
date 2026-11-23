@@ -53,10 +53,11 @@ class FakeChannel:
 class FakeSession:
     """只实现 `run_release` 用到的 `get` / `add`。"""
 
-    def __init__(self, record, snapshot, switch):
+    def __init__(self, record, snapshot, switch, watch=None):
         self.record = record
         self.snapshot = snapshot
         self.switch = switch
+        self.watch = watch
         self.added = []
 
     def get(self, model, key):
@@ -67,6 +68,20 @@ class FakeSession:
         if model is Switch:
             return self.switch
         return None
+
+    def scalar(self, _stmt):
+        # 2026-11-19 P3：解除草稿要读白名单授权 VLAN。测试夹具默认没有授权值。
+        return None
+
+    def scalars(self, _stmt):
+        # P5：人工解除要清 `isolate_watch`。夹具默认没有看护行。
+        watch = self.watch
+
+        class _Result:
+            def first(self):
+                return watch
+
+        return _Result()
 
     def add(self, row):
         self.added.append(row)
@@ -137,6 +152,21 @@ class ReleaseModeTests(unittest.TestCase):
         audit = session.added[-1]
         self.assertEqual(audit.action, "block.release")
         self.assertIn('"applied": true', audit.detail)
+
+    def test_apply_clears_manual_wait_even_after_escalation(self):
+        """升级 shutdown 后记录 `action_taken` 已不是 isolate——看护仍要清，
+        否则列表会出现「已释放 + 人工处理中」。"""
+        from types import SimpleNamespace
+
+        session, channel = build(blocked=False)
+        watch = SimpleNamespace(state="manual_wait", hold_enforce=True,
+                                updated_at=None)
+        session.watch = watch
+        view = release(session, channel)
+        self.assertTrue(view["released"])
+        self.assertEqual(watch.state, "restored")
+        self.assertFalse(watch.hold_enforce)
+        self.assertEqual(watch.updated_at, NOW)
 
 
 class ReleaseDecisionTests(unittest.TestCase):

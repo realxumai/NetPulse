@@ -13,6 +13,7 @@ from netpulse.collect_columns import (
     ColumnIncomplete,
     encode_varbind,
     parse_arp,
+    parse_bridge_ifindex,
     parse_entity_serial,
     parse_if_table,
     parse_lldp,
@@ -22,16 +23,24 @@ from netpulse.collect_columns import (
     walk_side_columns,
 )
 from netpulse.collect_store import PortView, persist_decision_events
-from netpulse.checks import IF_ADMIN_STATUS, IF_DESCR, IF_NAME, IF_OPER_STATUS
+from netpulse.checks import (
+    DOT1Q_PVID, IF_ADMIN_STATUS, IF_DESCR, IF_NAME, IF_OPER_STATUS,
+)
 from netpulse.collect_worker import (
     CollectRuntime,
     apply_side_columns,
     assemble_round,
     fetch_switch,
+    tiers_for_switch,
 )
 from netpulse.models import DetectionEvent
 from netpulse.settlement import Sighting
-from netpulse.snmp_source import CollectionFailed, CollectionNotReady, MacSource
+from netpulse.snmp_source import (
+    BRIDGE_BASE_PORT_IFINDEX,
+    CollectionFailed,
+    CollectionNotReady,
+    MacSource,
+)
 from netpulse.wizard import capacity_advice
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -97,8 +106,8 @@ class TickRoundTests(unittest.TestCase):
         self.assertEqual(result["reason"], "dispatched")
         self.assertEqual(len(result["events"]), 1)
         event = result["events"][0]
-        self.assertEqual(event["event_type"], "action_disabled")
-        self.assertIn("isolate_vlan", event["detail"])
+        self.assertEqual(event["event_type"], "isolate_vlan_missing")
+        self.assertIn("目标 VLAN", event["detail"])
         self.assertEqual(result["plan"].enqueue, [])
 
     def test_five_failures_still_get_a_sixth_attempt(self):
@@ -684,3 +693,39 @@ class BindSightingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class LivePvidTests(unittest.TestCase):
+    """2026-11-19 P3：实时 PVID 的解析与 T4 强制。"""
+
+    @staticmethod
+    def _column(base, rows):
+        return {"completed": True, "oid_base": base,
+                "values": [{"oid": f"{base}.{index}", "int": value}
+                           for index, value in rows]}
+
+    def test_bridge_map_and_pvid_are_joined(self):
+        blob = {
+            "bridge_ifindex": self._column(BRIDGE_BASE_PORT_IFINDEX,
+                                           [(1, 5), (2, 6), (3, 9)]),
+            "pvid_qbridge": self._column(DOT1Q_PVID,
+                                         [(1, 321), (2, 3500), (3, 177)]),
+        }
+        bridges = parse_bridge_ifindex(blob)
+        self.assertEqual(bridges, {1: 5, 2: 6, 3: 9})
+        rows = parse_pvid(blob, bridges)
+        self.assertEqual({row["port_ifindex"]: row["pvid"] for row in rows},
+                         {5: 321, 6: 3500, 9: 177})
+
+    def test_incomplete_bridge_map_is_skipped_not_reused(self):
+        blob = {
+            "bridge_ifindex": {"completed": False, "stop_reason": "timeout",
+                               "oid_base": BRIDGE_BASE_PORT_IFINDEX, "values": []},
+            "pvid_qbridge": self._column(DOT1Q_PVID, [(1, 321)]),
+        }
+        with self.assertRaises(ColumnIncomplete):
+            parse_bridge_ifindex(blob)
+
+    def test_switch_with_open_isolate_forces_t4_every_round(self):
+        # round_no 不让 T4 到点：round_no=1、switch_id=7 → 1 % 60 != 7 % 60
+        self.assertNotIn("T4", tiers_for_switch(7, 1, "T0,T1,T2,T3,T4"))
+        self.assertIn("T4", tiers_for_switch(7, 1, "T0,T1,T2,T3,T4", force_t4=True))

@@ -34,6 +34,7 @@ import re
 from dataclasses import dataclass, field
 
 from netpulse import firmware_profiles as fp
+from netpulse import isolate_vlan as iv
 
 #: 本期唯一形态。改成 inform 要同时改 V7 §21.6.2 与本节的白名单/读回判据。
 TRAP_FORM = "trap"
@@ -50,6 +51,20 @@ TRAP_TARGET_ID = "trap-target"
 #: 切换与零残留撤销；feature 级 enable 在该代未验证接受性，由 dry-run 读回与
 #: readback 门禁兜底。R021C01 用 feature 级形态（`.67` 实测被接受）。
 SNMP_LINK_TRAP_ID = "snmp-link-trap"
+
+#: 第三个指令包：只在本机创建隔离 VLAN（P2，2026-11-19）。**不碰端口、不碰
+#: target-host、不读 trap 事实**；默认不 save。
+ISOLATE_VLAN_ID = "isolate-vlan"
+
+#: 隔离 VLAN 包的固件白名单。入册只认**本包命令形态**的「创建 → 读回 → 撤除 → 哈希回基线」。
+#: - `V200R010C00SPC600`（`.26`）：`test/2026-11-19-isolate-vlan-26/`；
+#: - `V200R024C00SPC500`（`.27`，2026-11-20）：`test/2026-11-20-isolate-vlan-27/`，
+#:   基线 `a8550edc…` → 创建 `bf9f1e72…` → 撤除回 `a8550edc…`，端口列为空、启动配置无 3500、未 save。
+#: `.27` 的 trap / shutdown 证据不能互推——本包只创建 VLAN，不碰端口。
+ISOLATE_VLAN_TESTED_FIRMWARES = frozenset({
+    "V200R010C00SPC600",
+    "V200R024C00SPC500",
+})
 
 #: pack 2 的固件白名单 = 有**本包命令形态**写证据的代际（与 pack 1 的
 #: `TRAP_TESTED_FIRMWARES` 互相独立——target-host 的撤销证据在 R024，链路开关
@@ -257,7 +272,8 @@ def guidance(code: str | None) -> str:
 #: 读回详情里这些码意味着「真的比对过」：pack 1 的 `fields_mismatch`、
 #: pack 2 的 `readback_mismatch`（还有剩余命令）。其余（`empty_readback` /
 #: `short_readback` / 任何前置码如 `firmware_not_tested`）都是**没判出结论**。
-_READBACK_COMPARED = frozenset({"fields_mismatch", READBACK_MISMATCH})
+_READBACK_COMPARED = frozenset({"fields_mismatch", READBACK_MISMATCH,
+                                "vlan_in_use", "vlan_missing"})
 
 
 def readback_reason(detail: dict | None) -> str:
@@ -708,6 +724,10 @@ class ConfigPack:
     #: `False` 的包（snmp-link-trap）界面不显示地址输入框，票据里的地址也不进
     #: 任何命令，因此「接收地址未配置」时不应被地址校验拦住。缺省 True = 最严。
     needs_target_address: bool = True
+    #: P2（2026-11-19）：包里命令是否要用 SNMPv3 用户名 / 是否需要读 trap 事实。
+    #: 隔离 VLAN 包两者都不需要；缺省 True 保持 trap 两个包的既有行为。
+    needs_user: bool = True
+    needs_trap_facts: bool = True
 
     def prerequisites(self, facts: DeviceFacts, *, address: str, user: str,
                       skip_firmware_gate: bool = False) -> Prereq:
@@ -1004,13 +1024,90 @@ class LinkTrapPack:
         return False, {"reason": "readback_mismatch", "remaining_commands": list(plan.commands)}
 
 
+@dataclass(frozen=True)
+class IsolateVlanPack:
+    """第三个指令包：在本机创建隔离 VLAN（P2，2026-11-19）。
+
+    与两个 trap 包的结构差异：
+
+    1. **不读 trap 事实**（`needs_trap_facts=False`）——建 VLAN 不需要
+       `display snmp-agent trap all` 与 engineID，前置失败不该拦住 VLAN；
+    2. **不需要 SNMPv3 用户名**（`needs_user=False`），入参校验不调用
+       `validate_user`；
+    3. 只做 `vlan batch <vid>`，**不碰任何端口**；`undo` 只针对本次新建的 VLAN；
+    4. `partial`（有 SVI 或被 trunk/hybrid 承载）**不是 no-op 成功**，而是拒绝
+       `vlan_in_use`——配置了但不可用于隔离。
+
+    默认 `vlan_id=3500`；P3 接策略级字段时仍走同一个类，不改骨架。
+    """
+
+    id: str = ISOLATE_VLAN_ID
+    form: str = ISOLATE_VLAN_ID
+    tested_firmwares: frozenset[str] = ISOLATE_VLAN_TESTED_FIRMWARES
+    requires_risk_confirmation: bool = False
+    confirm_prompt: str | None = None
+    needs_target_address: bool = False
+    needs_user: bool = False
+    needs_trap_facts: bool = False
+    vlan_id: int = iv.DEFAULT_ISOLATE_VLAN
+
+    def prerequisites(self, facts: DeviceFacts, *, address: str = "", user: str = "",
+                      skip_firmware_gate: bool = False) -> Prereq:
+        if (facts.vendor or "").lower() != "huawei":
+            return Prereq(False, UNSUPPORTED_VENDOR, {"vendor": facts.vendor})
+        if not skip_firmware_gate and facts.firmware not in self.tested_firmwares:
+            return Prereq(False, FIRMWARE_NOT_TESTED, {
+                "firmware": facts.firmware, "tested": sorted(self.tested_firmwares)})
+        parsed = iv.evaluate_config(facts.config_text, self.vlan_id)
+        detail = {"vlan_id": self.vlan_id, **parsed}
+        if parsed["state"] == "partial":
+            return Prereq(False, "vlan_in_use", detail)
+        return Prereq(True, None, detail)
+
+    def commands(self, address: str = "", user: str = "") -> list[str]:
+        return [f"vlan batch {self.vlan_id}"]
+
+    def undo_commands(self, address: str = "", user: str = "",
+                      firmware: str | None = None) -> list[str]:
+        return [f"undo vlan batch {self.vlan_id}"]
+
+    def plan(self, facts: DeviceFacts, *, address: str = "", user: str = "",
+             skip_firmware_gate: bool = False) -> PackPlan:
+        prereq = self.prerequisites(facts, address=address, user=user,
+                                    skip_firmware_gate=skip_firmware_gate)
+        if not prereq.ok:
+            return PackPlan(prereq=prereq)
+        if skip_firmware_gate:
+            prereq = Prereq(True, None,
+                            dict(prereq.detail, firmware_gate_override="risk_confirmed"))
+        if prereq.detail.get("state") == "ok":
+            return PackPlan(prereq=prereq, noop_reason="vlan_present")
+        return PackPlan(prereq=prereq,
+                        commands=tuple(self.commands()),
+                        undo_commands=tuple(self.undo_commands()))
+
+    def readback_ok(self, dev, *, address: str = "", user: str = "",
+                    skip_firmware_gate: bool = False) -> tuple[bool, dict]:
+        """读回必须重新判「存在且可用」，不能只看 `vlan batch` 含 3500。"""
+        parsed = iv.evaluate_config(dev.read_config(), self.vlan_id)
+        if parsed["state"] == "ok":
+            return True, {"vlan": parsed}
+        reason = "vlan_in_use" if parsed["state"] == "partial" else "vlan_missing"
+        return False, {"reason": reason, "vlan": parsed}
+
+
+ISOLATE_VLAN = IsolateVlanPack()
 SNMP_LINK_TRAP = LinkTrapPack()
 
 #: 指令包注册表。**按 id 选包，永不接受命令文本。**
-PACKS: dict[str, object] = {TRAP_TARGET.id: TRAP_TARGET, SNMP_LINK_TRAP.id: SNMP_LINK_TRAP}
+PACKS: dict[str, object] = {
+    TRAP_TARGET.id: TRAP_TARGET,
+    SNMP_LINK_TRAP.id: SNMP_LINK_TRAP,
+    ISOLATE_VLAN.id: ISOLATE_VLAN,
+}
 
 
-def get_pack(pack_id: str = TRAP_TARGET_ID) -> "ConfigPack | LinkTrapPack":
+def get_pack(pack_id: str = TRAP_TARGET_ID) -> "ConfigPack | LinkTrapPack | IsolateVlanPack":
     try:
         return PACKS[pack_id]
     except KeyError as exc:

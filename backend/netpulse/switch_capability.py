@@ -44,6 +44,7 @@ from datetime import datetime
 
 from netpulse import app_settings
 from netpulse import config_pack as cp
+from netpulse import isolate_vlan as iv
 from netpulse import trap_readiness as tr
 
 #: NetPulse 自己的 trap 接收地址。缺省未配置 ⇒ 「指向」无法判定，
@@ -65,8 +66,12 @@ OK = "ok"
 PARTIAL = "partial"
 NONE = "none"
 NO_BACKUP = "no_backup"
+#: 只能表示「不知道」：当场核对超时 / 报错 / 设备不支持，或备份与当场结果冲突。
+#: **不是「不存在」**，界面文案必须写「无法核对」而不是「无」。
+UNKNOWN = "unknown"
 
-CAP_CODES = ("trap_send", "syslog_center", "clock_timezone", "ntp_server")
+CAP_CODES = ("trap_send", "syslog_center", "clock_timezone", "ntp_server",
+             "isolate_vlan")
 
 #: 缺失件前缀 → 覆盖它的指令包。**顺序即建议下发顺序**：
 #: `snmp-link-trap` 补 notify-view / 全局开关 / IFNET 开关，`trap-target`
@@ -83,8 +88,11 @@ _PUSH_ROUTES = (
     ("全局开关", "snmp-link-trap"),
     ("IFNET 开关", "snmp-link-trap"),
     ("target-host", "trap-target"),
+    # 隔离 VLAN 的缺件是「VLAN 3500 不存在」；稳定键用能力名，不用中文文案。
+    # 排在 trap 两个包之后——trap 是既有闭环，隔离 VLAN 是新增动作。
+    ("隔离 VLAN", "isolate-vlan"),
 )
-_PUSH_ORDER = ("snmp-link-trap", "trap-target")
+_PUSH_ORDER = ("snmp-link-trap", "trap-target", "isolate-vlan")
 
 
 def push_route(missing: list[str], firmware: str | None) -> dict:
@@ -333,6 +341,120 @@ def trap_capability(config_text: str, *, firmware: str | None = None) -> Capabil
                       summary=summary, detail=detail)
 
 
+def _isolate_pushable(firmware: str | None) -> bool:
+    pack = cp.PACKS.get("isolate-vlan")
+    return bool(pack is not None and (firmware or "") in pack.tested_firmwares)
+
+
+def _isolate_detail(offline: dict | None, *, vlan_id: int, source: str,
+                    live: dict | None = None, check_error: str | None = None,
+                    previous_state: str | None = None) -> dict:
+    detail = {
+        "vlan_id": vlan_id,
+        "vlans": list((offline or {}).get("vlans") or []),
+        "svi_lines": list((offline or {}).get("svi_lines") or []),
+        "carried_by": list((offline or {}).get("carried_by") or []),
+        "source": source,
+        "checked_at": (live or {}).get("checked_at"),
+        "check_kind": (live or {}).get("kind"),
+        "check_error": check_error,
+    }
+    if previous_state is not None:
+        detail["previous_state"] = previous_state
+    return detail
+
+
+def isolate_capability(config_text: str | None, *, vlan_id: int = iv.DEFAULT_ISOLATE_VLAN,
+                       firmware: str | None = None, live: dict | None = None) -> Capability:
+    """隔离 VLAN 的离线五态 + 可选当场核对（P2，2026-11-19）。
+
+    `live` 由一条只读 `display vlan <vid>` 产生（CLI，不是 SNMP——`.26` 实测
+    该固件的 Q-BRIDGE 对不存在的 VLAN 也返回 `present`，见 `isolate_check`）：
+    `kind` 只认 `present` / `absent` / `unrecognized` / `error` /
+    `lock_busy` / `lock_unavailable` / `no_credentials`。语义纪律：
+
+    - `absent` 只来自设备明确回 `does not exist` ⇒ 可以判 `none`；
+    - 回显认不出 / 超时 / 报错 / 锁占不到 ⇒ **`unknown`**，不是「不存在」；
+    - 有备份时，正常情况仍以备份判 SVI/承载；当场核对只负责「在不在」；
+    - 当场说存在、备份里却没有 ⇒ `unknown`（备份过期，不能拿旧文本判可用性）。
+    """
+    offline = iv.evaluate_config(config_text, vlan_id) if config_text is not None else None
+    state = offline["state"] if offline is not None else NO_BACKUP
+    source = "backup" if offline is not None else "none"
+    check_error = None
+    previous_state = state
+    detail = _isolate_detail(offline, vlan_id=vlan_id, source=source)
+    if live is not None:
+        kind = live.get("kind")
+        check_error = live.get("error")
+        if kind == "present":
+            detail = _isolate_detail(offline, vlan_id=vlan_id, source="backup+live",
+                                     live=live)
+            detail["vlans"] = sorted(set(detail["vlans"]) | {vlan_id})
+            if offline is None:
+                state = UNKNOWN
+                source = "live"
+                detail["source"] = source
+                detail["check_error"] = "缺少配置备份，无法核对 SVI 与 trunk/hybrid 承载"
+            elif not offline["present"]:
+                state = UNKNOWN
+                source = "live"
+                detail["source"] = source
+                detail["check_error"] = "当场核对显示存在，但配置备份里没有该 VLAN；请先刷新配置备份"
+            else:
+                state = offline["state"]
+        elif kind == "absent":
+            state = NONE
+            source = "live"
+            detail = _isolate_detail(None, vlan_id=vlan_id, source=source, live=live)
+            if offline is not None and offline["present"]:
+                detail["check_error"] = "当场核对未返回该 VLAN（配置备份可能已过期）"
+        else:
+            # 超时 / 报错 / 设备不支持 / 锁或凭证不可用：保留离线读数作证据，
+            # 但结论只能是 unknown——「没核到」不能写成「没有」。
+            state = UNKNOWN
+            source = "backup" if offline is not None else "live"
+            detail = _isolate_detail(offline, vlan_id=vlan_id, source=source, live=live,
+                                     check_error=check_error or kind or "unknown",
+                                     previous_state=previous_state)
+
+    if state == OK:
+        summary = f"存在且可用（VLAN {vlan_id}）"
+    elif state == PARTIAL:
+        reasons = []
+        if detail["svi_lines"]:
+            reasons.append("有 SVI")
+        if detail["carried_by"]:
+            reasons.append("被 trunk/hybrid 承载")
+        summary = "存在但不可用" + (f"（{'、'.join(reasons)}）" if reasons else "")
+    elif state == NONE:
+        summary = f"无 VLAN {vlan_id}"
+    elif state == NO_BACKUP:
+        summary = "无备份"
+    else:
+        summary = "无法核对"
+
+    pushable = state == NONE and _isolate_pushable(firmware)
+    if state == NONE:
+        detail["push"] = (
+            {
+                "packs": [{
+                    "id": "isolate-vlan",
+                    "items": [f"VLAN {vlan_id}"],
+                    "requires_risk_confirmation": False,
+                }],
+                "order": ["isolate-vlan"],
+                "uncovered": [],
+            } if pushable else {
+                "packs": [], "order": [],
+                "uncovered": [f"VLAN {vlan_id}"],
+            }
+        )
+    detail["firmware"] = firmware
+    return Capability("isolate_vlan", state, pushable=pushable,
+                      summary=summary, detail=detail)
+
+
 def syslog_capability(config_text: str) -> Capability:
     """syslog 日志中心：`info-center loghost <ip>` 的目的地址。"""
     ips, any_line = parse_loghosts(config_text)
@@ -438,6 +560,7 @@ def judge(config_text: str | None, *, firmware: str | None,
             "syslog_center": syslog_capability(text),
             "clock_timezone": timezone_capability(text),
             "ntp_server": ntp_capability(text),
+            "isolate_vlan": isolate_capability(text, firmware=firmware),
         }
     return {
         "capabilities": caps,

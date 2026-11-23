@@ -90,8 +90,68 @@ def reconcile_due(session: Session, schedule, *, period_sec: int) -> int:
                          period_sec=period_sec, jitter=False)
 
 
+def dispatch_probes(*, session: Session, schedule, limit: int, period_sec: int,
+                    enqueue_probe, now: float | None = None) -> dict:
+    """先处理 trap 探测请求，再让周期轮用剩下的槽。
+
+    **探测与周期轮共用 `inflight`**：先 claim 探测，随后 `dispatch_due` 按
+    `room = W − inflight` 认领时自然把它们算进去，不会超并发。
+    `claim_probe` 失败（该台周期轮正在跑）**请求留在队列**，下一跳再试；
+    不可采 / 已停采的台直接丢弃，不让一条请求永远占着位置。
+    """
+    from netpulse import trap_probe
+    from netpulse.collect_health import device_lease_sec
+    from netpulse.models import Switch
+
+    out = {"probe_pending": 0, "probe_claimed": [], "probe_expired": 0,
+           "probe_removed": []}
+    if enqueue_probe is None or not trap_probe.enabled() \
+            or not hasattr(schedule, "claim_probe"):
+        return out
+    import time as _time
+    # 与 Scheduler 用同一个时钟：探测请求的 score/过期判定必须和派发器一致，
+    # 否则测试里注入的假时钟会把「刚写入」判成「已过期」。
+    clock = getattr(schedule, "_clock", None)
+    moment = (float(clock()) if callable(clock) else _time.time()) \
+        if now is None else float(now)
+    client = getattr(schedule, "client", None)
+    out["probe_expired"] = trap_probe.drop_expired(client, now=moment)
+    rows = trap_probe.pending(client, now=moment)
+    out["probe_pending"] = len(rows)
+    if not rows:
+        return out
+    inflight = schedule.inflight_ids()
+    room = max(0, int(limit) - len(inflight))
+    if room <= 0:
+        return out
+    candidates = [sid for sid, _ in rows if sid not in inflight][:room]
+    switches = {sw.id: sw for sw in session.scalars(
+        select(Switch).where(Switch.id.in_(candidates)))} if candidates else {}
+    for switch_id in candidates:
+        switch = switches.get(switch_id)
+        if (switch is None or not switch.is_active or switch.vendor != "huawei"
+                or getattr(switch, "collect_paused", False)):
+            trap_probe.discard(client, switch_id)
+            out["probe_removed"].append(switch_id)
+            continue
+        lease = device_lease_sec(switch_id, session=session, period_sec=period_sec)
+        claim = schedule.claim_probe(switch_id, lease_sec=lease)
+        if claim is None:
+            continue
+        trap_probe.discard(client, switch_id)
+        try:
+            enqueue_probe(claim)
+        except Exception:                               # noqa: BLE001
+            # 入队失败：释放 inflight，请求已经丢弃 → 让周期轮兜底。
+            schedule.abort(claim)
+            log.exception("trap 探测入队失败 switch=%s", switch_id)
+            continue
+        out["probe_claimed"].append(switch_id)
+    return out
+
+
 def dispatch_due(*, session: Session, schedule, limit: int, period_sec: int,
-                 enqueue) -> dict:
+                 enqueue, enqueue_probe=None) -> dict:
     """取到期设备并投递。`enqueue(claim)` 由调用方注入（生产是 Celery，测试是列表）。
 
     返回 `claimed / removed / reaped / due` 四个数，供派发记录与验收读。
@@ -101,6 +161,9 @@ def dispatch_due(*, session: Session, schedule, limit: int, period_sec: int,
 
     schedule.heartbeat()
     reaped = schedule.reap()
+    probes = dispatch_probes(
+        session=session, schedule=schedule, limit=limit,
+        period_sec=period_sec, enqueue_probe=enqueue_probe)
     # **在途任务先占额度**：否则每 10 秒都会按 W 再抢一批，队列里堆出 2~3 倍
     # 的待跑任务，`inflight` 也不再等于"实际在跑几台"。
     #
@@ -138,4 +201,4 @@ def dispatch_due(*, session: Session, schedule, limit: int, period_sec: int,
             raise
         claimed.append(switch_id)
     return {"claimed": claimed, "removed": removed, "reaped": reaped,
-            "due": len(ids)}
+            "due": len(ids), **probes}

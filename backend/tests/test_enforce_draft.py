@@ -77,16 +77,16 @@ class DraftTests(unittest.TestCase):
                 self.assertFalse(draft_shutdown(PORT, firmware).sendable)
 
     def test_isolate_vlan_produces_no_command_at_all(self):
-        """★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2）。
+        """`draft_block` 没有目标 VLAN，所以 isolate 不能从这里产生命令。
 
-        退场前它在这里被**降级成 `shutdown` 草稿**——**那条降级路径本身就是错的**：
-        停用的动作一条都不该执行。现在它与其它未知动作一样：`sendable=False`、
-        **没有命令**，更不会落到 `port-isolate enable`（那是二层隔离组，不涉及 VLAN）。
+        2026-11-19 恢复 isolate 后，带目标的路径是 `draft_isolate`；
+        这个入口只报 `isolate_needs_target`，**绝不降级成 shutdown**，
+        也绝不落到 `port-isolate enable`（那是二层隔离组，不涉及 VLAN）。
         """
         draft = draft_block(PORT, "isolate_vlan", sorted(TESTED_FIRMWARES)[0])
         self.assertFalse(draft.sendable)
         self.assertEqual(draft.action, "isolate_vlan")
-        self.assertEqual(draft.reason, "action_unknown")
+        self.assertEqual(draft.reason, "isolate_needs_target")
         self.assertEqual(_flat(draft), ())
         self.assertNotIn("port-isolate enable", _flat(draft))
         other = draft_shutdown(PORT, "V600R023C00SPC500")
@@ -159,6 +159,60 @@ class DraftTests(unittest.TestCase):
         self.assertIn("access_vlan", decision.untested)
         self.assertFalse(decision.sendable)
         self.assertFalse(decision.mark_released)
+
+
+class IsolateDraftTests(unittest.TestCase):
+    """2026-11-19 P3：隔离命令与解除目标（D3 / D10）。"""
+
+    def test_isolate_draft_only_on_tested_firmware(self):
+        from netpulse.enforce_draft import draft_isolate
+
+        ok = draft_isolate(PORT, 3500, "V200R010C00SPC600")
+        self.assertTrue(ok.sendable)
+        self.assertEqual(ok.command_text(), (f"interface {PORT}", "port default vlan 3500"))
+        self.assertFalse(ok.saves)
+        # 2026-11-20 `.27` 真机取证后 R024 已入册。
+        self.assertTrue(draft_isolate(PORT, 3500, "V200R024C00SPC500").sendable)
+        blocked = draft_isolate(PORT, 3500, "V200R019C00SPC500")
+        self.assertFalse(blocked.sendable)
+        self.assertEqual(blocked.reason, "firmware_not_tested")
+        # 不可发送仍可展示「本来要发什么」（与 shutdown 草稿同口径），只是执行器不发。
+        self.assertIn("port default vlan 3500", blocked.command_text())
+
+    def test_isolate_bad_target_never_sends(self):
+        from netpulse.enforce_draft import draft_isolate
+
+        for target in (None, 0, 4095, "3500", True):
+            with self.subTest(target=target):
+                draft = draft_isolate(PORT, target, "V200R010C00SPC600")
+                self.assertFalse(draft.sendable)
+                self.assertEqual(draft.command_text(), ())
+
+    def test_release_restores_authorized_vlan_not_original(self):
+        snap = self._snapshot(access_vlan=321)
+        current = "interface GigabitEthernet0/0/9\n port link-type access\n port default vlan 3500\n"
+        decision = decide_release(snap, current, authorized_vlan=321,
+                                  isolate_vlan_id=3500)
+        self.assertIn("port default vlan 321", _flat(decision))
+        self.assertTrue(decision.sendable)
+
+    def test_release_without_authorized_vlan_needs_manual_choice(self):
+        snap = self._snapshot(access_vlan=321)
+        current = "interface GigabitEthernet0/0/9\n port link-type access\n port default vlan 3500\n"
+        for target in (None, 3500):
+            with self.subTest(target=target):
+                decision = decide_release(snap, current, authorized_vlan=target,
+                                          isolate_vlan_id=3500)
+                self.assertIn("access_vlan", decision.untested)
+                self.assertFalse(decision.sendable)
+                self.assertNotIn("port default vlan", " ".join(_flat(decision)))
+
+    def _snapshot(self, **kw):
+        data = dict(port_name=PORT, admin_status="up", link_type="access",
+                    access_vlan=13, native_vlan=None, allowed_vlans=None,
+                    voice_vlan=None)
+        data.update(kw)
+        return SimpleNamespace(**data)
 
 
 class ReleaseDecisionTests(unittest.TestCase):

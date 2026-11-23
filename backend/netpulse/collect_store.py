@@ -106,6 +106,10 @@ class PortView:
     #: `port link-type` 的口就是 access，把它一律拒绝会误伤 917 个 NULL 端口。
     link_type: str | None = None
     allowed_vlans: str | None = None
+    #: 实时 PVID（2026-11-19，P3）。`block_effect` 判 isolate 是否还在生效只认它；
+    #: `access_vlan` 是配置备份值、隔离下发后不回写，不能用。
+    pvid: int | None = None
+    pvid_observed_at: datetime | None = None
 
 
 @dataclass
@@ -154,7 +158,9 @@ def load_ports(session: Session, switch_ids: list[int]) -> list[PortView]:
                      admin_status=row.admin_status,
                      access_vlan=row.access_vlan,
                      link_type=row.link_type,
-                     allowed_vlans=row.allowed_vlans)
+                     allowed_vlans=row.allowed_vlans,
+                     pvid=row.pvid,
+                     pvid_observed_at=row.pvid_observed_at)
             for row in session.scalars(
                 select(SwitchPort).where(SwitchPort.switch_id.in_(switch_ids))
                 .order_by(SwitchPort.switch_id, SwitchPort.port_ifindex))]
@@ -231,7 +237,9 @@ def load_inputs(session: Session, switch_ids: list[int], *, now: datetime) -> Ro
                        allowed_vlans=view.allowed_vlans,
                        # B3-3：整轮路径也要把阻断效果判据带过来（与逐设备路径同判据）。
                        admin_status=view.admin_status,
-                       access_vlan=view.access_vlan)
+                       access_vlan=view.access_vlan,
+                       pvid=view.pvid,
+                       pvid_observed_at=view.pvid_observed_at)
              for view in load_ports(session, switch_ids)]
     return RoundInputs(ledger=ledger, ports=ports,
                        authorized=effective_authorized_macs(session, now=now),
@@ -452,6 +460,7 @@ def persist_switch(
     port_views: list[PortState] | None = None,
     authorized: set[str] | None = None,
     event_filter=None,
+    probe: bool = False,
 ) -> dict:
     """把**这一台**的结算结果落库。单事务；`token` 是幂等栅栏。
 
@@ -462,6 +471,9 @@ def persist_switch(
     `event_filter`（2026-11-04，任务 3）：`(events) -> (保留的 events, 被去重的条数)`，
     **只在栅栏判过之后**才调用。这个位置不是随手放的：去重占键如果早于栅栏，
     一次重复投递就会白吃掉这一小时的那条告警。不传就是不去重（整轮路径与测试夹具）。
+
+    `probe=True`（2026-11-19 P4）：写 token、写台账与事件，但**不推进 `poll_seq`、
+    不刷新 `last_collect_time`**——trap 探测只加速发现，不是一次周期采集。
     """
     from sqlalchemy import update
     from sqlalchemy.exc import IntegrityError
@@ -472,17 +484,28 @@ def persist_switch(
                "last_collect_refreshed": 0, "ignored_non_terminal": 0,
                "events_deduped": 0}
 
+    values = {"last_poll_token": token}
+    if not probe:
+        # 探测与周期轮共用同一套单调 token 栅栏，但**不推进 `poll_seq`**：
+        # 那一列是 T/负载降频与 P5 扫描计数的种子，被插拔推着走会让节奏失真。
+        values["poll_seq"] = func.coalesce(Switch.poll_seq, 0) + 1
     fence = session.execute(
         update(Switch)
         # 2026-11-05 B3-2（H-02）：**单调比较**，不是 `!=`。token 现在是
         # 「13 位毫秒 epoch + 随机后缀」（`collect_schedule.claim`），可字典序比较；
         # 旧 token（被 reap 的慢任务）后到时 `last_poll_token < token` 为假，
         # 直接挡在栅栏外，不会把 `miss_rounds` / `poll_seq` 推进两次。
+        # **例外：格式不一致的旧值不能参与字典序比较**（2026-11-20）。
+        # 11-05 之前 token 是 `uuid4().hex`（32 位十六进制），`'f'`/`'9'`/`'6'`
+        # 开头的旧串恒大于新的 `'1'` 开头毫秒前缀 → 全网 73 台从 11-05 起
+        # 每轮 `applied=False`，台账与 `poll_seq` 停了 15 天（检测靠内存仍出事件，
+        # 所以现象是静默的）。按长度识别旧格式，等价于「这台还没有可信 token」；
+        # 写一次新 token 之后仍按 `<` 单调比较，**不放开同一/更旧 token 的重试**。
         .where(Switch.id == switch_id,
                or_(Switch.last_poll_token.is_(None),
-                   Switch.last_poll_token < token))
-        .values(last_poll_token=token,
-                poll_seq=func.coalesce(Switch.poll_seq, 0) + 1))
+                   Switch.last_poll_token < token,
+                   func.length(Switch.last_poll_token) != len(token)))
+        .values(**values))
     if fence.rowcount == 0:
         return summary
     summary["applied"] = True
@@ -589,7 +612,8 @@ def persist_switch(
         summary["ports_touched"] += 1
 
     # 只有成功终态刷新 last_collect_time（与整轮口径一致）。
-    if terminal == "success":
+    # 探测不刷新：那一列是停摆阈值与「新鲜度」的分母，插拔不能替周期轮作证。
+    if terminal == "success" and not probe:
         switch = session.get(Switch, switch_id)
         if switch is not None:
             switch.last_collect_time = now

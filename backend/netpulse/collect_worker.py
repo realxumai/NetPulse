@@ -17,7 +17,7 @@ import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FuturesTimeout
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -30,9 +30,11 @@ from netpulse.collect_columns import (
     SIDE_TIERS,
     columns_for_tiers,
     parse_arp,
+    parse_bridge_ifindex,
     parse_entity_serial,
     parse_if_table,
     parse_lldp,
+    parse_pvid,
     port_comment,
     port_kind,
     side_column_walker,
@@ -63,6 +65,7 @@ from netpulse.host_lock import (
     redis_client,
 )
 from netpulse.models import (
+    BlockRecord,
     DetectionEvent,
     DeviceLedger,
     LldpNeighbor,
@@ -191,7 +194,8 @@ def next_round_no_shared(session, redis=None) -> int:
     return next_round_no(session)
 
 
-def tiers_for_switch(switch_id: int, round_no: int, done: str | None) -> tuple[str, ...]:
+def tiers_for_switch(switch_id: int, round_no: int, done: str | None,
+                     *, force_t4: bool = False) -> tuple[str, ...]:
     """这台设备本轮要采哪些档位。
 
     规则两条：
@@ -208,6 +212,10 @@ def tiers_for_switch(switch_id: int, round_no: int, done: str | None) -> tuple[s
     seen = {item.strip() for item in (done or "").split(",") if item.strip()}
     due = tiers_due(round_no, switch_id)
     out = list(due)
+    # 有未释放 isolate 记录的台**每轮**都要 PVID：`block_effect` 的唯一运行态，
+    # 按 T4（60 轮）等它就等于让隔离态三个小时不可判。
+    if force_t4 and "T4" not in out:
+        out.append("T4")
     for label, _every, _names in SIDE_TIERS:
         if label not in seen and label not in out:
             out.append(label)
@@ -381,12 +389,17 @@ def decision_events(plan: EnforcePlan, *, hold_enqueue: bool = True) -> list[dic
     for decision in plan.decisions:
         if decision.kind == KIND_DRIFT or decision.reason == "already_blocked":
             continue
+        # 「读不到 PVID」第二次以后不再写事件（同一快照只公告一次）；判定仍跳过。
+        if decision.reason == "block_effect_unknown" and not decision.detail:
+            continue
         detail = decision.detail or decision.reason
         event_type = decision.reason
         if decision.kind == KIND_ENQUEUE:
             if not hold_enqueue:
                 continue
-            event_type = "enforce_held"
+            event_type = ("isolate_held"
+                          if decision.requested_action == "isolate_vlan"
+                          else "enforce_held")
             detail = f"{detail} 已判定、未投递".strip()
         events.append({
             "event_type": event_type[:30],
@@ -678,7 +691,8 @@ def collect_loads(switches, *, credentials_for, runtime, workers: int,
 def apply_side_columns(session, switch_id: int, blob: dict | None, *, now: datetime) -> dict:
     """接口、SVI、ARP、LLDP、整机序列号。某一列残了就跳过这一列，不把 MAC 轮打成失败。"""
     report = {
-        "if_rows": 0, "svi_rows": 0, "arp_conflicts": 0, "arp_filled": 0,
+        "if_rows": 0, "svi_rows": 0, "pvid_rows": 0,
+        "arp_conflicts": 0, "arp_filled": 0,
         "lldp_rows": 0, "lldp_unrecognized": 0, "skipped": [], "serial": None,
     }
     if not blob:
@@ -690,6 +704,14 @@ def apply_side_columns(session, switch_id: int, blob: dict | None, *, now: datet
         interfaces = []
     report["if_rows"] = _update_ports(session, switch_id, interfaces, blob, now)
     report["svi_rows"] = _replace_svis(session, switch_id, interfaces, now)
+    # 实时 PVID（2026-11-19，P3）：映射列与 PVID 列**必须同一次都完整**才写；
+    # 列残 / 本轮 T4 没采 → 保留旧值，不写 NULL。
+    try:
+        bridges = parse_bridge_ifindex(blob)
+        pvid_rows = parse_pvid(blob, bridges)
+        report["pvid_rows"] = _update_pvids(session, switch_id, pvid_rows, now)
+    except ColumnIncomplete as exc:
+        report["skipped"].append(exc.name)
     try:
         arp_rows, conflicts = parse_arp(blob)
         report["arp_conflicts"] = len(conflicts)
@@ -791,6 +813,27 @@ def _update_ports(session, switch_id: int, interfaces: list[dict], blob: dict, n
             port.last_poll_time = now
         touched += 1
     return touched
+
+
+def _update_pvids(session, switch_id: int, rows: list[dict], now) -> int:
+    """把本轮采到的实时 PVID 写到现有端口行。**只更新，不建行**（端口行由 T0 的接口表建）。
+
+    `pvid` 与 `pvid_observed_at` 同一次写入——否则会出现「值换了但时间没换」，
+    而 `block_effect` 的新鲜度判据读的正是时间。
+    """
+    if session is None or not rows:
+        return 0
+    wanted = {row["port_ifindex"]: row["pvid"] for row in rows
+              if row.get("port_ifindex") is not None}
+    if not wanted:
+        return 0
+    ports = session.scalars(select(SwitchPort).where(
+        SwitchPort.switch_id == switch_id,
+        SwitchPort.port_ifindex.in_(list(wanted)))).all()
+    for port in ports:
+        port.pvid = wanted[port.port_ifindex]
+        port.pvid_observed_at = now
+    return len(ports)
 
 
 def _replace_svis(session, switch_id: int, interfaces: list[dict], now) -> int:
@@ -957,7 +1000,9 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
                    now: datetime, period_sec: int = 60, policies=(), firmware_by_switch=None,
                    round_id: str | None = None, workers: int = 1,
                    open_blocks=None, block_effect=None, drift_announced=None,
-                   config_names=None, order=None, settle_fn=None):
+                   config_names=None, effect_unknown_announced=None,
+                   order=None, settle_fn=None, held_ports=None,
+                   isolate_fn=None):
     """不碰数据库的一轮。`fetch(switch)` 抛 `FetchNotReady` / `CollectionFailed`。
 
     `workers` 是**同时取数的设备数**（§2.5 的 `W`）。默认 1 = 原来的串行语义，
@@ -965,6 +1010,9 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
     `config_names` —— `{switch_id: 配置原文的接口块名集合}`，由有 session 的调用方从
     `config_backups` 取（`services.latest_config_block_names`）。**本函数不碰库**，所以只透传。
     它决定判定层要不要校验「端口名进不进得了接口视图」（§5.1 端口名自检）。
+    `isolate_fn(outcome, keyed_ports) -> (decisions, held_ports)` 在**结算之后**调用，
+    给阶段 2 求值用（P5）；`held_ports` 与调用方传入的合并后交给 `plan_round`——
+    这些端口普通策略不再投递。回调由调用方提供，本函数仍不碰库。
     """
     if runtime.gate.current is not None and not runtime.gate.current.ready():
         return {"dispatched": False, "reason": "round_busy",
@@ -990,6 +1038,8 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
         runtime.fail_counts[switch_id] = _next_fail_count(
             runtime.fail_counts.get(switch_id, 0), kind)
     plan = EnforcePlan()
+    isolate_decisions: list = []
+    held = set(held_ports or ())
     if outcome.settled is not None:
         keyed = {}
         for port in ports:
@@ -1008,8 +1058,16 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
                 # B3-3：阻断效果判据要跟着端口一起走，不能在半路丢掉。
                 admin_status=getattr(port, "admin_status", None),
                 access_vlan=getattr(port, "access_vlan", None),
+                pvid=getattr(port, "pvid", None),
+                pvid_observed_at=getattr(port, "pvid_observed_at", None),
             )
             keyed[(port.switch_id, port.port_ifindex)] = state
+        # 阶段 2 必须在**结算之后**求值（计划 P5 接线顺序第 1–2 步）：
+        # 它要看本轮 `settled` 的 sighting、`cascade` 与 `mac_flap` 事件，
+        # 而不是取数前那份端口快照。回调由调用方提供（本函数不碰库）。
+        if isolate_fn is not None:
+            isolate_decisions, extra_held = isolate_fn(outcome, keyed)
+            held |= set(extra_held or ())
         plan = plan_round(
             outcome.settled.events,
             ports=keyed,
@@ -1017,10 +1075,12 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
             open_blocks=open_blocks or {},
             block_effect=block_effect or {},
             drift_announced=drift_announced or (),
+            effect_unknown_announced=effect_unknown_announced or (),
             admission_exempt={
                 switch.id for switch in targets if getattr(switch, "admission_exempt", False)
             },
             config_names=config_names,
+            held_ports=held,
         )
     return {
         "dispatched": True,
@@ -1028,6 +1088,8 @@ def assemble_round(targets, *, ports, ledger, authorized, fetch, runtime: Collec
         "round_id": round_id,
         "outcome": outcome,
         "plan": plan,
+        "isolate_decisions": isolate_decisions,
+        "held_ports": held,
         "events": decision_events(plan),
     }
 
@@ -1072,7 +1134,9 @@ def cli_text_for(switch, *, cli_text_fn, walk_fn, column_fn, keys):
 
 
 def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks,
-                      keys, now, mode: str, channel_for=None, lock=None, renewer=None) -> dict:
+                      keys, now, mode: str, channel_for=None, lock=None,
+                      renewer=None, trigger: str = "periodic",
+                      request_id: str | None = None) -> dict:
     """把 `enqueue` 决策送进执行器。**只在 `mode != 'off'` 时调用。**
 
     两种投递方式：
@@ -1103,6 +1167,8 @@ def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks
             enforce_service.decision_payload(
                 decision,
                 firmware=firmware.get(decision.switch_id),
+                request_id=request_id,
+                trigger=trigger,
             )
             for decision in decisions
         ]
@@ -1124,6 +1190,8 @@ def _dispatch_enforce(session, plan, *, targets, policies, firmware, open_blocks
         operator="system:collect",
         now=now,
         dry_run=(mode == "dry_run"),
+        trigger=trigger,
+        request_id=request_id,
     )
     try:
         if lock is None:
@@ -1407,11 +1475,21 @@ def _poll_runtime(runtime: CollectRuntime | None) -> tuple[CollectRuntime, str]:
     return runtime, lock_kind
 
 
+def _has_unreleased_isolate(session, switch_id: int) -> bool:
+    """这台还有没有成功下发且未释放的 isolate 记录。有就绕过 T4 降频每轮采 PVID。"""
+    return session.scalars(select(BlockRecord.id).where(
+        BlockRecord.switch_id == switch_id,
+        BlockRecord.result == "success",
+        BlockRecord.released == False,  # noqa: E712
+        BlockRecord.action_taken == "isolate_vlan").limit(1)).first() is not None
+
+
 def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=None,
                 cli_text_fn=None, source=None, now=None, gate_fn=None,
                 icmp_channel=None, on_progress=None, channel_for=None,
                 runtime: CollectRuntime | None = None, policies=None,
-                side_walk=None, dedupe_claims: list[str] | None = None) -> dict:
+                side_walk=None, dedupe_claims: list[str] | None = None,
+                probe: bool = False) -> dict:
     """一次设备轮询：取数 → 结算 → 落库 → 状态 → 事件 → 阻断决策 → 记录。
 
     与整轮的区别只有三处：① 只有一台，barrier 一个成员；② 跨设备 flap 看 2P
@@ -1421,6 +1499,10 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     新占的去重键追加进去。做成入参而不是返回值，是因为 `LedgerRace` 会从函数中间抛出去——
     返回值那条路走不到调用方，**键占了、行没落库**就成了「这一小时的告警永久丢失」。
     调用方（`celery_app.poll_switch_task`）在任何回滚路径上都要 `event_dedupe.release()`。
+
+    `probe=True`（2026-11-19 P4，trap 触发）：取数、结算、台账、事件与阻断判定照常；
+    **不写状态/可用性样本、不跑旁路列与负载列、不更新 `last_collect_time` / `poll_seq`**。
+    失败（不可达/取数异常）照旧不结算，因此也不推进 `miss_rounds`。
     """
     from netpulse import enforce_service
     from netpulse.binding_rules import binding_violation_events
@@ -1477,11 +1559,11 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     if keys is not None and not fixture_mode:
         gap = status_probe.snmp_credential_gap(switch)
         if gap:
-            status_report = _write_status(
+            status_report = ({"skipped": ["probe"]} if probe else _write_status(
                 session, samples={}, terminals={}, skipped={},
                 unconfigured=[(switch, gap)], now=moment, period_sec=period_sec,
                 round_no=int(switch.poll_seq or 0), enabled=True,
-                load_by_switch={})
+                load_by_switch={}))
             return {"dispatched": True, "reason": "unconfigured",
                     "switch_id": switch.id, "terminal": "unconfigured",
                     "poll_seq": int(switch.poll_seq or 0), "status": status_report,
@@ -1496,6 +1578,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         link_type=view.link_type, allowed_vlans=view.allowed_vlans,
         # B3-3：`load_block_effect` 的 `shutdown` 判据要读这两列（§5.2 第 5 条）。
         admin_status=view.admin_status, access_vlan=view.access_vlan,
+        pvid=view.pvid, pvid_observed_at=view.pvid_observed_at,
     ) for view in views]
     gate_reports: dict[int, status_probe.GateResult] = {}
 
@@ -1557,6 +1640,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     plan = None
     events: list[dict] = []
     enforce_result = None
+    isolate_result = None
     deduped_settle = 0
     deduped_decisions = 0
     terminal_only = False
@@ -1606,11 +1690,59 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
                        enforce_service.load_open_blocks(session).items()
                        if key[0] == switch.id}
         port_index = {(port.switch_id, port.port_ifindex): port for port in port_states}
-        block_effect = enforce_service.load_block_effect(open_blocks, port_index)
+        from netpulse.collect_health import interval_state as _interval_state
+
+        interval_sec = _interval_state(period_sec, session=session).get("interval_sec")
+        block_effect = enforce_service.load_block_effect(
+            open_blocks, port_index, now=moment,
+            period_sec=period_sec, interval_sec=interval_sec)
         drift_announced = enforce_service.drift_announced(session, open_blocks)
+        effect_unknown = enforce_service.effect_unknown_announced(session, open_blocks)
+        # 已离开隔离目标的端口从「豁免 trap 抑制」集合里移除（P4）。
+        # 只认 `False`（PVID 新鲜且不等于目标）；`None` 不动——不知道就不改状态。
+        if runtime.redis is not None and open_blocks:
+            from netpulse import trap_probe
+
+            for _key, _record in open_blocks.items():
+                if (getattr(_record, "action_taken", None) == "isolate_vlan"
+                        and block_effect.get(_key) is False):
+                    trap_probe.clear_isolated(runtime.redis, *_key)
         execute_mode = enforce_service.mode()
         firmware = {switch.id: switch.firmware_version}
         config_names = latest_config_block_names(session, firmware)
+
+        # ---- 阶段 2：隔离口看护（P5）-----------------------------------------
+        # **求值放在结算之后**（`assemble_round` 的 `isolate_fn` 回调里），
+        # 这样 `cascade` 与 `mac_flap` 用的是**本轮**结果；本函数只提供回调和
+        # `session`，`assemble_round` 自己仍然不碰库。
+        # **只读求值，不推进计数**：本轮落库成功（`report['applied']`）才提交扫描位，
+        # 幂等栅栏不过的那一次既不算一次扫描，也不执行任何设备动作。
+        # trap 探测（`probe=True`）不算一次扫描——它不是周期轮。
+        def _isolate(settled_outcome, keyed_ports):
+            from netpulse import isolate_watch
+
+            cascade = settled_outcome.settled.cascade or {}
+            ports_now = {
+                key: replace(state,
+                             suspect_cascade=bool(cascade.get(key, state.suspect_cascade)))
+                for key, state in keyed_ports.items()
+            }
+            flapped = {event.get("mac")
+                       for event in (settled_outcome.settled.events or ())
+                       if event.get("event_type") == "mac_flap"}
+            return isolate_watch.collect_decisions(
+                session, switch, sightings=settled_outcome.sightings,
+                authorized=authorized, open_blocks=open_blocks,
+                ports=ports_now, token=job.token, now=moment,
+                flapped=flapped)
+
+        # **探测轮不求值，但要让普通策略避开 `manual_wait` 的口**：否则人工
+        # `undo shutdown` 之后的一次 trap 探测就会把它再关回去。
+        probe_held = None
+        if probe:
+            from netpulse import isolate_watch
+
+            probe_held = isolate_watch.manual_wait_ports(session, switch.id)
 
         assembled = assemble_round(
             [switch], ports=port_states, ledger=rows, authorized=authorized,
@@ -1618,11 +1750,15 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
             period_sec=period_sec, policies=policies, firmware_by_switch=firmware,
             workers=1, open_blocks=open_blocks, block_effect=block_effect,
             drift_announced=drift_announced, config_names=config_names,
+            effect_unknown_announced=effect_unknown,
             settle_fn=_settle_one,
+            isolate_fn=None if probe else _isolate,
+            held_ports=probe_held,
         )
         outcome = assembled.get("outcome")
         settled = outcome.settled if outcome is not None else None
         plan = assembled.get("plan")
+        isolate_decisions = assembled.get("isolate_decisions") or []
 
         def _settle_event_filter(events_list):
             """任务 3：`unauthorized` 按小时去重。
@@ -1646,7 +1782,8 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
                 sightings=outcome.sightings, terminal=terminal,
                 token=job.token, now=moment, port_views=port_states,
                 authorized=authorized,
-                event_filter=_settle_event_filter if dedupe_on else None)
+                event_filter=_settle_event_filter if dedupe_on else None,
+                probe=probe)
             if report.get("applied"):
                 # B3-4：**这里只登记、不写 Redis**。真正写窗口放在
                 # `celery_app.poll_switch_task` 的 `session.commit()` 之后——
@@ -1662,13 +1799,14 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     # ---- 旁路列（档位按本台 poll_seq）--------------------------------------
     side: dict = {}
     side_seconds = None
-    labels = tiers_for_switch(switch.id, int(switch.poll_seq or 0),
-                              switch.side_tiers_done)
+    labels = [] if probe else tiers_for_switch(
+        switch.id, int(switch.poll_seq or 0), switch.side_tiers_done,
+        force_t4=_has_unreleased_isolate(session, switch.id))
     columns = columns_for_tiers(labels) if labels else None
     walker = side_column_walker(column_fn=column_fn, walk_fn=walk_fn, keys=keys,
                                 side_walk=side_walk,
                                 columns_for=lambda _switch: columns)
-    if walker is not None and terminal == "success":
+    if walker is not None and terminal == "success" and not probe:
         def _side_credentials(_switch):
             if column_fn is not None:
                 return None
@@ -1708,7 +1846,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
 
     # ---- 负载两列（按本台 poll_seq 每 N 次一读）--------------------------
     load_by_switch: dict[int, dict] = {}
-    if (status_probe.load_poll_enabled() and not fixture_mode
+    if (not probe and status_probe.load_poll_enabled() and not fixture_mode
             and terminal == "success"
             and int(switch.poll_seq or 0) % max(1, status_probe.load_every_rounds()) == 0):
         try:
@@ -1718,15 +1856,16 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
                                          "entity": None,
                                          "reason": f"{type(exc).__name__}: {exc}"}
 
-    status_report = _write_status(
+    status_report = ({"skipped": ["probe"]} if probe else _write_status(
         session, samples=gate_reports, terminals={switch.id: terminal},
         skipped=skipped, unconfigured=[], now=moment, period_sec=period_sec,
         round_no=int(switch.poll_seq or 0), enabled=not fixture_mode,
-        load_by_switch=load_by_switch)
+        load_by_switch=load_by_switch))
     _mark("status")         # 状态行写入（含每 N 次一轮的负载两列）
 
-    extra: list[dict] = stale_collect_events(session, [switch.id], moment,
-                                             period_sec=period_sec)
+    extra: list[dict] = ([] if probe else
+                         stale_collect_events(session, [switch.id], moment,
+                                              period_sec=period_sec))
     if settled is not None:
         extra.extend(binding_violation_events(
             outcome.sightings, load_port_bindings(session, now=moment),
@@ -1747,6 +1886,18 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
                 source=event_dedupe.SOURCE_DECISION, claims=dedupe_claims)
         drift = enforce_service.drift_events(plan, open_blocks=open_blocks)
         persist_decision_events(session, list(events) + extra + drift, now=moment)
+        # 阶段 2 的动作要在普通阻断之前执行：`plan` 已经把这些端口记成
+        # `held_by_isolate_watch` 跳过，剩下没被占用的端口才走 `_dispatch_enforce`。
+        if (not probe and isolate_decisions and report is not None
+                and report.get("applied")):
+            from netpulse import isolate_watch
+
+            isolate_watch.commit_scans(
+                isolate_decisions, token=job.token, now=moment)
+            isolate_result = isolate_watch.execute_decisions(
+                session, switch, isolate_decisions, keys=keys, now=moment,
+                mode=execute_mode, lock=runtime.lock, renewer=runtime.renewer,
+                channel_factory=channel_for)
         decision = enforce_dispatch_decision(
             execute_mode=execute_mode, has_enqueue=bool(plan.enqueue),
             host_renew_failed=bool(getattr(runtime.lock, "renew_failed", None)
@@ -1759,7 +1910,9 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
                 session, plan, targets=[switch], policies=policies,
                 firmware=firmware, open_blocks=open_blocks, keys=keys,
                 now=moment, mode=execute_mode, channel_for=channel_for,
-                lock=runtime.lock, renewer=runtime.renewer)
+                lock=runtime.lock, renewer=runtime.renewer,
+                trigger=("trap_probe" if probe else "periodic"),
+                request_id=job.token)
     else:
         persist_decision_events(session, extra, now=moment)
 
@@ -1783,6 +1936,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         "settle": report,
         "events": len(events) + len(extra),
         "enforce": enforce_result,
+        "isolate": isolate_result,
         "lock_mode": lock_kind,
         "lock_degraded": bool(getattr(runtime.lock, "degraded", False)),
         # 灰度位**必须回写到读数里**：「台账行少了」这件事在没有开关读数的情况下

@@ -105,7 +105,9 @@ class PublicViewTests(unittest.TestCase):
         self.assertNotIn("password", text)
         # 键集合钉死：多出 `config_json` / `url` / `secret` 任何一个都是回显事故
         self.assertEqual(set(view), {"id", "name", "channel_type", "enabled", "created_at",
+                                     "kinds",
                                      "url_host", "has_auth", "has_secret", "config_error"})
+        self.assertEqual(view["kinds"], ["device_status"], "缺省只订状态摘要")
         self.assertEqual(view["url_host"], "https://hooks.example.com")
         self.assertTrue(view["has_auth"])
         self.assertTrue(view["has_secret"])
@@ -353,3 +355,137 @@ class RunTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChannelKindsTests(unittest.TestCase):
+    """通道订阅种类（2026-11-19 P5）：默认只订设备状态，准入要显式开。"""
+
+    def test_default_is_device_status_only(self):
+        self.assertEqual(alert_channels._kinds(None), ("device_status",))
+        self.assertEqual(alert_channels.kinds_of(SimpleNamespace(kinds=None)),
+                         ("device_status",))
+
+    def test_explicit_kinds_are_normalized_and_sorted(self):
+        self.assertEqual(alert_channels._kinds("admission,device_status"),
+                         ("admission", "device_status"))
+        self.assertEqual(alert_channels._kinds(["admission"]), ("admission",))
+
+    def test_unknown_or_empty_kinds_are_rejected(self):
+        for value in ("", [], ["ops"], "device_status,ops"):
+            with self.subTest(value=value), self.assertRaises(ApiError) as ctx:
+                alert_channels._kinds(value)
+            self.assertEqual(ctx.exception.message, "kinds")
+
+    def test_channel_rows_filter_by_kind(self):
+        session = _sqlite_session()
+        session.add(alert_channels.AlertChannel(
+            name="a", channel_type="webhook", config_json="x", enabled=True,
+            kinds="device_status", created_at=NOW))
+        session.add(alert_channels.AlertChannel(
+            name="b", channel_type="webhook", config_json="x", enabled=True,
+            kinds="admission", created_at=NOW))
+        session.add(alert_channels.AlertChannel(
+            name="c", channel_type="webhook", config_json="x", enabled=False,
+            kinds="admission", created_at=NOW))
+        session.flush()
+        self.assertEqual([c.name for c in alert_digest._channels_for(session, "device_status")], ["a"])
+        self.assertEqual([c.name for c in alert_digest._channels_for(session, "admission")], ["b"])
+
+
+def _sqlite_session():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from sqlalchemy.pool import StaticPool
+
+    from netpulse.models import Base
+
+    engine = create_engine(
+        "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    return Session(engine)
+
+
+class AdmissionDigestTests(unittest.TestCase):
+    def setUp(self):
+        from netpulse.models import DetectionEvent, TaskRun
+
+        self.TaskRun = TaskRun
+        self.session = _sqlite_session()
+        self.sent = []
+        self.session.add(alert_channels.AlertChannel(
+            name="status", channel_type="webhook", config_json=alert_channels.encode_config(
+                config_body(), KEYS), enabled=True, kinds="device_status",
+            created_at=NOW))
+        self.session.add(alert_channels.AlertChannel(
+            name="admission", channel_type="webhook", config_json=alert_channels.encode_config(
+                config_body(), KEYS), enabled=True, kinds="admission",
+            created_at=NOW))
+        inner = NOW.replace(tzinfo=timezone.utc)
+        self.session.add(DetectionEvent(
+            event_type="unauthorized", mac_address="aa:bb:cc:dd:ee:01",
+            switch_id=1, port_ifindex=8, port_name="GigabitEthernet0/0/9",
+            source_channel="collect", severity="warning",
+            detail="未授权接入", created_at=inner))
+        self.session.add(DetectionEvent(
+            event_type="isolate_escalate_shutdown", mac_address="aa:bb:cc:dd:ee:02",
+            switch_id=1, port_ifindex=9, port_name="GigabitEthernet0/0/10",
+            source_channel="collect", severity="warning",
+            detail="连续 3 次未授权，已 shutdown", created_at=inner))
+        self.session.add(DetectionEvent(
+            event_type="unauthorized", mac_address="aa:bb:cc:dd:ee:03",
+            switch_id=1, port_ifindex=10, source_channel="collect",
+            severity="warning", detail="窗口外",
+            created_at=inner - __import__("datetime").timedelta(hours=2)))
+        self.session.flush()
+
+    def _sender(self, status=200):
+        def send(config, headers, body):
+            self.sent.append(body)
+            return status, None
+        return send
+
+    def test_only_admission_channel_receives_and_payload_is_typed(self):
+        out = alert_digest.run_admission(
+            self.session, now=NOW.replace(tzinfo=timezone.utc), keys=KEYS,
+            sender=self._sender(), sleep=lambda _s: None)
+        self.assertEqual(len(self.sent), 1, out)
+        payload = json.loads(self.sent[0])
+        self.assertEqual(payload["kind"], "netpulse.admission.digest")
+        self.assertEqual(payload["summary"]["events"], 2, "窗口外的行不算")
+        self.assertEqual(payload["summary"]["by_type"],
+                         {"unauthorized": 1, "isolate_escalate_shutdown": 1})
+        names = [item["name"] for item in out["channels"]]
+        self.assertEqual(names, ["admission"])
+
+    def test_no_admission_channel_records_skipped(self):
+        from sqlalchemy import select
+
+        for row in self.session.scalars(select(alert_channels.AlertChannel)).all():
+            row.kinds = "device_status"
+        self.session.flush()
+        out = alert_digest.run_admission(
+            self.session, now=NOW.replace(tzinfo=timezone.utc), keys=KEYS,
+            sender=self._sender(), sleep=lambda _s: None)
+        self.assertEqual(out["reason"], "no_channel")
+        self.assertEqual(self.sent, [])
+        rows = self.session.scalars(
+            select(self.TaskRun).where(
+                self.TaskRun.task_name == alert_digest.TASK_NAME_ADMISSION)).all()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(json.loads(rows[0].message)["reason"], "no_channel")
+
+    def test_no_events_records_skipped_without_sending(self):
+        from sqlalchemy import delete, select
+
+        self.session.execute(delete(__import__("netpulse.models", fromlist=["DetectionEvent"])
+                                    .DetectionEvent))
+        self.session.flush()
+        out = alert_digest.run_admission(
+            self.session, now=NOW.replace(tzinfo=timezone.utc), keys=KEYS,
+            sender=self._sender(), sleep=lambda _s: None)
+        self.assertEqual(out["reason"], "no_events")
+        self.assertEqual(self.sent, [])
+        rows = self.session.scalars(
+            select(self.TaskRun).where(
+                self.TaskRun.task_name == alert_digest.TASK_NAME_ADMISSION)).all()
+        self.assertEqual(len(rows), 1)

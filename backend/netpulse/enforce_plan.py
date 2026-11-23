@@ -46,7 +46,9 @@ V7 §5.6 第 3 条写明「**设备确认成功后才插入 `block_records`**」
 | 7 | 已有未释放成功记录且仍看到阻断效果 | `already_blocked` |
 | 8 | 已有未释放成功记录、运行态已回启动配置、**本轮是首次发现** | `block_drift` |
 | 8b | 同 8，但漂移**已公告过**（`drift_announced`） | 重新入队（§5.2 第 5 条「下一轮允许再入队」） |
-| 9 | 动作不在 `checks.BLOCK_ACTIONS` 里（`isolate_vlan` 已退场，历史行） | `action_disabled`，**不下发任何命令** |
+| 9 | 动作不在 `checks.BLOCK_ACTIONS` 里 | `action_disabled`，**不下发任何命令** |
+| 10 | `isolate_vlan` 策略没有有效目标 VLAN（1–4094） | `isolate_vlan_missing`，**不降级 shutdown** |
+| 11 | 阻断效果读不到（`block_effect=None`） | `block_effect_unknown`，同一快照只公告一次，**不重投** |
 """
 
 from __future__ import annotations
@@ -84,6 +86,7 @@ class Decision:
     policy_id: int | None = None
     requested_action: str = "alert"
     action_taken: str | None = None      # 实际执行的动作；降级后与 requested 不同
+    target_vlan: int | None = None       # isolate_vlan 的目标（仅 enqueue 时有值）
     detail: str = ""
 
     @property
@@ -172,6 +175,8 @@ def plan_round(
     admission_exempt=None,
     drift_announced=None,
     config_names=None,
+    effect_unknown_announced=None,
+    held_ports=None,
 ) -> EnforcePlan:
     """把一轮结算的 `unauthorized` / `mac_flap` 事件算成投递决策。
 
@@ -183,6 +188,9 @@ def plan_round(
     `block_effect` —— `{key: bool}`，**设备上是否仍看得到阻断效果**（§5.2 第 5 条）；
     缺项按「仍在阻断」处理，见 `_decide` 里的说明。
     `admission_exempt` —— 整台不做准入的 `switch_id` 集合。这些台上的口即使 `role=user` 也不投递。
+    `block_effect` 的值可以是 `True` / `False` / `None`（2026-11-19 P3）：
+    `None` = 读不到 PVID / 目标不可知，**跳过并写一次 `block_effect_unknown`**，
+    不当 `False` 重投，也不当 `True` 永久不查。
     `drift_announced` —— 漂移**已经公告过**的 `(switch_id, port_ifindex)` 集合。
     §5.2 第 5 条要求漂移「下一轮允许再入队」，所以这一轮不再报 `block_drift`，而是重新入队。
     **不传就是每轮都报漂移、永不重投**——那是错的，调用方必须给。
@@ -190,12 +198,17 @@ def plan_round(
     从 `config_backups` 取（`services.latest_config_block_names`）。判定层不碰库，所以只能传进来。
     **缺项 = 这台不校验端口名**：宁可少拦一层（名字真错时下发会响亮失败、回显解析记
     `result=failed`），也不拿过期的备份去误拒一个本该阻断的端口。见 §5.1 端口名自检。
+    `held_ports` —— 阶段 2（`isolate_watch`）本轮占用的 `(switch_id, port_ifindex)` 集合。
+    这些端口已由隔离看护给出动作（恢复 / 升级 shutdown / 转人工），普通策略不再投递，
+    记 `skipped_held_by_isolate_watch`——**两条路径同时动作会让同一端口一轮挨两次命令**。
     """
     ports = _port_index(ports)
     open_blocks = open_blocks or {}
     block_effect = block_effect or {}
     drift_announced = set(drift_announced or ())
+    effect_unknown_announced = set(effect_unknown_announced or ())
     admission_exempt = set(admission_exempt or ())
+    held_ports = set(held_ports or ())
     config_names = dict(config_names or {})
     flapped = {event["mac"] for event in events
                if event.get("event_type") == "mac_flap"}
@@ -211,7 +224,9 @@ def plan_round(
             flapped=flapped,
             admission_exempt=admission_exempt,
             drift_announced=drift_announced,
-            config_names=config_names)
+            config_names=config_names,
+            held_ports=held_ports,
+            effect_unknown_announced=effect_unknown_announced)
         if decision.enqueues:
             used = queued_per_switch.get(decision.switch_id, 0)
             if used >= MAX_BLOCKS_PER_SWITCH_PER_ROUND:
@@ -252,7 +267,9 @@ def _port_index(ports):
 def _decide(event, *, ports, policies, open_blocks, block_effect,
             flapped, admission_exempt,
             drift_announced=frozenset(),
-            config_names=None) -> Decision:
+            config_names=None,
+            held_ports=frozenset(),
+            effect_unknown_announced=frozenset()) -> Decision:
     mac = event["mac"]
     switch_id = event.get("switch_id")
     port_ifindex = event.get("port_ifindex")
@@ -272,6 +289,11 @@ def _decide(event, *, ports, policies, open_blocks, block_effect,
     if switch_id is None or port_ifindex is None:
         return Decision(**base, kind=KIND_SKIP,
                         reason=event.get("reason") or "no_single_port")
+
+    # ①b 阶段 2 已占用的端口：恢复 / 升级 / 转人工由隔离看护负责，普通策略让路。
+    if key in held_ports:
+        return Decision(**base, kind=KIND_SKIP, reason="held_by_isolate_watch",
+                        detail="该端口由隔离看护处理（恢复 / 升级 / 人工），本轮不重复投递")
 
     if switch_id in admission_exempt:
         return Decision(**base, kind=KIND_SKIP, reason="skipped_protected",
@@ -337,7 +359,23 @@ def _decide(event, *, ports, policies, open_blocks, block_effect,
     # 而真有一次漂移时它已经被同样的告警覆盖了——**噪声把信号淹掉**。
     # 反过来（缺省当没阻断）会在每轮重复下发同一条命令，那个更糟：写设备。
     if key in open_blocks:
-        if block_effect.get(key, True):
+        effect = block_effect.get(key, True)
+        if effect is None:
+            # 读不到实时 PVID / 目标不可知：**不能当 False 重投，也不能当 True 永久不查**。
+            # 同一份快照只公告一次，后续轮次仍跳过但不再写事件。
+            record = open_blocks.get(key)
+            snapshot_id = getattr(record, "snapshot_id", None)
+            if key in effect_unknown_announced:
+                return Decision(**base, kind=KIND_SKIP,
+                                reason="block_effect_unknown",
+                                policy_id=policy.id, requested_action=requested,
+                                detail="")
+            return Decision(**base, kind=KIND_SKIP,
+                            reason="block_effect_unknown",
+                            policy_id=policy.id, requested_action=requested,
+                            detail=(f"snapshot_id={snapshot_id} "
+                                    "读不到实时 PVID 或隔离目标不可知，本轮不重投"))
+        if effect:
             return Decision(**base, kind=KIND_SKIP, reason="already_blocked",
                             policy_id=policy.id, requested_action=requested)
         # 漂移**首次发现**只公告，不重投：这一轮设备上到底是什么状态还没确认，
@@ -347,15 +385,21 @@ def _decide(event, *, ports, policies, open_blocks, block_effect,
                             policy_id=policy.id, requested_action=requested,
                             detail="运行态已回到启动配置，记录保持未释放")
 
-    # ⑦ 动作白名单。**`isolate_vlan` 已退场（2026-10-21）**：策略接口拒绝它，
-    #    但库里可能还留着**手工插进去**的历史行（当前 0 条）。
-    #    **不静默降级成 `shutdown`**——降级意味着「温和的动作被悄悄换成断链路的动作」，
-    #    而这个动作现在是**停用**、不是「不可用」：停用的动作一条都不该执行。
-    #    也不退回 `alert`：那样等于让策略静默失效。**跳过 + 留痕**才是诚实的口径。
+    # ⑦ 动作白名单。`isolate_vlan` 于 2026-11-19 恢复（V7 §5.2），仍**不做任何静默降级**：
+    #    没目标 VLAN → 跳过并留 `isolate_vlan_missing`；不是「温和动作换成断链路动作」，
+    #    也不退回 `alert` 让策略静默失效。执行器的固件/预检不过记 `failed`。
     if requested not in BLOCK_ACTIONS:
         return Decision(**base, kind=KIND_SKIP, reason="action_disabled",
                         policy_id=policy.id, requested_action=requested,
-                        detail=f"动作 {requested!r} 已停用（V7 §5.2），不下发任何命令")
+                        detail=f"动作 {requested!r} 不在白名单（V7 §5.2），不下发任何命令")
+    target = None
+    if requested == "isolate_vlan":
+        target = (policy.get("isolate_vlan_id") if isinstance(policy, dict)
+                  else getattr(policy, "isolate_vlan_id", None))
+        if isinstance(target, bool) or not isinstance(target, int) or not 1 <= target <= 4094:
+            return Decision(**base, kind=KIND_SKIP, reason="isolate_vlan_missing",
+                            policy_id=policy.id, requested_action=requested,
+                            detail="isolate 策略没有有效的目标 VLAN（1–4094）")
     return Decision(**base, kind=KIND_ENQUEUE, reason="queued",
                     policy_id=policy.id, requested_action=requested,
-                    action_taken=requested)
+                    action_taken=requested, target_vlan=target)

@@ -40,12 +40,15 @@
 
 from __future__ import annotations
 
+import re
+
 import os
 from dataclasses import dataclass, field
 from datetime import datetime
 
 from sqlalchemy import select
 
+from netpulse import audit_actions
 from netpulse.enforce_exec import RESULT_DRY_RUN, RESULT_SUCCESS, NetmikoChannel, execute
 from netpulse.enforce_plan import KIND_DRIFT, KIND_ENQUEUE
 from netpulse.models import BlockRecord, DetectionEvent, PortConfigSnapshot, SwitchPort
@@ -63,7 +66,7 @@ SNAPSHOT_FIELDS = (
 #: 它是「这块端口第一次被阻断的时间」，重下发不改写它（改写会让审计看不出先后）。
 RECORD_UPDATE_FIELDS = (
     "policy_id", "mac_address", "port_name", "action_taken", "cmd_sent",
-    "original_vlan", "snapshot_id", "operator", "ticket_id",
+    "original_vlan", "isolate_vlan_id", "snapshot_id", "operator", "ticket_id",
 )
 
 
@@ -78,7 +81,12 @@ def mode() -> str:
 
 @dataclass
 class EnforceContext:
-    """执行一条决策需要的全部外部信息。**凭证不在这里**（由通道工厂负责）。"""
+    """执行一条决策需要的全部外部信息。**凭证不在这里**（由通道工厂负责）。
+
+    `operator` 是**触发者**（`system:collect` / `system:isolate_watch`），
+    写进审计 detail 的 `operator_source`；`block_records.operator` 一律写
+    `system:enforce`（2026-11-23 C1：动作主体与触发者分开）。
+    """
 
     session: object | None = None
     open_blocks: dict = field(default_factory=dict)
@@ -87,6 +95,10 @@ class EnforceContext:
     ticket_id: str | None = None
     now: datetime | None = None
     dry_run: bool = True
+    #: `periodic` / `trap_probe` / `manual`；写进审计 detail。
+    trigger: str = "periodic"
+    #: 同一次任务（一轮 poll / 一张票据）产生的多条审计共用。
+    request_id: str | None = None
 
 
 def load_open_blocks(session) -> dict:
@@ -105,31 +117,78 @@ def load_open_blocks(session) -> dict:
     return out
 
 
-def load_block_effect(open_blocks: dict, ports: dict) -> dict:
-    """`{(switch_id, port_ifindex): bool}`，设备上**是否仍看得到阻断效果**。
+ISOLATE_TARGET_RE = re.compile(r"port\s+default\s+vlan\s+(\d+)")
 
-    `ports` 是 `{key: PortView}`（或任何有 `admin_status` 的对象）。
 
-    - `shutdown` —— 看 `admin_status` 是否 `down`（V7 §5.2 第 5 条）。
-    - **看不到（端口行缺失 / 列为空）一律按「仍在阻断」**：缺省当没阻断会每轮重复下发；
-      缺省当仍阻断最多多等一轮。`enforce_plan` 里对缺项也是这个口径。
-    - ★ `isolate_vlan` 的那一支（看 `access_vlan` 是否仍是隔离 VLAN）**随该动作一起退场**
-      （2026-10-21）。**历史记录若还有 `action_taken='isolate_vlan'`，这里按「仍在阻断」处理**
-      ——宁可多等一轮，也不要在看不懂阻断效果的情况下重复下发。
+def isolate_target_of(record) -> int | None:
+    """这条记录要隔离进哪个 VLAN：先读列，历史行从 `cmd_sent` 解析。
+
+    解析不出就是「未知」，**不许猜 3500**。
+    """
+    value = getattr(record, "isolate_vlan_id", None)
+    if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 4094:
+        return value
+    match = ISOLATE_TARGET_RE.search(getattr(record, "cmd_sent", None) or "")
+    if match:
+        parsed = int(match.group(1))
+        if 1 <= parsed <= 4094:
+            return parsed
+    return None
+
+
+def load_block_effect(open_blocks: dict, ports: dict, *, now=None,
+                      period_sec: int | None = None,
+                      interval_sec: float | None = None) -> dict:
+    """`{(switch_id, port_ifindex): True | False | None}`，设备上是否仍看得到阻断效果。
+
+    - `shutdown` —— 看 `admin_status`；`None`（端口行缺失 / 列为空）按「仍在阻断」，
+      缺省当没阻断会每轮重复下发。
+    - `isolate_vlan`（2026-11-19 恢复，P3）—— **只认实时 PVID**：
+      `pvid == 目标` → `True`；`pvid != 目标` 且 `pvid_observed_at` 新鲜 → `False`；
+      `pvid` 为空 / 超过 `max(2P, 2×实测间隔)` / 目标不可知 → **`None`**。
+      `None` 由判定层跳过并写一次 `block_effect_unknown`；**不当 False 重投，
+      也不当 True 永不检查**。**不要改用 `access_vlan`**：那是配置备份值，
+      隔离下发后不回写，用它判等于永远判「已恢复」或永远判「未变」。
     """
     out = {}
     for key, record in open_blocks.items():
         port = ports.get(key)
-        action = record.action_taken
+        action = getattr(record, "action_taken", None) or getattr(record, "action", None)
         if action == "shutdown":
             status = getattr(port, "admin_status", None) if port is not None else None
             out[key] = True if status is None else str(status).lower() == "down"
-        else:
+            continue
+        if action != "isolate_vlan":
             out[key] = True
+            continue
+        target = isolate_target_of(record)
+        pvid = getattr(port, "pvid", None) if port is not None else None
+        observed = getattr(port, "pvid_observed_at", None) if port is not None else None
+        if target is None or pvid is None or observed is None or now is None:
+            out[key] = None
+            continue
+        if int(pvid) == int(target):
+            out[key] = True
+            continue
+        if getattr(observed, "tzinfo", None) is not None:
+            observed = observed.replace(tzinfo=None)
+        age = (now.replace(tzinfo=None) - observed).total_seconds()
+        limit = max(120.0, 2.0 * float(period_sec or 0),
+                    2.0 * float(interval_sec or 0))
+        out[key] = False if age <= limit else None
     return out
 
 
 def drift_announced(session, open_blocks: dict) -> set:
+    return announced_keys(session, open_blocks, "block_drift")
+
+
+def effect_unknown_announced(session, open_blocks: dict) -> set:
+    """`block_effect_unknown` 已按快照公告过的端口集合（同一快照只写一次）。"""
+    return announced_keys(session, open_blocks, "block_effect_unknown")
+
+
+def announced_keys(session, open_blocks: dict, event_type: str) -> set:
     """已经公告过漂移的 `(switch_id, port_ifindex)`。
 
     **按「阻断轮次」去重**：漂移事件的 `detail` 以 `snapshot_id=<id> ` 开头，
@@ -183,8 +242,11 @@ def drift_events(plan, *, open_blocks: dict) -> list[dict]:
             continue
         record = open_blocks.get((decision.switch_id, decision.port_ifindex))
         snapshot_id = record.snapshot_id if record is not None else None
+        event_type = ("isolate_drift"
+                      if getattr(record, "action_taken", None) == "isolate_vlan"
+                      else "block_drift")
         events.append({
-            "event_type": "block_drift",
+            "event_type": event_type,
             "mac": decision.mac,
             "switch_id": decision.switch_id,
             "port_ifindex": decision.port_ifindex,
@@ -220,6 +282,19 @@ def persist_for(session, decision, *, now: datetime):
             return row.id
         if kind == "block_record":
             row = merge_block_record(session, payload, now=now)
+            if payload.get("action_taken") == "isolate_vlan":
+                # 预检过了才走到这里：把三列写成「pass + 目标 VLAN + 时刻」，
+                # 供能力页与后续 path 复用（与旧预检列同义，2026-11-19 恢复）。
+                from netpulse.models import SwitchPort
+
+                port_row = session.scalars(
+                    select(SwitchPort).where(
+                        SwitchPort.switch_id == decision.switch_id,
+                        SwitchPort.port_ifindex == decision.port_ifindex)).first()
+                if port_row is not None:
+                    port_row.isolate_vlan_id = payload.get("isolate_vlan_id")
+                    port_row.precheck_status = "pass"
+                    port_row.precheck_time = now
             session.flush()
             return row.id
         raise ValueError(f"未知的落库类型 {kind!r}")
@@ -244,9 +319,21 @@ def merge_block_record(session, payload: dict, *, now: datetime):
         .order_by(BlockRecord.id.desc())
     ).first()
     if existing is not None:
+        upgraded = (existing.action_taken != payload.get("action_taken"))
         for name in RECORD_UPDATE_FIELDS:
-            if name in payload:
-                setattr(existing, name, payload[name])
+            if name not in payload:
+                continue
+            # ① 升级 shutdown 时保留隔离时的原 VLAN 与目标：payload 的 `original_vlan`
+            #    已经是隔离 VLAN，覆盖它等于把「阻断前是什么」丢掉。
+            if name == "original_vlan" and existing.original_vlan is not None:
+                continue
+            # ② `cmd_sent` 在动作变化时**追加**，不替换：升级后仍要能查到先隔离再关断。
+            if name == "cmd_sent" and upgraded and existing.cmd_sent:
+                addition = payload.get(name) or ""
+                if addition and addition not in existing.cmd_sent:
+                    setattr(existing, name, existing.cmd_sent + "\n" + addition)
+                continue
+            setattr(existing, name, payload[name])
         return existing
     row = BlockRecord(**payload, created_at=now)
     session.add(row)
@@ -362,6 +449,24 @@ def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
     """
     now = context.now
     results = []
+    # 自动动作审计（V7 §8.8）：成功/失败都写，一条失败不影响其它条。
+    audit_seen: set = set()
+    audit_errors: list[str] = []
+
+    def _audit(item: dict) -> None:
+        if context.session is None or context.dry_run:
+            return
+        error = audit_actions.record_block_apply(
+            context.session, item,
+            block_record_id=item.get("block_record_id"),
+            operator_source=context.operator,
+            trigger=context.trigger,
+            request_id=context.request_id,
+            now=now, seen=audit_seen)
+        if error:
+            audit_errors.append(
+                f"{item.get('switch_id')}/{item.get('port_ifindex')}: {error}")
+
     for decision in decisions:
         if decision.kind != KIND_ENQUEUE:
             continue
@@ -397,9 +502,12 @@ def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
             item["reason"] = "channel_failed"
             item["detail"] = f"{type(exc).__name__}: {exc}"
             if context.session is not None and not context.dry_run:
-                failed_record(context.session, decision, now=now,
-                              operator=context.operator, ticket_id=context.ticket_id,
-                              reason=item["reason"])
+                row = failed_record(context.session, decision, now=now,
+                                    operator=audit_actions.ACTOR_SYSTEM_ENFORCE,
+                                    ticket_id=context.ticket_id,
+                                    reason=item["reason"])
+                item["block_record_id"] = getattr(row, "id", None)
+                _audit(item)
             results.append(item)
             continue
         persist = None
@@ -409,7 +517,7 @@ def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
             outcome = execute(
                 decision,
                 channel=channel,
-                operator=context.operator,
+                operator=audit_actions.ACTOR_SYSTEM_ENFORCE,
                 ticket_id=context.ticket_id,
                 now=now,
                 persist=persist,
@@ -422,9 +530,12 @@ def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
             item["reason"] = "exec_failed"
             item["detail"] = f"{type(exc).__name__}: {exc}"
             if context.session is not None and not context.dry_run:
-                failed_record(context.session, decision, now=now,
-                              operator=context.operator, ticket_id=context.ticket_id,
-                              reason=item["reason"])
+                row = failed_record(context.session, decision, now=now,
+                                    operator=audit_actions.ACTOR_SYSTEM_ENFORCE,
+                                    ticket_id=context.ticket_id,
+                                    reason=item["reason"])
+                item["block_record_id"] = getattr(row, "id", None)
+                _audit(item)
             results.append(item)
             continue
         item.update({
@@ -437,15 +548,28 @@ def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
             "snapshot_id": outcome.snapshot_id,
             "block_record_id": outcome.block_record_id,
         })
+        if (outcome.result == RESULT_SUCCESS
+                and outcome.action_taken == "isolate_vlan"):
+            # 未释放隔离口登记到 Redis（P4）：trap 的 60 秒 recent-collect 抑制
+            # 对这类口要豁免，否则「刚隔离完就插拔」的事件会被吞掉。
+            # Redis 失败只丢豁免，不回滚已经成功的隔离。
+            from netpulse import trap_probe
+            from netpulse.host_lock import redis_client
+
+            trap_probe.mark_isolated(redis_client(), decision.switch_id,
+                                     decision.port_ifindex)
         if (outcome.result not in (RESULT_SUCCESS, RESULT_DRY_RUN)
                 and context.session is not None and not context.dry_run
                 and outcome.block_record_id is None):
             # 设备明确失败（回显报错 / 读回不一致 / 设备侧护栏拒绝）也要留痕。
-            failed_record(context.session, decision, now=now,
-                          operator=context.operator, ticket_id=context.ticket_id,
-                          reason=outcome.reason)
+            row = failed_record(context.session, decision, now=now,
+                                operator=audit_actions.ACTOR_SYSTEM_ENFORCE,
+                                ticket_id=context.ticket_id,
+                                reason=outcome.reason)
+            item["block_record_id"] = getattr(row, "id", None)
+        _audit(item)
         results.append(item)
-    return {
+    summary = {
         "mode": "dry_run" if context.dry_run else "apply",
         "results": results,
         "sent": sum(1 for item in results if item["result"] in (RESULT_SUCCESS, "degraded")),
@@ -454,6 +578,9 @@ def run_enforce(decisions, *, channel_for, context: EnforceContext) -> dict:
         "skipped": sum(1 for item in results if item["result"] not in
                        (RESULT_SUCCESS, "degraded", RESULT_DRY_RUN, "failed")),
     }
+    if audit_errors:
+        summary["audit_errors"] = audit_errors
+    return summary
 
 
 def outcome_events(outcome: dict) -> list[dict]:
@@ -465,7 +592,9 @@ def outcome_events(outcome: dict) -> list[dict]:
             event_type = "enforce_dry_run"
             detail = "dry-run：" + " | ".join(item.get("commands") or ())
         elif result in (RESULT_SUCCESS, "degraded"):
-            event_type = "enforce_sent"
+            event_type = ("isolate_applied"
+                          if item.get("action_taken") == "isolate_vlan"
+                          else "enforce_sent")
             detail = (f"action={item.get('action_taken')} "
                       f"snapshot_id={item.get('snapshot_id')} "
                       f"block_record_id={item.get('block_record_id')}")
@@ -503,8 +632,15 @@ def outcome_events(outcome: dict) -> list[dict]:
     return events
 
 
-def decision_payload(decision, *, firmware: str | None = None) -> dict:
-    """决策的 JSON 形状。**凭证不进来**，Celery 任务按 `switch_id` 自己去解密。"""
+def decision_payload(decision, *, firmware: str | None = None,
+                     request_id: str | None = None,
+                     trigger: str = "periodic") -> dict:
+    """决策的 JSON 形状。**凭证不进来**，Celery 任务按 `switch_id` 自己去解密。
+
+    `request_id` / `trigger` 是审计需要的轮次归属（2026-11-23）：celery 路径
+    在 worker 里拿不到采集轮的 token，必须随消息带过去。两者都是纯字符串，
+    不含凭证与敏感值。
+    """
     return {
         "mac": decision.mac,
         "switch_id": decision.switch_id,
@@ -516,8 +652,11 @@ def decision_payload(decision, *, firmware: str | None = None) -> dict:
         "policy_id": decision.policy_id,
         "requested_action": decision.requested_action,
         "action_taken": decision.action_taken,
+        "target_vlan": decision.target_vlan,
         "detail": decision.detail,
         "firmware": firmware,
+        "request_id": request_id,
+        "trigger": trigger,
     }
 
 
@@ -540,5 +679,6 @@ def decision_from_payload(payload: dict):
         policy_id=payload.get("policy_id"),
         requested_action=payload.get("requested_action") or "alert",
         action_taken=payload.get("action_taken"),
+        target_vlan=payload.get("target_vlan"),
         detail=payload.get("detail") or "",
     )

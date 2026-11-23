@@ -36,8 +36,10 @@ V7 §5.6 第 3 条加上 2026-10-17 的真机实测共同定死了这条链：
 ## 硬约束（不要在本模块放宽）
 
 - **不 `save`、不 `write memory`、不调 `save_config()`。** 设备重启后端口必须自动恢复。
-- **只有 `shutdown` 一个动作**（`isolate_vlan` 已于 2026-10-21 退场，V7 §5.2）。
+- **两个动作**：`shutdown` 与 `isolate_vlan`（2026-11-19 恢复，V7 §5.2）。
   别的动作一律 `action_disabled`、**一条命令都不发**——不静默降级。
+- **隔离先过本机预检**：目标 VLAN 存在、无 SVI 网关、不被 trunk/hybrid tagged 承载、
+  固件在 8 条白名单内；改 PVID 后链路必须仍 up（PHY 不是 `down` / `*down`）。
 - 默认动作仍是 `alert`；`alert` **不产生任何命令**，也不写 `block_records`。
 - 纯告警、`skipped_*` 与 `block_drift` 不写 `block_records`（`enforce_plan` 已分流，本模块不接它们）。
 """
@@ -79,11 +81,11 @@ class Channel(Protocol):
 # ---------------------------------------------------------------- 预检
 
 
-# ★ 以下两个解析器随 `isolate_vlan` 一起退场（2026-10-21，退场计划第 5 步）：
-#   `vlan_has_gateway`（目标 VLAN 有没有 SVI）与 `vlan_tagged_ports`
-#   （`display vlan` 的 Ports 列里哪些口 tagged 承载）**只服务于隔离 VLAN 的两条预检**。
-#   它们各自的实测陷阱（子串匹配 IP 会误判、`TG:` 只打在前缀口上）记在 V7 §15.9.2，
-#   **恢复时照着那两条写**——别凭印象重写。
+# 以下两个解析器**只服务于隔离 VLAN 的两条预检**（2026-11-19 随动作恢复）：
+#   `vlan_has_gateway`（目标 VLAN 有没有 SVI）与 `vlan_carried_by_trunk`
+#   （`display vlan` 的 Ports 列里有没有 TG: 端口）。
+#   实测陷阱（子串匹配 IP 会误判、`TG:` 在图例里也有）记在 V7 §15.9.2，
+#   **别改回整段子串判断**。
 
 
 # ---------------------------------------------------------------- 快照
@@ -123,9 +125,9 @@ def shutdown_applied(before: PortConfig, after: PortConfig) -> bool:
     return (not before.admin_shutdown) and after.admin_shutdown
 
 
-# ★ `isolate_applied`（改 PVID 是否生效）与 `link_still_up`（链路是否仍 up）
-#   **随 `isolate_vlan` 一起退场（2026-10-21，退场计划第 5 步）**——它们只服务于隔离动作。
-#   两条判据本身记在 V7 §15.9.2 与 `test/2026-10-21-firmware-whitelist/`：
+# `isolate_applied`（改 PVID 是否生效）与 `link_still_up`（链路是否仍 up）
+#   **只服务于隔离动作**（2026-11-19 恢复使用）。
+#   两条判据记在 V7 §15.9.2 与 `test/2026-10-21-firmware-whitelist/`：
 #   ① 改 PVID 是否生效 = 读回的 `access_vlan` 等于目标 VLAN **且**与原值不同；
 #   ② 链路是否仍 up = 判「数据行里没有 `down`」而不是「有 `up`」（列宽随型号变），
 #      而 `shutdown` 是**链路断**（`ifOper=2`、PHY `*down`）、改 PVID 是链路保持 up。
@@ -186,6 +188,56 @@ def live_refusal_reason(before_text: str | None, before: PortConfig) -> str:
     return ""
 
 
+def vlan_absent(text: str | None) -> bool:
+    return "does not exist" in (text or "").lower()
+
+
+def vlan_has_gateway(text: str | None, vlan_id: int) -> bool:
+    """`display ip interface brief` 里有没有 `Vlanif<vid>`。**行首整列匹配**——
+    子串匹配会被 `192.127.177.251` 里的数字命中（V7 §15.9.2 踩过）。"""
+    return any(line.split() and line.split()[0] == f"Vlanif{vlan_id}"
+               for line in (text or "").splitlines())
+
+
+def vlan_carried_by_trunk(text: str | None, vlan_id: int) -> bool:
+    """`display vlan <vid>` 的 **Ports 列**里出现 `TG:` = 被 trunk/hybrid tagged 承载。
+
+    只看首列精确等于 `vlan_id` 的那一行（加其缩进续行）：表头图例里固定有一句
+    `TG: Tagged;`，扫全文会让**每一个** VLAN 都被判成「被承载」——2026-11-19 在
+    `.26` 真机踩到，隔离命令一条都没发出去。第二张表的同号行没有 `TG:`，无影响。
+    """
+    cells: list[str] = []
+    collecting = False
+    for line in (text or "").splitlines():
+        head = line.split()
+        if head and head[0] == str(vlan_id):
+            collecting = True
+            cells.append(" ".join(head[2:]))
+        elif collecting and line[:1] in (" ", "\t") and line.strip():
+            cells.append(line.strip())
+        else:
+            collecting = False
+    return "TG:" in " ".join(cells)
+
+
+def isolate_applied(before: PortConfig, after: PortConfig, target: int) -> bool:
+    """读回的 access PVID 等于目标。**不看 `before` 是否变化**：重复下发的目标态
+    已经成立时同样算成功（幂等），否则每次人工触发都会多一条假失败。"""
+    return after.access_vlan == target
+
+
+def link_still_up(line: str | None) -> bool:
+    """`display interface brief` 该口的数据行：PHY 列不是 `down` / `*down`。
+
+    **判「没有 down」而不是「有 up」**：列宽随型号变，`up` 可能带 `*`、`#` 等修饰；
+    而隔离动作的全部价值就是链路不掉，把 `*down` 漏判成通过是方向性错误。
+    """
+    parts = (line or "").split()
+    if len(parts) < 2:
+        return False
+    return parts[1].lower() not in ("down", "*down")
+
+
 def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None = None,
             now: datetime, persist=None,
             firmware: str | None = None, port_role: str | None = None,
@@ -201,8 +253,8 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
 
     `dry_run=True` 时**不下发任何命令**，只返回将要下发的内容与将要写的字段。
 
-    **只有 `shutdown` 一个动作**（`isolate_vlan` 已于 2026-10-21 退场，见 V7 §5.2）。
-    动作白名单在判定层（`enforce_plan`）与策略接口两处把关；执行器只认 `shutdown`，
+    **动作只有 `shutdown` 与 `isolate_vlan`**（后者 2026-11-19 恢复，见 V7 §5.2）。
+    动作白名单在判定层（`enforce_plan`）与策略接口两处把关；执行器再认一次，
     收到别的动作一律拒绝——**执行器是最后一层，它不判就等于没有闸门**。
     """
     if decision.kind != "enqueue":
@@ -218,24 +270,47 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
                                detail="决策没有端口名，拒绝下发")
 
     requested = decision.requested_action or "shutdown"
-    if requested != "shutdown":
-        # **停用的动作一条都不执行**（`isolate_vlan` 已退场）。不静默降级成 `shutdown`：
-        # 降级等于「温和的动作被悄悄换成断链路的动作」，而它现在是**停用**不是「不可用」。
+    target = decision.target_vlan
+    if requested not in ("shutdown", "isolate_vlan"):
         return ExecutionResult(
             requested_action=requested, action_taken="",
             result=RESULT_FAILED, reason="action_disabled",
-            detail=f"动作 {requested!r} 已停用（V7 §5.2），未下发任何命令")
-
-    draft = enforce_draft.draft_shutdown(port, firmware)
-    if not draft.sendable:
-        # **固件没实测过就不能发**：命令形态对不对没有依据，发出去就是拿生产端口试命令。
-        return ExecutionResult(
-            requested_action=requested, action_taken="shutdown",
-            result=RESULT_FAILED, reason=draft.reason,
-            detail=f"命令不可发送（{draft.reason}），未下发任何命令")
+            detail=f"动作 {requested!r} 不在白名单（V7 §5.2），未下发任何命令")
+    if requested == "isolate_vlan":
+        draft = enforce_draft.draft_isolate(port, target, firmware)
+        if not draft.sendable:
+            return ExecutionResult(
+                requested_action=requested, action_taken="isolate_vlan",
+                result=RESULT_FAILED, reason=draft.reason,
+                detail=f"命令不可发送（{draft.reason}），未下发任何命令")
+        # ---- 1a. 隔离 VLAN 的本机预检（只读；先于快照，拒绝不留快照痕迹）
+        vlan_text = channel.read_vlan(target)
+        if vlan_absent(vlan_text):
+            return ExecutionResult(
+                requested_action=requested, action_taken="isolate_vlan",
+                result=RESULT_FAILED, reason="vlan_absent",
+                detail=f"VLAN {target} 在设备上不存在")
+        if vlan_has_gateway(channel.read_ip_interface_brief(), target):
+            return ExecutionResult(
+                requested_action=requested, action_taken="isolate_vlan",
+                result=RESULT_FAILED, reason="vlan_has_gateway",
+                detail=f"VLAN {target} 有 Vlanif 网关，隔离后仍可出网")
+        if vlan_carried_by_trunk(vlan_text, target):
+            return ExecutionResult(
+                requested_action=requested, action_taken="isolate_vlan",
+                result=RESULT_FAILED, reason="vlan_carried",
+                detail=f"VLAN {target} 被 trunk/hybrid tagged 承载，不是本机隔离")
+    else:
+        draft = enforce_draft.draft_shutdown(port, firmware)
+        if not draft.sendable:
+            # **固件没实测过就不能发**：命令形态对不对没有依据，发出去就是拿生产端口试命令。
+            return ExecutionResult(
+                requested_action=requested, action_taken="shutdown",
+                result=RESULT_FAILED, reason=draft.reason,
+                detail=f"命令不可发送（{draft.reason}），未下发任何命令")
 
     commands = draft.command_text()
-    effective = "shutdown"
+    effective = "isolate_vlan" if requested == "isolate_vlan" else "shutdown"
 
     # ---- 1. 先读设备侧原文（快照的真相在这里，不在库里）
     before_text = channel.read_port_config(port)
@@ -280,12 +355,22 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
 
     # ---- 4b. 读回判据（第二道，独立于回显）
     after = parse_port_config(channel.read_port_config(port))
-    applied = shutdown_applied(before, after)
-    # 幂等重投（§30.28 A6）：端口**本已 shutdown**（before 已是 down）、设备回显
-    # `Info: ... has already been shutdown`（`fb.duplicate`）、读回 after 仍是 down。
-    # `shutdown_applied` 只认「up→down 的转变」，对这种情况恒 False —— 但阻断目标
-    # 已经达成，把它判成 `readback_unchanged` 失败会误发 enforce_failed 告警。
-    idempotent = before.admin_shutdown and after.admin_shutdown and fb.duplicate
+    if effective == "isolate_vlan":
+        applied = isolate_applied(before, after, target)
+        idempotent = False
+        if applied:
+            oper_line = channel.read_port_oper_line(port)
+            if not link_still_up(oper_line):
+                return ExecutionResult(
+                    requested_action=requested, action_taken=effective,
+                    commands=commands, snapshot=snapshot, snapshot_id=snapshot_id,
+                    result=RESULT_FAILED, reason="link_down_after_isolate",
+                    detail=f"改 PVID 后链路不 up：{oper_line!r}；隔离的前提是链路不断")
+    else:
+        applied = shutdown_applied(before, after)
+        # 幂等重投（§30.28 A6）：端口**本已 shutdown**（before 已是 down）、设备回显
+        # `Info: ... has already been shutdown`（`fb.duplicate`）、读回 after 仍是 down。
+        idempotent = before.admin_shutdown and after.admin_shutdown and fb.duplicate
 
     if not applied and not idempotent:
         # 回显没报错、配置却没变。§15.9 第 2 条的失败模式，**必须判失败**。
@@ -298,7 +383,7 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
                    f"after access_vlan={after.access_vlan} shutdown={after.admin_shutdown}）")
 
     # ---- 5. 设备确认成功，才插 block_records
-    record_id = persist("block_record", {
+    record = {
         "policy_id": decision.policy_id,
         "mac_address": decision.mac,
         "switch_id": decision.switch_id,
@@ -306,13 +391,17 @@ def execute(decision, *, channel: Channel, operator: str, ticket_id: str | None 
         "port_name": port,
         "action_taken": effective,
         "cmd_sent": "\n".join(commands),
-        "original_vlan": None,
+        "original_vlan": before.access_vlan,
         "snapshot_id": snapshot_id,
         "result": RESULT_SUCCESS,
         "operator": operator,
         "ticket_id": ticket_id,
         "released": False,
-    })
+    }
+    if effective == "isolate_vlan":
+        record["isolate_vlan_id"] = target
+    # 升级 shutdown 时**不带** isolate_vlan_id：合并逻辑保留旧值，不会把它冲成 None。
+    record_id = persist("block_record", record)
     return ExecutionResult(
         requested_action=requested, action_taken=effective, commands=commands,
         snapshot=snapshot, snapshot_id=snapshot_id, block_record_id=record_id,

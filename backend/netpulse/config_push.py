@@ -170,7 +170,13 @@ class DeviceSession:
     def read_targets(self) -> str:
         return self._display("display snmp-agent target-host", 60)
 
-    def read_facts(self) -> cp.DeviceFacts:
+    def read_facts(self, *, read_trap: bool = True) -> cp.DeviceFacts:
+        """读一台的下发前置事实。
+
+        `read_trap=False` 只为不需要 trap 前置的包（隔离 VLAN）：仍读 running
+        config，但**不执行** `display snmp-agent trap all` 与 engineID 读取。
+        那两条失败会让「建 VLAN」被 trap 的故障挡住，两件事本无依赖。
+        """
         config = self.read_config()
         return cp.DeviceFacts(
             switch_id=self.switch.id,
@@ -180,8 +186,8 @@ class DeviceSession:
             firmware=self.switch.firmware_version,
             engine_id_db=self.switch.snmp_engine_id,
             config_text=config,
-            trap_all_text=self.read_trap_all(),
-            live_engine_id=self.read_engine_id(),
+            trap_all_text=self.read_trap_all() if read_trap else "",
+            live_engine_id=self.read_engine_id() if read_trap else None,
         )
 
     def send_config_line(self, command: str, *,
@@ -336,12 +342,12 @@ class DeviceSession:
             pass
 
 
-def read_device(switch, keys) -> cp.DeviceFacts:
+def read_device(switch, keys, *, read_trap: bool = True) -> cp.DeviceFacts:
     """dry-run 的单台读取入口（只读）。apply 复用 `DeviceSession`。"""
     session = DeviceSession(
         switch, keys, conn_timeout=fp_timeout(getattr(switch, "firmware_version", None)))
     try:
-        return session.read_facts()
+        return session.read_facts(read_trap=read_trap)
     finally:
         session.close()
 
@@ -452,17 +458,18 @@ def _normalize_inputs(ticket_id, switch_ids, address, user, *, pack=None):
     # `PACK`（`cp.get_pack(PACK_ID)`）兜底，语义与默认包一致。
     pack = pack or PACK
     raw_address = address if isinstance(address, str) else ""
+    user_text = user.strip() if isinstance(user, str) else ""
     if getattr(pack, "needs_target_address", True) or raw_address.strip():
         try:
-            cp.validate_target(raw_address, user)
+            cp.validate_target(raw_address, user_text)
         except ValueError as exc:
             raise ApiError(400, str(exc)) from exc
-    else:
+    elif getattr(pack, "needs_user", True):
         try:
-            cp.validate_user(user)
+            cp.validate_user(user_text)
         except ValueError as exc:
             raise ApiError(400, str(exc)) from exc
-    return ticket_id, ids, raw_address.strip(), user.strip()
+    return ticket_id, ids, raw_address.strip(), user_text
 
 
 def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
@@ -490,7 +497,8 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
         ticket_id, switch_ids, address, user, pack=pack)
     digest = fingerprint(switch_ids=ids, address=address, user=user,
                          pack=pack, risk_confirmed=risk_confirmed)
-    reader = reader or (lambda switch: read_device(switch, keys))
+    reader = reader or (lambda switch: read_device(
+        switch, keys, read_trap=getattr(pack, "needs_trap_facts", True)))
 
     with Session(engine) as session:
         row, existing = _claim(
@@ -539,12 +547,13 @@ def dry_run(engine, *, client_id: int, client_name: str, ticket_id: str,
                 items.append(_item(switch.id, switch.name, switch.ip_address, "refused",
                                    reason=result.prereq.code, detail=result.prereq.detail))
                 continue
+            warnings = (_delivery_warnings(facts.config_text)
+                        if getattr(pack, "needs_trap_facts", True) else [])
             if result.noop_reason:
                 items.append(_item(switch.id, switch.name, switch.ip_address, "noop",
                                    reason=result.noop_reason, detail=result.prereq.detail,
-                                   warnings=_delivery_warnings(facts.config_text)))
+                                   warnings=warnings))
                 continue
-            warnings = _delivery_warnings(facts.config_text)
             if not result.undo_commands:
                 warnings.append("本固件没有已登记的撤销形态：票据不提供撤销参考，"
                                 "恢复请按设备现行配置人工核对（§30.28）")
@@ -846,7 +855,10 @@ def _apply_one(session: Session, row: ApiIdempotency, plan: dict, item: dict, *,
     try:
         dev = (session_factory or (lambda sw: DeviceSession(
             sw, keys, conn_timeout=fp_timeout(getattr(sw, "firmware_version", None)))))(switch)
-        facts = dev.read_facts()
+        # 不读 trap 的包才传 `read_trap=False`；trap 包保持无参调用，
+        # 现有测试/替身与生产路径的行为都不变。
+        facts = (dev.read_facts() if getattr(pack, "needs_trap_facts", True)
+                 else dev.read_facts(read_trap=False))
         before_sha = checksum_of(facts.config_text)
         result = pack.plan(facts, address=address, user=user)
         # 例外通道的豁免是**票据级**的：写前豁免了固件白名单，读回必须同口径，

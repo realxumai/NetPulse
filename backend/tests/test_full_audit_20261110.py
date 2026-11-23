@@ -107,7 +107,8 @@ class SlowFirmwareTimeoutTests(unittest.TestCase):
             def __init__(self, switch, keys, *, conn_timeout=None):
                 seen["conn_timeout"] = conn_timeout
 
-            def read_facts(self):
+            def read_facts(self, *, read_trap=True):
+                seen["read_trap"] = read_trap
                 return {"config_text": ""}
 
             def close(self):

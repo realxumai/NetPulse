@@ -135,6 +135,21 @@ end
 return {0, '', 0}
 """
 
+#: trap 触发的即时探测（2026-11-19 P4）：**只检查 inflight，不检查 due**。
+#: 探测不改变「下一次周期轮该什么时候跑」，所以既不读 due、也不写 due。
+#: KEYS：1 INFLIGHT / 2 INFLIGHT_EXP；ARGV：sid / now / token / lease。
+_CLAIM_PROBE_LUA = """
+-- probe-claim: 只避让 inflight，不读写 due
+if redis.call('HEXISTS', KEYS[1], ARGV[1]) == 1 then
+  return 0
+end
+local now = tonumber(ARGV[2])
+redis.call('HSET', KEYS[1], ARGV[1],
+           ARGV[3] .. '|' .. ARGV[2] .. '|' .. tostring(now + tonumber(ARGV[4])))
+redis.call('ZADD', KEYS[2], now + tonumber(ARGV[4]), ARGV[1])
+return 1
+"""
+
 #: 新一轮催采：`SET NX EX` 成功才清 `URGE_SEEN_KEY`（B1-2）。
 #: 重复点击 `nx=True` 失败 → **不清 seen、不延长 TTL**，与 `collect_urge.py`
 #: 「不叠加轮次」的既有语义一致；只有新一轮才让所有台重新可催。
@@ -241,6 +256,25 @@ class Scheduler:
             URGE_SEEN_KEY, sid, repr(float(now)), token, int(lease_sec),
         ))
         self._bump(code)
+        if code != CLAIM_GRANTED:
+            return None
+        return Claim(switch_id=int(switch_id), token=token,
+                     started_wall=now, started_mono=self._mono())
+
+    def claim_probe(self, switch_id: int, *, lease_sec: int) -> Claim | None:
+        """trap 探测的抢跑：**只避让 inflight，不看 due**。
+
+        与周期 `claim` 共用 inflight/exp 与同一套单调 token 规则：
+        探测先完成时写 `last_poll_token`，下一个周期轮的 token 更晚，不会被挡；
+        反过来，周期轮正在跑时探测拿不到 inflight，请求留在队列里下一跳再试。
+        """
+        sid = str(int(switch_id))
+        now = self._clock()
+        token = f"{int(now * 1000):013d}-{uuid.uuid4().hex[:12]}"
+        code = int(self.client.eval(
+            _CLAIM_PROBE_LUA, 2, INFLIGHT_KEY, INFLIGHT_EXP_KEY,
+            sid, repr(float(now)), token, int(lease_sec),
+        ))
         if code != CLAIM_GRANTED:
             return None
         return Claim(switch_id=int(switch_id), token=token,

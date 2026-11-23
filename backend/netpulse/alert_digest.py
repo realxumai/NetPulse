@@ -23,9 +23,12 @@ from sqlalchemy.orm import Session
 from netpulse import alert_channels
 from netpulse import db
 from netpulse.collect_health import freshness
-from netpulse.models import Switch, SwitchStatusModel, TaskRun
+from netpulse.models import DetectionEvent, Switch, SwitchStatusModel, TaskRun
 
 TASK_NAME = "alert_digest"
+#: 准入摘要是**另一条 `task_runs`**（2026-11-19 P5）：两类事件的处置人不同，
+#: 合并成一行会让「设备状态摘要没发出去」与「准入事件没发出去」分不开。
+TASK_NAME_ADMISSION = "admission_digest"
 WINDOW_SEC = 600
 SEND_TIMEOUT_SEC = 3.0
 ATTEMPTS = 3
@@ -262,6 +265,12 @@ def send(config: dict, body: bytes, *, sender=None, sleep=time.sleep,
     }
 
 
+def _channels_for(session: Session, kind: str) -> list:
+    """订阅了某一类摘要的启用通道。`kinds` 缺省视为 `device_status`。"""
+    return [channel for channel in alert_channels.enabled_channels(session)
+            if kind in alert_channels.kinds_of(channel)]
+
+
 def dedupe_key(channel_id: int, event: dict) -> str:
     digest = hashlib.blake2b(fingerprint(event).encode("utf-8"), digest_size=16).hexdigest()
     return f"{DEDUPE_PREFIX}{channel_id}:{digest}"
@@ -286,7 +295,8 @@ def _utcnow() -> datetime:
 
 
 def _record(session: Session, *, status: str, message: dict,
-            started_at: datetime, finished_at: datetime) -> None:
+            started_at: datetime, finished_at: datetime,
+            task_name: str = TASK_NAME) -> None:
     """每个通道一条。**为什么不是只写日志**：journald 会被轮转，
     而「这个通道上次成功是什么时候」是要查的事实（§27.6）。
 
@@ -304,7 +314,7 @@ def _record(session: Session, *, status: str, message: dict,
     except TypeError:                              # naive/aware 混用：宁可缺这个键
         pass
     session.add(TaskRun(
-        task_name=TASK_NAME,
+        task_name=task_name,
         status=status,
         message=json.dumps(payload, ensure_ascii=False, default=str)[:4000],
         started_at=started_at,
@@ -324,7 +334,7 @@ def run(session: Session, *, now: datetime, period_sec: int, keys,
     digest_started = clock()
     events, summary = collect_events(session, now=now, period_sec=period_sec,
                                      params_source=params_source)
-    channels = alert_channels.enabled_channels(session)
+    channels = _channels_for(session, "device_status")
     if not channels:
         _record(session, status="skipped",
                 message={"reason": "no_channel", "events": len(events)},
@@ -376,5 +386,132 @@ def run(session: Session, *, now: datetime, period_sec: int, keys,
                      error=result["error"])
         _record(session, status=entry["status"], message=entry,
                 started_at=channel_started, finished_at=clock())
+        out.append(entry)
+    return {"events": len(events), "summary": summary, "channels": out}
+
+
+# ---------------------------------------------------------------- 准入摘要（P5）
+
+#: 进准入摘要的事件类型。**不含 `unauthorized` 之外的每轮噪声**：
+#: `isolate_keep` 按 `once` 去重后仍可能每轮一条，收进来会把摘要变成流水账。
+ADMISSION_EVENT_TYPES = (
+    "unauthorized", "mac_flap", "block_drift",
+    "isolate_applied", "isolate_restore", "isolate_restore_failed",
+    "isolate_escalate_shutdown", "escalate_failed",
+    "isolate_manual_wait", "escalate_blocked_firmware",
+)
+ADMISSION_PREFIX = "netpulse:alert:admission:"
+
+
+def collect_admission_events(session: Session, *, now: datetime) -> tuple[list[dict], dict]:
+    """窗口内的准入事件。**只读**：不连设备、不改库。
+
+    与状态摘要分开取数：`detection_events` 是判定与执行的留痕，
+    状态摘要读的是 `switches` / `switch_status`，两者窗口口径相同（600 秒），
+    但接收方与值班组不同（§27.4）。
+    """
+    moment = _naive(now)
+    window_start = moment - timedelta(seconds=WINDOW_SEC)
+    rows = session.execute(
+        select(DetectionEvent, Switch.name, Switch.ip_address)
+        .outerjoin(Switch, DetectionEvent.switch_id == Switch.id)
+        .where(DetectionEvent.created_at >= window_start,
+               DetectionEvent.event_type.in_(ADMISSION_EVENT_TYPES))
+        .order_by(DetectionEvent.id)
+    ).all()
+    events = []
+    by_type: dict[str, int] = {}
+    for event, switch_name, switch_ip in rows:
+        by_type[event.event_type] = by_type.get(event.event_type, 0) + 1
+        events.append({
+            "event_id": int(event.id),
+            "type": event.event_type,
+            "severity": event.severity,
+            "switch_id": event.switch_id,
+            "switch_name": switch_name,
+            "switch_ip": switch_ip,
+            "port_ifindex": event.port_ifindex,
+            "port_name": event.port_name,
+            "mac": event.mac_address,
+            "detail": (event.detail or "")[:500],
+            "at": iso(event.created_at),
+        })
+    summary = {"events": len(events), "by_type": by_type, "window_sec": WINDOW_SEC}
+    return events, summary
+
+
+def build_admission_payload(events: list[dict], summary: dict, now: datetime) -> dict:
+    return {"kind": "netpulse.admission.digest", "version": 1,
+            "generated_at": iso(now), "window_sec": WINDOW_SEC,
+            "summary": summary, "events": events}
+
+
+def admission_dedupe_key(channel_id: int, event: dict) -> str:
+    """按 `detection_events.id` 去重：每行只投一次，重跑同一窗口不会重复。"""
+    return f"{ADMISSION_PREFIX}{channel_id}:{int(event['event_id'])}"
+
+
+def run_admission(session: Session, *, now: datetime, keys,
+                  redis=None, sender=None, sleep=time.sleep,
+                  clock=None) -> dict:
+    """一次准入摘要。与 `run` 同一套投递纪律：没有事件不发、Redis 不可用照发。"""
+    clock = clock or _utcnow
+    started = clock()
+    events, summary = collect_admission_events(session, now=now)
+    channels = _channels_for(session, "admission")
+    if not channels:
+        _record(session, status="skipped",
+                message={"reason": "no_channel", "events": len(events)},
+                started_at=started, finished_at=clock(),
+                task_name=TASK_NAME_ADMISSION)
+        return {"events": len(events), "reason": "no_channel", "channels": []}
+    if not events:
+        _record(session, status="skipped",
+                message={"reason": "no_events", "summary": summary},
+                started_at=started, finished_at=clock(),
+                task_name=TASK_NAME_ADMISSION)
+        return {"events": 0, "reason": "no_events", "channels": []}
+
+    out = []
+    for channel in channels:
+        channel_started = clock()
+        entry = {"channel_id": channel.id, "name": channel.name}
+        try:
+            config = alert_channels.decode_config(channel.config_json, keys)
+        except Exception as exc:                  # noqa: BLE001
+            entry.update(status="failed", reason="config_unreadable",
+                         error=f"{type(exc).__name__}: {exc}"[:200])
+            _record(session, status="failed", message=entry,
+                    started_at=channel_started, finished_at=clock(),
+                    task_name=TASK_NAME_ADMISSION)
+            out.append(entry)
+            continue
+
+        pending, dedupe_states = [], set()
+        for event in events:
+            should_send, state = _claim(
+                redis, admission_dedupe_key(channel.id, event))
+            dedupe_states.add(state)
+            if should_send:
+                pending.append(event)
+        entry["dedupe"] = ("degraded" if "degraded" in dedupe_states
+                           else "redis" if dedupe_states == {"redis"} else "off")
+        if not pending:
+            entry.update(status="skipped", reason="duplicate")
+            _record(session, status="skipped", message=entry,
+                    started_at=channel_started, finished_at=clock(),
+                    task_name=TASK_NAME_ADMISSION)
+            out.append(entry)
+            continue
+
+        body = encode_body(build_admission_payload(pending, summary, now))
+        result = send(config, body, sender=sender, sleep=sleep)
+        entry.update(status="ok" if result["ok"] else "failed",
+                     http_status=result["status"], attempts=result["attempts"],
+                     elapsed_ms=result["elapsed_ms"], events=len(pending),
+                     error=result["error"])
+        _record(session, status=entry["status"], message=entry,
+                started_at=channel_started, finished_at=clock(),
+                task_name=TASK_NAME_ADMISSION)
         out.append(entry)
     return {"events": len(events), "summary": summary, "channels": out}

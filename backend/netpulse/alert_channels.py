@@ -44,6 +44,38 @@ RESERVED_HEADERS = ("content-type", "content-length", "user-agent", "x-netpulse-
 # 理由同 `PUT` 那条：静默忽略等于让调用方以为改成功了。
 CONFIG_FIELDS = ("url", "method", "headers", "auth", "secret")
 
+#: 通道订阅的摘要种类（2026-11-19 P5，sql/dm8/028）。
+#: **默认只订阅 `device_status`**：准入摘要（未授权 / 隔离 / 升级）与状态摘要
+#: 混在一条 Webhook 里会让接收端无法按值班组分流；改成显式订阅。
+KINDS = ("device_status", "admission")
+DEFAULT_KINDS = ("device_status",)
+
+
+def kinds_of(row) -> tuple[str, ...]:
+    raw = getattr(row, "kinds", None)
+    parts = [part.strip() for part in (raw or "").split(",") if part.strip()]
+    chosen = tuple(kind for kind in parts if kind in KINDS)
+    return chosen or DEFAULT_KINDS
+
+
+def _kinds(value) -> tuple[str, ...]:
+    """请求体里的 `kinds`：字符串（逗号分隔）或数组。空 / 非法一律 400，
+    不静默补默认值——「这条通道订没订准入」是运维要能确信的事。"""
+    if value is None:
+        return DEFAULT_KINDS
+    parts = value.split(",") if isinstance(value, str) else value
+    if not isinstance(parts, (list, tuple)):
+        raise ApiError(400, "kinds")
+    chosen = []
+    for part in parts:
+        name = str(part).strip()
+        if name not in KINDS or name in chosen:
+            raise ApiError(400, "kinds", {"allowed": list(KINDS)})
+        chosen.append(name)
+    if not chosen:
+        raise ApiError(400, "kinds", {"allowed": list(KINDS)})
+    return tuple(sorted(chosen))
+
 
 def _check_webhook_target(parts) -> None:
     """webhook 目标主机判据（2026-11-05 B2-3，H-07）。
@@ -104,7 +136,7 @@ def normalize_config(body: dict) -> dict:
     """把请求体收成一份**唯一形状**的配置。校验全在这里，别散到调用方。"""
     if not isinstance(body, dict):
         raise ApiError(400, "config")
-    extra = set(body) - set(CONFIG_FIELDS) - {"name", "channel_type", "enabled"}
+    extra = set(body) - set(CONFIG_FIELDS) - {"name", "channel_type", "enabled", "kinds"}
     if extra:
         raise ApiError(400, "unknown_field", {"fields": sorted(extra)})
 
@@ -182,6 +214,7 @@ def public_view(row: AlertChannel, keys) -> dict:
         "name": row.name,
         "channel_type": row.channel_type,
         "enabled": bool(row.enabled),
+        "kinds": list(kinds_of(row)),
         "created_at": db.iso(row.created_at),
         "url_host": None,
         "has_auth": False,
@@ -223,6 +256,7 @@ def create_channel(session: Session, *, operator: str, body: dict, keys,
     enabled = body.get("enabled", True)
     if not isinstance(enabled, bool):
         raise ApiError(400, "enabled")
+    kinds = _kinds(body.get("kinds"))
 
     config = normalize_config(body)
     row = AlertChannel(
@@ -230,6 +264,7 @@ def create_channel(session: Session, *, operator: str, body: dict, keys,
         channel_type=channel_type,
         config_json=encode_config(config, keys),
         enabled=enabled,
+        kinds=",".join(kinds),
         created_at=now,
     )
     session.add(row)
@@ -245,7 +280,8 @@ def create_channel(session: Session, *, operator: str, body: dict, keys,
                            "headers": sorted(config["headers"]),
                            "has_auth": bool(config["auth"]),
                            "has_secret": bool(config["secret"]),
-                           "enabled": enabled}, ensure_ascii=False),
+                           "enabled": enabled, "kinds": list(kinds)},
+                          ensure_ascii=False),
         ip_source=ip_source,
         created_at=now,
     ))
@@ -255,16 +291,17 @@ def create_channel(session: Session, *, operator: str, body: dict, keys,
 
 def update_channel(session: Session, *, operator: str, channel_id: int, body: dict,
                    now: datetime, ip_source: str | None, keys) -> dict:
-    """只改 `name` / `enabled`。
+    """只改 `name` / `enabled` / `kinds`。
 
     **不允许改 config**：换 URL 或换口令等于重新建一条，要重新走一次审计留痕。
     多出来的键一律 `400 immutable_field`——静默忽略会让调用方以为改成功了。
     二期若要支持，必须带 revision 语义（同 §7.6 的档案口径）。
+    `kinds` 不是配置（不含凭据，只决定往这条通道发哪一类摘要），所以允许原地改。
     """
     row = session.get(AlertChannel, channel_id)
     if row is None:
         raise ApiError(404, "alert_channel")
-    extra = set(body) - {"name", "enabled"}
+    extra = set(body) - {"name", "enabled", "kinds"}
     if extra:
         raise ApiError(400, "immutable_field", {"fields": sorted(extra)})
     changed = {}
@@ -276,6 +313,9 @@ def update_channel(session: Session, *, operator: str, channel_id: int, body: di
             raise ApiError(400, "enabled")
         row.enabled = body["enabled"]
         changed["enabled"] = row.enabled
+    if "kinds" in body:
+        row.kinds = ",".join(_kinds(body.get("kinds")))
+        changed["kinds"] = list(kinds_of(row))
     if not changed:
         raise ApiError(400, "nothing_changed")
     session.add(AuditLog(

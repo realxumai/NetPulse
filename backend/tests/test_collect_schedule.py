@@ -70,6 +70,15 @@ class FakeRedis:
     def zcount(self, key, minimum, maximum):
         return len(self.zrangebyscore(key, minimum, maximum))
 
+    def zremrangebyscore(self, key, minimum, maximum):
+        lo = float("-inf") if minimum == "-inf" else float(minimum)
+        hi = float("inf") if maximum == "+inf" else float(maximum)
+        zset = self.zsets.get(key, {})
+        drop = [m for m, score in zset.items() if lo <= float(score) <= hi]
+        for member in drop:
+            zset.pop(member, None)
+        return len(drop)
+
     def zrange(self, key, start, end, withscores=False):
         rows = sorted((float(score), member)
                       for member, score in self.zsets.get(key, {}).items())
@@ -139,6 +148,9 @@ class FakeRedis:
         keys = list(args[:numkeys])
         argv = list(args[numkeys:])
         with self.guard:
+            # P4：探测抢跑只避让 inflight，不读写 due。
+            if "probe-claim" in script:
+                return self._claim_probe(keys, argv)
             # B1-2 新增：`request_urge` 的 Lua（SET NX + 条件 DEL seen）。
             if "created and 1 or 0" in script:
                 return self._request_urge(keys, argv)
@@ -203,6 +215,17 @@ class FakeRedis:
         # 只有真正创建了新一轮才清已消费集合。
         self.sets.pop(seen_key, None)
         self.expiry.pop(seen_key, None)
+        return 1
+
+    def _claim_probe(self, keys, argv):
+        inflight_key, exp_key = keys
+        sid, now, token, lease = (
+            str(argv[0]), float(argv[1]), str(argv[2]), float(argv[3]))
+        if sid in self.hashes.get(inflight_key, {}):
+            return 0
+        self.hashes.setdefault(inflight_key, {})[sid] = \
+            f"{token}|{now}|{now + lease}"
+        self.zsets.setdefault(exp_key, {})[sid] = now + lease
         return 1
 
     def _abort(self, keys, argv):
@@ -316,6 +339,35 @@ class ClaimTests(unittest.TestCase):
         # 用假时钟里的 epoch 写 urge（真 `request_urge` 用 wall clock，两者不可混）。
         redis.strings[URGE_KEY] = "900"
         self.assertIsNotNone(sched.claim(7, lease_sec=300))
+
+
+class ProbeClaimTests(unittest.TestCase):
+    """P4：探测抢跑**不读也不写 due**。"""
+
+    def test_probe_can_claim_a_device_that_is_not_due(self):
+        redis = FakeRedis()
+        sched = scheduler(redis)
+        redis.zadd(DUE_KEY, {"7": 9_999.0})       # 远未到期
+        before = dict(redis.zsets[DUE_KEY])
+        claim = sched.claim_probe(7, lease_sec=300)
+        self.assertIsNotNone(claim)
+        self.assertEqual(redis.zsets[DUE_KEY], before)
+        self.assertIn("7", redis.hashes[INFLIGHT_KEY])
+
+    def test_probe_does_not_double_claim_an_inflight_device(self):
+        redis = FakeRedis()
+        sched = scheduler(redis)
+        self.assertIsNotNone(sched.claim_probe(7, lease_sec=300))
+        self.assertIsNone(sched.claim_probe(7, lease_sec=300))
+
+    def test_probe_abort_leaves_due_untouched(self):
+        redis = FakeRedis()
+        sched = scheduler(redis)
+        redis.zadd(DUE_KEY, {"7": 9_999.0})
+        claim = sched.claim_probe(7, lease_sec=300)
+        sched.abort(claim)
+        self.assertNotIn("7", redis.hashes.get(INFLIGHT_KEY, {}))
+        self.assertEqual(redis.zsets[DUE_KEY]["7"], 9_999.0)
 
 
 class FinishTests(unittest.TestCase):

@@ -66,6 +66,35 @@ class TokenMonotonicTests(unittest.TestCase):
             self.assertEqual(row.last_poll_token, newer)
             self.assertEqual(row.poll_seq, 1, "poll_seq 只准 +1")
 
+    def test_legacy_token_format_does_not_block_forever(self):
+        """11-05 前的 32 位十六进制 token 在字典序上大于新 token，不能当有效栅栏。
+
+        实测全网 73/77 台因此从 11-05 起每轮 `applied=False`（2026-11-20）。
+        格式不一致的值按「没有可信 token」处理：本次放行，写入后恢复单调比较。
+        """
+        engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+        )
+        Base.metadata.create_all(engine)
+        with Session(engine) as session:
+            switch = Switch(name="legacy", ip_address="10.1.1.3", vendor="huawei",
+                            is_active=True,
+                            last_poll_token="6f71c82b96bc4a068a0bae8876570cc6",
+                            poll_seq=462)
+            session.add(switch)
+            session.commit()
+            sid = switch.id
+
+            token = "1795000000000-aaaaaaaaaaaa"
+            kwargs = dict(settled=SettleOutcome(rows={}), sightings=[],
+                          terminal="success", now=NOW, token=token)
+            self.assertTrue(persist_switch(session, sid, **kwargs)["applied"])
+            self.assertFalse(persist_switch(session, sid, **kwargs)["applied"],
+                             "写入新 token 后同一 token 重试必须仍被挡住")
+            row = session.get(Switch, sid)
+            self.assertEqual(row.last_poll_token, token)
+            self.assertEqual(row.poll_seq, 463)
+
     def test_same_token_retry_is_still_blocked(self):
         """单调化不能把原有的「同一 token 重试」防护弄丢。"""
         engine = create_engine(

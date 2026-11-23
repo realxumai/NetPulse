@@ -202,11 +202,16 @@ POLL_TASK = "collect_switch"
 
 
 def record_poll(session: Session, *, switch_id: int, started_at: datetime,
-                finished_at: datetime, result: dict) -> dict | None:
+                finished_at: datetime, result: dict,
+                probe: bool = False) -> dict | None:
     """一次设备轮询一行。**成功也写**（180 天保留由 `status_maintenance` 清理）。
 
     行数：77 台 × 576 次/天 ≈ 4.4 万行/天。索引 `(switch_id, started_at)`
     见 `sql/dm8/018_per_device_polling.sql`；没有它，按台查历史会扫全表。
+
+    `probe=True` 是 trap 触发的即时探测（2026-11-19 P4）：`message` 里带
+    `probe=True / probe_reason='trap'`，**P5 的扫描计数读这两项排除它**；
+    `poll_seq` 为 `None`（探测不推进种子）。
     """
     terminal = result.get("terminal") or "unknown"
     failed = terminal != "success"
@@ -232,10 +237,16 @@ def record_poll(session: Session, *, switch_id: int, started_at: datetime,
         # 灰度位与去重计数（2026-11-04）。**没有这一项就无法区分「台账行少了」与
         # 「判定坏了」**——开关是名单原文（`all`/`off`/`320,406`），不是布尔。
         "write_amp": result.get("write_amp"),
+        # 阶段 2（2026-11-19 P5）：恢复 / 升级 / 保持。**没动作时是 None**，
+        # 「这轮没有隔离口」与「有隔离口、全部 keep」在读数上要分得开。
+        "isolate": result.get("isolate"),
         "sends": False,
     }
     if result.get("reason") and result.get("reason") != "dispatched":
         message["reason"] = result["reason"]
+    if probe:
+        message["probe"] = True
+        message["probe_reason"] = "trap"
     row = TaskRun(
         task_name=POLL_TASK,
         switch_id=int(switch_id),

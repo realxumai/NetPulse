@@ -214,6 +214,24 @@ def parse_vlan_names(blob: dict) -> list[dict]:
     return rows
 
 
+def parse_bridge_ifindex(blob: dict) -> dict[int, int]:
+    """`dot1dBasePortIfIndex` → `{桥端口: ifIndex}`。
+
+    PVID 的索引是**桥端口号**，不是 ifIndex。映射列没走完时**不能**拿残表去反查：
+    漏行会让「这个桥端口找不到 ifIndex」与「它本就不是二层口」长得一样，
+    所以调用方按 `ColumnIncomplete` 跳过整列，PVID 保留旧值。
+    """
+    column = _require(blob, "bridge_ifindex")
+    out: dict[int, int] = {}
+    for tail, value in _indexed(column):
+        if not tail.isdigit():
+            continue
+        ifindex = _int(value)
+        if ifindex is not None:
+            out[int(tail)] = ifindex
+    return out
+
+
 def parse_pvid(blob: dict, bridge_to_ifindex: dict[int, int] | None) -> list[dict]:
     """PVID 的索引是桥端口号。没有映射就不把桥端口当成 ifIndex。"""
     column = _require(blob, "pvid_qbridge")

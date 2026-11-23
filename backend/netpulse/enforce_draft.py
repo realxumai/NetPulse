@@ -4,13 +4,13 @@
 2026-10-21 扩到 8 条、2026-10-27 再补为 9 条，见 V7 §15.9.2 ⑤）。
 `port-isolate enable` 是隔离组，不放进草稿。
 
-★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2）：它原来在这里被降级成
-`shutdown` 草稿，而**降级路径本身是错的**——停用的动作一条都不该执行。
-现在它与其它未知动作一样落在 `action_unknown` 分支：`sendable=False`、**无命令**。
+★ `isolate_vlan` 于 2026-11-19 恢复（V7 §5.2）：走 `draft_isolate`，固件在
+`ISOLATE_VLAN_CONFIRMED_FIRMWARES` 里才 `sendable`；**仍然不做 `shutdown` 降级**，
+不在册就失败、一条命令都不发。
 
 解除时用快照字段对当前配置原文。一致就只把记录标成 `released`。
-不一致就给出补偿命令，记录保持未释放。`port default vlan` 的下发没有实测过，
-字段不一致时草稿不可发送。
+不一致就给出补偿命令，记录保持未释放。隔离记录的恢复目标取白名单 `authorized_vlan`
+（没有授权 VLAN 时草稿不可发送），不猜「原 VLAN」。
 
 **「当前配置原文从哪来」不在本模块决定**：这里只做比对。原文必须由
 `release_service` 从设备读（`display current-configuration interface <port>`），
@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from netpulse.checks import SHUTDOWN_TESTED_FIRMWARES
+from netpulse.checks import ISOLATE_VLAN_CONFIRMED_FIRMWARES, SHUTDOWN_TESTED_FIRMWARES
 from netpulse.cli_feedback import parse_cli_feedback, parse_port_config
 
 # `shutdown` 在哪些固件上实测可发。**键是精确固件串，不做前缀/通配。**
@@ -30,6 +30,8 @@ from netpulse.cli_feedback import parse_cli_feedback, parse_port_config
 #   于是第二个固件明明也实测通过了，却因为「只认单值」被判成 `firmware_not_tested`、拒绝下发。
 #   **「已实测的固件」是一个集合，不是一个值。**
 TESTED_FIRMWARES = SHUTDOWN_TESTED_FIRMWARES
+#: 隔离动作只在 8 条行为证据固件上可发。**不要与 SHUTDOWN 的 9 条混用**。
+ISOLATE_TESTED_FIRMWARES = ISOLATE_VLAN_CONFIRMED_FIRMWARES
 _FORBIDDEN = (
     "save",
     "write memory",
@@ -94,18 +96,34 @@ def draft_shutdown(port: str, firmware: str | None = None) -> CommandDraft:
     )
 
 
-def draft_block(port: str, action: str, firmware: str | None) -> CommandDraft:
-    """告警不产生命令；`shutdown` 走 `draft_shutdown`；**别的动作一律不可发送**。
+def draft_isolate(port: str, vlan_id: int, firmware: str | None) -> CommandDraft:
+    """把端口的 access PVID 改成隔离 VLAN。**不 save、不起 system-view。**"""
+    if isinstance(vlan_id, bool) or not isinstance(vlan_id, int) or not 1 <= vlan_id <= 4094:
+        return CommandDraft("isolate_vlan", (), False, False, "bad_vlan")
+    step = _step(port, f"interface {port}", f"port default vlan {vlan_id}")
+    sendable = firmware in ISOLATE_TESTED_FIRMWARES
+    return CommandDraft(
+        action="isolate_vlan",
+        steps=(step,),
+        sendable=sendable,
+        saves=False,
+        reason="tested_isolate" if sendable else "firmware_not_tested",
+    )
 
-    ★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2）：它原来在这里被降级成
-    `shutdown` 草稿，而**降级路径本身是错的**——执行器只认 `shutdown`，
-    停用的动作一条都不该执行。现在它落在最后的 `action_unknown` 分支上，
-    `sendable=False`、**不产生任何命令**。
+
+def draft_block(port: str, action: str, firmware: str | None) -> CommandDraft:
+    """告警不产生命令；`shutdown` / `isolate_vlan` 各走自己的草稿；别的动作不可发送。
+
+    `isolate_vlan` 没有目标 VLAN 时返回 `isolate_needs_target`（可展示占位命令，
+    但 `sendable=False`）；**任何情况都不降级成 `shutdown`**。
     """
     if action == "alert":
         return CommandDraft("alert", (), False, False, "action_alert")
     if action == "shutdown":
         return draft_shutdown(port, firmware)
+    if action == "isolate_vlan":
+        return CommandDraft(action, (), False, False, "isolate_needs_target",
+                            untested=("isolate_vlan_id",))
     return CommandDraft(action, (), False, False, "action_unknown")
 
 
@@ -125,7 +143,9 @@ def _vlans(text: str | None) -> list[str]:
     return text.split()
 
 
-def decide_release(snapshot, current_text: str | None, *, port_name: str | None = None) -> CommandDraft:
+def decide_release(snapshot, current_text: str | None, *, port_name: str | None = None,
+                   authorized_vlan: int | None = None,
+                   isolate_vlan_id: int | None = None) -> CommandDraft:
     """快照与当前配置一致则 `mark_released`。否则给出补偿步骤，不改记录。
 
     **`admin_status` 按布尔比，不按字符串比**（2026-10-20，计划 3-3 查出）。
@@ -157,7 +177,15 @@ def decide_release(snapshot, current_text: str | None, *, port_name: str | None 
             untested.append("link_type")
 
     if snapshot.access_vlan != current.access_vlan:
-        untested.append("access_vlan")
+        # 隔离解除的目标按 D3：**优先白名单授权 VLAN**；无效/缺失就明确「需人工选择」，
+        # 不猜原 VLAN（原 VLAN 可能正是被隔离的那个）。请求体永远不能决定这个值。
+        target = authorized_vlan
+        if (isinstance(target, int) and not isinstance(target, bool)
+                and 1 <= target <= 4094 and target != isolate_vlan_id
+                and snapshot_firmware_ok(getattr(snapshot, "firmware_version", None))):
+            steps.append(_step(port, f"interface {port}", f"port default vlan {target}"))
+        else:
+            untested.append("access_vlan")
     # `native_vlan` 的**下发**没有实测过，但**比得上**：两边相同就不该拦着释放，
     # 原来只要快照里有 PVID 就一律 `untested`，于是全网所有配了 PVID 的端口
     # 永远解除不了（`native_vlan` 已在 1-2 里解析出来，两边都拿得到）。

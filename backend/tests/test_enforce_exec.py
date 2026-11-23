@@ -9,7 +9,7 @@
 - 快照**先于**下发落库，且字段全部来自设备侧原文
 - `shutdown` 成功路径 / 回显有 Error / **回显无 Error 但读回没变**（§15.9 第 2 条的失败模式）
 - **设备侧护栏**：trunk / hybrid / 带 voice VLAN 的口一律不下发（2026-10-21）
-- **停用的动作（`isolate_vlan`）一条命令都不发**（2026-10-21 退场）
+- **隔离动作**：带目标才下发；承载/网关/链路掉都拒绝（2026-11-19 P3）
 - 固件未实测 → 不可发送，一条命令都不发
 - dry-run 不下发不写库
 - 非 `enqueue` 决策不发命令
@@ -22,7 +22,7 @@ from datetime import datetime
 
 from netpulse.enforce_exec import (
     RESULT_DRY_RUN, RESULT_FAILED, RESULT_SUCCESS,
-    build_snapshot, execute, shutdown_applied,
+    build_snapshot, execute, shutdown_applied, vlan_carried_by_trunk,
 )
 from netpulse.enforce_plan import Decision
 from netpulse.cli_feedback import parse_port_config
@@ -215,6 +215,38 @@ class ParseTests(unittest.TestCase):
         down = [ln.strip() for ln in BRIEF_STAR_DOWN.splitlines()[1:] if ln.strip()]
         self.assertTrue(down and "down" in down[-1])
 
+    def test_vlan_carried_ignores_header_legend(self):
+        """`.26` 2026-11-19 实测原文：表头图例固定含 `TG: Tagged;`。
+
+        扫全文会把**每一个** VLAN 判成被承载，隔离命令一条都发不出去；
+        只有首列等于 VID 的那一行（含缩进续行）才代表端口。
+        """
+        real = (
+            "--------------------------------------------------------------------------------\n"
+            "U: Up;         D: Down;         TG: Tagged;         UT: Untagged;\n"
+            "MP: Vlan-mapping;               ST: Vlan-stacking;\n"
+            "#: ProtocolTransparent-vlan;    *: Management-vlan;\n"
+            "--------------------------------------------------------------------------------\n"
+            "\n"
+            "VID  Type    Ports                                                          \n"
+            "--------------------------------------------------------------------------------\n"
+            "3500 common  \n"
+            "\n"
+            "VID  Status  Property      MAC-LRN Statistics Description      \n"
+            "--------------------------------------------------------------------------------\n"
+            "3500 enable  default       enable  disable    VLAN 3500                         \n"
+        )
+        self.assertFalse(vlan_carried_by_trunk(real, 3500))
+        carried = real.replace("3500 common  ", "3500 common  TG:GE0/0/8(U)")
+        self.assertTrue(vlan_carried_by_trunk(carried, 3500))
+        # 前缀号不能被当成目标行
+        self.assertFalse(vlan_carried_by_trunk(carried, 350))
+        # 端口多到换行时，缩进续行仍属同一行
+        wrapped = real.replace(
+            "3500 common  ",
+            "3500 common  UT:GE0/0/9(U)\n              TG:GE0/0/8(U)")
+        self.assertTrue(vlan_carried_by_trunk(wrapped, 3500))
+
 
 class ShutdownPathTests(unittest.TestCase):
     def test_snapshot_is_written_before_the_command_and_record_after_readback(self):
@@ -319,34 +351,63 @@ class ShutdownPathTests(unittest.TestCase):
         self.assertFalse(res.wrote_block_record)
 
 
-class DisabledActionTests(unittest.TestCase):
-    """★ `isolate_vlan` 已于 2026-10-21 退场（V7 §5.2，退场计划第 5 步）。
+class IsolateExecutionTests(unittest.TestCase):
+    """2026-11-19 P3：隔离执行链。不带目标的 isolate 一条命令都不发。"""
 
-    退场前：固件未确认 → 降级 `shutdown` 并留痕；预检不过 → 降级 `shutdown`。
-    **现在：停用的动作一条命令都不发。** 降级等于「温和的动作被悄悄换成断链路的动作」，
-    而它是**停用**不是「不可用」——停用的动作连 `shutdown` 都不该顶替。
-    """
-
-    def test_isolate_sends_nothing_at_all(self):
-        ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_SHUTDOWN], feedback=ECHO_FIRST)
+    def test_isolate_without_target_sends_nothing(self):
+        ch = FakeChannel(configs=[CFG_BEFORE])
         rec = Recorder()
         res = execute(decision("isolate_vlan"), channel=ch, operator="api:probe",
                       now=NOW, persist=rec, firmware=FW_26, dry_run=False)
         self.assertEqual(res.result, RESULT_FAILED)
-        self.assertEqual(res.reason, "action_disabled")
+        self.assertEqual(res.reason, "bad_vlan")
         self.assertEqual(ch.sent, [])
         self.assertEqual(rec.kinds, [], "拒绝下发就不该留下快照")
         self.assertFalse(res.wrote_block_record)
 
-    def test_any_other_action_is_refused_the_same_way(self):
-        for action in ("isolate_vlan", "reboot", "erase"):
+    def test_unknown_actions_are_refused(self):
+        for action in ("reboot", "erase"):
             with self.subTest(action=action):
-                ch = FakeChannel(configs=[CFG_BEFORE], feedback=ECHO_FIRST)
+                ch = FakeChannel(configs=[CFG_BEFORE])
                 res = execute(decision(action), channel=ch, operator="api:probe",
                               now=NOW, persist=Recorder(), firmware=FW_26, dry_run=False)
                 self.assertEqual(res.result, RESULT_FAILED)
                 self.assertEqual(res.reason, "action_disabled")
                 self.assertEqual(ch.sent, [])
+
+    def test_isolate_success_reads_pvid_and_keeps_link_up(self):
+        ch = FakeChannel(configs=[CFG_BEFORE, CFG_AFTER_ISOLATE], feedback="",
+                         vlan=VLAN_177_CLEAN)
+        rec = Recorder()
+        res = execute(decision("isolate_vlan", target_vlan=177), channel=ch,
+                      operator="api:probe", now=NOW, persist=rec, firmware=FW_26,
+                      dry_run=False)
+        self.assertEqual(res.result, RESULT_SUCCESS)
+        self.assertEqual(res.action_taken, "isolate_vlan")
+        self.assertEqual(ch.sent, ["port default vlan 177"])
+        self.assertEqual(rec.kinds, ["snapshot", "block_record"])
+        self.assertEqual(rec.payloads[-1]["original_vlan"], 321)
+        self.assertEqual(rec.payloads[-1]["isolate_vlan_id"], 177)
+
+    def test_isolate_refuses_carried_vlan(self):
+        ch = FakeChannel(configs=[CFG_BEFORE], feedback="", vlan=VLAN_177_REAL)
+        res = execute(decision("isolate_vlan", target_vlan=177), channel=ch,
+                      operator="api:probe", now=NOW, persist=Recorder(),
+                      firmware=FW_26, dry_run=False)
+        self.assertEqual(res.result, RESULT_FAILED)
+        self.assertEqual(res.reason, "vlan_carried")
+        self.assertEqual(ch.sent, [])
+
+    def test_isolate_link_down_is_failure(self):
+        ch = FakeChannel(
+            configs=[CFG_BEFORE, CFG_AFTER_ISOLATE], feedback="",
+            oper_line="GigabitEthernet0/0/9        *down down         0%     0%          0          0",
+            vlan=VLAN_177_CLEAN)
+        res = execute(decision("isolate_vlan", target_vlan=177), channel=ch,
+                      operator="api:probe", now=NOW, persist=Recorder(),
+                      firmware=FW_26, dry_run=False)
+        self.assertEqual(res.result, RESULT_FAILED)
+        self.assertEqual(res.reason, "link_down_after_isolate")
 
     def test_untested_firmware_is_not_sendable(self):
         """固件没实测过就**不能发**：命令形态对不对没有依据。"""

@@ -124,6 +124,38 @@ class PollSwitchFailureTests(unittest.TestCase):
         self.assertTrue(assemble.called, "取数成功时必须进入结算段")
         self.assertEqual(summary["terminal"], "success")
 
+    def test_probe_success_does_not_write_periodic_status_or_last_collect(self):
+        """P4：trap 探测成功也不许推进周期样本 / poll_seq / last_collect_time。"""
+        from netpulse.collect_worker import _write_status
+        from netpulse.models import IsolateWatch
+
+        # P5 二次复核：探测轮不求值，但 `manual_wait` 的口必须继续 held，
+        # 否则人工 undo shutdown 后的一次 trap 探测会把它再关回去。
+        self.session.add(IsolateWatch(
+            switch_id=self.switch.id, port_ifindex=7, block_record_id=1,
+            state="manual_wait", created_at=self.now, updated_at=self.now))
+        self.session.flush()
+
+        with mock.patch("netpulse.collect_worker.fetch_switch", return_value=[]), \
+             mock.patch("netpulse.collect_worker.assemble_round",
+                        return_value={"outcome": None, "plan": None}) as assemble, \
+             mock.patch("netpulse.collect_worker._write_status",
+                        side_effect=_write_status) as status:
+            summary = poll_switch(
+                self.job, session=self.session, schedule=self.schedule,
+                runtime=CollectRuntime(), now=self.now,
+                walk_fn=lambda *a, **k: [], cli_text_fn=lambda *a, **k: "",
+                probe=True,
+            )
+        self.assertFalse(status.called, "探测不写状态/可用性样本")
+        self.assertEqual(summary["status"], {"skipped": ["probe"]})
+        self.assertEqual(summary["side_tiers"], [])
+        self.assertEqual(int(self.switch.poll_seq or 0), 0)
+        self.assertIsNone(self.switch.last_collect_time)
+        kwargs = assemble.call_args.kwargs
+        self.assertIsNone(kwargs["isolate_fn"], "探测轮不求值、不推进扫描")
+        self.assertEqual(kwargs["held_ports"], {(self.switch.id, 7)})
+
 
 if __name__ == "__main__":
     unittest.main()
