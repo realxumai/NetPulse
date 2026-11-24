@@ -5,7 +5,7 @@
 // ref / computed 断言。测的是线上那份代码。
 //
 // 重点验六件事：
-//   ① 默认页长 15，总页数按全集算；
+//   ① 默认页长 20（2026-11-23 全站统一，原为 15），总页数按全集算；
 //   ② 排序对**全集**生效（跨页比较），不是「当前页内部排一次」；
 //   ③ 设备名 / 管理 IP 是两列各自可排，IP 按每段数值比；
 //   ④ 「未采到 / 样本不足」两个方向都沉底——**倒序也不许翻到第一屏**；
@@ -209,16 +209,17 @@ b.statusData.value = {
 
 console.log("\n[设备状态列表：分页]");
 
-check("默认页长 15，总页数按全集算（47 台 → 4 页）", () => {
-  assert(b.statusPageSize.value === 15, `页长应为 15，实际 ${b.statusPageSize.value}`);
+// 2026-11-23：全站列表口径统一（默认 20、页长上限 500），原来这里是 15 / 30 / 50。
+check("默认页长 20，总页数按全集算（47 台 → 3 页）", () => {
+  assert(b.statusPageSize.value === 20, `页长应为 20，实际 ${b.statusPageSize.value}`);
   assert(b.statusTotal.value === 47, `总数应为 47，实际 ${b.statusTotal.value}`);
-  assert(b.statusRows.value.length === 15, `第 1 页应为 15 行，实际 ${b.statusRows.value.length}`);
-  b.statusCurrentPage.value = 4;
-  assert(b.statusRows.value.length === 2, `第 4 页应为 2 行，实际 ${b.statusRows.value.length}`);
+  assert(b.statusRows.value.length === 20, `第 1 页应为 20 行，实际 ${b.statusRows.value.length}`);
+  b.statusCurrentPage.value = 3;
+  assert(b.statusRows.value.length === 7, `第 3 页应为 7 行，实际 ${b.statusRows.value.length}`);
 });
 
-check("page-sizes 为 15 / 30 / 50（默认 15）", () => {
-  assert(JSON.stringify(b.statusPageSizes) === JSON.stringify([15, 30, 50]),
+check("page-sizes 为 20 / 50 / 100 / 200 / 500（默认 20）", () => {
+  assert(JSON.stringify(b.statusPageSizes) === JSON.stringify([20, 50, 100, 200, 500]),
     `实际 ${JSON.stringify(b.statusPageSizes)}`);
 });
 

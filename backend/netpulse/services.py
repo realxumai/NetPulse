@@ -5,7 +5,7 @@ import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -1859,17 +1859,51 @@ def backup_switch_config(
     }
 
 
-def list_config_backups(session: Session, switch_id: int | None = None, limit: int = 50) -> list[dict]:
-    query = select(ConfigBackup).order_by(ConfigBackup.id.desc()).limit(limit)
+CONFIG_BACKUP_SORT_COLUMNS = {
+    "id": ConfigBackup.id,
+    "created_at": ConfigBackup.created_at,
+    "size_bytes": ConfigBackup.size_bytes,
+    "switch_id": ConfigBackup.switch_id,
+}
+
+
+def list_config_backups(session: Session, switch_id: int | None = None, limit: int = 50,
+                        offset: int = 0, sort: str | None = None,
+                        order: str | None = None, with_total: bool = False):
+    """配置备份分页（2026-11-23）。默认 `id` 倒序（新的在前），`limit` 夹到 1..500。
+
+    `with_total=True` 时返回 `(items, total)`；缺省仍返回列表，老调用方不受影响。
+    以前这里默认 `limit=50` 且界面不传参，超 50 份会**静默截断**——比 devices/events
+    那两处还隐蔽（那两处至少有警示条）。
+    """
+    base = select(ConfigBackup)
     if switch_id is not None:
-        query = (
-            select(ConfigBackup)
-            .where(ConfigBackup.switch_id == switch_id)
-            .order_by(ConfigBackup.id.desc())
-            .limit(limit)
-        )
-    rows = session.scalars(query).all()
-    return [_backup_public(row) for row in rows]
+        base = base.where(ConfigBackup.switch_id == switch_id)
+    try:
+        take = max(1, min(int(limit), 500))
+    except (TypeError, ValueError):
+        take = 50
+    try:
+        skip = max(0, int(offset))
+    except (TypeError, ValueError):
+        skip = 0
+    # 排序字段走白名单；非法值给 400，不悄悄回落（同审计页口径）。
+    sort_key = (sort or "").strip()
+    column = CONFIG_BACKUP_SORT_COLUMNS.get(sort_key)
+    if sort_key and column is None:
+        raise ApiError(400, "sort")
+    if column is not None:
+        descending = str(order or "").strip().lower() == "descending"
+        order_by = (column.desc() if descending else column.asc(),
+                    ConfigBackup.id.desc())
+    else:
+        order_by = (ConfigBackup.id.desc(),)
+    rows = session.scalars(base.order_by(*order_by).offset(skip).limit(take)).all()
+    items = [_backup_public(row) for row in rows]
+    if with_total:
+        total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
+        return items, int(total)
+    return items
 
 
 def get_config_backup(session: Session, backup_id: int) -> dict:
@@ -2981,7 +3015,235 @@ def list_events(session: Session, limit: int = 200) -> list[dict]:
     ]
 
 
-AUDIT_MAX_LIMIT = 200
+# ---- 列表服务端分页（2026-11-23 列表口径统一）----
+# 以前 devices / events 写死 `limit=200`，界面只能一次拉全量再截断；
+# 现在 limit/offset + total + 白名单列排序。**排序字段不接受任意列名**：
+# 非法值给 400，而不是悄悄回落到默认序（那会让表头箭头与数据对不上）。
+LIST_MAX_LIMIT = 500
+
+DEVICE_SORT_COLUMNS = {
+    "id": DeviceLedger.id,
+    "mac_address": DeviceLedger.mac_address,
+    "ip_address": DeviceLedger.ip_address,
+    "status": DeviceLedger.status,
+    "miss_rounds": DeviceLedger.miss_rounds,
+    "switch_id": DeviceLedger.current_switch_id,
+    "port_ifindex": DeviceLedger.current_port_ifindex,
+    "port_name": DeviceLedger.current_port_name,
+    "last_seen": DeviceLedger.last_seen,
+}
+
+EVENT_SORT_COLUMNS = {
+    "id": DetectionEvent.id,
+    "created_at": DetectionEvent.created_at,
+    "event_type": DetectionEvent.event_type,
+    "severity": DetectionEvent.severity,
+    "mac_address": DetectionEvent.mac_address,
+    "port_name": DetectionEvent.port_name,
+    "port_role": DetectionEvent.port_role,
+    "switch_id": DetectionEvent.switch_id,
+}
+
+
+def _page_bounds(limit, offset, default: int = 200):
+    try:
+        take = max(1, min(int(limit), LIST_MAX_LIMIT))
+    except (TypeError, ValueError):
+        take = default
+    try:
+        skip = max(0, int(offset))
+    except (TypeError, ValueError):
+        skip = 0
+    return take, skip
+
+
+def _numeric_ip_key(value):
+    """与前端 `compareIpText` 同一口径：按每段数值比，段数不同补 0。
+
+    服务端分页必须自己排 IP：SQL 字符串序会把 `…241.11` 排到 `…241.5` 前面，
+    而「按 IP 找邻居」正是这一列唯一的用途。
+    """
+    key = []
+    for piece in str(value or "").split("."):
+        try:
+            key.append(int(piece))
+        except ValueError:
+            key.append(0)
+    while len(key) < 4:
+        key.append(0)
+    return tuple(key)
+
+
+def page_devices(session: Session, *, limit=200, offset=0, sort: str | None = None,
+                 order: str | None = None, query: str | None = None,
+                 status: str | None = None, switch_id: int | None = None):
+    """终端台账分页，返回 `(items, total)`（2026-11-23）。
+
+    `total` 是**过滤后的全集条数**，界面拿它算页数；不能用这一页的条数代替。
+    """
+    conditions = []
+    if status:
+        conditions.append(DeviceLedger.status == str(status))
+    if switch_id is not None:
+        conditions.append(DeviceLedger.current_switch_id == int(switch_id))
+    text = (query or "").strip().lower()
+    if text:
+        like = "%" + text + "%"
+        conditions.append(or_(
+            func.lower(DeviceLedger.mac_address).like(like),
+            func.lower(DeviceLedger.ip_address).like(like),
+            func.lower(DeviceLedger.current_port_name).like(like),
+            func.lower(DeviceLedger.hostname).like(like),
+        ))
+    take, skip = _page_bounds(limit, offset)
+    sort_key = (sort or "").strip()
+    column = DEVICE_SORT_COLUMNS.get(sort_key)
+    if sort_key and sort_key != "ip_address" and column is None:
+        raise ApiError(400, "sort")
+    descending = str(order or "").strip().lower() == "descending"
+    base = select(DeviceLedger).where(*conditions)
+    if sort_key == "ip_address":
+        # IP 的数值序在 Python 里排：只取 (id, ip) 两列，排完切页再按 id 取行，
+        # 避免把整行拉进内存，也不依赖达梦特有的字符串函数。
+        pairs = session.execute(
+            select(DeviceLedger.id, DeviceLedger.ip_address).where(*conditions)).all()
+        pairs.sort(key=lambda item: (_numeric_ip_key(item[1]), int(item[0])),
+                   reverse=descending)
+        total = len(pairs)
+        page_ids = [int(pid) for pid, _ in pairs[skip: skip + take]]
+        if page_ids:
+            found = session.scalars(
+                select(DeviceLedger).where(DeviceLedger.id.in_(page_ids))).all()
+            by_id = {int(row.id): row for row in found}
+            rows = [by_id[pid] for pid in page_ids if pid in by_id]
+        else:
+            rows = []
+    else:
+        total = session.scalar(select(func.count()).select_from(base.subquery())) or 0
+        if column is not None:
+            order_by = (column.desc() if descending else column.asc(),
+                        DeviceLedger.id.desc() if descending else DeviceLedger.id.asc())
+        else:
+            order_by = (DeviceLedger.id.desc(),)
+        rows = session.scalars(base.order_by(*order_by).offset(skip).limit(take)).all()
+    macs = [row.mac_address for row in rows]
+    states = {}
+    if macs:
+        found = session.scalars(select(Whitelist).where(Whitelist.mac_address.in_(macs))).all()
+        states = {item.mac_address: item.status for item in found}
+    items = [
+        {
+            "id": int(row.id) if row.id is not None else None,
+            "mac_address": row.mac_address,
+            "ip_address": row.ip_address,
+            "status": row.status,
+            "miss_rounds": row.miss_rounds,
+            "current_switch_id": row.current_switch_id,
+            "current_port_ifindex": row.current_port_ifindex,
+            "current_port_name": row.current_port_name,
+            "whitelist_status": states.get(row.mac_address),
+            "last_seen": _iso(row.last_seen),
+        }
+        for row in rows
+    ]
+    return items, int(total or 0)
+
+
+def page_events(session: Session, *, limit=200, offset=0, sort: str | None = None,
+                order: str | None = None, event_type: str | None = None,
+                severity: str | None = None, query: str | None = None,
+                switch_id: int | None = None, located: bool | None = None,
+                since=None, until=None):
+    """告警分页，返回 `(items, total)`（2026-11-23）。口径同 `page_devices`。
+
+    **`since` / `until` 不是可选优化，是硬需要**：现场 `detection_events` 已 847 万行
+    且没有保留期，不带时间窗的 `COUNT(*)` 实测 **9.7~10.2 秒**（界面上就是点了没反应）。
+    界面默认最近 24 小时，「全部时间」显式可选并标注慢。
+
+    **`located`（2026-11-24，信噪比）**：`True` 只留 `switch_id` 非空的行，`False`
+    只留空行，`None` 不过滤。现场实测近 24h 131527 行里只有 4857 行（3.7%）带交换机，
+    因为 `uplink_only` / `multi_port_same_switch` 这两个分支**本来就没有位置**
+    （`settlement` 的 `place is None`：MAC 只在本机非终端口上被看到，物理上无法定位到
+    某个接入端口）。按时间倒序时它们会把能定位的告警整页挤掉——界面默认走 `located=True`，
+    「未定位」作为单独一档显式打开。
+    """
+    conditions = []
+    if event_type:
+        conditions.append(DetectionEvent.event_type == str(event_type))
+    if severity:
+        conditions.append(DetectionEvent.severity == str(severity))
+    if switch_id is not None:
+        conditions.append(DetectionEvent.switch_id == int(switch_id))
+    if located is not None:
+        conditions.append(
+            DetectionEvent.switch_id.is_not(None) if located
+            else DetectionEvent.switch_id.is_(None))
+    start, end = _naive_utc(since), _naive_utc(until)
+    if start is not None:
+        conditions.append(DetectionEvent.created_at >= start)
+    if end is not None:
+        conditions.append(DetectionEvent.created_at <= end)
+    text = (query or "").strip().lower()
+    if text:
+        like = "%" + text + "%"
+        # **不搜 `detail`**：在达梦它是大字段，`lower()` 的可用性没有实证；
+        # 一条搜索把整页打成 500，比少搜一列糟得多。
+        conditions.append(or_(
+            func.lower(DetectionEvent.mac_address).like(like),
+            func.lower(DetectionEvent.port_name).like(like),
+        ))
+    take, skip = _page_bounds(limit, offset)
+    sort_key = (sort or "").strip()
+    column = EVENT_SORT_COLUMNS.get(sort_key)
+    if sort_key and column is None:
+        raise ApiError(400, "sort")
+    descending = str(order or "").strip().lower() == "descending"
+    base = select(DetectionEvent).where(*conditions)
+    if column is not None:
+        order_by = (column.desc() if descending else column.asc(),
+                    DetectionEvent.id.desc() if descending else DetectionEvent.id.asc())
+    else:
+        order_by = (DetectionEvent.created_at.desc(), DetectionEvent.id.desc())
+    # **计数必须带时间窗**（2026-11-23 实测）：`detection_events` 现场 847 万行且
+    # **没有保留期**，全表 COUNT 实测 9.7~10.2 秒。改成直接对基础表计数**并没有变快**
+    # （`select_from(subquery)` 与直连表两种写法都测过，都是 10 秒级）——真正把请求
+    # 压到 0.63 秒的是界面默认带的 24 小时 `since`。「全部时间」仍可选，但那是显式的
+    # 慢查询，界面选项已标注「较慢」。别把这里的直接计数当成性能修复删掉：它只是少了
+    # 一层物化，快慢取决于时间窗。
+    total = session.scalar(
+        select(func.count()).select_from(DetectionEvent).where(*conditions)) or 0
+    rows = session.scalars(base.order_by(*order_by).offset(skip).limit(take)).all()
+    items = [
+        {
+            "id": int(row.id) if row.id is not None else None,
+            "event_type": row.event_type,
+            "mac_address": row.mac_address,
+            # 2026-11-24（告警页字段链路 P1）：这四列一直入表、一直没出接口。
+            # `ip_address` 目前只有 `ip_mac_conflict` 会写（历史行大多为空），
+            # `ip_source` 至今无写入点——都**如实透传**，不在序列化层编值。
+            "ip_address": row.ip_address,
+            "ip_source": row.ip_source,
+            "switch_id": row.switch_id,
+            "port_ifindex": row.port_ifindex,
+            "port_name": row.port_name,
+            "port_role": row.port_role,
+            "source_channel": row.source_channel,
+            "severity": row.severity,
+            # `handled` 目前恒 false（无写入口，处置闭环未设计）；
+            # 达梦 TINYINT 归一到布尔，前端按三态之前先按布尔用。
+            "handled": bool(row.handled),
+            "detail": row.detail,
+            "created_at": _iso(row.created_at),
+        }
+        for row in rows
+    ]
+    return items, int(total or 0)
+
+
+#: 列表分页上限（2026-11-23 从 200 放到 500，与界面页长上限一致）。
+#: **两处钳位必须同为 500**：这里与 `httpapi.audit_logs` 的 `min(int(limit), …)`
+#: 各钳一次，只改一处就会在界面上表现为「选了 500 只回来 200」。
+AUDIT_MAX_LIMIT = 500
 
 
 def _naive_utc(value):
@@ -2991,6 +3253,15 @@ def _naive_utc(value):
     if value.tzinfo is None:
         return value
     return value.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+AUDIT_SORT_COLUMNS = {
+    "created_at": AuditLog.created_at,
+    "username": AuditLog.username,
+    "action": AuditLog.action,
+    "target_type": AuditLog.target_type,
+    "target_id": AuditLog.target_id,
+}
 
 
 def list_audits(
@@ -3003,6 +3274,8 @@ def list_audits(
     target_type: str | None = None,
     since=None,
     until=None,
+    sort: str | None = None,
+    order: str | None = None,
 ) -> tuple[list[dict], int]:
     """审计日志分页。返回 `(items, total)`，`total` 是**过滤后的全集条数**——
     前端拿它算页数，不能用 `len(items)` 代替（那只是这一页）。
@@ -3038,9 +3311,21 @@ def list_audits(
         conditions.append(AuditLog.created_at <= end)
     total = session.scalar(
         select(func.count()).select_from(AuditLog).where(*conditions))
+    # 表头排序（2026-11-23）：字段走白名单，非法值给 400 而不是悄悄回落——
+    # 悄悄回落会让界面箭头指着一列、数据其实按另一列排。
+    sort_key = (sort or "").strip()
+    column = AUDIT_SORT_COLUMNS.get(sort_key)
+    if sort_key and column is None:
+        raise ApiError(400, "sort")
+    if column is not None:
+        descending = str(order or "").strip().lower() == "descending"
+        order_by = (column.desc() if descending else column.asc(),
+                    AuditLog.id.desc() if descending else AuditLog.id.asc())
+    else:
+        order_by = (AuditLog.created_at.desc(), AuditLog.id.desc())
     rows = session.scalars(
         select(AuditLog).where(*conditions)
-        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .order_by(*order_by)
         .offset(skip).limit(take)).all()
     return [
         {

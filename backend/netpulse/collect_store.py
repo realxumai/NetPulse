@@ -339,12 +339,21 @@ def persist_round(session: Session, outcome, *, now: datetime,
             created_at=now))
         summary.events += 1
     for entry in settled.history:
+        # `located` 先算一次：offline 事件与紧随其后的 DeviceLocationHistory 必须
+        # **用同一组表达式**取位置（2026-11-24 告警页字段链路 P2）。任何一侧改动
+        # 取值来源，都会让事件表与位置历史表对同一次掉线各说一套。
+        # `disappear` 的 entry 本身不带位置（settlement 只 append `mac`），所以这里
+        # 实际走 `located.current_*`——语义是**最后已知位置**，不是掉线时刻实测；
+        # 台账被 `unlocated` 自愈清空后为 NULL，**如实写 NULL 不猜**。
+        located = settled.rows.get(entry.get("mac"))
         if entry.get("change_type") == "disappear":
             session.add(DetectionEvent(
                 event_type="offline", mac_address=entry.get("mac"),
+                switch_id=entry.get("switch_id", None if located is None else located.current_switch_id),
+                port_ifindex=entry.get("port_ifindex", None if located is None else located.current_port_ifindex),
+                port_name=entry.get("port_name", None if located is None else located.current_port_name),
                 source_channel="collect", severity="info", created_at=now))
             summary.events += 1
-        located = settled.rows.get(entry.get("mac"))
         session.add(DeviceLocationHistory(
             mac_address=entry.get("mac"),
             switch_id=entry.get("switch_id", None if located is None else located.current_switch_id),
@@ -577,12 +586,18 @@ def persist_switch(
         summary["events"] += 1
 
     for entry in settled.history:
+        # 与 `persist_round` 同口径（2026-11-24 P2）：先算 `located`，offline 事件
+        # 与 DeviceLocationHistory 用**同一组表达式**——逐设备轮询是唯一生产路径，
+        # 漏了这一处等于整批没生效。
+        located = settled.rows.get(entry.get("mac"))
         if entry.get("change_type") == "disappear":
             session.add(DetectionEvent(
                 event_type="offline", mac_address=entry.get("mac"),
+                switch_id=entry.get("switch_id", None if located is None else located.current_switch_id),
+                port_ifindex=entry.get("port_ifindex", None if located is None else located.current_port_ifindex),
+                port_name=entry.get("port_name", None if located is None else located.current_port_name),
                 source_channel="collect", severity="info", created_at=now))
             summary["events"] += 1
-        located = settled.rows.get(entry.get("mac"))
         session.add(DeviceLocationHistory(
             mac_address=entry.get("mac"),
             switch_id=entry.get("switch_id", None if located is None else located.current_switch_id),

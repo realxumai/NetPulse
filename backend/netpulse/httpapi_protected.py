@@ -57,7 +57,9 @@ async def trap_event_list(request: Request, limit: int = 15, offset: int = 0,
                           outcome: str | None = None,
                           include_suppressed: bool = False,
                           since: str | None = None,
-                          until: str | None = None):
+                          until: str | None = None,
+                          sort: str | None = None,
+                          order: str | None = None):
     """收到过的 trap，新的在前。**只读**：不连设备、不催采集、不改库。
 
     `include_suppressed` 缺省为假时**不返回被我们主动挡掉的结局**
@@ -83,7 +85,7 @@ async def trap_event_list(request: Request, limit: int = 15, offset: int = 0,
             source_ip=source_ip, switch_id=switch_id,
             port_ifindex=port_ifindex, event_type=event_type,
             outcome=outcome, include_suppressed=include_suppressed,
-            since=since_at, until=until_at,
+            since=since_at, until=until_at, sort=sort, order=order,
         )
         switches = switch_brief_map(session, [row.switch_id for row in rows])
     return {"code": 0, "message": "ok", "data": {

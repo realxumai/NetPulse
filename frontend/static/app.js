@@ -383,6 +383,14 @@ createApp({
         busy.value = false
       }
     }
+    // **列表页统一分页口径（2026-11-23）**：默认 20 行，最大可选 500 行。
+    // 必须是模块级常量而不是模板内联数组：`page-sizes` 每次重渲染传新引用，
+    // el-pagination 会把它当新配置重置。**定义必须放在 setup 最前面**——
+    // 阻断记录 / trap 的 `ref()` 在 setup 开头就要求值，放到后面会踩 TDZ
+    // （`Cannot access 'LIST_DEFAULT_PAGE_SIZE' before initialization`，
+    // 表现是整站白屏，2026-11-23 冒烟实测抓到）。
+    const listPageSizes = [20, 50, 100, 200, 500]
+    const LIST_DEFAULT_PAGE_SIZE = 20
     const loginForm = ref({ username: "", password: "" })
     const switches = ref([])
     const profiles = ref([])
@@ -404,12 +412,18 @@ createApp({
     // 阻断记录（W1-1）。**只读列表 + 两个动作**（解除、标误判）。
     // 三个筛选值都直接送后端：`released` 是**库里的释放标记**，不是「端口还关着」。
     const blockRecords = ref([])
-    // `operator_kind`：按 `operator` 前缀分「人 / 系统 / CLI / 客户端」（V7 §8.8）。
+    // 2026-11-23（列表口径统一）：改服务端分页。`total` 是过滤后的全集条数，
+// 不再靠「取回条数撞上限」猜截断（旧 `blockTruncated` 已撤销）。
     const blockFilter = ref({ released: "", switch_id: null, operator_kind: "" })
-    // 2026-11-05 B4（M-04）：后端先按 released 过滤全库再 limit=200，
-    // 筛选结果超 200 条时静默截断；不提示的话表头计数会被读成总数。
-    // 同白名单页 whiteTruncated 的形态。
-    const blockTruncated = ref(false)
+    const blockTotal = ref(0)
+    const blockLoading = ref(false)
+    const blockContractError = ref("")
+    const blockPage = ref(1)
+    const blockPageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const blockPageSizes = listPageSizes
+    const blockSortOrders = ["ascending", "descending"]
+    const blockDefaultSort = { prop: "created_at", order: "descending" }
+    const blockSort = ref({ prop: "created_at", order: "descending" })
     // —— 设备能力自检页（§26，2026-11-08）——
     // 判据全部在后端离线算好（读最新配置备份），本页不做任何文本解析；
     // 「可下发」是叠加在残缺/无上的动作角标，不是第四个并列状态。
@@ -439,7 +453,13 @@ createApp({
     const trapTotal = ref(0)
     const trapStats = ref(null)
     const trapPage = ref(1)
-    const trapPageSize = 15
+    // 页长与排序（2026-11-23 列表口径统一）：默认 20、可选到 500；
+    // 排序走服务端（`sort/order`），字段白名单在后端 `trap_events.TRAP_SORT_COLUMNS`。
+    const trapPageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const trapPageSizes = listPageSizes
+    const trapSortOrders = ["ascending", "descending"]
+    const trapDefaultSort = { prop: "received_at", order: "descending" }
+    const trapSort = ref({ prop: "received_at", order: "descending" })
     const trapFilter = ref({ switch_id: null, event_type: "", hours: 24, include_suppressed: false })
     //: 静默刷新连续失败次数。**必须显示出来**（AGENTS：回落要看得见）——
     //: 静默吞掉会让「列表停在 14:32」与「此刻就是这样」长得一样。
@@ -989,14 +1009,14 @@ createApp({
     // 与台账同一组约定：默认 IP 正序、两态（不提供「第三次点击取消排序」）、
     // 常量而非内联字面量（内联每次重渲染都是新引用，Element Plus 会 watch
     // `defaultSort` 把排序弹回去）。
+    // 页长默认 20（2026-11-23 从 15 统一过来，原「用户 2026-10-30 指定 15」
+    // 随列表口径统一撤销，见 V7 §26.3 / CHANGELOG）。
     const statusDefaultSort = { prop: "ip_address", order: "ascending" }
     const statusSortOrders = ["ascending", "descending"]
     const statusSort = ref({ prop: "ip_address", order: "ascending" })
     const statusPage = ref(1)
-    // 默认页长 15（用户 2026-10-30 指定）。备选只到 50：这张表每行带状态、
-    // 心跳、三个窗口的可用性，行高比台账高，一页滚过头就失去分页的意义。
-    const statusPageSize = ref(15)
-    const statusPageSizes = [15, 30, 50]
+    const statusPageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const statusPageSizes = listPageSizes
 
     const statusFiltered = computed(() => {
       const data = statusData.value
@@ -1232,11 +1252,15 @@ createApp({
     const audits = ref([])
     const auditTotal = ref(0)
     const auditFilter = ref({ actor_kind: "", action: "", target_type: "", since: null, until: null })
-    const auditLimit = ref(50)
-    const auditPageSizes = [20, 50, 100, 200]
+    const auditLimit = ref(LIST_DEFAULT_PAGE_SIZE)
+    const auditPageSizes = listPageSizes
     const auditOffset = ref(0)
     const auditLoading = ref(false)
     const auditContractError = ref("")
+    // 表头排序（2026-11-23）：由服务端排序，字段白名单在后端；默认时间倒序。
+    const auditSortOrders = ["ascending", "descending"]
+    const auditDefaultSort = { prop: "created_at", order: "descending" }
+    const auditSort = ref({ prop: "created_at", order: "descending" })
     // 操作时间线（V7 §8.8，C2）：台账行入口，三类来源用 `source` 区分。
     const timelineVisible = ref(false)
     const timelineRow = ref(null)
@@ -1257,6 +1281,37 @@ createApp({
       return rows.filter((item) => [item.key, item.label, item.group,
         item.description, item.effective_text].join(" ").toLowerCase().includes(query))
     })
+    // 能力开关表头排序（2026-11-23 列表口径统一）。只读短表（19 项）不分页，
+    // 但表头点击要能正/反排：两态、常量引用（同台账约定）。
+    const systemSwitchSortOrders = ["ascending", "descending"]
+    const systemSwitchSort = ref({ prop: "", order: "" })
+    const systemSwitchGroupRank = (row) => {
+      const index = (systemSwitches.value.groups || []).indexOf(row.group)
+      return index < 0 ? 99 : index
+    }
+    const systemSwitchSortValue = (row, prop) => {
+      // 分组按服务端给的**语义顺序**排（不是字母序）：字母序会把「采集」「准入」
+      // 这类有先后意义的分组打乱，读起来像换了张表。
+      if (prop === "group") return systemSwitchGroupRank(row)
+      if (prop === "restart") return (row.restart || []).join("、")
+      if (prop === "coupling") return (row.coupling || []).map((c) => c.key).join("、")
+      return String(row[prop] || "")
+    }
+    const systemSwitchRowsSorted = computed(() => {
+      const { prop, order } = systemSwitchSort.value
+      const rows = systemSwitchRows.value.slice()
+      if (!prop || !order) return rows
+      const dir = order === "descending" ? -1 : 1
+      return rows.sort((a, b) => {
+        const va = systemSwitchSortValue(a, prop)
+        const vb = systemSwitchSortValue(b, prop)
+        if (typeof va === "number" && typeof vb === "number") return dir * (va - vb)
+        return dir * String(va).localeCompare(String(vb), "zh-CN") || 0
+      })
+    })
+    function onSystemSwitchSortChange(info) {
+      systemSwitchSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+    }
     const currentReplicas = ref(null)
     // 登记交换机只填名称、IP、型号，再各选一个档案。community 与 SSH 口令不再手填。
     // name 与 model 都可以留空：留空时服务端用设备自报的 sysName / sysDescr 回填。
@@ -1299,6 +1354,17 @@ createApp({
     const accessUserSwitchId = ref(null)
     const backupSwitchId = ref(null)
     const backups = ref([])
+    // 配置备份服务端分页（2026-11-23）：后端以前默认 limit=50 且前端不传参，
+    // 超 50 份会静默截断。现在带 limit/offset/sort，`total` 由服务端给。
+    const backupTotal = ref(0)
+    const backupLoading = ref(false)
+    const backupContractError = ref("")
+    const backupPage = ref(1)
+    const backupPageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const backupPageSizes = listPageSizes
+    const backupSortOrders = ["ascending", "descending"]
+    const backupDefaultSort = { prop: "created_at", order: "descending" }
+    const backupSort = ref({ prop: "created_at", order: "descending" })
     const backupOpen = ref(false)
     const backupText = ref("")
     // 资产属性（型号 / 位置 / 资产编码 / 备注）。2026-10-26 加：
@@ -1349,8 +1415,8 @@ createApp({
     const whitePage = ref(1)
     // 默认页长 20（2026-10-26 从 50 改为 20）。判据是「一屏一页」：50 行 × 约 40px
     // ≈ 2000px，必然要滚，那样分页就白分了——分页的前提是「这一页能整体看完」。
-    const whitePageSize = ref(20)
-    const whitePageSizes = [20, 50, 100, 200]
+    const whitePageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const whitePageSizes = listPageSizes
     // 排序键 `{prop, order}` 由表头点击（`@sort-change`）写入，实际排序在
     // app.js 里做（见 `whiteRowsSorted`）。**不能交给 el-table 自己排**：
     // 它只排当前这一页的那几十行，翻页后重新开始，看着像排序没生效。
@@ -1439,6 +1505,13 @@ createApp({
       return 0
     }))
     const filteredPorts = computed(() => ports.value.filter((row) => {
+      // 2026-11-23：上方查询条件（端口名 / 注释 / VLAN）与原有角色筛选叠加。
+      const q = portQuery.value.trim().toLowerCase()
+      if (q) {
+        const hit = [row.port_name, row.description, row.access_vlan]
+          .some((v) => String(v || "").toLowerCase().includes(q))
+        if (!hit) return false
+      }
       if (portFilter.value === "trunk") return row.link_type === "trunk" || row.link_type === "hybrid"
       if (portFilter.value === "unknown") return row.role === "unknown"
       if (portFilter.value === "neighbor") return (row.neighbors || []).length > 0
@@ -1519,8 +1592,8 @@ createApp({
     // 真正对**全集**排序在这里做，顺序必须是：过滤 → 排完整批 → 切出当前页。
     const switchPage = ref(1)
     // 默认页长 20。判据同一屏一页：50 行 × 约 40px 必然要滚，分页就白分了。
-    const switchPageSize = ref(20)
-    const switchPageSizes = [20, 50, 100, 200]
+    const switchPageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const switchPageSizes = listPageSizes
     // 初始值与 `switchDefaultSort` 保持一致（IP 正序），否则表头箭头指向 IP、
     // 数据却是入库顺序，两边对不上。
     const switchSort = ref({ prop: "ip_address", order: "ascending" })
@@ -1652,6 +1725,315 @@ createApp({
     // 条件一变就回第一页：停在第 5 页看新的筛选结果，多半是一片空白。
     watch([whiteQuery, whiteStatusFilter, whiteSourceFilter, whiteLocatedFilter, whitePageSize], () => {
       whitePage.value = 1
+    })
+    // ---- 凭证档案：筛选 → 排序 → 分页（2026-11-23 列表口径统一）----
+    // 与台账/白名单同一套：对**过滤后的全集**排序再切页，不能交给 el-table 本地排
+    // （那只排当前页，翻页重排一次，看起来像「点表头没反应」）。
+    const profileQuery = ref("")
+    const profileKindFilter = ref("")
+    const profileEnabledFilter = ref("")
+    const profileDefaultSort = { prop: "name", order: "ascending" }
+    const profileSortOrders = ["ascending", "descending"]
+    const profileSort = ref({ prop: "name", order: "ascending" })
+    const profilePage = ref(1)
+    const profilePageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const profilePageSizes = listPageSizes
+    const profileFiltered = computed(() => {
+      const q = profileQuery.value.trim().toLowerCase()
+      return profiles.value.filter((row) => {
+        if (profileKindFilter.value && row.kind !== profileKindFilter.value) return false
+        if (profileEnabledFilter.value === "on" && !row.enabled) return false
+        if (profileEnabledFilter.value === "off" && row.enabled) return false
+        if (!q) return true
+        return [row.name, row.kind, row.ssh_username, row.security_level]
+          .some((v) => String(v || "").toLowerCase().includes(q))
+      })
+    })
+    const compareProfileField = (left, right, prop) => {
+      if (prop === "referenced_switches" || prop === "revision") {
+        return (Number(left[prop]) || 0) - (Number(right[prop]) || 0)
+      }
+      if (prop === "enabled") return (left.enabled ? 1 : 0) - (right.enabled ? 1 : 0)
+      return String(left[prop] || "").localeCompare(String(right[prop] || ""), "zh-CN")
+    }
+    const profileRowsSorted = computed(() => {
+      const { prop, order } = profileSort.value
+      const rows = profileFiltered.value.slice()
+      if (!prop || !order) return rows
+      const dir = order === "descending" ? -1 : 1
+      // 同值按 id 兜底，保证翻页顺序确定。
+      return rows.sort((a, b) => (dir * compareProfileField(a, b, prop)) || (a.id - b.id))
+    })
+    const profileTotal = computed(() => profileRowsSorted.value.length)
+    const profileMaxPage = computed(() => Math.max(1, Math.ceil(profileTotal.value / profilePageSize.value)))
+    const profileCurrentPage = computed({
+      get: () => Math.min(profilePage.value, profileMaxPage.value),
+      set: (value) => { profilePage.value = value },
+    })
+    const profileRows = computed(() => {
+      const start = (profileCurrentPage.value - 1) * profilePageSize.value
+      return profileRowsSorted.value.slice(start, start + profilePageSize.value)
+    })
+    function onProfileSortChange(info) {
+      profileSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      profilePage.value = 1
+    }
+    watch([profileQuery, profileKindFilter, profileEnabledFilter, profilePageSize], () => {
+      profilePage.value = 1
+    })
+    // ---- 策略：筛选 → 排序 → 分页（2026-11-23 列表口径统一）----
+    const policyQuery = ref("")
+    const policySortOrders = ["ascending", "descending"]
+    const policySort = ref({ prop: "", order: "" })
+    const policyPage = ref(1)
+    const policyPageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const policyPageSizes = listPageSizes
+    const policyFiltered = computed(() => {
+      const q = policyQuery.value.trim().toLowerCase()
+      if (!q) return policies.value.slice()
+      return policies.value.filter((row) => [row.name, row.scope_key, row.action, scopeText(row)]
+        .some((v) => String(v || "").toLowerCase().includes(q)))
+    })
+    const comparePolicyField = (left, right, prop) => {
+      if (prop === "scope_text") {
+        // 范围列显示的是「全局 / 交换机 <名称> / 端口 …」，按显示文本排才符合直觉。
+        return scopeText(left).localeCompare(scopeText(right), "zh-CN")
+      }
+      if (prop === "isolate_vlan_id") {
+        return (Number(left.isolate_vlan_id) || 0) - (Number(right.isolate_vlan_id) || 0)
+      }
+      if (prop === "enabled") return (left.enabled ? 1 : 0) - (right.enabled ? 1 : 0)
+      if (prop === "max_consecutive_false") {
+        return (Number(left.max_consecutive_false) || 0) - (Number(right.max_consecutive_false) || 0)
+      }
+      return String(left[prop] || "").localeCompare(String(right[prop] || ""), "zh-CN")
+    }
+    const policyRowsSorted = computed(() => {
+      const { prop, order } = policySort.value
+      const rows = policyFiltered.value.slice()
+      if (!prop || !order) return rows
+      const dir = order === "descending" ? -1 : 1
+      return rows.sort((a, b) => (dir * comparePolicyField(a, b, prop)) || (a.id - b.id))
+    })
+    const policyTotal = computed(() => policyRowsSorted.value.length)
+    const policyMaxPage = computed(() => Math.max(1, Math.ceil(policyTotal.value / policyPageSize.value)))
+    const policyCurrentPage = computed({
+      get: () => Math.min(policyPage.value, policyMaxPage.value),
+      set: (value) => { policyPage.value = value },
+    })
+    const policyRows = computed(() => {
+      const start = (policyCurrentPage.value - 1) * policyPageSize.value
+      return policyRowsSorted.value.slice(start, start + policyPageSize.value)
+    })
+    function onPolicySortChange(info) {
+      policySort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      policyPage.value = 1
+    }
+    watch([policyQuery, policyPageSize], () => { policyPage.value = 1 })
+    async function loadPolicies() {
+      policies.value = (await api("/api/v1/policies")).data
+      // 策略表要把 switch_id 显示成人能读的名称，台账已经在这一页拉过时为同一份。
+      if (!switches.value.length) switches.value = (await api("/api/v1/switches")).data
+    }
+    // ---- 端口角色：筛选 → 排序 → 分页（2026-11-23 列表口径统一）----
+    // 单台端口表（先选交换机再出表），数据天然按台分组；分页只管这一台内部的滚动。
+    const portQuery = ref("")
+    const portSortOrders = ["ascending", "descending"]
+    const portDefaultSort = { prop: "port_name", order: "ascending" }
+    const portSort = ref({ prop: "port_name", order: "ascending" })
+    const portPage = ref(1)
+    const portPageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const portPageSizes = listPageSizes
+    const portRoleRank = (role) => {
+      const index = roles.findIndex((item) => item.value === role)
+      return index < 0 ? 99 : index
+    }
+    const comparePortField = (left, right, prop) => {
+      if (prop === "port_name") {
+        // 自然序：GE0/0/2 要排在 GE0/0/10 前面，字符串序会反过来。
+        return String(left.port_name || "").localeCompare(
+          String(right.port_name || ""), undefined, { numeric: true })
+      }
+      if (prop === "role") return portRoleRank(left.role) - portRoleRank(right.role)
+      if (prop === "access_vlan") {
+        // VLAN 按数值比，空值沉底；字符串序会把 409 排到 3500 前面。
+        const a = left.access_vlan == null ? -1 : Number(left.access_vlan)
+        const b = right.access_vlan == null ? -1 : Number(right.access_vlan)
+        return a - b
+      }
+      if (prop === "mac_count") return (Number(left.mac_count) || 0) - (Number(right.mac_count) || 0)
+      if (prop === "suspect_cascade") {
+        return (left.suspect_cascade ? 1 : 0) - (right.suspect_cascade ? 1 : 0)
+      }
+      return String(left[prop] || "").localeCompare(String(right[prop] || ""), "zh-CN")
+    }
+    const portRowsSorted = computed(() => {
+      const { prop, order } = portSort.value
+      const rows = filteredPorts.value.slice()
+      if (!prop || !order) return rows
+      const dir = order === "descending" ? -1 : 1
+      // 同值按 ifIndex 兜底：换页时并列项不能跳。
+      return rows.sort((a, b) => (dir * comparePortField(a, b, prop))
+        || (Number(a.port_ifindex) - Number(b.port_ifindex)))
+    })
+    const portTotal = computed(() => portRowsSorted.value.length)
+    const portMaxPage = computed(() => Math.max(1, Math.ceil(portTotal.value / portPageSize.value)))
+    const portCurrentPage = computed({
+      get: () => Math.min(portPage.value, portMaxPage.value),
+      set: (value) => { portPage.value = value },
+    })
+    const portRows = computed(() => {
+      const start = (portCurrentPage.value - 1) * portPageSize.value
+      return portRowsSorted.value.slice(start, start + portPageSize.value)
+    })
+    function onPortSortChange(info) {
+      portSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      portPage.value = 1
+    }
+    // 条件一变、换交换机都回第一页：停在第 5 页看新的筛选结果，多半是一片空白。
+    watch([portQuery, portFilter, portPageSize], () => { portPage.value = 1 })
+    watch(portSwitchId, () => { portPage.value = 1 })
+    // ---- 终端台账：服务端分页（2026-11-23 列表口径统一）----
+    // 数据无上界（终端会越积越多），所以拉全量再前端切页走不通；
+    // 排序与筛选一起送后端，`total` 才是过滤后的全集条数。
+    const deviceTotal = ref(0)
+    const deviceLoading = ref(false)
+    const deviceContractError = ref("")
+    const deviceQuery = ref("")
+    const deviceStatusFilter = ref("")
+    const deviceSwitchFilter = ref(null)
+    const devicePage = ref(1)
+    const devicePageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const devicePageSizes = listPageSizes
+    const deviceSortOrders = ["ascending", "descending"]
+    const deviceDefaultSort = { prop: "last_seen", order: "descending" }
+    const deviceSort = ref({ prop: "last_seen", order: "descending" })
+    async function loadDevices() {
+      deviceLoading.value = true
+      deviceContractError.value = ""
+      const params = new URLSearchParams()
+      params.set("limit", String(devicePageSize.value))
+      params.set("offset", String((devicePage.value - 1) * devicePageSize.value))
+      if (deviceSort.value.prop && deviceSort.value.order) {
+        params.set("sort", deviceSort.value.prop)
+        params.set("order", deviceSort.value.order)
+      }
+      if (deviceQuery.value.trim()) params.set("query", deviceQuery.value.trim())
+      if (deviceStatusFilter.value) params.set("status", deviceStatusFilter.value)
+      if (deviceSwitchFilter.value) params.set("switch_id", String(deviceSwitchFilter.value))
+      try {
+        const data = (await api("/api/v1/devices?" + params.toString())).data || {}
+        // D11 同口径：缺 `items` / `total` 就整块不画。拿数组长度当总数会让
+        // 分页永远停在第 1 页、看上去像「只有这些」（新前端 + 旧后端是真实状态）。
+        if (!Array.isArray(data.items) || typeof data.total !== "number") {
+          deviceContractError.value = "终端台账接口没有返回 items/total（后端可能还没升级），列表与分页不显示。"
+          devices.value = []
+          deviceTotal.value = 0
+          return
+        }
+        devices.value = data.items
+        deviceTotal.value = data.total
+        const pages = Math.max(1, Math.ceil(deviceTotal.value / devicePageSize.value))
+        if (devicePage.value > pages) devicePage.value = pages
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        deviceLoading.value = false
+      }
+    }
+    function onDeviceSortChange(info) {
+      deviceSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      // 换排序回第一页：停在第 7 页看新序的第一批，看不到「最前的那几条」。
+      devicePage.value = 1
+      loadDevices()
+    }
+    function onDevicePage(value) { devicePage.value = value; loadDevices() }
+    function onDeviceSize(value) { devicePageSize.value = value; devicePage.value = 1; loadDevices() }
+    function applyDeviceFilter() { devicePage.value = 1; loadDevices() }
+    // ---- 告警：服务端分页（2026-11-23，口径同终端台账）----
+    const eventTotal = ref(0)
+    const eventLoading = ref(false)
+    const eventContractError = ref("")
+    const eventQuery = ref("")
+    const eventTypeFilter = ref("")
+    const eventSeverityFilter = ref("")
+    const eventSwitchFilter = ref(null)
+    // 「含未能定位」（2026-11-24）：默认**关闭**，即只看能回答「哪台交换机、哪个口」的
+    // 告警。现场近 24h 131527 行里 96% 是 `uplink_only` / `multi_port_same_switch`
+    // ——MAC 只在本机非终端口（上联/下联/管理/聚合干道）上被看到，物理上定位不到接入
+    // 端口，按时间倒序会把真正能处置的告警整页挤掉（实测 26:1）。勾上才展开那一档。
+    const includeUnlocated = ref(false)
+    // 时间范围（2026-11-23）：`detection_events` 现场 847 万行且无保留期，
+    // 不带时间窗的 COUNT 实测约 10 秒。默认最近 24 小时；「全部时间」显式可选并注明慢。
+    const eventHours = ref(24)
+    const eventPage = ref(1)
+    const eventPageSize = ref(LIST_DEFAULT_PAGE_SIZE)
+    const eventPageSizes = listPageSizes
+    const eventSortOrders = ["ascending", "descending"]
+    const eventDefaultSort = { prop: "created_at", order: "descending" }
+    const eventSort = ref({ prop: "created_at", order: "descending" })
+    async function loadEvents() {
+      eventLoading.value = true
+      eventContractError.value = ""
+      const params = new URLSearchParams()
+      params.set("limit", String(eventPageSize.value))
+      params.set("offset", String((eventPage.value - 1) * eventPageSize.value))
+      if (eventSort.value.prop && eventSort.value.order) {
+        params.set("sort", eventSort.value.prop)
+        params.set("order", eventSort.value.order)
+      }
+      if (eventQuery.value.trim()) params.set("query", eventQuery.value.trim())
+      if (eventTypeFilter.value) params.set("event_type", eventTypeFilter.value)
+      if (eventSeverityFilter.value) params.set("severity", eventSeverityFilter.value)
+      if (eventSwitchFilter.value) params.set("switch_id", String(eventSwitchFilter.value))
+      // 默认只取可定位的（`switch_id` 非空）；勾了「含未能定位」就不带这个条件。
+      // **两个方向都能表达**：`located=1` / `located=0`，省略 = 不过滤。
+      if (!includeUnlocated.value) params.set("located", "1")
+      if (eventHours.value > 0) {
+        params.set("since", new Date(Date.now() - eventHours.value * 3600 * 1000).toISOString())
+      }
+      try {
+        const data = (await api("/api/v1/events?" + params.toString())).data || {}
+        if (!Array.isArray(data.items) || typeof data.total !== "number") {
+          eventContractError.value = "告警接口没有返回 items/total（后端可能还没升级），列表与分页不显示。"
+          events.value = []
+          eventTotal.value = 0
+          return
+        }
+        events.value = data.items
+        eventTotal.value = data.total
+        const pages = Math.max(1, Math.ceil(eventTotal.value / eventPageSize.value))
+        if (eventPage.value > pages) eventPage.value = pages
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        eventLoading.value = false
+      }
+    }
+    function onEventSortChange(info) {
+      eventSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      eventPage.value = 1
+      loadEvents()
+    }
+    function onEventPage(value) { eventPage.value = value; loadEvents() }
+    function onEventSize(value) { eventPageSize.value = value; eventPage.value = 1; loadEvents() }
+    function applyEventFilter() { eventPage.value = 1; loadEvents() }
+    // 空态文案（2026-11-24 P4）：空列表必须回答「为什么空」。
+    // `stale` 的横幅在框架层、每页都有（顶部 `.stale-banner`），这里**只补一句指向它**，
+    // 不另画红条（会叠两条）；`never_collected` 是顶部横幅唯一没覆盖的态。
+    const eventEmptyHint = computed(() => {
+      if (freshness.value && freshness.value.stale) {
+        return "当前条件下没有告警；采集已停摆（见顶部提示）——空列表不等于没有事件"
+      }
+      if (freshness.value && freshness.value.never_collected) {
+        return "当前条件下没有告警；系统尚未采集过设备，列表为空只表示没有数据来源"
+      }
+      // 2026-11-24：默认视图只看可定位的（`located=1`）。这一档为空**不等于没有告警**
+      // ——96% 的行没有接入端口，必须把出路口写出来，否则又变成「看不出来为什么没有」。
+      if (!includeUnlocated.value) {
+        return "当前条件下没有可定位的告警；只在上联/干道可见的那批不在默认视图里，可勾选「含未能定位」"
+      }
+      return "没有符合条件的告警"
     })
     const snmpProfileOptions = computed(() => profiles.value.filter((p) => p.kind === "snmp" && p.enabled))
     const sshProfileOptions = computed(() => profiles.value.filter((p) => p.kind === "ssh" && p.enabled))
@@ -2125,13 +2507,16 @@ createApp({
           whitelists.value = rows
           whiteTruncated.value = rows.length >= whiteLimit
         }
-        if (page.value === "devices") devices.value = (await api("/api/v1/devices")).data
-        if (page.value === "events") events.value = (await api("/api/v1/events")).data
-        if (page.value === "policies") {
-          policies.value = (await api("/api/v1/policies")).data
-          // 策略表要把 switch_id 显示成人能读的名称，台账已经在这一页拉过时为同一份。
+        if (page.value === "devices") {
+          // 筛选下拉要能选到在册交换机；没加载过才拉，不重复请求。
           if (!switches.value.length) switches.value = (await api("/api/v1/switches")).data
+          await loadDevices()
         }
+        if (page.value === "events") {
+          if (!switches.value.length) switches.value = (await api("/api/v1/switches")).data
+          await loadEvents()
+        }
+        if (page.value === "policies") await loadPolicies()
         // trap 事件页：设备下拉要能选到在册设备，所以这一页也要交换机清单
         //（与拓扑页同形态：没加载过才拉，不重复请求）。
         if (page.value === "trap") {
@@ -2706,9 +3091,68 @@ createApp({
       binding_violation: "绑定端口不符",
       collect_stale: "采集过期",
       fp_suppress: "连续误判抑制",
+      // 2026-11-24：这两种**从来没有位置**（`settlement` 的 `place is None` 分支），
+      // 不是「漏记」。单独成档，不跟「未授权」混在一起显示成一堆「—」。
+      // 汉字里的原因不猜：`uplink_only` = 只在本机非终端口上看到；`multi_port_same_switch`
+      // = 同一台交换机上多个终端口同时出现，无法二选一。
+      uplink_only: "未定位（仅上联可见）",
+      multi_port_same_switch: "未定位（同台多端口）",
+      // 2026-11-24（字段链路 P3）：下发与隔离看护两条链的 12 种事件，
+      // 之前只有原始英文串——主链动作在告警页既看不见也筛不出。
+      // 文案对齐后端 detail 原文；**不写死原因码**（enforce_skipped 的 reason
+      // 有 host_lock_renew_failed 等多种），归因留给「详情」列。
+      enforce_dry_run: "预演（未下发）",
+      enforce_sent: "已下发阻断",
+      enforce_failed: "下发失败",
+      enforce_skipped: "本轮跳过（原因见详情）",
+      isolate_applied: "已隔离",
+      isolate_keep: "保持隔离",
+      isolate_manual_wait: "隔离转人工",
+      isolate_restore: "已解除隔离",
+      isolate_restore_held: "待解除（未下发）",
+      isolate_escalate_held: "待升级关断（未下发）",
+      isolate_restore_failed: "解除失败",
+      isolate_escalate_shutdown: "已升级关断",
     }
     function eventLabel(value) {
       return eventLabels[value] || value || ""
+    }
+    // 「未能定位」的成因文案（2026-11-24）。位置列原本一律印「—」，而这一档的
+    // 「—」不是缺数据，是**物理上没有接入端口**。两者混在一起，运维会以为采集坏了。
+    // 判据只看 `detail`（= settlement/判定层写的 reason），**不从 `switch_id` 反推**。
+    function unlocatedHint(row) {
+      if (!row || row.switch_id) return ""
+      if (row.detail === "uplink_only") return "仅上联可见"
+      if (row.detail === "multi_port_same_switch") return "同台多端口"
+      return ""
+    }
+    // 「详情」列的可读化（2026-11-24）。`detail` 平时是自由文本（命令串、block_record id），
+    // 只有这两个成因码是**纯英文枚举值**，直接印出来对运维没有意义。**只做等值映射**：
+    // 不做包含匹配，也不猜其它原因码的语义——`enforce_skipped` 的 reason 有
+    // `host_lock_renew_failed` 等多种，翻译它等于替归因。
+    const detailLabels = {
+      uplink_only: "仅在本机非终端口可见，没有接入端口",
+      multi_port_same_switch: "同台交换机上多个终端口同时出现，无法定为单一端口",
+    }
+    function eventDetail(row) {
+      const raw = row && row.detail
+      if (!raw) return ""
+      return detailLabels[raw] || raw
+    }
+
+    // 级别与端口角色：两列一直是英文裸值（`warning` / `uplink`），
+    // 与「类型」列翻中文的口径不一致。取值集合见 services 的
+    // `PORT_ROLES` 与 detection_events.severity 的写入点。
+    const severityLabels = { info: "提示", warning: "警告", critical: "严重" }
+    function severityLabel(value) {
+      return severityLabels[value] || value || ""
+    }
+    const portRoleLabels = {
+      user: "接入", uplink: "上联", downlink: "下联", trusted: "可信",
+      phone: "话机", ap: "无线 AP", management: "管理", unknown: "未知",
+    }
+    function portRoleLabel(value) {
+      return portRoleLabels[value] || value || ""
     }
 
     function fmtCollect(value) {
@@ -3748,16 +4192,49 @@ createApp({
     async function loadBackups() {
       if (!backupSwitchId.value) {
         backups.value = []
+        backupTotal.value = 0
         return
       }
       error.value = ""
+      backupLoading.value = true
+      backupContractError.value = ""
+      const params = new URLSearchParams()
+      params.set("switch_id", String(backupSwitchId.value))
+      params.set("limit", String(backupPageSize.value))
+      params.set("offset", String((backupPage.value - 1) * backupPageSize.value))
+      if (backupSort.value.prop && backupSort.value.order) {
+        params.set("sort", backupSort.value.prop)
+        params.set("order", backupSort.value.order)
+      }
       try {
-        backups.value = (await api("/api/v1/config-backups?switch_id=" + backupSwitchId.value)).data
+        const data = (await api("/api/v1/config-backups?" + params.toString())).data || {}
+        // 2026-11-23 起响应是 {items,total}；旧后端回裸数组时整块不画并明说。
+        if (!Array.isArray(data.items) || typeof data.total !== "number") {
+          backupContractError.value = "配置备份接口没有返回 items/total（后端可能还没升级），列表与分页不显示。"
+          backups.value = []
+          backupTotal.value = 0
+          return
+        }
+        backups.value = data.items
+        backupTotal.value = data.total
+        const pages = Math.max(1, Math.ceil(backupTotal.value / backupPageSize.value))
+        if (backupPage.value > pages) backupPage.value = pages
       } catch (exc) {
         backups.value = []
+        backupTotal.value = 0
         error.value = exc.message
+      } finally {
+        backupLoading.value = false
       }
     }
+    function onBackupSwitchChange() { backupPage.value = 1; loadBackups() }
+    function onBackupSortChange(info) {
+      backupSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      backupPage.value = 1
+      loadBackups()
+    }
+    function onBackupPage(value) { backupPage.value = value; loadBackups() }
+    function onBackupSize(value) { backupPageSize.value = value; backupPage.value = 1; loadBackups() }
 
     async function backupOne() {
       error.value = ""
@@ -4593,8 +5070,12 @@ createApp({
     async function loadTrapEvents() {
       error.value = ""
       const params = new URLSearchParams()
-      params.set("limit", String(trapPageSize))
-      params.set("offset", String((trapPage.value - 1) * trapPageSize))
+      params.set("limit", String(trapPageSize.value))
+      params.set("offset", String((trapPage.value - 1) * trapPageSize.value))
+      if (trapSort.value.prop && trapSort.value.order) {
+        params.set("sort", trapSort.value.prop)
+        params.set("order", trapSort.value.order)
+      }
       if (trapFilter.value.switch_id) params.set("switch_id", String(trapFilter.value.switch_id))
       if (trapFilter.value.event_type) params.set("event_type", trapFilter.value.event_type)
       if (trapFilter.value.include_suppressed) params.set("include_suppressed", "true")
@@ -4607,7 +5088,7 @@ createApp({
         trapEvents.value = data.items || []
         trapTotal.value = data.total || 0
         // 筛完之后页数变少，当前页会落在空白上（与台账 / 白名单同一个坑）。
-        const pages = Math.max(1, Math.ceil(trapTotal.value / trapPageSize))
+        const pages = Math.max(1, Math.ceil(trapTotal.value / trapPageSize.value))
         if (trapPage.value > pages) {
           trapPage.value = pages
           return await loadTrapEvents()
@@ -4622,6 +5103,23 @@ createApp({
     function onTrapFilterChange() {
       trapPage.value = 1
       loadTrapStats()
+      loadTrapEvents()
+    }
+
+    function onTrapSortChange(info) {
+      trapSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      trapPage.value = 1
+      loadTrapEvents()
+    }
+
+    function onTrapPage(value) {
+      trapPage.value = value
+      loadTrapEvents()
+    }
+
+    function onTrapSize(value) {
+      trapPageSize.value = value
+      trapPage.value = 1
       loadTrapEvents()
     }
 
@@ -4643,22 +5141,48 @@ createApp({
 
     async function loadBlockRecords() {
       error.value = ""
+      blockLoading.value = true
+      blockContractError.value = ""
       const params = new URLSearchParams()
       // 空串 = 不过滤。**不要送 `released=false` 当「全部」**：
       // 那会把已释放的记录藏起来，而这一页最常见的用法是「昨天关的那台放了没」。
       if (blockFilter.value.released !== "") params.set("released", blockFilter.value.released)
       if (blockFilter.value.switch_id) params.set("switch_id", blockFilter.value.switch_id)
       if (blockFilter.value.operator_kind) params.set("operator_kind", blockFilter.value.operator_kind)
-      params.set("limit", "200")
+      params.set("limit", String(blockPageSize.value))
+      params.set("offset", String((blockPage.value - 1) * blockPageSize.value))
+      if (blockSort.value.prop && blockSort.value.order) {
+        params.set("sort", blockSort.value.prop)
+        params.set("order", blockSort.value.order)
+      }
       try {
-        const rows = (await api("/api/v1/block-records?" + params.toString())).data
-        blockRecords.value = rows
-        // 取回条数撞到上限就是可能少数据；提示必须只在真的可能截断时出现。
-        blockTruncated.value = Array.isArray(rows) && rows.length >= 200
+        const data = (await api("/api/v1/block-records?" + params.toString())).data || {}
+        // 响应形状 2026-11-23 起是 {items,total}。旧后端回裸数组——整块不画并明说，
+        // 不把「没有 total」伪装成「只有这些」。
+        if (!Array.isArray(data.items) || typeof data.total !== "number") {
+          blockContractError.value = "阻断记录接口没有返回 items/total（后端可能还没升级），列表与分页不显示。"
+          blockRecords.value = []
+          blockTotal.value = 0
+          return
+        }
+        blockRecords.value = data.items
+        blockTotal.value = data.total
+        const pages = Math.max(1, Math.ceil(blockTotal.value / blockPageSize.value))
+        if (blockPage.value > pages) blockPage.value = pages
       } catch (exc) {
         error.value = exc.message
+      } finally {
+        blockLoading.value = false
       }
     }
+    function applyBlockFilter() { blockPage.value = 1; loadBlockRecords() }
+    function onBlockSortChange(info) {
+      blockSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      blockPage.value = 1
+      loadBlockRecords()
+    }
+    function onBlockPage(value) { blockPage.value = value; loadBlockRecords() }
+    function onBlockSize(value) { blockPageSize.value = value; blockPage.value = 1; loadBlockRecords() }
 
     async function loadAudits() {
       auditLoading.value = true
@@ -4672,6 +5196,10 @@ createApp({
         if (filter.action && filter.action.trim()) params.set("action", filter.action.trim())
         if (filter.target_type && filter.target_type.trim()) {
           params.set("target_type", filter.target_type.trim())
+        }
+        if (auditSort.value.prop && auditSort.value.order) {
+          params.set("sort", auditSort.value.prop)
+          params.set("order", auditSort.value.order)
         }
         // 选的是本地时间，送出去的必须是 UTC——服务端按 UTC 解释无时区串。
         if (filter.since) params.set("since", new Date(filter.since).toISOString())
@@ -4726,6 +5254,13 @@ createApp({
 
     function onAuditSize(size) {
       auditLimit.value = size
+      auditOffset.value = 0
+      loadAudits()
+    }
+
+    function onAuditSortChange(info) {
+      auditSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+      // 换排序回第一页；服务端排序 + 分页，这一跳必须有请求。
       auditOffset.value = 0
       loadAudits()
     }
@@ -4887,7 +5422,7 @@ createApp({
       return Array.from(set).sort()
     })
 
-    const capRowsView = computed(() => capRows.value.filter((row) => {
+    const capRowsFiltered = computed(() => capRows.value.filter((row) => {
       const f = capFilter.value
       const cap = row.capabilities && row.capabilities.trap_send
       if (f.trapState === "pushable" && !(cap && cap.pushable)) return false
@@ -4903,6 +5438,33 @@ createApp({
       }
       return true
     }))
+    // 能力自检表头排序（2026-11-23 列表口径统一）。只读短表不分页；
+    // 排序对**过滤后的全集**做，与台账同一套两态约定。
+    const capSortOrders = ["ascending", "descending"]
+    const capSort = ref({ prop: "", order: "" })
+    const capSortValue = (row, prop) => {
+      if (prop === "name") return String(row.name || "")
+      if (prop === "firmware") return String(row.firmware || "")
+      // 在线 > 失联 > 未知：沿用列表里三态的语义顺序，不按字母排。
+      if (prop === "online") return row.online ? 2 : (row.status_fresh ? 1 : 0)
+      if (prop === "backup_at") return timeRank(row.backup_at)
+      return ""
+    }
+    const capRowsView = computed(() => {
+      const rows = capRowsFiltered.value.slice()
+      const { prop, order } = capSort.value
+      if (!prop || !order) return rows
+      const dir = order === "descending" ? -1 : 1
+      return rows.sort((a, b) => {
+        const va = capSortValue(a, prop)
+        const vb = capSortValue(b, prop)
+        if (typeof va === "number" && typeof vb === "number") return dir * (va - vb)
+        return (dir * String(va).localeCompare(String(vb), "zh-CN")) || 0
+      })
+    })
+    function onCapSortChange(info) {
+      capSort.value = { prop: (info && info.prop) || "", order: (info && info.order) || "" }
+    }
 
     // §30.15（2026-11-09）：IFNET 已**降级为「离线未证实」**，不再进缺件清单，
     // 所以 summary 里通常不会再出现这四个字。这里保留 replace 只为兼容旧 API
@@ -5408,9 +5970,16 @@ createApp({
       portPanelVisible, portPanelRow, portPanelLoading, portPanelData, portPanelError, openPortPanel,
       portsPanelVisible, portsPanel, portsPanelLoading, portsPanelError, togglePortsPanel,
       portFilter, filteredPorts, selectedPorts, suggestedUplinks, suggestedManagement, plainUserCandidates, userRoleOpen,
+      // 端口角色列表：查询 / 排序 / 分页（2026-11-23 列表口径统一）
+      portQuery, portRows, portTotal, portCurrentPage, portPageSize, portPageSizes,
+      onPortSortChange, portDefaultSort, portSortOrders,
       onPortSelection, assignSelected, confirmUplinks, confirmManagement, confirmPlainUsers, orientLinks, orientOpen,
       markAccessUsers, accessUserOpen, accessUserSwitchId, roleText, suggestionText,
       backupSwitchId, backups, backupOpen, backupText, loadBackups, backupOne, openBackup,
+      // 配置备份：服务端分页与排序（2026-11-23 列表口径统一）
+      backupTotal, backupLoading, backupContractError, backupPage, backupPageSize, backupPageSizes,
+      backupSortOrders, backupDefaultSort, onBackupSwitchChange, onBackupSortChange,
+      onBackupPage, onBackupSize,
       // 配置备份「一键备份」（§30.10）：模板引用的每个名字都要在这里导出，
       // 少一个 Vue 就会在渲染那一行抛 TypeError，整页只剩页头导语。
       batchConcurrency, batchTask, batchStarting, batchBusy, batchOnlyFailed,
@@ -5418,13 +5987,34 @@ createApp({
       batchElapsedText, batchRows, batchStateText, batchTone, batchItemText,
       startBatchBackup, loadBatchCurrent,
       profiles, profileKind, profileForm, sshProfileForm, snmpProfileOptions, sshProfileOptions,
+      // 凭证档案列表：筛选 / 排序 / 分页（2026-11-23 列表口径统一）
+      profileQuery, profileKindFilter, profileEnabledFilter, profileRows, profileTotal,
+      profileCurrentPage, profilePageSize, profilePageSizes,
+      onProfileSortChange, profileDefaultSort, profileSortOrders,
       snmpVersions, authProtocols, privProtocols, derivedLevel,
       devices, events, policies, policyForm, policyPorts, onPolicySwitchChange,
+      // 终端台账 / 告警：服务端分页（2026-11-23 列表口径统一）
+      deviceTotal, deviceLoading, deviceContractError, deviceQuery, deviceStatusFilter,
+      deviceSwitchFilter, devicePage, devicePageSize, devicePageSizes, deviceSortOrders,
+      deviceDefaultSort,
+      loadDevices, onDeviceSortChange, onDevicePage, onDeviceSize, applyDeviceFilter,
+      eventTotal, eventLoading, eventContractError, eventQuery, eventTypeFilter,
+      eventSeverityFilter, eventSwitchFilter, eventHours, eventPage, eventPageSize,
+      eventPageSizes, includeUnlocated,
+      eventSortOrders, eventDefaultSort, eventEmptyHint,
+      loadEvents, onEventSortChange, onEventPage, onEventSize, applyEventFilter,
+      // 策略列表：筛选 / 排序 / 分页（2026-11-23 列表口径统一）
+      policyQuery, policyRows, policyTotal, policyCurrentPage, policyPageSize, policyPageSizes,
+      onPolicySortChange, policySortOrders, loadPolicies,
       audits, currentReplicas, switchForm, whiteForm, wizard, retire,
       systemSwitches, systemSwitchQuery, systemSwitchRows, systemSwitchesLoading,
       systemSwitchesError, loadSystemSwitches,
+      // 能力开关表头排序（2026-11-23 列表口径统一）
+      systemSwitchRowsSorted, onSystemSwitchSortChange, systemSwitchSortOrders,
       // 设备能力自检页（§26，2026-11-08）
       capData, capRows, capRowsView, capFirmwares, capSummary, capFilter, capDrawer,
+      // 能力自检表头排序（2026-11-23 列表口径统一）
+      capSortOrders, onCapSortChange,
       capIsolateCheckBusy, capIsolateCheckMsg, checkIsolateVlan, capGotoIsolatePush,
       loadCapabilities, capStateLabel, capDetailLabel, openCapDrawer,
       // §30.14：设置卡的 ref / computed / 动作**全部要从 setup 导出**，
@@ -5468,11 +6058,17 @@ createApp({
       probeBatchRunning, probeBatchResult, probeBatchNotice, probeBatchBatchCount, batchProbe,
       PROBE_BATCH_CHUNK, PROBE_BATCH_SECONDS,
       // 阻断记录（W1-1）
-      blockRecords, blockFilter, blockTruncated, loadBlockRecords, releaseBlock, flagFalsePositive,
+      blockRecords, blockFilter, loadBlockRecords, releaseBlock, flagFalsePositive,
+      // 阻断记录：服务端分页 / 排序（2026-11-23 列表口径统一；旧 blockTruncated 已撤销）
+      blockTotal, blockLoading, blockContractError, blockPage, blockPageSize, blockPageSizes,
+      blockSortOrders, blockDefaultSort, onBlockSortChange, onBlockPage, onBlockSize,
+      applyBlockFilter,
       resetIsolateWatch,
       // 审计筛选/分页与操作时间线（2026-11-23 批次 2，V7 §8.8）
       auditTotal, auditFilter, auditLimit, auditOffset, auditLoading, auditContractError,
       auditPageSizes, loadAudits, auditPage, onAuditPage, onAuditSize, applyAuditFilter,
+      // 审计表头排序（2026-11-23，服务端排序）
+      auditSortOrders, auditDefaultSort, auditSort, onAuditSortChange,
       timelineVisible, timelineRow, timelineItems, timelineWindowStart, timelineLoading,
       timelineError, openTimeline, timelineSourceLabel,
       // trap destination 下发（P3，V7 §21.6.4）
@@ -5492,6 +6088,9 @@ createApp({
       trapPushNeedsException, trapPushRetryException,
       // trap 事件页
       trapEvents, trapTotal, trapStats, trapPage, trapPageSize, trapFilter, trapAutoFailed,
+      // trap 事件：页长与表头排序（2026-11-23，服务端排序）
+      trapPageSizes, trapSortOrders, trapDefaultSort, trapSort,
+      onTrapSortChange, onTrapPage, onTrapSize,
       trapPublished, trapAcceptedCount, trapIgnoredCount, trapSuppressedCount, trapStale,
       trapIgnoredByOid, trapIgnoredByOidReported,
       trapEmptyText, trapEventLabel, trapTone, trapPortState, trapOutcomeLabel,
@@ -5530,7 +6129,9 @@ createApp({
       statusDefaultSort, statusSortOrders, statusRows, statusTotal, statusPageSizes,
       statusPageSize, statusCurrentPage, onStatusSortChange,
       // 探测时效与采集时间
-      probeAge, fmtCollect, collectStale, eventLabel, savePolicy, disablePolicy, changePolicyAction,
+      probeAge, fmtCollect, collectStale, eventLabel, severityLabel, portRoleLabel,
+      unlocatedHint, eventDetail,
+      savePolicy, disablePolicy, changePolicyAction,
       addSwitch, openRetire, retireSwitch, probeMacSource, probeSourceText, probeReasonText, fmtTime, loadPorts, addWhite, toggleWhite, preview,
       confirmReplicas,
     }

@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from netpulse import audit_actions, db
@@ -25,7 +25,23 @@ from netpulse.models import (
 )
 
 DEFAULT_LIMIT = 200
+#: 界面页长上限 500（2026-11-23 列表口径统一）；这里保留 1000 的余量，
+#: 脚本与导入仍可一次取更多。
 MAX_LIMIT = 1000
+
+#: 表头排序白名单（2026-11-23）。非法值给 400，不悄悄回落。
+BLOCK_SORT_COLUMNS = {
+    "created_at": BlockRecord.created_at,
+    "switch_name": Switch.name,
+    "switch_id": BlockRecord.switch_id,
+    "port_name": BlockRecord.port_name,
+    "mac_address": BlockRecord.mac_address,
+    "action_taken": BlockRecord.action_taken,
+    "result": BlockRecord.result,
+    "operator": BlockRecord.operator,
+    "released": BlockRecord.released,
+    "cmd_sent": BlockRecord.cmd_sent,
+}
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -114,7 +130,10 @@ def list_block_records(
     operator_kind: str | None = None,
     limit=DEFAULT_LIMIT,
     offset: int = 0,
-) -> list[dict]:
+    sort: str | None = None,
+    order: str | None = None,
+    with_total: bool = False,
+):
     """最近的阻断记录，新的在前。
 
     - `released=None` 不过滤；`True` / `False` 按库里的释放状态过滤。
@@ -133,7 +152,6 @@ def list_block_records(
     stmt = (
         select(BlockRecord, Switch.name, Switch.ip_address)
         .outerjoin(Switch, BlockRecord.switch_id == Switch.id)
-        .order_by(BlockRecord.created_at.desc(), BlockRecord.id.desc())
     )
     if released is not None:
         stmt = stmt.where(BlockRecord.released == released)
@@ -146,6 +164,25 @@ def list_block_records(
         skip = max(0, int(offset))
     except (TypeError, ValueError):
         skip = 0
+    # 表头排序（2026-11-23）：字段走白名单，非法值给 400 不回落。
+    sort_key = (sort or "").strip()
+    column = BLOCK_SORT_COLUMNS.get(sort_key)
+    if sort_key and column is None:
+        raise ApiError(400, "sort")
+    descending = str(order or "").strip().lower() == "descending"
+    if column is not None:
+        stmt = stmt.order_by(
+            column.desc() if descending else column.asc(),
+            BlockRecord.id.desc() if descending else BlockRecord.id.asc(),
+        )
+    else:
+        stmt = stmt.order_by(BlockRecord.created_at.desc(), BlockRecord.id.desc())
+    total = None
+    if with_total:
+        # `total` 是**过滤后的全集条数**，必须排完序再清排序计数：
+        # 带 ORDER BY 的子查询在达梦里不进 count 的语义，也白排一次。
+        total = session.scalar(
+            select(func.count()).select_from(stmt.order_by(None).subquery())) or 0
     stmt = stmt.offset(skip).limit(_size(limit))
     rows = session.execute(stmt).all()
     watches = _watch_map(session, [record.id for record, _, _ in rows])
@@ -153,11 +190,14 @@ def list_block_records(
     mac_counts = _mac_counts(session, [(record.switch_id, record.port_ifindex)
                                        for record, _, _ in rows])
     audits = _audit_map(session, [record.id for record, _, _ in rows])
-    return [
+    items = [
         _record_view(record, switch_name, switch_ip, audits.get(record.id),
                      watches, policies, mac_counts)
         for record, switch_name, switch_ip in rows
     ]
+    if with_total:
+        return items, int(total or 0)
+    return items
 
 
 def _record_view(record, switch_name, switch_ip, audit, watches, policies,

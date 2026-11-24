@@ -218,8 +218,9 @@ check("页码越界被夹回最后一页（不让它渲染成空表）", () => {
   assert(b.switchRows.value.length === 45, `应一次给出 45 行，实际 ${b.switchRows.value.length}`);
 });
 
-check("page-sizes 与白名单页一致（20 / 50 / 100 / 200）", () => {
-  assert(JSON.stringify(b.switchPageSizes) === JSON.stringify([20, 50, 100, 200]),
+check("page-sizes 与白名单页一致（20 / 50 / 100 / 200 / 500）", () => {
+  // 2026-11-23：全站列表口径统一，页长上限由 200 放到 500。
+  assert(JSON.stringify(b.switchPageSizes) === JSON.stringify([20, 50, 100, 200, 500]),
     `实际 ${JSON.stringify(b.switchPageSizes)}`);
 });
 

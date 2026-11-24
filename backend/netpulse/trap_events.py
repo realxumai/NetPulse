@@ -50,6 +50,7 @@ from sqlalchemy.orm import Session
 from netpulse import db
 from netpulse import trap_throttle as tt
 from netpulse.db import utcnow
+from netpulse.errors import ApiError
 from netpulse.models import TaskRun, TrapEvent
 
 log = logging.getLogger(__name__)
@@ -365,22 +366,48 @@ def _filters(
     return stmt
 
 
+#: 表头排序白名单（2026-11-23 列表口径统一）。非法值给 400 不回落。
+TRAP_SORT_COLUMNS = {
+    "received_at": TrapEvent.received_at,
+    "source_ip": TrapEvent.source_ip,
+    "switch_id": TrapEvent.switch_id,
+    "port_ifindex": TrapEvent.port_ifindex,
+    "event_type": TrapEvent.event_type,
+    "outcome": TrapEvent.outcome,
+    "reason": TrapEvent.reason,
+    "security_name": TrapEvent.security_name,
+}
+
+
 def query(
     session,
     *,
     limit: int = 15,
     offset: int = 0,
+    sort: str | None = None,
+    order: str | None = None,
     **filters,
 ) -> tuple[list[TrapEvent], int]:
     """分页查。**先对全集计数再切页**（与台账 2026-10-27 同一个坑：先切页再算总数会算错）。
 
-    排序是 `received_at desc, id desc`——同一毫秒内的两条靠 id 兜底，
-    否则翻页时会出现「第 2 页又看到第 1 页的那条」。
+    默认排序 `received_at desc, id desc`——同一毫秒内的两条靠 id 兜底，
+    否则翻页时会出现「第 2 页又看到第 1 页的那条」。表头排序走白名单，
+    非法列名给 400（与审计/阻断记录同一口径）。
     """
     stmt = _filters(select(TrapEvent), **filters)
     total = session.scalar(select(func.count()).select_from(stmt.subquery()))
+    sort_key = (sort or "").strip()
+    column = TRAP_SORT_COLUMNS.get(sort_key)
+    if sort_key and column is None:
+        raise ApiError(400, "sort")
+    if column is not None:
+        descending = str(order or "").strip().lower() == "descending"
+        order_by = (column.desc() if descending else column.asc(),
+                    TrapEvent.id.desc() if descending else TrapEvent.id.asc())
+    else:
+        order_by = (TrapEvent.received_at.desc(), TrapEvent.id.desc())
     rows = list(session.scalars(
-        stmt.order_by(TrapEvent.received_at.desc(), TrapEvent.id.desc())
+        stmt.order_by(*order_by)
         .limit(max(1, min(int(limit), 500)))
         .offset(max(0, int(offset)))
     ).all())

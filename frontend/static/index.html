@@ -232,10 +232,32 @@
             </el-card>
             <el-card shadow="never">
               <template #header>已有档案 <span class="count">{{ profiles.length }}</span></template>
+              <!-- 工具条在空状态外面（2026-11-23 列表口径统一，同台账页）：
+                   筛选到 0 行时也要能改条件，不能把唯一的搜索框跟着藏掉。 -->
+              <div class="table-tools">
+                <el-input v-model="profileQuery" placeholder="搜名称 / 用户名 / 安全级别" clearable
+                          style="width: 280px">
+                  <template #prefix><span class="tool-icon">⌕</span></template>
+                </el-input>
+                <el-select v-model="profileKindFilter" placeholder="类型" clearable style="width: 130px">
+                  <el-option label="SNMP" value="snmp"></el-option>
+                  <el-option label="SSH" value="ssh"></el-option>
+                </el-select>
+                <el-select v-model="profileEnabledFilter" placeholder="状态" clearable style="width: 130px">
+                  <el-option label="启用" value="on"></el-option>
+                  <el-option label="已停用" value="off"></el-option>
+                </el-select>
+                <span class="filter-tally">命中 {{ profileTotal }} / {{ profiles.length }}</span>
+              </div>
               <el-empty v-if="!profiles.length" description="还没有凭证档案"></el-empty>
-              <el-table v-else :data="profiles">
-                <el-table-column prop="name" label="名称" min-width="150"></el-table-column>
-                <el-table-column label="类型" width="80">
+              <el-empty v-else-if="!profileTotal" description="没有匹配的档案"></el-empty>
+              <template v-else>
+              <el-table :data="profileRows" row-key="id"
+                        :default-sort="profileDefaultSort" @sort-change="onProfileSortChange">
+                <el-table-column prop="name" label="名称" min-width="150" sortable="custom"
+                                 :sort-orders="profileSortOrders"></el-table-column>
+                <el-table-column prop="kind" label="类型" width="90" sortable="custom"
+                                 :sort-orders="profileSortOrders">
                   <template #default="scope">
                     <el-tag :type="scope.row.kind === 'snmp' ? 'primary' : 'warning'" effect="plain">{{ scope.row.kind }}</el-tag>
                   </template>
@@ -249,9 +271,12 @@
                     <span v-else>{{ scope.row.ssh_username || '—' }}:{{ scope.row.ssh_port }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="referenced_switches" label="引用设备" width="90"></el-table-column>
-                <el-table-column prop="revision" label="版本" width="70"></el-table-column>
-                <el-table-column label="状态" width="90">
+                <el-table-column prop="referenced_switches" label="引用设备" width="100" sortable="custom"
+                                 :sort-orders="profileSortOrders"></el-table-column>
+                <el-table-column prop="revision" label="版本" width="80" sortable="custom"
+                                 :sort-orders="profileSortOrders"></el-table-column>
+                <el-table-column prop="enabled" label="状态" width="90" sortable="custom"
+                                 :sort-orders="profileSortOrders">
                   <template #default="scope">
                     <el-tag :type="scope.row.enabled ? 'success' : 'info'" effect="plain">{{ scope.row.enabled ? '启用' : '已停用' }}</el-tag>
                   </template>
@@ -264,6 +289,15 @@
                   </template>
                 </el-table-column>
               </el-table>
+              <div class="table-pager">
+                <el-pagination background
+                               layout="total, sizes, prev, pager, next, jumper"
+                               :total="profileTotal"
+                               :page-sizes="profilePageSizes"
+                               v-model:current-page="profileCurrentPage"
+                               v-model:page-size="profilePageSize"></el-pagination>
+              </div>
+              </template>
             </el-card>
           </section>
 
@@ -1241,6 +1275,10 @@
                   <port-panel-body :panel="portsPanel" :loading="portsPanelLoading" :error="portsPanelError"></port-panel-body>
                 </div>
                 <div class="role-bar">
+                  <el-input v-model="portQuery" placeholder="搜端口 / 注释 / VLAN" clearable
+                            style="width: 220px">
+                    <template #prefix><span class="tool-icon">⌕</span></template>
+                  </el-input>
                   <el-button size="small" :type="portFilter === 'all' ? 'primary' : 'default'" @click="portFilter = 'all'">全部 {{ ports.length }}</el-button>
                   <el-button size="small" :type="portFilter === 'trunk' ? 'primary' : 'default'" @click="portFilter = 'trunk'">trunk</el-button>
                   <el-button size="small" :type="portFilter === 'unknown' ? 'primary' : 'default'" @click="portFilter = 'unknown'">未确认</el-button>
@@ -1253,11 +1291,18 @@
               </template>
             </el-card>
             <el-card v-if="portSwitchId" shadow="never">
-              <template #header>端口 <span class="count">{{ filteredPorts.length }}</span></template>
+              <template #header>端口 <span class="count">{{ portTotal }}</span></template>
               <el-empty v-if="!ports.length" description="这台交换机还没有采集到端口"></el-empty>
-              <el-table v-else :data="filteredPorts" row-key="port_ifindex" @selection-change="onPortSelection">
-                <el-table-column type="selection" width="42"></el-table-column>
-                <el-table-column prop="port_name" label="端口" min-width="190" class-name="col-port-name" show-overflow-tooltip></el-table-column>
+              <el-empty v-else-if="!portTotal" description="没有匹配的端口"></el-empty>
+              <el-table v-else :data="portRows" row-key="port_ifindex"
+                        :default-sort="portDefaultSort" @sort-change="onPortSortChange"
+                        @selection-change="onPortSelection">
+                <!-- reserve-selection：分页后 data 只剩当前页，不加它翻页即丢勾选，
+                     「标为某角色」就变成「只对当前页生效」。 -->
+                <el-table-column type="selection" width="42" reserve-selection></el-table-column>
+                <el-table-column prop="port_name" label="端口" min-width="190" class-name="col-port-name"
+                                 show-overflow-tooltip sortable="custom"
+                                 :sort-orders="portSortOrders"></el-table-column>
                 <!-- 状态列（2026-10-26 加）。**放在端口名右边**，因为它和名字一样是
                      「这个口是什么」的一部分，而角色、链路是「人怎么用它」。
                      一格同时给管理态和运行态，理由见 app.js 的 portStatus：
@@ -1265,22 +1310,36 @@
                 <el-table-column label="状态" width="104">
                   <template #default="scope"><el-tag :type="portStatus(scope.row).type" effect="plain" :title="portStatus(scope.row).tip">{{ portStatus(scope.row).text }}</el-tag></template>
                 </el-table-column>
-                <el-table-column prop="description" label="注释" min-width="180" show-overflow-tooltip></el-table-column>
-                <el-table-column label="角色" width="100">
+                <el-table-column prop="description" label="注释" min-width="180" show-overflow-tooltip
+                                 sortable="custom" :sort-orders="portSortOrders"></el-table-column>
+                <el-table-column prop="role" label="角色" width="100" sortable="custom"
+                                 :sort-orders="portSortOrders">
                   <template #default="scope"><el-tag :type="roleType(scope.row.role) || undefined" :class="linkTone(scope.row.role)" effect="plain">{{ roleText(scope.row.role) }}</el-tag></template>
                 </el-table-column>
-                <el-table-column label="链路" width="100">
+                <el-table-column prop="link_type" label="链路" width="100" sortable="custom"
+                                 :sort-orders="portSortOrders">
                   <template #default="scope">{{ scope.row.link_type || "未写明" }}</template>
                 </el-table-column>
-                <el-table-column prop="access_vlan" label="access VLAN" width="120"></el-table-column>
+                <el-table-column prop="access_vlan" label="access VLAN" width="120" sortable="custom"
+                                 :sort-orders="portSortOrders"></el-table-column>
                 <el-table-column label="建议" min-width="180">
                   <template #default="scope">{{ suggestionText(scope.row) }}</template>
                 </el-table-column>
-                <el-table-column prop="mac_count" label="MAC 数" width="90"></el-table-column>
-                <el-table-column label="级联" width="80">
+                <el-table-column prop="mac_count" label="MAC 数" width="90" sortable="custom"
+                                 :sort-orders="portSortOrders"></el-table-column>
+                <el-table-column prop="suspect_cascade" label="级联" width="80" sortable="custom"
+                                 :sort-orders="portSortOrders">
                   <template #default="scope">{{ scope.row.suspect_cascade ? "是" : "" }}</template>
                 </el-table-column>
               </el-table>
+              <div v-if="portTotal" class="table-pager">
+                <el-pagination background
+                               layout="total, sizes, prev, pager, next, jumper"
+                               :total="portTotal"
+                               :page-sizes="portPageSizes"
+                               v-model:current-page="portCurrentPage"
+                               v-model:page-size="portPageSize"></el-pagination>
+              </div>
             </el-card>
           </section>
 
@@ -1340,7 +1399,7 @@
                 <el-row :gutter="16">
                   <el-col :xs="24" :md="8">
                     <el-form-item label="交换机">
-                      <el-select v-model="backupSwitchId" filterable placeholder="选择仍在册的交换机" @change="loadBackups">
+                      <el-select v-model="backupSwitchId" filterable placeholder="选择仍在册的交换机" @change="onBackupSwitchChange">
                         <el-option v-for="item in activeSwitches" :key="item.id" :label="item.name + '  ' + item.ip_address" :value="item.id"></el-option>
                       </el-select>
                     </el-form-item>
@@ -1350,22 +1409,42 @@
               <el-button type="primary" :disabled="!backupSwitchId" :loading="busy" @click="backupOne">读取并备份这一台</el-button>
             </el-card>
             <el-card v-if="backupSwitchId" shadow="never">
-              <template #header>备份 <span class="count">{{ backups.length }}</span></template>
-              <el-empty v-if="!backups.length" description="这台还没有备份"></el-empty>
-              <el-table v-else :data="backups">
-                <el-table-column label="时间" min-width="130">
+              <template #header>备份 <span class="count">{{ backupTotal }}</span></template>
+              <!-- 2026-11-23：服务端分页。以前后端默认 limit=50 且前端不传参，
+                   超 50 份会静默截断（连「可能还有」都没有）。缺 items/total 整块不画。 -->
+              <el-alert v-if="backupContractError" type="error" :closable="false" class="page-hint">
+                {{ backupContractError }}
+              </el-alert>
+              <el-empty v-if="!backupContractError && !backupTotal && !backupLoading" description="这台还没有备份"></el-empty>
+              <template v-else-if="!backupContractError">
+              <el-table v-loading="backupLoading" :data="backups" row-key="id"
+                        :default-sort="backupDefaultSort" @sort-change="onBackupSortChange">
+                <el-table-column label="时间" min-width="130" prop="created_at" sortable="custom"
+                                 :sort-orders="backupSortOrders">
                   <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
                        统一走 fmtTime（本地时区，空值回「—」）。 -->
                   <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
                 </el-table-column>
-                <el-table-column prop="size_bytes" label="字节" width="100"></el-table-column>
+                <el-table-column prop="size_bytes" label="字节" width="100" sortable="custom"
+                                 :sort-orders="backupSortOrders"></el-table-column>
                 <el-table-column label="checksum" min-width="180">
                   <template #default="scope">{{ (scope.row.checksum || "").slice(0, 12) }}</template>
                 </el-table-column>
-                <el-table-column label="" width="90">
+                <el-table-column label="操作" width="90" fixed="right">
                   <template #default="scope"><el-button link type="primary" @click="openBackup(scope.row)">查看</el-button></template>
                 </el-table-column>
               </el-table>
+              <div class="table-pager">
+                <el-pagination background
+                               layout="total, sizes, prev, pager, next, jumper"
+                               :total="backupTotal"
+                               :page-sizes="backupPageSizes"
+                               :current-page="backupPage"
+                               :page-size="backupPageSize"
+                               @current-change="onBackupPage"
+                               @size-change="onBackupSize"></el-pagination>
+              </div>
+              </template>
             </el-card>
           </section>
 
@@ -1542,45 +1621,251 @@
 
           <section v-show="page === 'devices'" class="stack">
             <el-card shadow="never">
-              <template #header>终端 <span class="count">{{ devices.length }}</span></template>
-              <el-alert v-if="devices.length >= 200" type="warning" :closable="false" class="page-hint">后端只回最新 200 条终端记录，这里显示的是截断后的数量，不是总数。</el-alert>
-              <el-empty v-if="!devices.length" description="还没有终端。接入交换机并完成采集后才会出现。"></el-empty>
-              <el-table v-else :data="devices">
-                <el-table-column prop="mac_address" label="MAC" min-width="160"></el-table-column>
-                <el-table-column prop="ip_address" label="IP" min-width="130"></el-table-column>
-                <el-table-column prop="status" label="状态" width="100"></el-table-column>
-                <el-table-column prop="miss_rounds" label="miss_rounds" width="120"></el-table-column>
-                <el-table-column prop="current_switch_id" label="交换机" width="100"></el-table-column>
-                <el-table-column prop="current_port_ifindex" label="ifIndex" width="100"></el-table-column>
-                <el-table-column prop="current_port_name" label="端口" min-width="160" class-name="col-port-name" show-overflow-tooltip></el-table-column>
-                <el-table-column prop="whitelist_status" label="白名单" width="110"></el-table-column>
-                <el-table-column label="最后看到" min-width="130">
-                  <template #default="scope">{{ fmtTime(scope.row.last_seen) }}</template>
-                </el-table-column>
-              </el-table>
+              <template #header>终端 <span class="count">{{ deviceTotal }}</span></template>
+              <!-- 2026-11-23：改服务端分页。`total` 是过滤后的全集条数；
+                   缺 items/total 整块不画（新前端 + 旧后端是真实会出现的状态）。 -->
+              <el-alert v-if="deviceContractError" type="error" :closable="false" class="page-hint">
+                {{ deviceContractError }}
+              </el-alert>
+              <div class="table-tools">
+                <el-input v-model="deviceQuery" placeholder="搜 MAC / IP / 端口 / 主机名" clearable
+                          style="width: 260px" @keyup.enter="applyDeviceFilter" @clear="applyDeviceFilter">
+                  <template #prefix><span class="tool-icon">⌕</span></template>
+                </el-input>
+                <el-select v-model="deviceStatusFilter" placeholder="状态" clearable
+                           style="width: 130px" @change="applyDeviceFilter">
+                  <el-option label="在线" value="online"></el-option>
+                  <el-option label="离线" value="offline"></el-option>
+                </el-select>
+                <el-select v-model="deviceSwitchFilter" placeholder="全部交换机" clearable filterable
+                           style="width: 220px" @change="applyDeviceFilter">
+                  <el-option v-for="item in activeSwitches" :key="item.id"
+                             :label="item.name" :value="item.id"></el-option>
+                </el-select>
+                <el-button type="primary" :loading="deviceLoading" @click="applyDeviceFilter">查询</el-button>
+              </div>
+              <el-empty v-if="!deviceContractError && !deviceTotal && !deviceLoading"
+                        description="没有符合条件的终端。接入交换机并完成采集后才会出现。"></el-empty>
+              <template v-else-if="!deviceContractError">
+                <el-table v-loading="deviceLoading" :data="devices" row-key="id"
+                          :default-sort="deviceDefaultSort" @sort-change="onDeviceSortChange">
+                  <el-table-column prop="mac_address" label="MAC" min-width="160" sortable="custom"
+                                   :sort-orders="deviceSortOrders"></el-table-column>
+                  <el-table-column prop="ip_address" label="IP" min-width="130" sortable="custom"
+                                   :sort-orders="deviceSortOrders"></el-table-column>
+                  <el-table-column prop="status" label="状态" width="100" sortable="custom"
+                                   :sort-orders="deviceSortOrders"></el-table-column>
+                  <el-table-column prop="miss_rounds" label="miss_rounds" width="120" sortable="custom"
+                                   :sort-orders="deviceSortOrders"></el-table-column>
+                  <el-table-column prop="switch_id" label="交换机" width="100" sortable="custom"
+                                   :sort-orders="deviceSortOrders">
+                    <template #default="scope">{{ scope.row.current_switch_id }}</template>
+                  </el-table-column>
+                  <el-table-column prop="port_ifindex" label="ifIndex" width="100" sortable="custom"
+                                   :sort-orders="deviceSortOrders">
+                    <template #default="scope">{{ scope.row.current_port_ifindex }}</template>
+                  </el-table-column>
+                  <el-table-column prop="port_name" label="端口" min-width="160" class-name="col-port-name"
+                                   show-overflow-tooltip sortable="custom"
+                                   :sort-orders="deviceSortOrders">
+                    <template #default="scope">{{ scope.row.current_port_name }}</template>
+                  </el-table-column>
+                  <el-table-column prop="whitelist_status" label="白名单" width="110"></el-table-column>
+                  <el-table-column prop="last_seen" label="最后看到" min-width="130" sortable="custom"
+                                   :sort-orders="deviceSortOrders">
+                    <template #default="scope">{{ fmtTime(scope.row.last_seen) }}</template>
+                  </el-table-column>
+                </el-table>
+                <div class="table-pager">
+                  <el-pagination background
+                                 layout="total, sizes, prev, pager, next, jumper"
+                                 :total="deviceTotal"
+                                 :page-sizes="devicePageSizes"
+                                 :current-page="devicePage"
+                                 :page-size="devicePageSize"
+                                 @current-change="onDevicePage"
+                                 @size-change="onDeviceSize"></el-pagination>
+                </div>
+              </template>
             </el-card>
           </section>
 
           <section v-show="page === 'events'" class="stack">
             <el-card shadow="never">
-              <template #header>告警 <span class="count">{{ events.length }}</span></template>
-              <el-alert v-if="events.length >= 200" type="warning" :closable="false" class="page-hint">后端只回最新 200 条告警，这里显示的是截断后的数量，不是总数。</el-alert>
-              <el-empty v-if="!events.length" description="还没有告警"></el-empty>
-              <el-table v-else :data="events">
-                <el-table-column label="时间" min-width="130">
-                  <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
-                       统一走 fmtTime（本地时区，空值回「—」）。 -->
-                  <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
-                </el-table-column>
-                <el-table-column label="类型" width="160">
-                  <template #default="scope">{{ eventLabel(scope.row.event_type) }}</template>
-                </el-table-column>
-                <el-table-column prop="severity" label="级别" width="90"></el-table-column>
-                <el-table-column prop="mac_address" label="MAC" min-width="150"></el-table-column>
-                <el-table-column prop="port_name" label="端口" min-width="160" class-name="col-port-name" show-overflow-tooltip></el-table-column>
-                <el-table-column prop="port_role" label="角色" width="110"></el-table-column>
-                <el-table-column prop="detail" label="详情" min-width="180"></el-table-column>
-              </el-table>
+              <template #header>告警 <span class="count">{{ eventTotal }}</span></template>
+              <el-alert v-if="eventContractError" type="error" :closable="false" class="page-hint">
+                {{ eventContractError }}
+              </el-alert>
+              <!-- 2026-11-24 P4：`never_collected` 是框架层顶部 `.stale-banner` 唯一
+                   没覆盖的态（那里只判 stale）。stale 不在这里重复画——顶部红条每页都在，
+                   页内再画一条就是两条红。 -->
+              <el-alert v-if="freshness && freshness.never_collected" type="info"
+                        :closable="false" class="page-hint">
+                系统还没有采集过任何设备（周期采集可能未开启）。列表为空只表示「没有数据来源」，
+                <strong>不等于「没有告警」</strong>。
+              </el-alert>
+              <!-- 勾了「含未能定位」才出现（2026-11-24）：把这一档的语义写清楚，
+                   免得把「物理上没有接入端口」当成「采集漏了位置」。 -->
+              <el-alert v-if="includeUnlocated" type="info" :closable="false" class="page-hint">
+                已包含<strong>未能定位</strong>的告警：这些 MAC 只在本机上联/下联/管理口或聚合干道上被看到，
+                物理上没有对应的接入端口，因此「交换机」「端口」显示为「仅上联可见」而非查询失败。
+              </el-alert>
+              <div class="table-tools">
+                <el-input v-model="eventQuery" placeholder="搜 MAC / 端口" clearable
+                          style="width: 240px" @keyup.enter="applyEventFilter" @clear="applyEventFilter">
+                  <template #prefix><span class="tool-icon">⌕</span></template>
+                </el-input>
+                <!-- 类型筛选按「判定 / 投递 / 隔离看护」分组（2026-11-24 P3）：
+                     下发与看护两条链的事件此前根本不在下拉里，选不到也看不出。 -->
+                <el-select v-model="eventTypeFilter" placeholder="全部类型" clearable
+                           style="width: 230px" @change="applyEventFilter">
+                  <el-option-group label="判定">
+                    <el-option label="未授权" value="unauthorized"></el-option>
+                    <el-option label="MAC 漂移" value="mac_flap"></el-option>
+                    <el-option label="离线" value="offline"></el-option>
+                    <el-option label="IP 冲突" value="ip_mac_conflict"></el-option>
+                    <el-option label="绑定端口不符" value="binding_violation"></el-option>
+                    <el-option label="采集过期" value="collect_stale"></el-option>
+                    <el-option label="连续误判抑制" value="fp_suppress"></el-option>
+                  </el-option-group>
+                  <el-option-group label="投递">
+                    <el-option label="已判定、未投递" value="enforce_held"></el-option>
+                    <el-option label="预演（未下发）" value="enforce_dry_run"></el-option>
+                    <el-option label="已下发阻断" value="enforce_sent"></el-option>
+                    <el-option label="下发失败" value="enforce_failed"></el-option>
+                    <el-option label="本轮跳过（原因见详情）" value="enforce_skipped"></el-option>
+                  </el-option-group>
+                  <el-option-group label="隔离看护">
+                    <el-option label="已隔离" value="isolate_applied"></el-option>
+                    <el-option label="保持隔离" value="isolate_keep"></el-option>
+                    <el-option label="隔离转人工" value="isolate_manual_wait"></el-option>
+                    <el-option label="已解除隔离" value="isolate_restore"></el-option>
+                    <el-option label="待解除（未下发）" value="isolate_restore_held"></el-option>
+                    <el-option label="待升级关断（未下发）" value="isolate_escalate_held"></el-option>
+                    <el-option label="解除失败" value="isolate_restore_failed"></el-option>
+                    <el-option label="已升级关断" value="isolate_escalate_shutdown"></el-option>
+                  </el-option-group>
+                  <!-- 「未能定位」单列一档（2026-11-24）：这两种不是漏记位置，
+                       是物理上定位不到接入端口。独立成组，避免和「未授权」混淆。 -->
+                  <el-option-group label="未能定位">
+                    <el-option label="未定位（仅上联可见）" value="uplink_only"></el-option>
+                    <el-option label="未定位（同台多端口）" value="multi_port_same_switch"></el-option>
+                  </el-option-group>
+                </el-select>
+                <el-select v-model="eventSeverityFilter" placeholder="全部级别" clearable
+                           style="width: 130px" @change="applyEventFilter">
+                  <el-option label="info" value="info"></el-option>
+                  <el-option label="warning" value="warning"></el-option>
+                  <el-option label="critical" value="critical"></el-option>
+                </el-select>
+                <el-select v-model="eventSwitchFilter" placeholder="全部交换机" clearable filterable
+                           style="width: 220px" @change="applyEventFilter">
+                  <el-option v-for="item in activeSwitches" :key="item.id"
+                             :label="item.name" :value="item.id"></el-option>
+                </el-select>
+                <!-- 时间范围（2026-11-23）：这张表 847 万行且无保留期，默认最近 24 小时。
+                     「全部时间」会做全表计数（实测约 10 秒），标出来而不是让人点完等半天。 -->
+                <!-- 「含未能定位」（2026-11-24）：默认关闭 = 只看能回答「哪台交换机、
+                     哪个口」的告警。现场 96% 的行是 `uplink_only`——MAC 只在本机
+                     非终端口（上联/下联/管理/聚合干道）上被看到，物理上没有接入端口，
+                     按时间倒序会把能处置的告警整页挤掉（实测 26:1）。 -->
+                <el-checkbox v-model="includeUnlocated" @change="applyEventFilter"
+                             title="勾选后包含只在本机上联/干道可见、无法定位到接入端口的告警">
+                  含未能定位
+                </el-checkbox>
+                <el-select v-model="eventHours" style="width: 190px" @change="applyEventFilter">
+                  <el-option label="最近 1 小时" :value="1"></el-option>
+                  <el-option label="最近 24 小时" :value="24"></el-option>
+                  <el-option label="最近 7 天" :value="168"></el-option>
+                  <el-option label="最近 30 天" :value="720"></el-option>
+                  <el-option label="全部时间（较慢）" :value="0"></el-option>
+                </el-select>
+                <el-button type="primary" :loading="eventLoading" @click="applyEventFilter">查询</el-button>
+              </div>
+              <el-empty v-if="!eventContractError && !eventTotal && !eventLoading"
+                        :description="eventEmptyHint"></el-empty>
+              <template v-else-if="!eventContractError">
+                <el-table v-loading="eventLoading" :data="events" row-key="id"
+                          :default-sort="eventDefaultSort" @sort-change="onEventSortChange">
+                  <el-table-column label="时间" min-width="130" prop="created_at" sortable="custom"
+                                   :sort-orders="eventSortOrders">
+                    <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
+                         统一走 fmtTime（本地时区，空值回「—」）。 -->
+                    <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
+                  </el-table-column>
+                  <!-- 交换机（2026-11-24 P1/P3）：此前只有 switch_id 而没有名字，
+                       「哪台出的告警」只能去库里查。排序仍按 switch_id（服务端白名单），
+                       名字是端点补的派生列、不进排序白名单。 -->
+                  <el-table-column prop="switch_id" label="交换机" min-width="190" sortable="custom"
+                                   :sort-orders="eventSortOrders">
+                    <template #default="scope">
+                      <template v-if="scope.row.switch_name">
+                        <div>{{ scope.row.switch_name }}</div>
+                        <div v-if="scope.row.switch_ip" class="hint mono">{{ scope.row.switch_ip }}</div>
+                      </template>
+                      <span v-else-if="scope.row.switch_id" class="mono">#{{ scope.row.switch_id }}</span>
+                      <!-- 「—」和「未定位」必须分开印（2026-11-24）：前者是查不到，
+                           后者是物理上没有接入端口。混成一个符号，运维会以为采集坏了。 -->
+                      <span v-else-if="unlocatedHint(scope.row)" class="hint">
+                        {{ unlocatedHint(scope.row) }}
+                      </span>
+                      <span v-else class="hint">—</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="event_type" label="类型" width="160" sortable="custom"
+                                   :sort-orders="eventSortOrders">
+                    <template #default="scope">{{ eventLabel(scope.row.event_type) }}</template>
+                  </el-table-column>
+                  <el-table-column prop="severity" label="级别" width="90" sortable="custom"
+                                   :sort-orders="eventSortOrders">
+                    <template #default="scope">{{ severityLabel(scope.row.severity) }}</template>
+                  </el-table-column>
+                  <el-table-column prop="mac_address" label="MAC" min-width="150" sortable="custom"
+                                   :sort-orders="eventSortOrders"></el-table-column>
+                  <!-- IP（2026-11-24 P1）：目前只有 `ip_mac_conflict` 会写这一列，
+                       历史行大多为空——如实显示「—」，不补默认值。不参与排序：
+                       `ip_address` 不在服务端白名单里，加 sortable 会 400。 -->
+                  <el-table-column prop="ip_address" label="IP" min-width="130">
+                    <template #default="scope">
+                      <span :class="{ mono: !!scope.row.ip_address }">{{ scope.row.ip_address || "—" }}</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="port_name" label="端口" min-width="160" class-name="col-port-name"
+                                   show-overflow-tooltip sortable="custom"
+                                   :sort-orders="eventSortOrders">
+                    <template #default="scope">
+                      <span v-if="scope.row.port_name">{{ scope.row.port_name }}</span>
+                      <!-- 未定位那档没有接入端口；`collect_stale` 这类整台设备的事件
+                           也是真的没有端口，两者都如实「—」，但只在未定位时给成因。 -->
+                      <span v-else-if="unlocatedHint(scope.row)" class="hint">
+                        {{ unlocatedHint(scope.row) }}
+                      </span>
+                      <span v-else class="hint">—</span>
+                    </template>
+                  </el-table-column>
+                  <el-table-column prop="port_role" label="角色" width="110" sortable="custom"
+                                   :sort-orders="eventSortOrders">
+                    <template #default="scope">{{ portRoleLabel(scope.row.port_role) }}</template>
+                  </el-table-column>
+                  <!-- detail 加 tooltip（2026-11-24）：`enforce_dry_run` 的详情是一串命令、
+                       `enforce_sent` 带 snapshot/block_record id，挤在一行里看不全。
+                       纯枚举成因码（uplink_only 等）交给 eventDetail 翻中文。 -->
+                  <el-table-column prop="detail" label="详情" min-width="180"
+                                   show-overflow-tooltip>
+                    <template #default="scope">{{ eventDetail(scope.row) }}</template>
+                  </el-table-column>
+                </el-table>
+                <div class="table-pager">
+                  <el-pagination background
+                                 layout="total, sizes, prev, pager, next, jumper"
+                                 :total="eventTotal"
+                                 :page-sizes="eventPageSizes"
+                                 :current-page="eventPage"
+                                 :page-size="eventPageSize"
+                                 @current-change="onEventPage"
+                                 @size-change="onEventSize"></el-pagination>
+                </div>
+              </template>
             </el-card>
           </section>
 
@@ -1691,11 +1976,13 @@
 
               <el-empty v-if="!trapEvents.length" :description="trapEmptyText"></el-empty>
               <template v-else>
-                <el-table :data="trapEvents">
-                  <el-table-column label="时间" min-width="150">
+                <el-table :data="trapEvents" :default-sort="trapDefaultSort" @sort-change="onTrapSortChange">
+                  <el-table-column prop="received_at" label="时间" min-width="150" sortable="custom"
+                                   :sort-orders="trapSortOrders">
                     <template #default="scope">{{ fmtTime(scope.row.received_at) }}</template>
                   </el-table-column>
-                  <el-table-column label="交换机" min-width="200">
+                  <el-table-column prop="switch_id" label="交换机" min-width="200" sortable="custom"
+                                   :sort-orders="trapSortOrders">
                     <template #default="scope">
                       <template v-if="scope.row.switch_name">
                         <div>{{ scope.row.switch_name }}</div>
@@ -1709,14 +1996,16 @@
                       </template>
                     </template>
                   </el-table-column>
-                  <el-table-column label="端口" min-width="150" show-overflow-tooltip>
+                  <el-table-column prop="port_ifindex" label="端口" min-width="150" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="trapSortOrders">
                     <template #default="scope">
                       <span v-if="scope.row.port_name">{{ scope.row.port_name }}</span>
                       <span v-else class="hint">—</span>
                       <span v-if="scope.row.port_ifindex" class="hint">（{{ scope.row.port_ifindex }}）</span>
                     </template>
                   </el-table-column>
-                  <el-table-column label="事件" width="110">
+                  <el-table-column prop="event_type" label="事件" width="110" sortable="custom"
+                                   :sort-orders="trapSortOrders">
                     <template #default="scope">
                       <el-tag :type="trapTone(scope.row)" size="small">{{ trapEventLabel(scope.row) }}</el-tag>
                     </template>
@@ -1724,19 +2013,24 @@
                   <el-table-column label="端口状态" width="110">
                     <template #default="scope">{{ trapPortState(scope.row) }}</template>
                   </el-table-column>
-                  <el-table-column label="结局" width="140">
+                  <el-table-column prop="outcome" label="结局" width="140" sortable="custom"
+                                   :sort-orders="trapSortOrders">
                     <template #default="scope">{{ trapOutcomeLabel(scope.row.outcome) }}</template>
                   </el-table-column>
-                  <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip></el-table-column>
-                  <el-table-column prop="security_name" label="凭据" width="90" show-overflow-tooltip></el-table-column>
+                  <el-table-column prop="reason" label="原因" min-width="200" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="trapSortOrders"></el-table-column>
+                  <el-table-column prop="security_name" label="凭据" width="90" show-overflow-tooltip
+                                   sortable="custom" :sort-orders="trapSortOrders"></el-table-column>
                 </el-table>
                 <div class="table-tools" style="justify-content: flex-end">
                   <el-pagination background
-                                 layout="total, prev, pager, next"
+                                 layout="total, sizes, prev, pager, next, jumper"
                                  :total="trapTotal"
+                                 :page-sizes="trapPageSizes"
+                                 :current-page="trapPage"
                                  :page-size="trapPageSize"
-                                 v-model:current-page="trapPage"
-                                 @current-change="loadTrapEvents"></el-pagination>
+                                 @current-change="onTrapPage"
+                                 @size-change="onTrapSize"></el-pagination>
                 </div>
               </template>
             </el-card>
@@ -1761,7 +2055,8 @@
               <el-alert v-for="(note, index) in systemSwitches.notes" :key="index"
                         type="info" :closable="false" class="page-hint">{{ note }}</el-alert>
               <el-table v-if="!systemSwitchesError" v-loading="systemSwitchesLoading"
-                        :data="systemSwitchRows" row-key="key">
+                        :data="systemSwitchRowsSorted" row-key="key"
+                        @sort-change="onSystemSwitchSortChange">
                 <el-table-column type="expand" width="36">
                   <template #default="scope">
                     <div class="switch-card">
@@ -1777,17 +2072,21 @@
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column prop="group" label="分组" width="120"></el-table-column>
-                <el-table-column label="开关" min-width="230">
+                <el-table-column prop="group" label="分组" width="120" sortable="custom"
+                                 :sort-orders="systemSwitchSortOrders"></el-table-column>
+                <el-table-column prop="label" label="开关" min-width="230" sortable="custom"
+                                 :sort-orders="systemSwitchSortOrders">
                   <template #default="scope">
                     <div>{{ scope.row.label }}</div>
                     <div class="hint mono">{{ scope.row.key }}</div>
                   </template>
                 </el-table-column>
-                <el-table-column label="当前配置" width="150">
+                <el-table-column prop="raw_text" label="当前配置" width="150" sortable="custom"
+                                 :sort-orders="systemSwitchSortOrders">
                   <template #default="scope"><span class="mono">{{ scope.row.raw_text }}</span></template>
                 </el-table-column>
-                <el-table-column label="生效" min-width="220">
+                <el-table-column prop="effective_text" label="生效" min-width="220" sortable="custom"
+                                 :sort-orders="systemSwitchSortOrders">
                   <template #default="scope">
                     <el-tag size="small" effect="plain"
                             :type="scope.row.effective === false ? 'info'
@@ -1795,16 +2094,19 @@
                     >{{ scope.row.effective_text }}</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column label="默认" min-width="150">
+                <el-table-column prop="default_text" label="默认" min-width="150" sortable="custom"
+                                 :sort-orders="systemSwitchSortOrders">
                   <template #default="scope"><span class="hint">{{ scope.row.default_text }}</span></template>
                 </el-table-column>
-                <el-table-column label="改动后重启" min-width="230">
+                <el-table-column prop="restart" label="改动后重启" min-width="230" sortable="custom"
+                                 :sort-orders="systemSwitchSortOrders">
                   <template #default="scope">
                     <span v-if="scope.row.restart && scope.row.restart.length" class="hint mono">{{ scope.row.restart.join("、") }}</span>
                     <span v-else class="hint">无需重启</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="联动" min-width="170">
+                <el-table-column prop="coupling" label="联动" min-width="170" sortable="custom"
+                                 :sort-orders="systemSwitchSortOrders">
                   <template #default="scope">
                     <template v-if="scope.row.coupling && scope.row.coupling.length">
                       <el-tag v-for="couple in scope.row.coupling" :key="couple.key"
@@ -1846,8 +2148,10 @@
                 <el-button @click="loadAudits">刷新</el-button>
               </div>
               <el-empty v-if="!auditContractError && !audits.length && !auditLoading" description="没有符合条件的审计"></el-empty>
-              <el-table v-if="!auditContractError" v-loading="auditLoading" :data="audits">
-                <el-table-column label="时间" min-width="130">
+              <el-table v-if="!auditContractError" v-loading="auditLoading" :data="audits"
+                        :default-sort="auditDefaultSort" @sort-change="onAuditSortChange">
+                <el-table-column label="时间" min-width="130" prop="created_at" sortable="custom"
+                                 :sort-orders="auditSortOrders">
                   <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
                        统一走 fmtTime（本地时区，空值回「—」）。 -->
                   <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
@@ -1860,10 +2164,14 @@
                     <el-tag v-else size="small" effect="plain">人工</el-tag>
                   </template>
                 </el-table-column>
-                <el-table-column prop="username" label="操作者" width="150"></el-table-column>
-                <el-table-column prop="action" label="动作" min-width="140"></el-table-column>
-                <el-table-column prop="target_type" label="对象" width="110"></el-table-column>
-                <el-table-column prop="target_id" label="编号" width="100"></el-table-column>
+                <el-table-column prop="username" label="操作者" width="150" sortable="custom"
+                                 :sort-orders="auditSortOrders"></el-table-column>
+                <el-table-column prop="action" label="动作" min-width="140" sortable="custom"
+                                 :sort-orders="auditSortOrders"></el-table-column>
+                <el-table-column prop="target_type" label="对象" width="110" sortable="custom"
+                                 :sort-orders="auditSortOrders"></el-table-column>
+                <el-table-column prop="target_id" label="编号" width="100" sortable="custom"
+                                 :sort-orders="auditSortOrders"></el-table-column>
                 <el-table-column prop="detail" label="详情" min-width="200"></el-table-column>
               </el-table>
               <div v-if="!auditContractError" class="table-pager">
@@ -1966,15 +2274,28 @@
             </el-card>
             <el-card shadow="never">
               <template #header>策略 <span class="count">{{ policies.length }}</span></template>
+              <div class="table-tools">
+                <el-input v-model="policyQuery" placeholder="搜名称 / 范围 / 动作" clearable
+                          style="width: 260px">
+                  <template #prefix><span class="tool-icon">⌕</span></template>
+                </el-input>
+                <el-button :loading="busy" @click="loadPolicies">刷新</el-button>
+                <span class="filter-tally">命中 {{ policyTotal }} / {{ policies.length }}</span>
+              </div>
               <el-empty v-if="!policies.length" description="还没有策略"></el-empty>
-              <el-table v-else :data="policies">
-                <el-table-column prop="name" label="名称" min-width="140"></el-table-column>
+              <el-empty v-else-if="!policyTotal" description="没有匹配的策略"></el-empty>
+              <template v-else>
+              <el-table :data="policyRows" row-key="id" @sort-change="onPolicySortChange">
+                <el-table-column prop="name" label="名称" min-width="140" sortable="custom"
+                                 :sort-orders="policySortOrders"></el-table-column>
                 <!-- 作用域显示成「全局 / 交换机 <名称> / 端口 <名称> / <ifIndex>」：
                      只显示 switch_id / port_ifindex 时，运维看不出这台是哪个口。 -->
-                <el-table-column label="范围" min-width="180">
+                <el-table-column label="范围" min-width="180" prop="scope_text" sortable="custom"
+                                 :sort-orders="policySortOrders">
                   <template #default="scope">{{ scopeText(scope.row) }}</template>
                 </el-table-column>
-                <el-table-column label="动作" width="180">
+                <el-table-column prop="action" label="动作" width="180" sortable="custom"
+                                 :sort-orders="policySortOrders">
                   <template #default="scope">
                     <el-select
                       :model-value="scope.row.action"
@@ -1988,7 +2309,8 @@
                     </el-select>
                   </template>
                 </el-table-column>
-                <el-table-column label="隔离 VLAN" width="110">
+                <el-table-column prop="isolate_vlan_id" label="隔离 VLAN" width="110" sortable="custom"
+                                 :sort-orders="policySortOrders">
                   <template #default="scope">{{ scope.row.isolate_vlan_id || "—" }}</template>
                 </el-table-column>
                 <el-table-column label="阶段 2" width="160">
@@ -2002,17 +2324,29 @@
                     <span v-else class="hint">—</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="scope_key" label="范围键" min-width="160"></el-table-column>
-                <el-table-column label="启用" width="80">
+                <el-table-column prop="scope_key" label="范围键" min-width="160" sortable="custom"
+                                 :sort-orders="policySortOrders"></el-table-column>
+                <el-table-column prop="enabled" label="启用" width="80" sortable="custom"
+                                 :sort-orders="policySortOrders">
                   <template #default="scope">{{ scope.row.enabled ? "是" : "否" }}</template>
                 </el-table-column>
-                <el-table-column prop="max_consecutive_false" label="连续误判" width="100"></el-table-column>
-                <el-table-column label="" width="100">
+                <el-table-column prop="max_consecutive_false" label="连续误判" width="100" sortable="custom"
+                                 :sort-orders="policySortOrders"></el-table-column>
+                <el-table-column label="操作" width="110" fixed="right">
                   <template #default="scope">
                     <el-button v-if="scope.row.enabled" link @click="disablePolicy(scope.row)">停用</el-button>
                   </template>
                 </el-table-column>
               </el-table>
+              <div class="table-pager">
+                <el-pagination background
+                               layout="total, sizes, prev, pager, next, jumper"
+                               :total="policyTotal"
+                               :page-sizes="policyPageSizes"
+                               v-model:current-page="policyCurrentPage"
+                               v-model:page-size="policyPageSize"></el-pagination>
+              </div>
+              </template>
             </el-card>
           </section>
 
@@ -2106,17 +2440,20 @@
                 <el-tag size="small" type="info" effect="plain">隔离 VLAN 可用 {{ (capSummary.isolate_vlan && capSummary.isolate_vlan.ok) || 0 }} · 不可用 {{ (capSummary.isolate_vlan && capSummary.isolate_vlan.partial) || 0 }} · 无 {{ (capSummary.isolate_vlan && capSummary.isolate_vlan.none) || 0 }} · 未知 {{ (capSummary.isolate_vlan && capSummary.isolate_vlan.unknown) || 0 }}</el-tag>
               </div>
               <el-empty v-if="!capRows.length" description="还没有在册交换机"></el-empty>
-              <el-table v-else :data="capRowsView" size="small">
-                <el-table-column label="交换机" min-width="200">
+              <el-table v-else :data="capRowsView" size="small" @sort-change="onCapSortChange">
+                <el-table-column prop="name" label="交换机" min-width="200" sortable="custom"
+                                 :sort-orders="capSortOrders">
                   <template #default="scope">
                     <b>{{ scope.row.name }}</b>
                     <div class="hint mono">{{ scope.row.ip_address }}</div>
                   </template>
                 </el-table-column>
-                <el-table-column prop="firmware" label="固件" width="150">
+                <el-table-column prop="firmware" label="固件" width="150" sortable="custom"
+                                 :sort-orders="capSortOrders">
                   <template #default="scope">{{ scope.row.firmware || "—" }}</template>
                 </el-table-column>
-                <el-table-column label="在线" width="90">
+                <el-table-column prop="online" label="在线" width="90" sortable="custom"
+                                 :sort-orders="capSortOrders">
                   <template #default="scope">
                     <el-tag v-if="scope.row.online" size="small" type="success" effect="plain">在线</el-tag>
                     <el-tag v-else-if="scope.row.status_fresh" size="small" type="danger" effect="plain">失联</el-tag>
@@ -2129,7 +2466,8 @@
                 </el-table-column>
                 <!-- §30.11：版本时间照旧显示（不许改成今天），下面那行说清
                      「内容未变但刚核对过」；只有证据真的超龄才红显带时效。 -->
-                <el-table-column label="配置版本 / 核实" width="210">
+                <el-table-column prop="backup_at" label="配置版本 / 核实" width="210" sortable="custom"
+                                 :sort-orders="capSortOrders">
                   <template #default="scope">
                     <span :class="{ 'cap-stale': scope.row.backup_stale }">{{ fmtTime(scope.row.backup_at) }}</span>
                     <div v-if="scope.row.unchanged_verified" class="hint cap-verified">内容未变 · {{ fmtTime(scope.row.verified_at) }} 已核对</div>
@@ -2330,9 +2668,9 @@
 
           <section v-show="page === 'blocks'" class="stack">
             <el-card shadow="never">
-              <template #header>阻断记录 <span class="count">{{ blockRecords.length }}</span></template>
+              <template #header>阻断记录 <span class="count">{{ blockTotal }}</span></template>
               <div class="table-tools">
-                <el-select v-model="blockFilter.released" style="width: 160px" @change="loadBlockRecords">
+                <el-select v-model="blockFilter.released" style="width: 160px" @change="applyBlockFilter">
                   <el-option label="全部记录" value=""></el-option>
                   <el-option label="未释放" value="false"></el-option>
                   <el-option label="已释放" value="true"></el-option>
@@ -2342,33 +2680,34 @@
                   style="width: 260px"
                   clearable
                   placeholder="全部交换机"
-                  @change="loadBlockRecords"
+                  @change="applyBlockFilter"
                 >
                   <el-option v-for="item in activeSwitches" :key="item.id" :label="item.name" :value="item.id"></el-option>
                 </el-select>
                 <!-- 2026-11-23 批次 2：按操作主体筛（V7 §8.8）。历史行 operator 本身就是
                      触发者；新行的 operator 恒为 system:enforce，真正的触发者在审计里。 -->
-                <el-select v-model="blockFilter.operator_kind" style="width: 150px" @change="loadBlockRecords">
+                <el-select v-model="blockFilter.operator_kind" style="width: 150px" @change="applyBlockFilter">
                   <el-option label="全部主体" value=""></el-option>
                   <el-option label="人工" value="manual"></el-option>
                   <el-option label="系统自动" value="system"></el-option>
                   <el-option label="CLI 工具" value="cli"></el-option>
                   <el-option label="API 客户端" value="client"></el-option>
                 </el-select>
-                <el-button @click="loadBlockRecords">刷新</el-button>
+                <el-button :loading="blockLoading" @click="loadBlockRecords">刷新</el-button>
               </div>
               <!-- 「未释放」≠「端口还关着」：这里读的是库里的 released 标记。
                    端口当前状态由执行端按 admin_status 判（block_effect），本页不猜。 -->
               <p class="hint">「未释放」只表示记录没有标记释放，不表示端口此刻还关着。端口当前状态以设备为准。</p>
-              <!-- 2026-11-05 B4（M-04）：后端先按 released 过滤全库再 limit=200，
-                   筛选结果超 200 条时静默截断。表头计数会被读成「总数」，
-                   运维可能误判「没有更多未释放记录」。同白名单页 whiteTruncated 形态。 -->
-              <el-alert v-if="blockTruncated" type="warning" :closable="false" class="page-hint">
-                已载入 {{ blockRecords.length }} 条（单次读取上限），筛选结果超过 200 条没有取回；
-                按交换机筛选缩小范围后再看完整列表。
+              <!-- 2026-11-23：改服务端分页，`total` 是过滤后的全集条数。
+                   旧的「取回 200 条撞上限猜截断」提示已撤销；缺 items/total 整块不画。 -->
+              <el-alert v-if="blockContractError" type="error" :closable="false" class="page-hint">
+                {{ blockContractError }}
               </el-alert>
-              <el-empty v-if="!blockRecords.length" description="还没有下发过的阻断记录（dry_run 不写库）"></el-empty>
-              <el-table v-else :data="blockRecords">
+              <el-empty v-if="!blockContractError && !blockTotal && !blockLoading"
+                        description="没有符合条件的阻断记录（dry_run 不写库）"></el-empty>
+              <template v-else-if="!blockContractError">
+              <el-table v-loading="blockLoading" :data="blockRecords" row-key="id"
+                        :default-sort="blockDefaultSort" @sort-change="onBlockSortChange">
                 <!-- 离线恢复卡（N1-4）。放展开行而不是新开一个页面：
                      要用它的时候界面往往已经打不开，多一个跳转就多一个打不开的环节。
                      展开行跟着记录走，一条记录一张卡，不会张冠李戴。
@@ -2397,17 +2736,23 @@
                     </div>
                   </template>
                 </el-table-column>
-                <el-table-column label="时间" min-width="130">
+                <el-table-column label="时间" min-width="130" prop="created_at" sortable="custom"
+                                 :sort-orders="blockSortOrders">
                   <!-- 2026-11-05 B4（M-03）：直接印 ISO 串是 UTC，比本地钟点早 8 小时；
                        统一走 fmtTime（本地时区，空值回「—」）。 -->
                   <template #default="scope">{{ fmtTime(scope.row.created_at) }}</template>
                 </el-table-column>
-                <el-table-column label="交换机" min-width="180">
+                <el-table-column prop="switch_id" label="交换机" min-width="180" sortable="custom"
+                                 :sort-orders="blockSortOrders">
                   <template #default="scope">{{ scope.row.switch_name || scope.row.switch_id }}</template>
                 </el-table-column>
-                <el-table-column prop="port_name" label="端口" min-width="180" class-name="col-port-name" show-overflow-tooltip></el-table-column>
-                <el-table-column prop="mac_address" label="MAC" min-width="150"></el-table-column>
-                <el-table-column prop="action_taken" label="动作" width="110"></el-table-column>
+                <el-table-column prop="port_name" label="端口" min-width="180" class-name="col-port-name"
+                                 show-overflow-tooltip sortable="custom"
+                                 :sort-orders="blockSortOrders"></el-table-column>
+                <el-table-column prop="mac_address" label="MAC" min-width="150" sortable="custom"
+                                 :sort-orders="blockSortOrders"></el-table-column>
+                <el-table-column prop="action_taken" label="动作" width="110" sortable="custom"
+                                 :sort-orders="blockSortOrders"></el-table-column>
                 <el-table-column label="原 VLAN / 隔离 VLAN" width="150">
                   <template #default="scope">
                     {{ scope.row.original_vlan == null ? "—" : scope.row.original_vlan }}
@@ -2415,12 +2760,14 @@
                     {{ scope.row.isolate_vlan_id == null ? "—" : scope.row.isolate_vlan_id }}
                   </template>
                 </el-table-column>
-                <el-table-column prop="result" label="结果" width="90"></el-table-column>
+                <el-table-column prop="result" label="结果" width="90" sortable="custom"
+                                 :sort-orders="blockSortOrders"></el-table-column>
                 <!-- 2026-11-23 批次 2（V7 §8.8）：「谁触发的」与「记录本身是谁写的」分开。
                      新记录 operator 恒为 system:enforce，触发者/来源在审计里；历史行没有审计，
                      operator 就是触发者。审计只留 180 天，`operator_source` 为「—」是
                      「不知道」，不是「没有触发者」。 -->
-                <el-table-column label="操作者" width="170">
+                <el-table-column prop="operator" label="操作者" width="170" sortable="custom"
+                                 :sort-orders="blockSortOrders">
                   <template #default="scope">
                     <el-tag v-if="scope.row.operator_kind === 'system'" size="small" type="warning" effect="plain">系统自动</el-tag>
                     <el-tag v-else-if="scope.row.operator_kind === 'cli'" size="small" type="info" effect="plain">CLI</el-tag>
@@ -2444,7 +2791,8 @@
                     <div class="hint">快照 {{ scope.row.related && scope.row.related.snapshot_id ? scope.row.related.snapshot_id : "—" }}</div>
                   </template>
                 </el-table-column>
-                <el-table-column label="释放" width="150">
+                <el-table-column prop="released" label="释放" width="150" sortable="custom"
+                                 :sort-orders="blockSortOrders">
                   <template #default="scope">
                     <el-tag v-if="scope.row.released" size="small" type="success" effect="plain">已释放</el-tag>
                     <el-tag v-else size="small" type="warning" effect="plain">未释放</el-tag>
@@ -2483,8 +2831,9 @@
                     <span v-else class="hint">—</span>
                   </template>
                 </el-table-column>
-                <el-table-column prop="cmd_sent" label="下发命令" min-width="180"></el-table-column>
-                <el-table-column label="操作" width="170">
+                <el-table-column prop="cmd_sent" label="下发命令" min-width="180" sortable="custom"
+                                 :sort-orders="blockSortOrders"></el-table-column>
+                <el-table-column label="操作" width="170" fixed="right">
                   <template #default="scope">
                     <el-button link :loading="busy" @click="releaseBlock(scope.row)">解除</el-button>
                     <el-button
@@ -2497,6 +2846,17 @@
                   </template>
                 </el-table-column>
               </el-table>
+              <div class="table-pager">
+                <el-pagination background
+                               layout="total, sizes, prev, pager, next, jumper"
+                               :total="blockTotal"
+                               :page-sizes="blockPageSizes"
+                               :current-page="blockPage"
+                               :page-size="blockPageSize"
+                               @current-change="onBlockPage"
+                               @size-change="onBlockSize"></el-pagination>
+              </div>
+              </template>
             </el-card>
           </section>
 
@@ -2807,7 +3167,7 @@
                     <span :title="availTitle(scope.row.availability[win])">{{ availText(scope.row.availability[win]) }}</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="130">
+                <el-table-column label="操作" width="130" fixed="right">
                   <template #default="scope">
                     <el-button link size="small" @click.stop="probeStatus(scope.row)">刷新</el-button>
                     <el-button link size="small" :disabled="statusPauseBusy" @click.stop="togglePause(scope.row)">{{ scope.row.paused ? '恢复' : '停采' }}</el-button>

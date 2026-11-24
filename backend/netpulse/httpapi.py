@@ -71,6 +71,9 @@ from netpulse.services import (
     list_credential_profiles,
     list_devices,
     list_events,
+    page_devices,
+    page_events,
+    AUDIT_MAX_LIMIT,
     backup_switch_config,
     get_config_backup,
     get_credential_profile,
@@ -851,10 +854,23 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         return {"code": 0, "message": "ok", "data": data}
 
     @app.get("/api/v1/config-backups")
-    async def config_backups(request: Request, switch_id: int | None = None):
+    async def config_backups(request: Request, switch_id: int | None = None,
+                             limit: int = 50, offset: int = 0,
+                             sort: str | None = None, order: str | None = None):
+        """配置备份分页（2026-11-23）。**响应从裸数组改为 `{items,total}`**。
+
+        以前默认 `limit=50` 且界面不传参，一台的备份超 50 份会静默截断，
+        而且连「可能还有」的提示都没有。
+        """
+        applied = max(1, min(int(limit), 500))
+        skip = max(0, int(offset))
         with Session(engine) as session:
             _session_user(session, request)
-            return {"code": 0, "message": "ok", "data": list_config_backups(session, switch_id)}
+            items, total = list_config_backups(
+                session, switch_id, limit=applied, offset=skip,
+                sort=sort, order=order, with_total=True)
+        return {"code": 0, "message": "ok", "data": {
+            "items": items, "total": total, "limit": applied, "offset": skip}}
 
     @app.get("/api/v1/config-backups/{backup_id}")
     async def config_backup(backup_id: int, request: Request):
@@ -1452,21 +1468,70 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
         return {"code": 0, "message": "ok", "data": data}
 
     @app.get("/api/v1/devices")
-    async def devices(request: Request):
+    async def devices(request: Request, limit: int = 200, offset: int = 0,
+                      sort: str | None = None, order: str | None = None,
+                      query: str | None = None, status: str | None = None,
+                      switch_id: int | None = None):
+        """终端台账分页（2026-11-23 列表口径统一）。
+
+        响应从裸数组改为 `{items,total}`（与审计/trap 同形）。`total` 是**过滤后的
+        全集条数**；`sort` 只接受服务端白名单里的列，非法值 400——悄悄回落会让
+        表头箭头指着一列、数据其实按另一列排。
+        """
+        applied = max(1, min(int(limit), 500))
+        skip = max(0, int(offset))
         with Session(engine) as session:
             _session_user(session, request)
-            return {"code": 0, "message": "ok", "data": list_devices(session)}
+            items, total = page_devices(
+                session, limit=applied, offset=skip, sort=sort, order=order,
+                query=query, status=status, switch_id=switch_id)
+        return {"code": 0, "message": "ok", "data": {
+            "items": items, "total": total, "limit": applied, "offset": skip}}
 
     @app.get("/api/v1/events")
-    async def events(request: Request):
+    async def events(request: Request, limit: int = 200, offset: int = 0,
+                     sort: str | None = None, order: str | None = None,
+                     event_type: str | None = None, severity: str | None = None,
+                     query: str | None = None, switch_id: int | None = None,
+                     located: bool | None = None,
+                     since: str | None = None, until: str | None = None):
+        """告警分页（2026-11-23）。响应与 `devices` 同形 `{items,total}`。
+
+        **`since` / `until`（UTC 串）强烈建议带上**：现场这张表 847 万行且无保留期，
+        全表 `COUNT(*)` 实测约 10 秒；界面默认最近 24 小时。
+
+        `located=1` 只返回 `switch_id` 非空的行（界面默认），`located=0` 只返回未定位的
+        那批（`uplink_only` / `multi_port_same_switch`），不带则不过滤。
+        """
+        applied = max(1, min(int(limit), 500))
+        skip = max(0, int(offset))
+        start = parse_moment(since, clock()) if since else None
+        end = parse_moment(until, clock()) if until else None
+        if start is not None and end is not None and end < start:
+            raise ApiError(400, "time_range")
         with Session(engine) as session:
             _session_user(session, request)
-            return {"code": 0, "message": "ok", "data": list_events(session)}
+            items, total = page_events(
+                session, limit=applied, offset=skip, sort=sort, order=order,
+                event_type=event_type, severity=severity, query=query,
+                switch_id=switch_id, located=located, since=start, until=end)
+            # 交换机名/IP 在端点层补，与 trap 事件端点（httpapi_protected 同款）
+            # 同构：query 保持纯模型查询，派生字段归序列化。
+            # 查不到（设备已删、switch_id 为 NULL）就给 None，**不许藏行**。
+            switches = switch_brief_map(
+                session, [item["switch_id"] for item in items])
+            for item in items:
+                info = switches.get(item["switch_id"]) if item["switch_id"] else None
+                item["switch_name"] = info["name"] if info else None
+                item["switch_ip"] = info["ip_address"] if info else None
+        return {"code": 0, "message": "ok", "data": {
+            "items": items, "total": total, "limit": applied, "offset": skip}}
 
     @app.get("/api/v1/audit-logs")
     async def audits(request: Request, actor_kind: str | None = None,
                      action: str | None = None, target_type: str | None = None,
                      since: str | None = None, until: str | None = None,
+                     sort: str | None = None, order: str | None = None,
                      limit: int = 50, offset: int = 0):
         """审计日志分页。`total` 是过滤后的全集条数，不是这一页。
 
@@ -1483,10 +1548,13 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
             items, total = list_audits(
                 session, limit=limit, offset=offset, actor_kind=actor_kind,
                 action=action, target_type=target_type, since=start, until=end,
+                sort=sort, order=order,
             )
         return {"code": 0, "message": "ok", "data": {
             "items": items, "total": total,
-            "limit": max(1, min(int(limit), 200)), "offset": max(0, int(offset)),
+            # 钳位与 `services.AUDIT_MAX_LIMIT` 同源（2026-11-23 放到 500）。
+            # **两处各钳一次**，只改一处就会表现为「选了 500 只回 200」。
+            "limit": max(1, min(int(limit), AUDIT_MAX_LIMIT)), "offset": max(0, int(offset)),
         }}
 
     @app.get("/api/v1/policies")
@@ -1640,20 +1708,28 @@ def create_app(*, engine, nonce, replicas, master_keys, master_raw: bytes, clock
     async def block_records(request: Request, released: bool | None = None,
                             switch_id: int | None = None,
                             operator_kind: str | None = None,
+                            sort: str | None = None, order: str | None = None,
                             limit: int = 200, offset: int = 0):
         """阻断记录列表，新的在前。**只读**，不连设备也不改库。
 
         `released` 是库里的释放标记，**不是「端口现在是否还关着」**——那要看执行端的
         `block_effect`。`dry_run` 之后这里不会多出行（没写库），只有 `apply` 才写。
         `operator_kind` = `manual` / `system` / `cli` / `client`（V7 §8.8）。
+
+        **响应形状 2026-11-23 起是 `{items,total}`**（原来裸数组）：不分页时只能
+        靠「取回条数撞上限」猜截断，而 `total` 才是过滤后的全集条数。
         """
         with Session(engine) as session:
             _session_user(session, request)
-            data = list_block_records(
+            items, total = list_block_records(
                 session, released=released, switch_id=switch_id,
                 operator_kind=operator_kind, limit=limit, offset=offset,
+                sort=sort, order=order, with_total=True,
             )
-        return {"code": 0, "message": "ok", "data": data}
+        return {"code": 0, "message": "ok", "data": {
+            "items": items, "total": total,
+            "limit": max(1, min(int(limit), 1000)), "offset": max(0, int(offset)),
+        }}
 
     @app.post("/api/v1/block-records/{record_id}/false-positive")
     async def flag_false_positive(record_id: int, request: Request):

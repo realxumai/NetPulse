@@ -60,18 +60,27 @@ class EventTimeFormatTests(unittest.TestCase):
         self.assertNotIn('prop="created_at" label="时间"', INDEX_HTML)
 
 
-class BlockTruncatedTests(unittest.TestCase):
-    """M-04：阻断记录筛选结果超 200 条要有截断提示。"""
+class BlockPagingTests(unittest.TestCase):
+    """阻断记录：2026-11-23 起改**服务端分页**。
+
+    M-04 原来的形态是「取回条数撞 200 就提示可能截断」——那只是把截断说出来，
+    并没有真的能翻到第 201 条。现在响应是 `{items,total}`，分页与排序都在服务端；
+    `blockTruncated` 随旧形态一起撤销（不是丢掉判据：`total` 就是全集条数）。
+    """
 
     def test_state_wiring(self):
-        self.assertIn("const blockTruncated = ref(false)", APP_JS)
-        self.assertIn("blockTruncated.value = Array.isArray(rows) && rows.length >= 200", APP_JS)
+        self.assertIn("const blockTotal = ref(0)", APP_JS)
+        self.assertIn('params.set("limit", String(blockPageSize.value))', APP_JS)
+        self.assertNotIn("const blockTruncated = ref(false)", APP_JS)
 
-    def test_template_alert(self):
-        self.assertIn('v-if="blockTruncated"', INDEX_HTML)
+    def test_template_pager_and_contract(self):
+        # 缺 items/total 时整块不画并明说（新前端 + 旧后端是真实状态，D11 同口径）。
+        self.assertIn('v-if="blockContractError"', INDEX_HTML)
+        self.assertIn(':total="blockTotal"', INDEX_HTML)
 
     def test_exported_to_template(self):
-        self.assertRegex(APP_JS, r"blockRecords, blockFilter, blockTruncated, loadBlockRecords")
+        self.assertRegex(APP_JS, r"blockRecords, blockFilter, loadBlockRecords, releaseBlock")
+        self.assertRegex(APP_JS, r"blockTotal, blockLoading, blockContractError")
 
 
 class BusyMutexTests(unittest.TestCase):

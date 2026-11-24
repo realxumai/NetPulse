@@ -60,6 +60,24 @@ button, input, textarea { font-family: inherit; }
 .avatar { width: 28px; height: 28px; border-radius: 50%; background: #e8f1ff; color: var(--np-action); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
 
 .el-main { padding: 20px 24px 32px; }
+
+/* 桌面端外壳锁在视口高度（2026-11-23）。
+   旧写法只有 `.shell { min-height: 100vh }`：左侧菜单在矮屏上比视口高时，
+   flex 行会把整个外壳撑到菜单高度，右侧台账跟着变高，页面级出现一条
+   与表格内部滚动条并存的竖向滚动条。列表高度本身是按视口算好的，
+   问题在外层，不在列表。
+   现在：菜单自己滚、主区自己滚，页面不再滚；窄屏（≤960px）仍走自然滚动，
+   那里菜单是横向 quick-nav，页面需要能往下滚。 */
+@media (min-width: 961px) {
+  .shell { height: 100vh; overflow: hidden; }
+  /* 菜单在矮屏上仍可能比视口高：让它自己滚，但把滚动条做窄、半透明，
+     免得深色导航条右边挂一条亮色竖条看起来像页面又出滚动条了。 */
+  .shell > .aside { overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.22) transparent; }
+  .shell > .aside::-webkit-scrollbar { width: 6px; }
+  .shell > .aside::-webkit-scrollbar-track { background: transparent; }
+  .shell > .aside::-webkit-scrollbar-thumb { background: rgba(255,255,255,.22); border-radius: 3px; }
+  .shell > .el-container { min-height: 0; min-width: 0; }
+}
 .page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
 .page-head h2 { margin: 0 0 6px; font-size: 20px; }
 .page-head p { margin: 0; max-width: 68em; color: #4e5969; font-size: 13px; line-height: 1.6; }

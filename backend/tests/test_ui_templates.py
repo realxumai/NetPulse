@@ -105,6 +105,26 @@ class TemplateReferenceTests(unittest.TestCase):
         for probe in ("capRows", "capDrawer", "capFilter", "loadCapabilities"):
             self.assertIn(probe, names, "扫描器没扫到 %s，判据可能失效" % probe)
 
+    def test_page_size_constants_defined_before_first_use(self):
+        """2026-11-23：分页常量必须定义在 setup 最前面。
+
+        `blockPageSize` / `trapPageSize` 在 setup 开头就 `ref(LIST_DEFAULT_PAGE_SIZE)`；
+        常量若落到后面，会抛 `Cannot access 'LIST_DEFAULT_PAGE_SIZE' before
+        initialization`——`setup()` 直接失败，**整站白屏**。而「已定义 + 已导出」的
+        模板棘轮看不见这种错（这正是当天冒烟抓到的真实事故）。
+        """
+        js = self.js
+        default_def = js.index("const LIST_DEFAULT_PAGE_SIZE =")
+        sizes_def = js.index("const listPageSizes =")
+        ref_uses = [m.start() for m in re.finditer(r"ref\(LIST_DEFAULT_PAGE_SIZE\)", js)]
+        alias_uses = [m.start() for m in re.finditer(r"=\s*listPageSizes\b", js)]
+        self.assertTrue(ref_uses, "没扫到 LIST_DEFAULT_PAGE_SIZE 的 ref() 使用点")
+        self.assertTrue(alias_uses, "没扫到 listPageSizes 的别名使用点")
+        self.assertGreater(min(ref_uses), default_def,
+                           "LIST_DEFAULT_PAGE_SIZE 有使用点定义在它前面（TDZ，整站白屏）")
+        self.assertGreater(min(alias_uses), sizes_def,
+                           "listPageSizes 有使用点定义在它前面（TDZ）")
+
     def test_summary_bar_reads_endpoint_summary(self):
         """汇总条的数来自端点 `summary`，别在模板里现算。"""
         self.assertRegex(
