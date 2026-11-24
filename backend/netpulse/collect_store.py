@@ -70,6 +70,12 @@ from netpulse.settlement import (
 # role 兜底值。**与 §5.2 护栏一致**：unknown 永不阻断、降级 alert。
 ROLE_UNKNOWN = "unknown"
 
+#: 「物理上没有接入位置」的两类原因（`settlement` 的 `place is None` 分支产出）。
+#: **P2 / P3 共用这一份**：`persist_switch` 不写、`persist_decision_events` 在显式开关下
+#: 也不写同一批（2026-11-24 告警噪声治理）。判据必须与 `settlement` 的产出串逐字一致——
+#: 那边改字，这边就静默失效（不报错，只是噪声回来了）。
+UNPLACED_REASONS = ("uplink_only", "multi_port_same_switch")
+
 
 @dataclass
 class RoundInputs:
@@ -327,6 +333,13 @@ def persist_round(session: Session, outcome, *, now: datetime,
     for event in settled.events:
         if event.get("event_type") not in ("unauthorized", "mac_flap"):
             continue                      # 其余事件（skipped_* 等）由阻断投递侧产生
+        # 与 `persist_switch` 同口径（2026-11-24 P2）：无位置的那两类不落库。
+        # 这是整轮版、**已无生产调用**（仅 `test_dm` 连库用例引用），同步改是为了
+        # 防止将来复用回潮。注意这一版不写 `detail`，但事件 dict 里 `reason` 键是有的。
+        if (event.get("event_type") == "unauthorized"
+                and event.get("switch_id") is None
+                and event.get("reason") in UNPLACED_REASONS):
+            continue
         session.add(DetectionEvent(
             event_type=event["event_type"],
             mac_address=event.get("mac"),
@@ -397,13 +410,54 @@ def persist_round(session: Session, outcome, *, now: datetime,
     return summary
 
 
-def persist_decision_events(session: Session, events: list[dict], *, now: datetime) -> int:
+def persist_decision_events(session: Session, events: list[dict], *, now: datetime,
+                            suppress_located_unplaced: bool = False) -> int:
     """把判定结果写成 `detection_events`。不写 `block_records`，也不写快照。
 
     `enqueue` 在 `ENFORCE_MODE=off` 时记成 `enforce_held`（已判定、未投递）；
     投递模式下由 `enforce_service.outcome_events` 写 `enforce_sent` / `enforce_failed`。
+
+    ## `suppress_located_unplaced`（2026-11-24 告警噪声治理 P3，**默认关**）
+
+    为真时，**台账已经定位在别台**的 MAC 不再写「无位置 + 那两类原因」的行：
+    这类 MAC 在别的交换机的上联口被看到，是二层正常传播，不是未授权接入——
+    它自己的接入位置台账里明明白白，这条无位置的告警不提供任何可处置信息。
+    实测可降 27.7% 的无位置行。
+
+    **为什么是显式开关而不是无条件过滤**：本函数有 4 处生产调用
+    （`collect_worker` 的 `poll_switch` 主路径 / `outcome_events` / `extra`，
+    以及 `celery_app.enforce_round_task`），各处的输入类型不同；
+    无条件过滤会隐式牵动全部调用点，而且新调用点会被意外卷入。默认关 +
+    只让周期采集主路径传 `True`，影响面是可枚举的。
+
+    判据三条缺一不可：开关为真 + `switch_id is None` + `event_type` 是那两类。
+    用 `in located_macs`（集合）而不是 `located.get(...)` 真值判断：
+    `current_switch_id = 0` 是合法值，真值判断会漏判。
     """
+    located_macs: set[str] = set()
+    if suppress_located_unplaced:
+        # 下面要把 events 走**两遍**（先收无位置的 MAC、再逐条写）。调用点现在传的都是 list，
+        # 但原实现只走一遍、生成器也能用——先物化，免得将来有人传生成器时静默丢行。
+        events = list(events)
+        # 一次批量只读查询就够：先收「这批里无位置的 MAC」，再查台账有没有位置。
+        homeless = {event.get("mac") for event in events
+                    if event.get("mac")
+                    and event.get("switch_id") is None
+                    and event.get("event_type") in UNPLACED_REASONS}
+        if homeless:
+            located_macs = {
+                mac for mac, in session.execute(
+                    select(DeviceLedger.mac_address).where(
+                        DeviceLedger.mac_address.in_(sorted(homeless)),
+                        DeviceLedger.current_switch_id.is_not(None)))
+            }
+    written = 0
     for event in events:
+        if (suppress_located_unplaced
+                and event.get("switch_id") is None
+                and event.get("event_type") in UNPLACED_REASONS
+                and event.get("mac") in located_macs):
+            continue
         session.add(DetectionEvent(
             event_type=event["event_type"],
             mac_address=event.get("mac"),
@@ -416,8 +470,9 @@ def persist_decision_events(session: Session, events: list[dict], *, now: dateti
             detail=event.get("detail"),
             created_at=now,
         ))
+        written += 1
     session.flush()
-    return len(events)
+    return written
 
 # ---- 逐设备轮询（2026-11-03）：按台加载与落库 --------------------------------
 #
@@ -573,6 +628,20 @@ def persist_switch(
         summary["events_deduped"] = int(deduped)
     for event in settle_events:
         if event.get("event_type") not in ("unauthorized", "mac_flap"):
+            continue
+        # P2（2026-11-24）：无位置、且原因是那两类的行**不再由 settle 侧写**。
+        # 同一个未授权 MAC 的这件事，判定侧 `decision_events` 会写一行 `event_type=reason`
+        # 的行（字段逐项相同，只有 `event_type` 不同），settle 侧这一行纯属第二份副本。
+        # **只改落库、不改 `settled.events` 输入**：判定链（阻断时机 / 单台配额 / 护栏复核）
+        # 拿的仍是全量，见 `collect_worker` 里 `persist_switch` 调用前的注释。
+        # 被 `event_filter` 占过的键照样留着（`deduped_settle` 语义不变），
+        # 不为省键把跳过提前到占键之前——那会让「回滚重报」失去依据。
+        # **判据带 `event_type == "unauthorized"`**：`mac_flap` 现在不带 `reason`，
+        # 但那是 `settlement` 的实现细节，不是本模块可以依赖的约定——
+        # 少写一个条件，将来 `mac_flap` 一旦带上 `reason` 就会静默丢掉抖动告警。
+        if (event.get("event_type") == "unauthorized"
+                and event.get("switch_id") is None
+                and event.get("reason") in UNPLACED_REASONS):
             continue
         session.add(DetectionEvent(
             event_type=event["event_type"], mac_address=event.get("mac"),

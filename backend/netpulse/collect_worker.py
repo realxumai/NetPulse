@@ -1885,7 +1885,12 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
                 runtime.redis, switch.id, events,
                 source=event_dedupe.SOURCE_DECISION, claims=dedupe_claims)
         drift = enforce_service.drift_events(plan, open_blocks=open_blocks)
-        persist_decision_events(session, list(events) + extra + drift, now=moment)
+        # P3（2026-11-24 告警噪声治理）：**只有周期采集主路径**打开这个开关。
+        # 台账已定位在别台的 MAC，在别的台上联口被看到是二层正常传播，
+        # 那条无位置告警不提供可处置信息（实测可去 27.7% 的无位置行）。
+        # 其余 3 处调用点用默认关——它们产出的类型不同，无条件过滤会隐式牵动全部。
+        persist_decision_events(session, list(events) + extra + drift, now=moment,
+                                suppress_located_unplaced=True)
         # 阶段 2 的动作要在普通阻断之前执行：`plan` 已经把这些端口记成
         # `held_by_isolate_watch` 跳过，剩下没被占用的端口才走 `_dispatch_enforce`。
         if (not probe and isolate_decisions and report is not None
