@@ -18,6 +18,74 @@
 
 ## 2026-11
 
+### 2026-11-24 15:36:19 — 告警降噪 P3：台账已定位在别台的 MAC 不再写无位置行
+
+`persist_decision_events` 加显式开关 `suppress_located_unplaced`（默认关），仅
+`collect_worker` 周期采集主路径传 `True`：台账 `current_switch_id` 非空的 MAC 不再写
+「无位置 + `uplink_only`/`multi_port_same_switch`」行（实测 27.7% 无位置行）。
+判据用 `in located_macs` 集合（`current_switch_id=0` 也是合法位置，真值判断会漏）。
+影响面：4 处调用点其余 3 处零变化；需重启 `netpulse-worker`；V7 §27.4 已回写。
+
+### 2026-11-24 15:34:02 — 告警降噪 P2：settle 侧不再写两类无位置行（消双写）
+
+`persist_switch` + `persist_round` 跳过「`unauthorized` + 无位置 + `reason` 是
+`uplink_only`/`multi_port_same_switch`」的行——同一件事判定侧已写一行，字段逐项相同。
+只改落库不改输入（`settled.events` 仍全量给 `plan_round`），占键时序未动。
+影响面：准入摘要 webhook 的 `unauthorized` 条数会明显下降（预期，需交代值班组）。
+
+### 2026-11-24 15:04:07 — 告警去重 P1：无位置键去掉台号 + TTL 拉到 6 小时
+
+`event_dedupe` 抽出 `_terms()` 统一「有无位置」判据；无位置键台号段固定 `0`
+（原来填本轮轮询那台，同一件事在平均 15.8 台上各报一次），TTL 新档
+`TTL_UNLOCATED_SEC=21600`，有位置键仍 3600（与 `alert_digest` 联动的那条不变）。
+`filter_events` 的 `ttl_sec` 改 `None` 默认（按每键自己的档），显式传值仍全覆盖。
+影响面：仅 worker 侧采集路径，需重启 `netpulse-worker`；预计无位置行 125321→~1.5 千/24h。
+计划与回退脚本见 `test/2026-11-24-events-page-plan/`，V7 §27.4 三处已回写。
+
+### 2026-11-24 11:12:40 — 告警页默认只看可定位告警 + 「未定位」单列一档
+
+`page_events` 加 `located` 过滤（`switch_id` 非空/为空/不过滤），端点 `located=1|0`。
+现场近 24h 131527 行里 96% 是 `uplink_only`（MAC 只在本机非终端口可见，物理上没有接入
+端口），26:1 把能处置的告警整页挤掉。界面默认 `located=1`、加「含未能定位」开关，
+`uplink_only` / `multi_port_same_switch` 类型与详情翻中文、位置列印「仅上联可见」而非「—」。
+真库实测默认档 4870 条（每条带交换机名与端口）、未定位档 127070 条。
+
+### 2026-11-24 10:05:12 — 告警页空态分清「真没告警」与「缺数据」
+
+- `never_collected` 时页内提示「列表为空只表示没有数据来源」（框架层 `.stale-banner` 只判 stale，没覆盖这个态）；stale 时**不另画横幅**（顶部红条每页都在），只把空态换成「采集已停摆（见顶部提示）——空列表不等于没有事件」。
+- 不新增拉取逻辑：`refresh()` 每次切页已先 `loadFreshness()`。来源：V7 §26.8、`test/2026-11-24-events-page-plan/render.mjs`。
+
+### 2026-11-24 10:02:40 — 告警页交换机/IP 列 + 20 种类型中文
+
+- 新增交换机列（名 + 管理 IP；无名退回 `#id`，排序走 `switch_id`）与 IP 列（无值显示「—」，不参与排序）；`detail` 列补 `show-overflow-tooltip`。
+- 类型中文 8→20 种（补 `enforce_*` 5 种、`isolate_*` 8 种），筛选下拉按「判定 / 投递 / 隔离看护」分组；级别与端口角色一并翻中文（此前 `warning` / `user` 裸值）。`enforce_skipped` 不写死原因，统一「原因见详情」。
+- 来源：`test/2026-11-24-events-page-plan/render.mjs`（22 项 jsdom 验收）、V7 §8.7。
+
+### 2026-11-24 09:58:15 — `offline` 事件带最后已知位置
+
+- `detection_events` 的 `offline` 行此前只写 `mac`，同一循环写 `device_location_history` 却有位置。现在两处写入点（`persist_round` / `persist_switch`）都带 `switch_id` / `port_ifindex` / `port_name`，取值与 `DeviceLocationHistory` 同一组表达式。
+- 语义是「最后已知位置」：台账被 `unlocated` 清空后如实 NULL、不猜上一台；历史行不回填。逐设备版 `persist_switch` 是唯一生产路径（`persist_round` 已无生产调用），**生效必须重启 `netpulse-worker`**。
+- 来源：`backend/tests/test_offline_event_location.py`、V7 §27.4。
+
+### 2026-11-24 09:54:03 — 告警行序列化补齐 6 个键
+
+- `/api/v1/events` 的 items 从 10 键扩到 16 键：服务层直取 `ip_address` / `ip_source` / `source_channel` / `handled`，端点层用现成的 `switch_brief_map` 补 `switch_name` / `switch_ip`（与 trap 端点同构）。这四列一直入表却不出接口，`switch_id` 给了 id 却不给名字。
+- 只加键不删键；派生列不进排序白名单（`sort=switch_name` 仍 400）；查不到设备时派生键为 None 且**行不消失**。
+- 来源：`backend/tests/test_list_paging.py`（`EventSerializationTests`）、`test/2026-11-24-events-page-plan/verify_events_api.py`（真走 ASGI）、V7 §8.7。
+
+### 2026-11-23 18:48:13 — 列表页统一形态 + 服务端分页
+
+- 所有主列表页对齐台账页：上方查询工具条、表头两态排序（对过滤后全集生效再切页）、分页默认 20 / 页长 20·50·100·200·500、行内操作列 `fixed="right"`；白名单与台账页长上限由 200 扩到 500；设备状态页默认 15→20（撤销 2026-10-30「用户指定 15」，V7 §26.3 已回写）。
+- 终端台账 / 告警 / 审计 / trap / 阻断记录 / 配置备份改服务端分页：`/devices`、`/events` 响应改 `{items,total}`（原裸数组、写死 200 截断），`/audit-logs` 钳位 200→500（`services.AUDIT_MAX_LIMIT` 与 `httpapi` 两处同改），`/block-records` 补 `total`、`/config-backups` 补分页（原默认 50 静默截断），都加白名单排序参数（非法列 400）；前端缺 `items`/`total` 整块不画。
+- **告警页加时间窗（默认最近 24 小时）**：`detection_events` 现场 847 万行且无保留期，全表 `COUNT` 实测 9.7~10.2 秒（直接计数与子查询一样慢），带 24h `since` 后 0.63 秒；「全部时间」显式标「较慢」。
+- 来源：`test/2026-11-23-list-paging/verify_endpoints.py`（真走 ASGI 栈）、`backend/tests/test_list_paging.py`、V7 §8.7 / §8.8 / §26.3。
+
+### 2026-11-23 14:52:25 — 去掉台账页的页面级竖向滚动条
+
+- 根因不在列表：左侧菜单在矮屏上比视口高，`.shell` 只有 `min-height:100vh` 被内容撑到 969px，右侧台账跟着变高。桌面端改 `height:100vh; overflow:hidden`，菜单与主区各自滚动；菜单滚动条做窄/半透明。
+- 窄屏（≤960px）不受影响，仍按页面自然滚动；`ledgerTableHeight` 按 `innerHeight` 计算的前提不变。V7 §8.7 已回写。
+- 实测 1920×1080、1366×768、1280×720：页面级滚动 0；台账表格与分页仍正好占满一屏；390×844 手机宽度行为不变。
+
 ### 2026-11-23 14:19:27 — 系统能力开关查询页
 
 - 新增 `GET /api/v1/system/switches`（挂 `protected`）与「系统 → 能力开关」页：19 项开关的 `raw / 生效 / 默认 / 联动 / 改动后重启哪些 unit`。清单是显式白名单，凭据类环境变量不进入响应。
