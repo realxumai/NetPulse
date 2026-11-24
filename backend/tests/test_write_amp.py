@@ -2,7 +2,7 @@
 
 | 层 | 钉住什么 | 松了的后果 |
 |---|---|---|
-| `event_dedupe` | 只去重 `unauthorized` 一族；**settle 与 decision 各一把键**；非终端那类用「本轮台号 + reason」当键；Redis 坏了照写；占的键能整体退回 | 合成一把键会把判定侧整行吃掉，运维看不见「为什么这条没发下去」；回滚不删键 = 这一小时这条告警永久丢失 |
+| `event_dedupe` | 只去重 `unauthorized` 一族；**settle 与 decision 各一把键**；非终端那类**塌成 `:0:` 一把键、TTL 6 小时**；Redis 坏了照写；占的键能整体退回 | 合成一把键会把判定侧整行吃掉，运维看不见「为什么这条没发下去」；回滚不删键 = 这一档窗口内这条告警永久丢失 |
 | `collect_worker.remember_sightings` | **2×P 窗口只记终端位置**，判据复用 `terminal_places` 那一份 | 核心机干道上的 MAC 让接入机把在线终端判成 `mac_flap`：不定位、不告警、不阻断 |
 | `runtime_flags` | 灰度是**名单**不是布尔；坏值跳过而不是丢掉整份；读不到一律按关 | 「以为开了其实没开」是这一层唯一会静默失效的形状 |
 
@@ -111,15 +111,50 @@ class KeyShapeTests(unittest.TestCase):
             "event_type": "unauthorized", "mac": "aa", "switch_id": 1, "port_ifindex": 7})
         self.assertEqual(key, "netpulse:evt:unauth:settle:1:aa:7")
 
-    def test_non_terminal_event_uses_polling_switch_and_reason(self):
-        """**非终端那类事件的 `switch_id`/`port_ifindex` 都是 NULL**：
-        拿事件里的字段当键会让所有台塌成同一把键、跨台互相吞。"""
+    def test_non_terminal_event_ignores_polling_switch(self):
+        """**无位置事件不再按台分键**（2026-11-24 翻转，见方案 §四）。
+
+        旧口径用「本轮轮询的那一台」当台号段，理由是「否则跨台互相吞」；
+        实际数据证明那个理由是错的：同一个未授权 MAC 在 N 台上做逐设备轮询，
+        每台产出的一行**业务字段完全相同**（`switch_id` 从未落库），
+        聚合掉的那些行与留下的那行在告警页上不可区分。
+        """
         event = {"event_type": "unauthorized", "mac": "aa",
                  "port_role": "unknown", "reason": "uplink_only"}
-        self.assertEqual(event_dedupe.key_for("settle", 320, event),
-                         "netpulse:evt:unauth:settle:320:aa:uplink_only")
-        self.assertNotEqual(event_dedupe.key_for("settle", 406, event),
-                            event_dedupe.key_for("settle", 320, event))
+        key = "netpulse:evt:unauth:settle:0:aa:uplink_only"
+        self.assertEqual(event_dedupe.key_for("settle", 320, event), key)
+        self.assertEqual(event_dedupe.key_for("settle", 406, event), key,
+                         "换一台轮询也必须是同一把键，否则倍数链原样还在")
+
+    def test_reason_still_splits_the_unlocated_key(self):
+        """`reason` 仍是槽位：`uplink_only` 与 `multi_port_same_switch` 是两件事。"""
+        base = {"event_type": "unauthorized", "mac": "aa"}
+        self.assertNotEqual(
+            event_dedupe.key_for("settle", 1, dict(base, reason="uplink_only")),
+            event_dedupe.key_for("settle", 1,
+                                 dict(base, reason="multi_port_same_switch")))
+
+    def test_unlocated_key_gets_the_long_ttl(self):
+        """**TTL 双档**：无位置 21600、有位置 3600，**两者必须不同**。"""
+        self.assertEqual(event_dedupe.TTL_UNLOCATED_SEC, 21600)
+        r = FakeRedis()
+        located = {"event_type": "unauthorized", "mac": "aa", "switch_id": 1,
+                   "port_ifindex": 7}
+        unlocated = {"event_type": "unauthorized", "mac": "bb", "reason": "uplink_only"}
+        event_dedupe.filter_events(r, 1, [located, unlocated], source="settle")
+        self.assertEqual(r.expiry["netpulse:evt:unauth:settle:1:aa:7"], 3600)
+        self.assertEqual(r.expiry["netpulse:evt:unauth:settle:0:bb:uplink_only"], 21600)
+
+    def test_decision_unlocated_collapses_to_zero_too(self):
+        """decision 侧的无位置事件同一条规则；有位置那批期望值不变。"""
+        self.assertEqual(
+            event_dedupe.key_for("decision", 320,
+                                 {"event_type": "uplink_only", "mac": "aa"}),
+            "netpulse:evt:unauth:decision:0:aa:uplink_only")
+        self.assertEqual(
+            event_dedupe.key_for("decision", 406,
+                                 {"event_type": "uplink_only", "mac": "aa"}),
+            "netpulse:evt:unauth:decision:0:aa:uplink_only")
 
     def test_settle_source_ignores_other_event_types(self):
         """settle 侧只去重 `unauthorized`；**多去重一类是漏报**。"""
@@ -159,6 +194,15 @@ class FilterTests(unittest.TestCase):
         self.assertEqual((len(kept2), dropped2), (0, 1))
         self.assertEqual(claims, ["netpulse:evt:unauth:settle:1:aa:7"])
         self.assertEqual(r.expiry[claims[0]], 3600)
+
+    def test_explicit_ttl_overrides_every_key(self):
+        """显式 `ttl_sec` 覆盖**全部**键（两档都改）——观测/压测用的那个口子。"""
+        r = FakeRedis()
+        events = [{"event_type": "unauthorized", "mac": "aa", "switch_id": 1,
+                   "port_ifindex": 7},
+                  {"event_type": "unauthorized", "mac": "bb", "reason": "uplink_only"}]
+        event_dedupe.filter_events(r, 1, events, source="settle", ttl_sec=60)
+        self.assertEqual(set(r.expiry.values()), {60})
 
     def test_port_change_writes_again(self):
         r = FakeRedis()
