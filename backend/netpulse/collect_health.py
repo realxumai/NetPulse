@@ -294,6 +294,75 @@ def stale_collect_events(session, switch_ids: list[int], now: datetime,
     return events
 
 
+#: 事件里印的连续失败轮数最多回溯多少行 `task_runs`。
+#: 50 行 ≈ 2 小时（P=150 秒），够看清「刚坏」与「坏了两小时」；
+#: 再大也只是把 576 写成 576，读数上不加信息，却要多扫表。
+FAIL_STREAK_LOOKBACK = 50
+
+
+def collect_failed_events(session, switch_id: int, *, terminal: str,
+                          reason: str | None = None, detail: str | None = None,
+                          now: datetime) -> list[dict]:
+    """取数失败一条 `collect_failed`，**每台每小时最多一条**。
+
+    **为什么需要它（2026-11-25）**：`collect_stale` 只说「很久没成功」，说不出
+    「为什么没成功」。实际上失败的现场信息（`terminal` / `reason` / 异常原文）
+    在 `poll_switch` 里是有的，只是被 `except` 吞进 `skipped` 之后
+    **一路上没有任何出口**：不打日志、`_public()` 剥掉 terminal、`task_runs`
+    也不存 reason。17 台设备连续 10+ 小时零成功采集，从告警页只能看到 stale。
+
+    与 `stale_collect_events` **互补不替代**：stale 判「有多久没成功」（要等阈值），
+    `collect_failed` 判「这一轮就是失败、原因是 X」（第一次失败即可见）。
+    两者都用 `(switch_id, hour)` 去重，都查**本小时已写下的行**、不另存状态。
+
+    `terminal` 为 `success` 或 `unconfigured` 时返回空：前者不是失败；后者是
+    **配置问题不是采集失败**（`snmp_credential_gap` 在取数前就早返回，有独立的
+    `unconfigured` 状态口径），混进这里会让「补凭证」和「查网络」两件事分不开。
+    """
+    if session is None or terminal in ("success", "unconfigured"):
+        return []
+    hour_start = now.replace(minute=0, second=0, microsecond=0)
+    exists = session.scalars(
+        select(DetectionEvent.id).where(
+            DetectionEvent.event_type == "collect_failed",
+            DetectionEvent.switch_id == switch_id,
+            DetectionEvent.created_at >= hour_start,
+        ).limit(1)).first()
+    if exists is not None:
+        return []
+    # 连续失败轮数：只在**真要写这一条**的时候查一次（每小时每题一次），
+    # 不给每轮失败再叠一次表扫描。当前这轮还没 `record_poll`，所以数出来是「此前」。
+    streak = 0
+    try:
+        from netpulse.models import TaskRun
+        from netpulse.task_runs import POLL_TASK
+
+        recent = session.scalars(
+            select(TaskRun.status).where(
+                TaskRun.switch_id == switch_id,
+                TaskRun.task_name == POLL_TASK,
+            ).order_by(TaskRun.started_at.desc()).limit(FAIL_STREAK_LOOKBACK)).all()
+        for status in recent:
+            if status == "ok":
+                break
+            streak += 1
+    except Exception:                                  # noqa: BLE001
+        streak = 0          # 读不到就不印，不许因为它把事件本身丢了
+    text = f"terminal={terminal} reason={reason or '-'}"
+    if streak:
+        text += f"，此前连续失败 {streak} 轮"
+    if detail:
+        text += f"：{detail[:200]}"
+    return [{
+        "event_type": "collect_failed",
+        # **带 `switch_id`**：这是有位置的告警（来自具体一台设备），
+        # 不进告警页的「未定位」档，也不该被 `located=1` 过滤掉。
+        "switch_id": switch_id,
+        "severity": "warning",
+        "detail": text,
+    }]
+
+
 def _valid_round_lengths(session, *, window: int = LEASE_WINDOW_ROUNDS) -> list[float]:
     """近 `window` 个**有效轮**的轮长（秒），按写入顺序返回；一条都没有时返回空列表。
 

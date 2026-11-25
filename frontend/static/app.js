@@ -3090,6 +3090,9 @@ createApp({
       ip_mac_conflict: "IP 冲突",
       binding_violation: "绑定端口不符",
       collect_stale: "采集过期",
+      // 2026-11-25 P1：与「采集过期」互补——stale 要等停摆阈值才亮，
+      // 这一条第一次失败就写，`detail` 里有 terminal / reason / 连续失败轮数。
+      collect_failed: "采集失败",
       fp_suppress: "连续误判抑制",
       // 2026-11-24：这两种**从来没有位置**（`settlement` 的 `place is None` 分支），
       // 不是「漏记」。单独成档，不跟「未授权」混在一起显示成一堆「—」。

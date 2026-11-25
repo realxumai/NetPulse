@@ -415,9 +415,12 @@ class PollTaskWiringTests(unittest.TestCase):
         self.assertEqual(self.released, [["key-1"]], "回滚那次放键，且只放那一批")
         self.assertEqual(self.abort_calls, [], "中间那次不 abort")
         self.assertEqual(self.finish_calls, [7], "成功那次要排下一轮")
-        # `_public()` 只回「这一轮有没有跑完」，terminal 不进返回值——
-        # 所以这里判的是「没有被降级成 ledger_race」，而不是假的那份返回值。
+        # `_public()` 只回「这一轮有没有跑完」+ `terminal`（2026-11-25 P1 起必须回
+        # terminal，否则 Celery 日志里成败长得一样）。假 `poll_switch` 返回的是
+        # `{"terminal": "success", ...}`，所以这里能读到 success——恰好是这个改动的判据。
         self.assertIsNone(result.get("reason"), f"返回值不该带失败原因：{result}")
+        self.assertEqual(result.get("terminal"), "success",
+                         "terminal 必须透到任务返回值，否则日志分不清成败")
 
     def test_repeated_deadlock_aborts_once_and_does_not_reschedule(self):
         with self.assertRaises(DatabaseError):

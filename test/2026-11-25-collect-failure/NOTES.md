@@ -17,7 +17,28 @@
 - **直接原因未取证**：达梦 09:09 开机后从未就绪（见下），库连不上。
 - **计划已复核并改正 12 处**（见计划 §七；最硬的两条：`skipped` 键不存在、
   `switch_status` 无 `reason` 列）。
-- **产品代码未动**（P1 四条可观测性改动在计划里，等取证结论后实施）。
+- **P1 已实施（2026-11-25 11:23）**：四条可观测出口 + `collect_failed` 事件 + 前端标签/筛选项，
+  见下节。**P2（失败降频）仍待拍板，未动。**
+
+## P1 实施记录（2026-11-25 11:23）
+
+| # | 位置 | 改法 |
+|---|---|---|
+| 1 | `celery_app._public()` | 回 `terminal`（`reason` 是派发语义，不是采集结果） |
+| 2 | `collect_worker._log_fetch_failure()` | 失败一行 WARNING，同台同 terminal `SET NX EX 600`；Redis 坏了退回进程内计数（**不退回静默**） |
+| 3 | `collect_worker.poll_switch` `report_summary` + `task_runs.record_poll` | 带 `skipped`（`{switch_id:{terminal,reason,detail}}`）；成功轮写 `None` 不写空 dict |
+| 4 | `collect_health.collect_failed_events()` | 新事件 `collect_failed`，每台每小时一条，detail 印 terminal + reason + 此前连续失败轮数 + 异常原文；带 `switch_id` |
+
+- 前端：`app.js` `eventLabels.collect_failed = "采集失败"`，`index.html` 类型筛选加一项
+  （手写 `el-option` 列表，不加就点不到）。
+- **`unconfigured` 不写 `collect_failed`**：它在取数前早返回、属配置问题，混进来会让
+  「补凭证」与「查网络」分不开。**不进 `alert_digest.ADMISSION_EVENT_TYPES`**。
+- 测试：新增 `tests/test_collect_failure_visibility.py`（12 例）；
+  `test_poll_switch_failure` 那条 `summary["events"] == 0` 改成查库断言
+  「落下来的只有 `collect_failed`」——`events` 计的是全部事件行，含旁路，
+  不能再当「没有结算产出」的替身。
+- **离线状态**：达梦仍僵死，**没有一条线上证据**——「日志里能看到 terminal」「告警页出现采集失败」
+  这两条验收要等库恢复 + 重启 worker 后才能判。
 
 ## 环境事故（今天独立发生，非产品回归）
 

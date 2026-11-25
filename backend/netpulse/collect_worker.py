@@ -11,6 +11,7 @@ barrier 在同一次调用里收齐。拆成每台一个 Celery 任务要有结�
 from __future__ import annotations
 
 import json
+import logging
 import os
 import statistics
 import threading
@@ -1451,6 +1452,49 @@ def remember_sightings(client, sightings, *, window_sec: float, now: float,
     pipe.execute()
 
 
+log = logging.getLogger(__name__)
+
+#: 取数失败日志的限频窗口（2026-11-25 P1）。
+#: **不限频等于没有日志**：一台僵死设备按 P=150 秒空转就是每天 576 条 WARNING，
+#: 真出别的事时被刷到看不见；限到 10 分钟，一台一天 144 条，仍然够看清「一直在失败」。
+FAIL_LOG_INTERVAL_SEC = 600
+FAIL_LOG_PREFIX = "netpulse:log:pollfail:"
+#: Redis 不可用时的进程内兜底。**prefork 每子进程各一份，最多放大到子进程数（10）**——
+#: 这个放大只在「限频器自己坏了」时出现，比「因为限频器坏了就把日志关掉」可接受：
+#: 这一层存在的意义就是可观测性，不能在它失效时反而退回静默。
+_fail_log_fallback: dict[str, float] = {}
+
+
+def _log_fetch_failure(client, switch, terminal: str, info: dict) -> bool:
+    """失败打一行 WARNING（同台同 terminal 限频），返回这次是否真打了。
+
+    **为什么会有这个函数**：`except Exception` 把取数异常整体吞进 `skipped`，
+    `_public()` 又把 `terminal` 剥掉，于是 Celery 日志里**失败与成功长得一模一样**。
+    2026-11-25 那 17 台设备连续十几小时零成功采集，从日志里一个字都看不出来。
+    现在失败会留下 `terminal` / `reason` / 异常原文，并与 `collect_failed` 事件同处一地。
+    """
+    key = f"{FAIL_LOG_PREFIX}{getattr(switch, 'id', '?')}:{terminal}"
+    allow: bool | None = None
+    if client is not None:
+        try:
+            # `SET NX EX` 返回 None 表示「窗口内已经有一条」，不是错误。
+            allow = bool(client.set(key, 1, nx=True, ex=FAIL_LOG_INTERVAL_SEC))
+        except Exception:                              # noqa: BLE001
+            allow = None
+    if allow is None:
+        moment = time.monotonic()
+        last = _fail_log_fallback.get(key)
+        allow = last is None or moment - last >= FAIL_LOG_INTERVAL_SEC
+        if allow:
+            _fail_log_fallback[key] = moment
+    if allow:
+        log.warning("poll_switch #%s %s 取数失败：terminal=%s reason=%s detail=%s",
+                    getattr(switch, "id", "?"), getattr(switch, "ip_address", "?"),
+                    terminal, info.get("reason") or "-",
+                    (info.get("detail") or "-")[:300])
+    return allow
+
+
 def _poll_runtime(runtime: CollectRuntime | None) -> tuple[CollectRuntime, str]:
     """装配 per-host 锁与续租线程（与整轮路径同一套，见 §2.4）。"""
     runtime = runtime or CollectRuntime()
@@ -1506,7 +1550,7 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     """
     from netpulse import enforce_service
     from netpulse.binding_rules import binding_violation_events
-    from netpulse.collect_health import stale_collect_events
+    from netpulse.collect_health import collect_failed_events, stale_collect_events
     from netpulse.collect_round import terminal_of
     from netpulse.collect_store import (
         effective_authorized_macs,
@@ -1624,6 +1668,11 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
                                "detail": str(exc)[:300]}}
     mac_seconds = round(time.monotonic() - started, 3)
     _mark("fetch")          # MAC 段：SNMP 走表 + ICMP 门控（含 per-host 锁）
+    if terminal != "success":
+        # 失败必须留痕（2026-11-25 P1）：这里以前一条日志都没有。
+        # 探测（`probe=True`）也打——它失败同样意味着「这条 trap 的现场没取到」。
+        _log_fetch_failure(runtime.redis, switch, terminal,
+                           skipped.get(switch.id) or {})
     if on_progress is not None:
         on_progress({"switch_id": switch.id, "phase": "mac_done"})
 
@@ -1866,6 +1915,15 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
     extra: list[dict] = ([] if probe else
                          stale_collect_events(session, [switch.id], moment,
                                               period_sec=period_sec))
+    if not probe and terminal != "success":
+        # 「这一轮就是失败、原因是 X」（2026-11-25 P1）。与 `collect_stale`
+        # （「很久没成功」）互补：stale 要等阈值，这条第一次失败就可见。
+        # `unconfigured` 在取数之前就早返回了，走不到这里；函数里仍留了防御判断。
+        failure = skipped.get(switch.id) or {}
+        extra.extend(collect_failed_events(
+            session, switch.id, terminal=terminal,
+            reason=failure.get("reason"), detail=failure.get("detail"),
+            now=moment))
     if settled is not None:
         extra.extend(binding_violation_events(
             outcome.sightings, load_port_bindings(session, now=moment),
@@ -1930,6 +1988,11 @@ def poll_switch(job, *, session, schedule, keys=None, walk_fn=None, column_fn=No
         # MAC 段，2026-11-03 上线后发现它被当成"单台耗时"读，低估了 5~10 倍。
         "task_seconds": round(time.monotonic() - poll_started, 3),
         "terminal": terminal,
+        # **失败现场必须出得来**（2026-11-25 P1）：`skipped` 一直只在函数内部
+        # 传给 `_write_status`，`report_summary` 里没有它，于是 `task_runs`
+        # 只能记下「失败了」、记不下「为什么」。形状是
+        # `{switch_id: {terminal, reason, detail}}`，`detail` 在源头已截 300 字符。
+        "skipped": skipped,
         "poll_seq": int(switch.poll_seq or 0),
         # 阶段拆分（2026-11-04）。键名固定，见函数开头的说明。
         "phase_sec": dict(phases),

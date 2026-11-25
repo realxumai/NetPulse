@@ -2642,6 +2642,28 @@ now - last_collect_time > 2 × P  →  「采样过期」（读时派生，不�
 - **`switches.status` 这一列从来没有写入方**：全仓只有建表默认值 `'online'` 与 `switch_public()` 的读出，所以它恒为 `'online'`——**一个永真的假值**。**不再给它赋 `stale`**，**也不再通过 API 暴露**（`switch_public()` 的 `status` 字段移除）。需要状态的一方在**读的时候**按时间戳算（§26.3），这样「进程没跑」「这一台没采到」「设备真关机」三件事不会被同一个字段糊在一起。
 - `collect_stale` 事件仍写，但**同一台每小时最多一条**（去重键 `(switch_id, hour)`）：旧写法每轮每台一条，一夜 20 台可造出上万行，把 `detection_events` 灌满后真正的检测事件被埋掉（§26.4）。
 
+**★ `collect_failed`：失败的「原因」必须有出口（2026-11-25）。** `collect_stale` 只说得出
+「很久没成功」，说不出「**为什么**」。而失败现场在 `poll_switch` 里本来是有的——`terminal`
+（`drop` / `unreachable` / `timeout`）、`reason`、异常原文都被塞进 `skipped`，然后**一路没有出口**：
+`except Exception` 不打日志、`_public()` 剥掉 `terminal`、`task_runs.message` 不存 reason。
+后果是 2026-11-25 那 17 台设备连续十几小时零成功采集时，**日志、`task_runs`、告警页三处都只能
+说明「失败了」，说不出一句话的原因**，排查被迫停在「猜 SNMP 超时还是凭证错」。四条出口一次补齐：
+
+- `_public()` 回 `terminal`——`reason` 是**派发语义**（这一跳有没有被派下去），不是采集结果，
+  不带 `terminal` 时 Celery 日志里成败长得一模一样；
+- 失败打一行 WARNING，**同台同 terminal 限频 600 秒**（`SET NX EX`，Redis 不可用时退回进程内
+  计数而不是关掉日志——这一层存在的意义就是可观测性，不能在它自己失效时退回静默）；
+- `report_summary` / `task_runs.message` 带 `skipped`（`{switch_id: {terminal, reason, detail}}`，
+  `detail` 源头已截 300 字符；成功轮写 `None` 而不是空 dict，否则「没有」与「空」在库里一样）；
+- 新事件 `collect_failed`：**每台每小时一条**（与 `collect_stale` 同款 `(switch_id, hour)` 去重，
+  查本小时已写下的行、不另存状态），`detail` 印 `terminal` + `reason` + **此前连续失败轮数**
+  + 异常原文；带 `switch_id`，是有位置的告警。
+
+**`collect_failed` 与 `collect_stale` 互补不替代**：stale 要等停摆阈值（`2 × 间隔`），
+这条**第一次失败就可见**。**`unconfigured` 不写 `collect_failed`**——凭证缺失是配置问题不是
+采集失败（它在取数之前就早返回、有独立的 `unconfigured` 状态口径），混进来会让「补凭证」与
+「查网络」两件事分不开。**不进 `alert_digest.ADMISSION_EVENT_TYPES`**：它不是准入事件。
+
 终端 `offline` 与「采样过期」不得互相推导。
 
 > ★ **长时间全量采集故障下的实测留痕（2026-11-02，进度评估顺带查到）。** 本地时间 2026-10-30 21:51 至 11-02 08:39，一次 fd 泄漏（`redis_client()` 每次新建客户端且从不关闭，见 §11.1）让 **1405 / 1528 轮**里 77 台**全部**以 `OSError: [Errno 24] Too many open files` 失败，连续 **约 58.8 小时没有任何一次成功结算**（这个时长由轮数反查得出：1405 轮 × 150 秒 = 58.5 小时，与 59 个整点 `collect_stale` 桶相互印证——**第一次估算时把日期减法算错成 34.75 小时，是轮数把它纠正过来的**）。这一条不是缺陷报告，是**本节判据第一次在真实长故障下被验到**：期间**没有出现 offline 风暴**——`detection_events` 里 `offline` 在整段故障内只有 **1 条**，且落在故障起点（10-30 21:54 本地，属起量阶段的正常结算），恢复之后另有 16 条（那是真的没再出现的终端）；台账停在 `online` 897 / `offline` 81，与故障前同量级；`miss_rounds` 最高的那几行（146–211）都是在**成功轮次里真的没再出现**的终端，不是被故障推上去的；健康度按 §26.4 每小时每台一条 `collect_stale`（**实测单台单小时最多 1 条，去重成立**），共 5005 条。**所以「采集失败期间不增不减 `miss_rounds`、不刷 `last_collect_time`」与「`offline` 与『采样过期』不得互相推导」这两条成立**——此前它们只在分钟级的停摆演练里验过。

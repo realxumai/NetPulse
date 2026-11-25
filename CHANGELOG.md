@@ -18,6 +18,15 @@
 
 ## 2026-11
 
+### 2026-11-25 11:23:02 — 采集失败四条可观测出口 + `collect_failed` 事件
+
+失败原因以前一路没有出口：`except` 吞进 `skipped` 不打日志、`_public()` 剥掉 `terminal`、
+`task_runs` 不存 reason，17 台设备十几小时零成功采集却查不出为什么。现在补 `_public`
+带 `terminal`、失败 WARNING（同台同 terminal 限频 600s，Redis 坏了退回进程内而非静默）、
+`report_summary`/`task_runs` 带 `skipped`、新事件 `collect_failed`（每台每小时一条，
+带 terminal/reason/连续失败轮数）。`unconfigured` 不写、不进 webhook 摘要。
+影响面：只加可观测性，不改判定与结算；需重启 `netpulse-worker`。V7 §26.4 已回写。
+
 ### 2026-11-25 08:19:32 — 降噪上线 16 小时实测：无位置行 −99.7%，有位置持平
 
 等长窗口 79 571 → 3 696 行；无位置 4 697 → 14.9 行/小时（0.3%），有位置 210.2 → 213.0 行/小时。

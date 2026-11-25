@@ -76,7 +76,13 @@ class PollSwitchFailureTests(unittest.TestCase):
         self._assert_ledger_untouched()
         # 失败路径不该产生台账结算、不该写台账、不该记 flap 窗口、不该产 plan。
         self.assertIsNone(summary["settle"])
-        self.assertEqual(summary["events"], 0)
+        # `events` 计的是「这一轮一共写了多少事件行」，包含旁路（`stale` / `binding` /
+        # 2026-11-25 起的 `collect_failed`）——**所以 `== 0` 不再是「没有结算产出」的替身**。
+        # 直接查库看落下来的都是些什么类型：失败轮只该有那一条采集失败。
+        types = {row for row in self.session.scalars(
+            select(DetectionEvent.event_type)).all()}
+        self.assertEqual(types, {"collect_failed"},
+                         "失败轮只该留一条采集失败，不许有结算/决策产出")
         self.assertIsNone(summary["enforce"])
         disappear = self.session.scalars(
             select(DetectionEvent).where(DetectionEvent.event_type.in_(("disappear", "offline")))

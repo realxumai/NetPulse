@@ -116,11 +116,18 @@ app.conf.beat_schedule = beat_schedule()
 
 
 def _public(result: dict) -> dict:
-    """Celery 默认 JSON，带不走结算对象。只回这一轮有没有跑完。"""
+    """Celery 默认 JSON，带不走结算对象。只回这一轮有没有跑完。
+
+    **`terminal` 必须回**（2026-11-25 P1）：不带它时，任务日志里
+    `succeeded in 3.2s: {'dispatched': True, 'reason': 'dispatched', ...}`
+    对成功和失败**完全一样**——`reason` 是派发语义（这一跳有没有被派下去），
+    不是采集结果。想从日志判断某台有没有采到，只有 `terminal` 这一个字段。
+    """
     return {
         "dispatched": result.get("dispatched"),
         "reason": result.get("reason"),
         "round_id": result.get("round_id"),
+        "terminal": result.get("terminal"),
     }
 
 
