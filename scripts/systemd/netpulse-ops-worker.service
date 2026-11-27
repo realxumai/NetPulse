@@ -4,6 +4,11 @@ Description=NetPulse ops worker（ops 队列：trap destination 下发；不碰�
 # 放同一个队列会让「设了 trap 接收服务器」和「阻断」互相排队、互相拖慢，也违背
 # V7 §21.6.7「ops 与 enforce 互不调用」。采集更不允许被它挤占（§2.5）。
 After=network-online.target docker.service netpulse-api.service
+# ★ 2026-11-26 口径变更：达梦与 Redis 两个依赖容器都是 `restart: "no"`（根目录
+#   docker-compose.yml，人工拍板，V7 §11.1 第 1 条的撤销框）——**开机后不会自动回来**。
+#   这里的 Wants/After=docker.service 只保证不早于 dockerd，不代表容器在跑；容器没起时
+#   下面的 TCP 就绪门会超时退 1，并在 journald 里打印该跑的 `up -d` 命令。
+#   开机固定顺序见 RUNBOOK §6：先 docker compose up -d，再 scripts/netpulse.sh precheck。
 Wants=network-online.target docker.service
 
 [Service]

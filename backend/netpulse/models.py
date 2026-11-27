@@ -26,7 +26,8 @@ Base = declarative_base()
 #    CURRENT_TIMESTAMP，
 #    达梦会话是 +08:00，写进去的行会与代码写的 UTC 混在同一张表里（实测同一条
 #    `switches` 记录 `last_collect_time` 01:17 / `updated_at` 09:17）。快照见
-#    《NetPulse 时区统一整改方案 2026-11-05.md》§1.2。
+#    《NetPulse 时区统一整改方案 2026-11-05.md》§1.2（2026-11-26 起在
+#    `docs/changes/2026-11-05-timezone-unification/`）。
 # ② 不许写成 `default=utcnow()`（**带括号**）：SQLAlchemy 只在类定义期求值一次，
 #    得到的是常量——全表时间会冻结在进程启动的那一刻。要传**函数对象**。
 # ③ `onupdate` 传 `func` 表达式同样是 DB 侧语义（编译出来是 `SET t=CURRENT_TIMESTAMP`），

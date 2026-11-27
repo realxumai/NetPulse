@@ -14,8 +14,10 @@
 
 | # | 组件 | 谁管 | 少了它的症状 |
 |---|---|---|---|
-| 1 | **达梦 DM8** `127.0.0.1:5236` | `dm8/docker-compose.yml`（容器名 `dm8-NetPulse`），`restart: always`，**不归 netpulse.sh** | `netpulse-api` 起不来：就绪门等 90 秒后退 1，`RestartSec` 循环重试 |
-| 2 | **Redis** `127.0.0.1:6379` | `docker-compose.redis.yml`（容器名 `netpulse-redis-1`），`restart: unless-stopped`，**不归 netpulse.sh** | 界面能开、**采集零轮次**；worker/beat 卡在就绪门空转重试 |
+| 1 | **达梦 DM8** `127.0.0.1:5236` | `docker-compose.yml` 的 `dm_NetPulse`（容器名 `dm8-NetPulse`），**`restart: "no"` = 手动启动**（2026-11-26），**不归 netpulse.sh** | `netpulse-api` 起不来：就绪门等 90 秒后退 1，`RestartSec` 循环重试 |
+| 2 | **Redis** `127.0.0.1:6379` | `docker-compose.yml` 的 `redis`（容器名 `netpulse-redis-1`），**`restart: "no"` = 手动启动**（2026-11-26），**不归 netpulse.sh** | 界面能开、**采集零轮次**；worker/beat 卡在就绪门空转重试 |
+
+> 依赖容器的 compose 文件 **2026-11-26 由两份合并为根目录一份** `docker-compose.yml`（原 `docker-compose.redis.yml` + `dm8/docker-compose.yml`，两份已删），**两个容器都改成 `restart: "no"`**。**开机后不会自己回来**，见 §6 的开机流程。
 | 3 | `netpulse-api` | systemd | 界面与接口全没；**采集照跑**（worker 不依赖它） |
 | 4 | `netpulse-worker` | systemd | beat 照投，**没人消费**；队列积压，采集停 |
 | 5 | `netpulse-maintenance-worker` | systemd | 状态滚动 / 清理 / 告警摘要不跑，界面数字**停在某个时刻** |
@@ -36,7 +38,7 @@ Redis 6379 ─┴→ netpulse-api ─→ worker / maintenance / enforce / beat
 - **api 的就绪门只等 5236，不等 Redis**：Redis 不可用时读可降级、写必须拒绝（V7 §2.4），这时界面更要开着让人看见「采样过期 / 停摆」。把可降级的依赖做成启动前置条件，等于自己把它升级成致命的。
 - **worker / beat / maintenance / enforce 的就绪门等 6379**：broker 断了它们无事可做，而 Celery 自带重连会让 `systemctl status` 永远 `active`——「进程活着但零轮次」正是最难查的形态，让就绪门退 1 反而可见。
 
-**整机重启时谁负责把它们拉回来**（这是 §2.1 的前提）：`docker.service` 是 `enabled`，两个容器按各自的 restart policy 回来；6 个 `enabled` 的 unit（含 trap-listener 与 ops-worker）由 systemd 回来，`enforce-worker` **不会**回来（`disabled`）。两种 restart policy 不等价：`always` 无论怎么停都会拉回来，`unless-stopped` 尊重人工 `stop`——**这个差别在 §6 会咬人**。
+**整机重启时谁负责把它们拉回来**（这是 §2.1 的前提，**2026-11-26 口径已变**）：`docker.service` 是 `enabled`，但**两个依赖容器都是 `restart: "no"`，Docker 不会替它们回来**——达梦与 Redis 从此**一律人工起**（`docker compose -f /opt/test/NetPulse/docker-compose.yml up -d`）。6 个 `enabled` 的 unit（含 trap-listener 与 ops-worker）仍由 systemd 回来，`enforce-worker` **不会**回来（`disabled`）。于是开机后的默认形态就是本手册最难查的那一种：**六个 unit 全 `active`、界面能开、采集零轮次**（api 卡在 5236 就绪门反复退 1，worker/beat 卡在 6379）——**别只看 `systemctl is-active` 判定链路是好的**，按 §6 的顺序先起容器再跑 §3 四条判据。
 
 ---
 
@@ -55,7 +57,11 @@ cd /opt/test/NetPulse
 - **必须走这个脚本**，不要 `systemctl start netpulse-api` 单起一个，也不要 `nohup python -m netpulse.main`：
   那两种都会得到「界面是新的、采集没跑」的半启动状态。要临时只看界面、不碰生产服务，用 `./scripts/netpulse.sh foreground --port 8091`（**它明确不含 worker/beat，周期采集不会跑**）。
 - 需要 root；不是 root 时脚本自己套 `sudo`（本机已配 NOPASSWD）。
-- `start` / `restart` 先探测两个依赖，但**两者不等价**：**达梦不通直接拒绝启动**（api 起来了也全是错）；**Redis 不通只提示、不拒绝**——界面要开着显示「采样过期」，worker/beat 会自己在就绪门上重试。确认依赖在、探测被环境挡住时才加 `--no-check`。
+- `start` / `restart` 之前先过**依赖检查三层**（2026-11-26 改）：**容器在不在 → 起没起 → 宿主端口通不通**，两个依赖都要过才启动。缺什么直接打印该跑的命令（`docker compose -f docker-compose.yml up -d dm_NetPulse` / `… up -d redis`）。
+  - 为什么不再只探端口：两个容器自 2026-11-26 起是 `restart: "no"`，**开机后没有策略会把它们带回来**，所以「端口不通」的常见原因就是「没人 up」；只报端口会把人引去查网络和设备。
+  - 只查不动服务：`./scripts/netpulse.sh precheck`（开机后 / 交接前 / 怀疑「active 但没采集」时先跑它）。
+  - **`--allow-no-redis`**：Redis 缺也允许起，用于「先把界面开着看『采样过期』」（V7 §2.4 的读可降级口径）。这条**不算启动成功**——worker/beat 的采集不会跑。达梦没有这个降级选项：api 一起来就全是错。
+  - `--no-check` 只在「确认依赖在、但探测被环境挡住」时用。
 - **`stop` / `restart` 会等很久**：Celery 收 SIGTERM 是**温关机**（跑完手上任务再退），`netpulse-worker` 与 `netpulse-enforce-worker` 的 `TimeoutStopSec=420`。
   **最长 7 分钟是正常的，不是卡死。绝对不要因为等不及就 `kill -9`**——见 §5.7。
 - 新增 unit 时**只改脚本里 `SERVICES` 那一行**（`status`/`start`/`stop`/`restart`/`enable` 都遍历它）；手写名单漏一个，现象只是「那个队列从不消费」。
@@ -75,7 +81,7 @@ sleep 120                            # 或反复跑 status 等 6 个 unit 都 ac
 # 按 §3 四条硬判据验收；确实有 unit 没起来，才跑 ./scripts/netpulse.sh start
 ```
 
-**为什么不能一开机就 `start`**：`prereqs()` 对 5236 只做**一次 1.5 秒 TCP 探测**，达梦容器还没监听就 `exit 1` 并打印「前置条件不满足」；而此时 systemd 正用自己的 90 秒就绪门等着、超时后自动重试。脚本报的「失败」是**假的**。照着它反复 `restart` 反而打断自愈（每次都可能触发 Celery 温关机，最长 420 秒）。确认依赖在、只是探测被环境挡住时才加 `--no-check`。
+**为什么不能一开机就 `start`**：`prereqs()` 现在分三层查（容器在不在 → 起没起 → 1.5 秒 TCP 探测），**只有第三层的失败可能是假的**——达梦容器在跑但还没监听，脚本报「前置条件不满足」，而此时 systemd 正用自己的 90 秒就绪门等着、超时后自动重试，照着脚本报的错反复 `restart` 反而打断自愈（每次都可能触发 Celery 温关机，最长 420 秒）。反过来，**前两层报「容器不存在 / 没在跑」是真的**：`restart: "no"` 意味着开机后确实没人起它们，这条不会自己好，按 §6 先 `up -d`。确认依赖在、只是探测被环境挡住时才加 `--no-check`。
 
 同理，刚开机时 §3.3 的「最近 5 分钟成功 0 台次」也是正常的：服务才起、due 刚被补采，**至少等 3~5 分钟**再拿这个数判「采集没在跑」。
 
@@ -274,7 +280,9 @@ sudo systemctl stop netpulse-beat netpulse-worker netpulse-maintenance-worker
 
 ### 5.7 断电 / 强杀之后：真正会残留什么（2026-11-06 整节更正）
 
-**整机重启可能是「断电式停机」**：正常 `reboot` 时 systemd 会向各 unit 发 SIGTERM 并等各自的 `TimeoutStopSec`（worker / enforce 显式写了 420 秒；`/etc/systemd/system.conf` 里注释掉的全局缺省 90 秒只作用于没显式设置的 unit），Celery 来得及温关机释锁。但强制重启、长按电源，或某台设备卡住超过 420 秒被 SIGKILL，锁就来不及释放。Redis 的 RDB 在 docker 匿名卷 `/var/lib/docker/volumes/…/_data`（`appendonly=no`，`save 3600 1 300 100 60 10000`），**机器重启会保留**（只有 `compose down -v` 才删），所以锁会被带回；RDB 的 TTL 按绝对时间存，重启时已过期的直接不加载。
+**整机重启可能是「断电式停机」**：正常 `reboot` 时 systemd 会向各 unit 发 SIGTERM 并等各自的 `TimeoutStopSec`（worker / enforce 显式写了 420 秒；`/etc/systemd/system.conf` 里注释掉的全局缺省 90 秒只作用于没显式设置的 unit），Celery 来得及温关机释锁。但强制重启、长按电源，或某台设备卡住超过 420 秒被 SIGKILL，锁就来不及释放。Redis 的 RDB 在 docker 匿名卷 `/var/lib/docker/volumes/…/_data`（`appendonly=no`，`save 3600 1 300 100 60 10000`），**机器重启会保留**（容器没被删，重启后 `start` 仍挂同一个卷），所以锁会被带回；RDB 的 TTL 按绝对时间存，重启时已过期的直接不加载。
+
+> **⚠ 但「`down` 之后 `up` 会带回」是错的（2026-11-26 实测更正）。** `docker compose down` 不带 `-v` 时**不删**那个匿名卷——它只是变成孤儿卷留在磁盘上（`docker volume ls -f dangling=true` 查得到一个 10-28 建的 `com.docker.volume.anonymous`）。可 `up -d` 重建容器时**没有「上一个容器」可取**，于是挂的是一个**全新的空匿名卷**：`down` + `up` 等于 Redis 从零开始，锁 / `due` 排程 / `inflight` / `urge` / 告警去重键全丢。**要停一段时间用 `docker compose stop`，别顺手 `down`**；已经 `down` 过，就按 §3 重新确认排程而不是假设状态还在。
 
 会残留的三样，影响都比旧口径小得多：
 
@@ -340,14 +348,17 @@ journalctl -u netpulse-ops-worker -n 40 --no-pager | grep -i "queues"   # 只应
 | 只想停采集，界面留着看 | `sudo systemctl stop netpulse-beat netpulse-worker` | 界面与历史照常；`due` 不再推进 |
 | 维护（改库 / 改 schema / 批量写） | 上面 + `netpulse-maintenance-worker` | 见 §5.6 |
 | 全停（保留依赖） | `./scripts/netpulse.sh stop` | 6 个 unit 全停；达梦与 Redis 照跑 |
-| 整机下线 | 全停 + 两个 compose `stop` | Redis / 达梦也停；**⚠ 与开机自启冲突，见下方警告** |
+| 整机下线 | 全停 + `docker compose stop`（一份 `docker-compose.yml`，两个服务） | Redis / 达梦也停；**⚠ 现在两个容器都不自启，见下方警告** |
 
-> **⚠ 照这一行做完再开机，Redis 不会自己回来**（2026-11-06 复核发现的最容易踩的一条）。
-> `docker-compose.redis.yml` 是 `restart: unless-stopped`：人工 `stop` 之后 Docker **不会**在下次开机把它拉回来（选它就是为了让「停采」这个决定不被自愈推翻）；达梦是 `restart: always`，会回来。于是开机后是「达梦在、Redis 不在」——api 正常、worker/beat 卡在就绪门重试、界面能开、**采集零轮次**，正是 §7 第一行最难查的形态。
+> **⚠ 2026-11-26 起这一行的后果变了：两个容器都是 `restart: "no"`，开机后达梦和 Redis 都不会自己回来。**
+> 合并前是「Redis `unless-stopped`（人工 `stop` 过就不回来）+ 达梦 `always`（会回来）」，开机后是「库在、broker 没起」；
+> 现在两个都不回来 —— 而 6 个 systemd unit 是 `enabled` 的，于是开机后必然出现 §7 第一行那种最难查的形态：
+> **unit 全 `active`、界面能开、采集零轮次**（api 卡在 5236 就绪门反复退 1，worker/beat 卡在 6379）。
 > 而且 `netpulse.sh start` 对 Redis 不通**只提示不拒绝**（§2），照样打印「已启动」；只有 §3.3 / §3.4 能发现。
 >
-> 要能靠开机自启恢复，就**不要手工 `stop` 容器**；已经 `stop` 过，开机后必须显式：
-> `docker compose -f /opt/test/NetPulse/docker-compose.redis.yml up -d`。
+> **开机后的固定顺序**（没有别的路，策略已经不做这件事了）：
+> `docker compose -f /opt/test/NetPulse/docker-compose.yml up -d` → `./scripts/netpulse.sh precheck`（把「容器在不在 / 起没起 / 端口通不通」一次查完）→ 等约 2 分钟 → `./scripts/netpulse.sh status` + §3 四条判据。
+> **停一段时间请用 `stop`（保住 Redis 匿名卷，见 §5.7 的更正），确认要销毁容器才 `down`。**
 > 无论走哪条路，开机后都按 §2.1 跑一次 `status` + §3 四条判据。
 
 **想干净地停（不留队列积压）**，按依赖反序手动停：
@@ -368,7 +379,7 @@ sudo systemctl stop netpulse-api                                                
 
 | 症状 | 按顺序查 |
 |---|---|
-| 服务全 `active`、界面能开、**采集零轮次** | ① `docker ps` 里 Redis 在不在、6379 通不通（**开机场景先怀疑 §6 的 `unless-stopped`**）② `/etc/netpulse.env` 的 `SNMP_COLLECT_ENABLED=1` ③ beat 启动后有没有「Sending due task collect-huawei」④ `inflight_exp` / `hostlock` 残留（§5.7，最长 5 分钟）⑤ `journalctl -u netpulse-worker -n 50` 有没有 `Errno 24`（fd 上限） |
+| 服务全 `active`、界面能开、**采集零轮次** | ① `docker ps` 里 Redis 在不在、6379 通不通（**2026-11-26 起两个容器都是 `restart: "no"`，开机场景第一个要怀疑的就是「没人起它们」**，§6；一条命令把三层查完：`./scripts/netpulse.sh precheck`）② `/etc/netpulse.env` 的 `SNMP_COLLECT_ENABLED=1` ③ beat 启动后有没有「Sending due task collect-huawei」④ `inflight_exp` / `hostlock` 残留（§5.7，最长 5 分钟）⑤ `journalctl -u netpulse-worker -n 50` 有没有 `Errno 24`（fd 上限） |
 | `netpulse-api` 起不来、反复 restart | `journalctl -u netpulse-api -n 50`：就绪门会打「等待 90s 超时，仍未就绪: 127.0.0.1:5236」；再确认达梦容器 |
 | `status` 说「端口被别人占着」 | 先 `curl http://127.0.0.1:8080/`：**200 就是 PID 不可见的显示问题**，不是被抢 |
 | worker 日志全是 `Too many open files` | `LimitNOFILE=65535` 是否在 unit 里；`ls /proc/<pid>/fd \| wc -l` 与对端是不是全指 6379 |

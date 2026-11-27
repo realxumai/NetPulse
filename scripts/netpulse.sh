@@ -12,12 +12,19 @@
 # 需要 sudo：这些 unit 是系统级服务（V7 §11.1 定的部署形态）。本机已配 NOPASSWD，
 # 没配的话脚本会把 sudo 的提示原样透给你。
 #
-# 只管 NetPulse 自己的服务，不管达梦、不管 Redis 容器（它们各自的 restart policy 负责），
-# 但启动前会把两者当作前置条件探测一次（--no-check 跳过）。
+# **★ 依赖容器不归本脚本启停，但启动前必须过它们这一关（2026-11-26 改口径）。**
+# 根目录 `docker-compose.yml` 里达梦与 Redis 都是 `restart: "no"`（人工拍板，见 V7 §11.1
+# 第 1 条的撤销框）——**开机后不会有任何策略把它们带回来**。原先这句注释写的是「它们各自的
+# restart policy 负责」，那句话现在反过来不成立了，照它做就会得到「六个 unit 全 active、
+# 界面能开、采集零轮次」。所以 `start` / `restart` 之前先查三层：
+# **容器在不在 → 起没起 → 宿主端口通不通**，缺就拒绝并打印该跑的 `up -d` 命令。
+# 只想先把环境查清楚不动服务：`precheck`。
 #
 # 用法：
 #   ./scripts/netpulse.sh status
-#   ./scripts/netpulse.sh start
+#   ./scripts/netpulse.sh precheck              # 只查 unit / /etc/netpulse.env / 两个依赖容器
+#   ./scripts/netpulse.sh start                 # 检查通过才启动（--no-check 跳过检查）
+#   ./scripts/netpulse.sh start --allow-no-redis  # Redis 缺也起：界面要开着看「采样过期」，但采集不会跑
 #   ./scripts/netpulse.sh restart
 #   ./scripts/netpulse.sh logs [--service netpulse-beat]
 #   ./scripts/netpulse.sh enable            # 开机自启 SERVICES 里的全部服务
@@ -30,6 +37,7 @@ IFS=$'\n\t'
 ACT=status
 PORT=0
 NOCHECK=0
+ALLOW_NO_REDIS=0
 ONE_SERVICE=""
 SERVICE_DIR=/etc/systemd/system
 ENV_FILE=/etc/netpulse.env
@@ -48,10 +56,11 @@ SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-maintena
 
 while [ $# -gt 0 ]; do
     case "$1" in
-        start|stop|restart|status|enable|foreground|logs|init-admin) ACT=$1 ;;
+        start|stop|restart|status|enable|foreground|logs|init-admin|precheck) ACT=$1 ;;
         --port|-p) shift; PORT=${1:-0} ;;
         --service) shift; ONE_SERVICE=${1:-} ;;
         --no-check) NOCHECK=1 ;;
+        --allow-no-redis) ALLOW_NO_REDIS=1 ;;
         *) echo "未知参数：$1" >&2; exit 2 ;;
     esac
     shift
@@ -110,7 +119,9 @@ install_hint() {
     echo "  sudo systemctl daemon-reload"
     # **不要在这里手写 unit 名单**：漏一个新 unit 就等于「装机装不出它」，
     # 而现象只是「那个队列没人消费」，跟服务没装一样难查。
-    echo "  sudo systemctl enable --now ${SERVICES[*]}"
+    # 用 printf 而不是 `${SERVICES[*]}`：本脚本 `IFS=$'\n\t'`，`[*]` 会按第一个 IFS 字符
+    # （换行）连接——打印出来是六行，**照抄进终端只会起第一个**。
+    printf '  sudo systemctl enable --now'; printf ' %s' "${SERVICES[@]}"; printf '\n'
 }
 
 # 判「能不能连」就直接 TCP 连一次，超时 1.5 秒。
@@ -221,30 +232,107 @@ show_status() {
     [ "$bad" -eq 0 ] && return 0 || return 1
 }
 
+# ── 依赖容器的三层检查：在不在 → 起没起 → 端口通不通 ──────────────────
+# 为什么不照旧只探端口（2026-11-26 改）：根目录合并后的 `docker-compose.yml` 里
+# 两个服务都是 `restart: "no"`，**开机后没有任何策略会把它们带回来**，而六个 unit 是
+# systemd `enabled` 的。于是「5236/6379 连不上」在这种情况下九成是**没人 up**，
+# 只报端口不通会把人引去查网络、防火墙、设备——RUNBOOK §7 那条「先分三段：
+# 机器没开 / 依赖没起 / 进程活着但不干活」说的就是这件事。
+COMPOSE_FILE="$ROOT/docker-compose.yml"
+# service 名（compose 里的键）  期望容器名  宿主端口
+DEP_SPECS=(
+    "dm_NetPulse|dm8-NetPulse|5236"
+    "redis|netpulse-redis-1|6379"
+)
+
+DOCKER_SEEN=""
+docker_available() {
+    if [ -n "$DOCKER_SEEN" ]; then return "$DOCKER_SEEN"; fi
+    if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+        DOCKER_SEEN=0
+    else
+        DOCKER_SEEN=1
+    fi
+    return "$DOCKER_SEEN"
+}
+
+# 先按 compose 标签找（服务名唯一，且不依赖容器名的命名规则），
+# 找不到再按容器名兜底——手工 `docker run` 起来的实例没有标签。
+docker_ids() { # $1=ps 参数(-a 或空) $2=svc $3=cname
+    local ids
+    ids=$(docker ps $1 -q \
+            --filter "label=com.docker.compose.service=$2" 2>/dev/null)
+    [ -n "$ids" ] || ids=$(docker ps $1 -q --filter "name=^${3}\$" 2>/dev/null)
+    printf '%s' "$ids"
+}
+
+# 打印四态之一：absent / stopped / listening_failed / ready
+dep_state() { # $1=svc $2=cname $3=port
+    local svc=$1 cname=$2 port=$3 exist run
+    if ! docker_available; then
+        if tcp_probe 127.0.0.1 "$port"; then echo ready; else echo unknown; fi
+        return
+    fi
+    exist=$(docker_ids -a "$svc" "$cname")
+    [ -n "$exist" ] || { echo absent; return; }
+    run=$(docker_ids "" "$svc" "$cname")
+    [ -n "$run" ] || { echo stopped; return; }
+    if tcp_probe 127.0.0.1 "$port"; then echo ready; else echo listening_failed; fi
+}
+
+# $1=svc 的回显文案前缀，让「不知道」和「没有」在输出里分得开
+dep_report() { # $1=svc $2=cname $3=port $4=hard(1=缺了就不许启动)
+    local svc=$1 cname=$2 port=$3 hard=$4 st
+    st=$(dep_state "$svc" "$cname" "$port")
+    case "$st" in
+        ready)
+            echo "  ✓ $cname（$svc）运行中，127.0.0.1:$port 可连"
+            return 0 ;;
+        absent)
+            echo "  - 容器不存在：$svc（应叫 $cname）。从没 up 过，或已被 compose down 掉。" ;;
+        stopped)
+            echo "  - 容器在但**没在跑**：$cname（restart: no，开机不会自己回来）。" ;;
+        listening_failed)
+            echo "  - 容器在跑，但 127.0.0.1:$port 连不上。先查端口映射：docker port $cname"
+            echo "      以及容器内服务是否就绪：docker logs --tail 40 $cname —— **别急着重建容器**。" ;;
+        unknown)
+            # docker 不可用且端口也不通：只能报「不知道」，不许写成「容器不在」——
+            # 那会让人去 `up -d`，而真实原因可能是 dockerd 没起来。
+            echo "  ? 查不到 $svc 的容器状态（本机 docker 命令或守护进程不可用），"
+            echo "    且 127.0.0.1:$port 也不通。先确认 dockerd 在不在：systemctl is-active docker" ;;
+    esac
+    if [ "$svc" = "dm_NetPulse" ]; then
+        echo "      起它：docker compose -f $COMPOSE_FILE up -d dm_NetPulse"
+        echo "      达梦不通时 api 一起来就全是错，所以这一条**没有降级选项**。"
+        return 1
+    fi
+    echo "      起它：docker compose -f $COMPOSE_FILE up -d redis"
+    if [ "$ALLOW_NO_REDIS" -eq 1 ]; then
+        echo "      已加 --allow-no-redis：Redis 坏时界面更该开着让人看见「采样过期」（V7 §2.4），"
+        echo "      但 **worker/beat 的采集不会跑**，这不算启动成功。"
+        return 0
+    fi
+    echo "      没有 Redis，服务起来也只是「全 active、采集零轮次」那种最难查的形态"
+    echo "      （RUNBOOK §7 第一行）。确实要先只开界面：加 --allow-no-redis。"
+    return 1
+}
+
 prereqs() {
-    local missing=0
+    local missing=0 spec
     if ! units_installed; then
         echo "  - unit 没安装。"; install_hint; missing=1
     fi
     if [ ! -r "$ENV_FILE" ]; then
-        echo "  - 运行参数文件不可读：$ENV_FILE（三个 unit 的 EnvironmentFile 都指向它）"
+        echo "  - 运行参数文件不可读：$ENV_FILE（各 unit 的 EnvironmentFile 都指向它）"
         echo "      装机：sudo cp $SCRIPT_DIR/systemd/netpulse.env $ENV_FILE"
         missing=1
     fi
     if [ "$NOCHECK" -eq 0 ]; then
-        if ! tcp_probe 127.0.0.1 5236; then
-            echo "  - 达梦在 127.0.0.1:5236 连不上（TCP 探测超时或拒绝）。api 一起来就会报错。"
-            echo "      它是独立服务，不归本脚本管：先确认 dm8/docker-compose.yml 那套起着。"
-            echo "      容器在跑却报这条，先查 docker ps 的端口映射与 IPv4 可达性，别急着重建容器。"
-            missing=1
-        fi
-        # Redis 只挡得住采集，挡不住界面：它不可用时读可降级、写必须拒绝（V7 §2.4），
-        # 界面还得开着让人看出「停摆」，所以这一条**只提示、不算失败**。
-        if ! tcp_probe 127.0.0.1 6379; then
-            echo "  提示：Redis 在 127.0.0.1:6379 连不上。worker/beat 的 ExecStartPre 会等它，"
-            echo "        等不到就按 RestartSec 重试——**采集不会跑**，但界面照常能开。"
-            echo "        起来一份：docker compose -f $ROOT/docker-compose.redis.yml up -d"
-        fi
+        echo "依赖容器检查（达梦 / Redis，见 $COMPOSE_FILE；两个都是 restart: no，开机不自启）："
+        for spec in "${DEP_SPECS[@]}"; do
+            IFS='|' read -r d_svc d_cname d_port <<< "$spec"
+            dep_report "$d_svc" "$d_cname" "$d_port" 1 || missing=1
+        done
     fi
     return $missing
 }
@@ -323,9 +411,18 @@ show_logs() {
 
 case "$ACT" in
     status) show_status ;;
+    precheck)
+        # 只查环境不动服务：开机后 / 交接前 / 怀疑「active 但没采集」时先跑这一条。
+        if prereqs; then
+            echo "前置条件满足，可以 start/restart。"
+        else
+            echo "前置条件不满足（见上面的 - / ? 行）。按 RUNBOOK §6：先起依赖容器，再 start。"
+            exit 1
+        fi
+        ;;
     start)
         if ! prereqs; then
-            echo "前置条件不满足（见上），确实要跳过检查就加 --no-check。"; exit 1
+            echo "前置条件不满足（见上）。跳过全部检查加 --no-check；只想先开界面加 --allow-no-redis。"; exit 1
         fi
         systemctl_do start
         ;;
@@ -333,7 +430,7 @@ case "$ACT" in
         # **停不下去就不算重启完成**：旧写法只看 API 进程，worker/beat 会带着旧代码继续跑。
         # 现在交给 systemd，它自己保证三个都被换掉；这里只负责**说清楚换了哪三个**。
         if ! prereqs; then
-            echo "前置条件不满足（见上），确实要跳过检查就加 --no-check。"; exit 1
+            echo "前置条件不满足（见上）。跳过全部检查加 --no-check；只想先开界面加 --allow-no-redis。"; exit 1
         fi
         systemctl_do restart
         ;;

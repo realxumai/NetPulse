@@ -9,6 +9,11 @@ Description=NetPulse Celery 维护 worker（maintenance 队列：状态滚动/�
 # 所以「按容量派发」的余量里凭空少了一批槽。
 # 现在它自己一个队列、一个单槽进程：采集容量算得准，维护班车也不再看采集脸色。
 After=network-online.target docker.service netpulse-api.service
+# ★ 2026-11-26 口径变更：达梦与 Redis 两个依赖容器都是 `restart: "no"`（根目录
+#   docker-compose.yml，人工拍板，V7 §11.1 第 1 条的撤销框）——**开机后不会自动回来**。
+#   这里的 Wants/After=docker.service 只保证不早于 dockerd，不代表容器在跑；容器没起时
+#   下面的 TCP 就绪门会超时退 1，并在 journald 里打印该跑的 `up -d` 命令。
+#   开机固定顺序见 RUNBOOK §6：先 docker compose up -d，再 scripts/netpulse.sh precheck。
 Wants=network-online.target docker.service
 
 [Service]

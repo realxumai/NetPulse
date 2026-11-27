@@ -14,7 +14,7 @@
          所以不会有运行日志被提交进仓库。
 
     **只管应用进程，不管达梦，也不管 Redis。**
-    达梦是独立服务（dm8/docker-compose.yml），Redis 一期用不到——
+    达梦是独立服务（根目录 docker-compose.yml，2026-11-26 起与 Redis 合并为一份），Redis 一期用不到——
     main.py 的 FileReplicaStore 把副本数写在文件里，没有连 Redis。
     应用也不挂载 Docker socket、不自己启停容器，见 AGENTS.md。
 
@@ -122,7 +122,7 @@ function Test-Prereqs {
     if (-not $NoCheck) {
         # 判据是「真的能连上」，不是「socket 表里有 Listen 行」——两者的区别见 Test-TcpPort。
         if (-not (Test-TcpPort -Target '127.0.0.1' -TcpPort 5236)) {
-            $missing += "达梦在 127.0.0.1:5236 连不上（TCP 探测超时或拒绝）。应用启动即报错。`n            它是独立服务，不归本脚本管：先确认 dm8/docker-compose.yml 那套起着。`n            容器在跑却报这条，先查 docker ps 的端口映射与 IPv4 可达性，别急着重建容器。"
+            $missing += "达梦在 127.0.0.1:5236 连不上（TCP 探测超时或拒绝）。应用启动即报错。`n            它是独立服务，不归本脚本管：先确认根目录 docker-compose.yml 的 dm_NetPulse 起着（restart: no，开机不自启）。`n            容器在跑却报这条，先查 docker ps 的端口映射与 IPv4 可达性，别急着重建容器。"
         }
     }
     return $missing

@@ -6,6 +6,11 @@ Description=NetPulse API 与静态界面（FastAPI + uvicorn，单进程即前�
 # 顺序关系），beat/worker 起来就在白重试。依赖只保证「不早于 dockerd」，容器真正可连
 # 靠下面的 ExecStartPre 就绪门。
 After=network-online.target docker.service
+# ★ 2026-11-26 口径变更：达梦与 Redis 两个依赖容器都是 `restart: "no"`（根目录
+#   docker-compose.yml，人工拍板，V7 §11.1 第 1 条的撤销框）——**开机后不会自动回来**。
+#   这里的 Wants/After=docker.service 只保证不早于 dockerd，不代表容器在跑；容器没起时
+#   下面的 TCP 就绪门会超时退 1，并在 journald 里打印该跑的 `up -d` 命令。
+#   开机固定顺序见 RUNBOOK §6：先 docker compose up -d，再 scripts/netpulse.sh precheck。
 Wants=network-online.target docker.service
 
 [Service]

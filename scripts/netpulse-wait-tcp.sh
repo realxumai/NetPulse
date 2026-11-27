@@ -41,6 +41,22 @@ while :; do
     now=$(date +%s)
     if [ "${now}" -ge "${deadline}" ]; then
         echo "等待 ${MAX_WAIT}s 超时，仍未就绪：${missing}" >&2
+        # ★ 光报端口等于没报（2026-11-26 补）：这条消息出现在 journald 里，是开机场景下
+        # **唯一会出现的一条**——systemd 自己重试，没人跑 netpulse.sh，所以 prereqs 里那些
+        # 处置提示都到不了读者眼前。而两个依赖容器自 2026-11-26 起是 `restart: "no"`，
+        # 开机根本不会自己回来，「端口不通」最常见的真实原因就是「没人 up」。
+        # 只报端口会把人引去查网络与设备——RUNBOOK §7 明令先分「机器没开 / 依赖没起 /
+        # 进程活着但不干活」三段，这一行就是把第二段直接递到手上。
+        repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+        case "${missing}" in
+            *6379*) echo "  先查 Redis 容器在不在跑（不是查网络）：docker ps -a --filter name=redis" >&2
+                    echo "  起它：docker compose -f $repo/docker-compose.yml up -d redis" >&2 ;;
+        esac
+        case "${missing}" in
+            *5236*) echo "  先查达梦容器在不在跑：docker ps -a --filter name=dm8-NetPulse" >&2
+                    echo "  起它：docker compose -f $repo/docker-compose.yml up -d dm_NetPulse" >&2 ;;
+        esac
+        echo "  环境整体自查：$repo/scripts/netpulse.sh precheck" >&2
         exit 1
     fi
     sleep 2

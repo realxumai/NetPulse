@@ -18,6 +18,40 @@
 
 ## 2026-11
 
+### 2026-11-27 14:51 — 时区统一整改 T3b/T4 收口：已执行完成，仅文档状态过期
+
+- 排查「SYSDATE 陷阱」结论：系统无时区 bug——数据/DDL/代码三层均已统一 UTC（`detection_events`/`task_runs`/`switches` 时间戳一致，应用代码只用 `utcnow()`，无 `SYSDATE` 过滤残留）。「用 `SYSDATE - INTERVAL` 查不到数据」是排查脚本自身用本地钟对比 UTC 数据所致，非系统缺陷。
+- 实为文档状态过期：`test/2026-11-05-timezone/NOTES.md:55` 早已记录「2026-11-05 14:10 维护窗口 T3b（4 分区列 DDL）+ T4（回填）执行完毕」，但 `CHANGELOG.md` 11-05 条目与 `docs/changes/2026-11-05-timezone-unification/README.md` 仍写「未执行 / 待维护窗口」。
+- 收口：README 状态改「已落地 / 可归档」、未决清单清空；CHANGELOG 11-05 条目第 3/6 点更正为「已执行」，并补本收尾条目；`docs/changes/README.md` 索引总表该行同步「已落地」。无代码 / 数据改动。
+
+### 2026-11-27 14:03 — 写放大三项灰度开关被覆盖装机打回 off，恢复 all 并改模板默认值防回归
+
+- 起因：`task_runs.message.write_amp` 显示 `terminal_only=off`/`event_dedupe=off`，单次 `ledger_updated` 回到 ~200 行、`mac_flap` 从 11-04 修好的 0 行复活到 ~465 万行/天。根因是仓库模板 `scripts/systemd/netpulse.env` 两个开关一直是空值，某次覆盖装机/重建 unit 用模板覆盖了宿主机 11-04 部署时写的 `=all`，静默回退（症状只是「采样过期/库膨胀」，无报错）。
+- 修复：宿主机 `/etc/netpulse.env` 改回 `COLLECT_TERMINAL_ONLY_LEDGER=all` + `COLLECT_EVENT_DEDUPE=all` 并重启 worker（用户执行）；验收 `ledger_updated` 降回 3~10、`ignored_non_terminal` 恢复 134~315、`events_deduped` 恢复 29~57。
+- 防回归：模板 `scripts/systemd/netpulse.env` 两行默认改 `all`（与 `SNMP_COLLECT_ENABLED=1` 同理），并写清「覆盖装机打回 off 导致 mac_flap 复活」的教训，避免下次重建 env 再回退。
+- 结论：`mac_flap` 去重方案搁置——根因是开关被关、不是缺少去重机制，开关打开后 `mac_flap` 已归零，去重无增量价值。
+
+### 2026-11-26 17:41:53 — 启动前依赖检查改为三层（容器在不在 / 起没起 / 端口通不通）
+
+- 起因：`restart: "no"` 之后「端口不通」的常见原因就是「没人 up」，而旧 `prereqs()` 只探 5236/6379、`netpulse.sh` 头部注释还写着「容器由各自 restart policy 负责」（**已反了**）。现 `prereqs()` 按三层判 `dm_NetPulse` / `redis`（先按 compose 标签找容器，找不到按容器名兜底），缺则拒绝 `start`/`restart` 并打印该跑的 `docker compose up -d <svc>`；新增 `precheck` 子命令（只查不动服务）与 `--allow-no-redis`（Redis 缺时先开界面，**达梦无降级选项**）。
+- 口径差异是有意的并写进 AGENTS/RUNBOOK：**unit 层的 api 就绪门仍只等 5236 不等 6379**（Redis 坏时界面更要开着，V7 §2.4），脚本层拦得严是因为 `start` 一次起整组服务。`netpulse-wait-tcp.sh` 超时消息现在附带 `docker ps` 与 `up -d` 的处置命令——那是开机场景下 journald 里唯一会出现的一条。
+- 顺带修：`install_hint` 用 `${SERVICES[*]}` 在 `IFS=$'\n\t'` 下把六个服务打印成六行（照抄进终端只会起第一个），改 `printf`；**本机实际只装了 3 个 unit**（api / worker / beat，`systemctl list-unit-files 'netpulse*'` 实证），与 RUNBOOK §1 的六个口径不符——`precheck` 报「unit 没安装」是**正确行为**，未擅自补装，等运维定是补 `deploy-*.sh` 还是改文档。
+- 验证：三种容器形态用打桩 `docker` 真跑过（absent / stopped / running+端口不通 / ✓ ready——ready 靠临时监听 6379 验，非源码文本断言）；`--allow-no-redis` 与不加的分支分别验过；两个脚本 `bash -n` 过、无 CRLF。RUNBOOK §2/§2.1/§6/§7、AGENTS.md 部署段、六个 unit 模板注释已同步。
+
+### 2026-11-26 17:21:03 — 文档分层与计划管理落地：docs/changes 变更包 + ADR 约定 + 机器判据
+
+- 按业内 SDD 的「计划是临时工件、规格是长期工件」立规矩：AGENTS.md 新增「文档分层与计划管理（必须遵守）」七条（落点表、禁根目录新建带日期 md、一份计划一个目录、`tasks.md` 是唯一进度真相、归档硬判据、ADR 两条判据、`test/` 边界）；**不引 Spec-Kit/OpenSpec 依赖**，只借其 specs/changes 分层的形态，理由是仓库已有 AGENTS+V7+CHANGELOG 三层，再抄一套会制造第二个真相。
+- 搬迁 10 份：根目录 9 份带日期的审计/方案/实施情况/复核/取证文档 + `test/2026-10-20-plan/` 整目录，归入 `docs/changes/` 四个包（`2026-10-20-followup-plan` / `2026-11-04-audit-remediation` / `2026-11-05-timezone-unification` / `2026-11-10-health-audit-review`），每包一张状态卡写明状态与**卡在谁手上**（批次 2 的 A3/A4/C1 等人工拍板、B5 等现场、T3b/T4 等维护窗口）。**文件名与内容一字未改**——全仓引用是《书名号+标题》而非路径，改名才断链；`backend/netpulse/models.py` 与 `backend/tests/test_frontend_b4.py` 两处注释补了新目录。
+- 新机制带判据：`scripts/check-docs.py`（三态口径，含 `--self-test` 注入 6 项缺陷 + 合规对照不误报）并入 `scripts/run-regression.sh` 的 `docs` 档；总表在 `docs/changes/README.md`，**agent 开工先读它**。
+- 未做（有意）：`test/` 其余 118 个日期目录**没有批量搬**——`dedup_check.py`、`scan_endpoint_names.py` 等被 AGENTS.md 当现行工具按路径引用，先跑引用检查再按月归档；根目录 `工控网拓扑.vsdx` 留在原地（`.gitignore` 已覆盖，且 `test/2026-10-30-topology-mold/build_template.py:38` 按该路径读它）。
+
+### 2026-11-26 17:05:43 — 两份 compose 合并为根目录 `docker-compose.yml`，两个依赖容器改手动启动
+
+- 人工拍板：`docker-compose.redis.yml` + `dm8/docker-compose.yml` 合并为根目录一份 `docker-compose.yml`（`name: netpulse`，Redis 容器名 `netpulse-redis-1` 不变），旧两份删除；达梦口令改 `env_file: ./dm8/.env` 注入——合并后 `${SYSDBA_PWD}` 的插值读的是不存在的根 `.env`，会静默成空串；bind 路径改按根目录解析（`./dm8/dm8_data` 5.9G 真数据，指错不报错而是重新初始化空实例）。
+- **撤销 V7 §11.1 三条纪律中第 1、3 条对「开机自启」的要求**（理由是运维要人工掌握启停，不是发现 `unless-stopped` 有错）：两个服务都改 `restart: "no"`。后果已写进 RUNBOOK §1/§2.1/§6 与 AGENTS.md——整机重启后达梦与 Redis 都不回来，而 6 个 unit 是 `enabled`，必然出现「unit 全 active、界面能开、采集零轮次」，开机固定动作是先 `up -d` 再跑 §3 四条判据；多副本部署不适用这次撤销。
+- 顺带两条实测更正（RUNBOOK §5.7）：`compose down` 不删 Redis 匿名卷，但重建容器时不会挂回来 → `down`+`up` 等于空库，暂停请用 `stop`；`dm8/dm.key` 在项目目录、git 索引和镜像里都不存在（旧 compose 同样引用它），达梦一直靠镜像内授权在跑，机器上两份哈希不同的候选**未采信、未拷动**。
+- 引用同步：`scripts/netpulse.sh` 的依赖提示、`scripts/netpulse.ps1`（Windows 遗留，只改文件名）。**两个容器当前仍是停止状态**（本次 `down` 过），需要时 `docker compose -f /opt/test/NetPulse/docker-compose.yml up -d`。
+
 ### 2026-11-25 14:28:46 — 库恢复验收复核补充：恢复时刻、不可达对照、口径分家
 
 达梦 `v$instance` = OPEN/NORMAL；最后一条 `-70019` 在 14:20:52（停机期旧连接），14:21 起零错误，
@@ -2566,7 +2600,8 @@ unit 里加防火墙注释；V7 新增 §21.6.9；`test/2026-11-06-trap-arms/NOT
    错误互相抵消才显示正确，只修任一端立刻 −8h。
 3. **T3a DDL**：`001/003/016/017` 共 30 处 `DEFAULT CURRENT_TIMESTAMP` 改为
    `DEFAULT (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')`；新增 `019_utc_defaults.sql`（23 条
-   `ALTER`，**已在开发库执行完毕**）与 `020_utc_defaults_partition.sql`（4 条，维护窗口）。
+   `ALTER`，**已在开发库执行完毕**）与 `020_utc_defaults_partition.sql`（4 条，**已于 11-05 14:10
+   维护窗口执行完毕**）。
    **方案写的「2 个分区列」是错的，实际 4 个**——`AUDIT_LOGS` / `API_IDEMPOTENCY` 也是
    按月分区表。实测 `ALTER ... MODIFY ... DEFAULT` **只改元数据**（影子表 2 千 / 2 万行都
    ≈50ms），但**要排他锁**：生产上 `device_ledger` 等了 3~5 秒、`switches` 撞到 `-6407 锁超时`。
@@ -2587,7 +2622,8 @@ unit 里加防火墙注释；V7 新增 §21.6.9；`test/2026-11-06-trap-arms/NOT
    `scripts/netpulse.sh logs` 加 `--utc -o short-iso-precise`：journald 行首是本地时间，
    不加就会出现「行首 11:58 / 正文 03:58Z」同一行两个时区。
 6. **T4 回填**：`test/2026-11-05-timezone/`（preflight / backfill / rollback / measure_alter /
-   verify_utc）。**未执行**——需停服务，留维护窗口。脚本自己踩过一个坑：
+   verify_utc）。**已执行**——2026-11-05 14:10 维护窗口完成，现场记录见
+   `test/2026-11-05-timezone/NOTES.md`。脚本自己踩过一个坑：
    `recent_writes()` 第一版把 `since` 写成「现在」，计数恒为 0，而 0 会被读成「安静窗口」。
 
 **测试**：新增 `tests/test_utc_timestamps.py`（15 条）与 `tests/test_logging_utc.py`（10 条）。

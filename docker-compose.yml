@@ -1,0 +1,69 @@
+# 本机开发/部署环境的两个依赖容器：达梦 DM8 + Redis。
+# netpulse 应用本体是 systemd 六个 unit（V7 §11.1），不在这里起；本文件也不挂载 docker.sock。
+#
+# 2026-11-26 由 `docker-compose.redis.yml` 与 `dm8/docker-compose.yml` 合并而来（人工拍板）：
+# 原来两份文件分散在根目录和 `dm8/`，**项目名也不同**（`netpulse` / `dm8`），改一边容易漏另一边。
+# 合并后 `name` 固定为 `netpulse`，Redis 容器名仍是 `netpulse-redis-1`（没有变化）。
+#
+# ★★ 重启策略是 `no`（= 手动启动），这是 2026-11-26 的人工决定，**撤销了 V7 §11.1 三条纪律
+#    里第 1 条与第 3 条对「开机自启」的要求**。后果必须知道：
+#    整机重启后达梦与 Redis 都不会自己回来，而 `netpulse-beat` / `netpulse-worker` 是 systemd
+#    `enabled` 的 → 会出现「六个 unit 全 active、界面能开、采集零轮次」——那正是 §11.1 记过
+#    97 分钟空档、RUNBOOK §7 第一行的形态。**所以每次开机后必须显式跑一次：**
+#        docker compose -f /opt/test/NetPulse/docker-compose.yml up -d
+#    然后按 RUNBOOK §2.1 + §3 的四条判据确认采集真的在跑，不要只看 `systemctl is-active`。
+name: netpulse
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: "no"
+    # 2026-11-05 B0-3：只绑 loopback。原来 "6379:6379" 会发布到宿主全部接口，
+    # 而这个 Redis 同时存 per-host 锁、due 排程、inflight、告警键与 enforce 队列——
+    # 未授权写可以直接制造停摆或投递伪造任务。
+    # **暂不启用 requirepass**：它会一次性牵动 CELERY_BROKER_URL、
+    # NETPULSE_REDIS_URL 与全部 systemd unit（EnvironmentFile 指向
+    # /etc/netpulse.env 的都在内）；只改一半会造成
+    # 「服务全 active、采集零轮次」。要开必须与所有连接串在同一窗口同步改。
+    ports:
+      - "127.0.0.1:6379:6379"
+    # ⚠ 这里**没有 volumes 段**：镜像自带 `VOLUME /data`，RDB 落在**匿名卷**里（dm8 镜像没有 VOLUME 声明，
+    # 它用的是下面的 bind mount）。2026-11-26 实测：`docker compose down`（不带 `-v`）**不会删**那个匿名卷，
+    # 但它会变成孤儿卷留下——**容器已经没了，`up -d` 就无从"取回"，只会新建一个空的匿名卷**。
+    # 所以 `down` + `up` = Redis 从零开始（per-host 锁、due 排程、inflight、urge、告警去重键全丢），
+    # 而 `stop` / `start` 保住同一个卷。**要停一段时间就用 `stop`，别顺手 `down`。**
+    # 锁/due 是可重建的运行时状态，下一轮重新排；但要知道丢了就是丢了（RUNBOOK §5.7）。
+
+  dm_NetPulse:
+    image: dm8:dm8_20260312_rev314192_x86_kylin10_64
+    container_name: dm8-NetPulse
+    restart: "no"
+    privileged: true
+    # network_mode: "host" # 根据实际网络情况调整
+    ports:
+      - "5236:5236"
+    # SYSDBA_PWD / SYSAUDITOR_PWD 由 dm8/.env 注入（gitignore 覆盖，不入库）。
+    # **合并到根目录后就不能再写 `${SYSDBA_PWD}`**：那种插值读的是 compose 同级的
+    # 根目录 `.env`（不存在），口令会被静默替换成空串——达梦首启时空口令的行为不是我们想要的。
+    env_file:
+      - ./dm8/.env
+    environment:
+      - PAGE_SIZE=16
+      - EXTENT_SIZE=32
+      - LOG_SIZE=1024
+      - UNICODE_FLAG=1
+      - INSTANCE_NAME=dm8_NetPulse
+    volumes:
+      # 相对路径按**本文件所在目录**解析，不是原来的 `dm8/`。这两个必须指到既有实例上：
+      # `dm8/dm8_data` 是 5.9G 的真数据（含 dm.ctl / MAIN.DBF），指错不会报错，
+      # 而是让镜像对空目录**重新初始化一个全新实例**，看起来就像「库被清空了」。
+      #
+      # ⚠ `dm8/dm.key` **在当前项目目录里并不存在**（2026-11-26 查：仓库从未跟踪过它，
+      # `.gitignore` 也把 `dm8/dm.key` 排除了；旧的 `dm8/docker-compose.yml` 同样引用 `./dm.key`，
+      # 所以这一条的处境与合并前一致，不是本次改动引入的）。宿主路径缺失时 Docker 会**建一个空目录**
+      # 挂到 `/opt/dmdbms/bin/dm.key` 上，而镜像自己**也没有**这个文件（`docker run --rm --entrypoint /bin/ls … /opt/dmdbms/bin/dm.key` → No such file），
+      # 所以达梦一直是靠镜像内的授权在跑。**要放真 license 就自己补 `dm8/dm.key`**；
+      # 机器上有两份**哈希不同**的候选（`/opt/test/NetPulse_old/dm8/dm.key` 与 `/home/xumai/Desktop/dm.key`），
+      # 哪一份属于本实例**没有依据**，别乱拷——拷错 license 到达梦上不会报错，只会静默换个有效期。
+      - ./dm8/dm8_data:/opt/dmdbms/data
+      - ./dm8/dm.key:/opt/dmdbms/bin/dm.key

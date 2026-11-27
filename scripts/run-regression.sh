@@ -27,9 +27,10 @@
 #     原因，不放进发现集合，也不允许被当成绿。
 #
 # 用法：
-#   scripts/run-regression.sh        # 前后端都跑
+#   scripts/run-regression.sh        # 前后端 + 文档分层都跑
 #   scripts/run-regression.sh fe     # 只跑前端
 #   scripts/run-regression.sh be     # 只跑后端
+#   scripts/run-regression.sh docs   # 只跑文档判据（含 --self-test 反向用例）
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -110,11 +111,41 @@ run_be() {
   fi
 }
 
+run_docs() {
+  echo
+  echo "[文档] 分层与计划管理判据（AGENTS.md「文档分层与计划管理」）"
+  hr
+  local out code
+  out="$(cd "$ROOT" && python3 scripts/check-docs.py --self-test 2>&1)"; code=$?
+  if [ "$code" -ne 0 ]; then
+    failed=$((failed + 1)); failed_names+=("scripts/check-docs.py --self-test")
+    printf '  %-58s FAIL(exit=%s)\n' "check-docs 反向用例" "$code"
+    printf '%s\n' "$out" | grep -E 'FAIL' | head -3 | sed 's/^/       /'
+  else
+    ok=$((ok + 1))
+    printf '  %-58s OK    %s\n' "check-docs 反向用例" "注入缺陷全部被抓到"
+  fi
+  out="$(cd "$ROOT" && python3 scripts/check-docs.py 2>&1)"; code=$?
+  if [ "$code" -ne 0 ]; then
+    failed=$((failed + 1)); failed_names+=("scripts/check-docs.py")
+    printf '  %-58s FAIL(exit=%s)\n' "check-docs 当前仓库" "$code"
+    printf '%s\n' "$out" | grep -E 'FAIL' | head -5 | sed 's/^/       /'
+  elif printf '%s' "$out" | grep -q 'SKIP'; then
+    skipped=$((skipped + 1))
+    printf '  %-58s SKIP  %s\n' "check-docs 当前仓库" \
+      "$(printf '%s' "$out" | grep -m1 'SKIP' | sed -E 's/^ *SKIP +//' | cut -c1-50)"
+  else
+    ok=$((ok + 1))
+    printf '  %-58s OK    %s\n' "check-docs 当前仓库" "三条判据全过"
+  fi
+}
+
 case "$WHAT" in
-  fe)  run_fe ;;
-  be)  run_be ;;
-  all) run_fe; run_be ;;
-  *)   echo "用法：$0 [all|fe|be]" >&2; exit 2 ;;
+  fe)    run_fe ;;
+  be)    run_be ;;
+  docs)  run_docs ;;
+  all)   run_fe; run_be; run_docs ;;
+  *)     echo "用法：$0 [all|fe|be|docs]" >&2; exit 2 ;;
 esac
 
 echo
@@ -127,5 +158,5 @@ if [ "$failed" -gt 0 ]; then
 fi
 if [ "$skipped" -gt 0 ]; then
   echo
-  echo "  注意：SKIP 不算通过。上面四项历史资产要按各自原因整理或补齐环境，别把 SKIP 当绿。"
+  echo "  注意：SKIP 不算通过。历史资产按各自原因整理或补齐环境；check-docs 的 SKIP 是归档判据尚无样本。别把 SKIP 当绿。"
 fi
