@@ -1,5 +1,5 @@
 # 本机开发/部署环境的两个依赖容器：达梦 DM8 + Redis。
-# netpulse 应用本体是 systemd 六个 unit（V7 §11.1），不在这里起；本文件也不挂载 docker.sock。
+# netpulse 应用本体是 systemd 七个 unit（V7 §11.1），不在这里起；本文件也不挂载 docker.sock。
 #
 # 2026-11-26 由 `docker-compose.redis.yml` 与 `dm8/docker-compose.yml` 合并而来（人工拍板）：
 # 原来两份文件分散在根目录和 `dm8/`，**项目名也不同**（`netpulse` / `dm8`），改一边容易漏另一边。
@@ -8,7 +8,7 @@
 # ★★ 重启策略是 `no`（= 手动启动），这是 2026-11-26 的人工决定，**撤销了 V7 §11.1 三条纪律
 #    里第 1 条与第 3 条对「开机自启」的要求**。后果必须知道：
 #    整机重启后达梦与 Redis 都不会自己回来，而 `netpulse-beat` / `netpulse-worker` 是 systemd
-#    `enabled` 的 → 会出现「六个 unit 全 active、界面能开、采集零轮次」——那正是 §11.1 记过
+#    `enabled` 的 → 会出现「七个 unit 全 active、界面能开、采集零轮次」——那正是 §11.1 记过
 #    97 分钟空档、RUNBOOK §7 第一行的形态。**所以每次开机后必须显式跑一次：**
 #        docker compose -f /opt/test/NetPulse/docker-compose.yml up -d
 #    然后按 RUNBOOK §2.1 + §3 的四条判据确认采集真的在跑，不要只看 `systemctl is-active`。

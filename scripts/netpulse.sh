@@ -15,7 +15,7 @@
 # **★ 依赖容器不归本脚本启停，但启动前必须过它们这一关（2026-11-26 改口径）。**
 # 根目录 `docker-compose.yml` 里达梦与 Redis 都是 `restart: "no"`（人工拍板，见 V7 §11.1
 # 第 1 条的撤销框）——**开机后不会有任何策略把它们带回来**。原先这句注释写的是「它们各自的
-# restart policy 负责」，那句话现在反过来不成立了，照它做就会得到「六个 unit 全 active、
+# restart policy 负责」，那句话现在反过来不成立了，照它做就会得到「七个 unit 全 active、
 # 界面能开、采集零轮次」。所以 `start` / `restart` 之前先查三层：
 # **容器在不在 → 起没起 → 宿主端口通不通**，缺就拒绝并打印该跑的 `up -d` 命令。
 # 只想先把环境查清楚不动服务：`precheck`。
@@ -45,14 +45,11 @@ ENV_FILE=/etc/netpulse.env
 # 这些服务是一个整体：少一个就是「半启动」，所以不允许分开列。
 # **新增 unit 时只改这一行**（`status`/`start`/`stop`/`restart`/`enable` 都遍历它）。
 #
-# **★ 2026-11-06 唯一例外：`netpulse-trap-listener` 故意不进这个数组**（计划拍板 3）。
-# 理由是它的开关是 `TRAP_LISTENER_ENABLED`（代码缺省关、只认显式 `=1`）——
-# 放进数组就变成「装完即启，看到未开启就退出，`Restart=always` 每 5 秒重启一次」，
-# 而 `status` 会显示一串 `activating`，看起来像服务坏了。
-# 它要单独管：先在 `/etc/netpulse.env` 里显式写 `TRAP_LISTENER_ENABLED=1`，
-# 再 `sudo systemctl enable --now netpulse-trap-listener`。
-# 数组加不加由人工另行拍板——**别顺手加**，加了就等于替运维做了这个决定。
-SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-maintenance-worker netpulse-beat netpulse-ops-worker)
+# **2026-11-27 人工拍板：`netpulse-trap-listener` 纳入 SERVICES。**
+# 从此 start/stop/restart/status/enable 都覆盖 trap 接收端，不再需要单独 systemctl。
+# 功能仍由 `TRAP_LISTENER_ENABLED=1` 控制；未显式开启时 `prereqs()` 会在启动前拒绝，
+# 避免出现「其他服务已启动、trap 却干净退出」的半启动状态。
+SERVICES=(netpulse-api netpulse-worker netpulse-enforce-worker netpulse-maintenance-worker netpulse-beat netpulse-ops-worker netpulse-trap-listener)
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -83,6 +80,17 @@ if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
 env_value() { # $1=KEY
     [ -r "$ENV_FILE" ] || return 0
     sed -n "s/^$1=//p" "$ENV_FILE" | tail -n1 | tr -d "\"' \t\r"
+}
+
+# trap 接收端已纳入 SERVICES（2026-11-27 人工拍板）。它仍保留显式开关，
+# 但启动前必须拦下来：否则其他 unit 已经启动，接收端却因开关关闭而干净退出，
+# 形成难以解释的半启动状态。
+require_trap_listener_enabled() {
+    if [ "$(env_value TRAP_LISTENER_ENABLED)" != "1" ]; then
+        echo "  - trap 接收端未开启：$ENV_FILE 需要显式设置 TRAP_LISTENER_ENABLED=1"
+        echo "    已纳入 SERVICES，未开启时拒绝 start/restart，避免其他服务先起来。"
+        return 1
+    fi
 }
 
 ENV_PORT=$(env_value NETPULSE_PORT)
@@ -120,7 +128,7 @@ install_hint() {
     # **不要在这里手写 unit 名单**：漏一个新 unit 就等于「装机装不出它」，
     # 而现象只是「那个队列没人消费」，跟服务没装一样难查。
     # 用 printf 而不是 `${SERVICES[*]}`：本脚本 `IFS=$'\n\t'`，`[*]` 会按第一个 IFS 字符
-    # （换行）连接——打印出来是六行，**照抄进终端只会起第一个**。
+    # （换行）连接——打印出来是七行，**照抄进终端只会起第一个**。
     printf '  sudo systemctl enable --now'; printf ' %s' "${SERVICES[@]}"; printf '\n'
 }
 
@@ -162,7 +170,6 @@ foreign_listener_hint() {
     echo "端口 $PORT 已经有监听，但看不到它所属的进程（多半由其他用户启动）。"
     echo "  当前用户：$(id -un)。提权确认：sudo ss -lptn 'sport = :$PORT'"
     echo "  这不是本脚本要停的东西：本脚本只停 SERVICES 里的 ${#SERVICES[@]} 个 unit。"
-    echo "  trap 接收端不在其中，要单独 systemctl stop netpulse-trap-listener。"
     echo "  要换端口跑临时实例：./scripts/netpulse.sh foreground --port 8091"
 }
 
@@ -234,7 +241,7 @@ show_status() {
 
 # ── 依赖容器的三层检查：在不在 → 起没起 → 端口通不通 ──────────────────
 # 为什么不照旧只探端口（2026-11-26 改）：根目录合并后的 `docker-compose.yml` 里
-# 两个服务都是 `restart: "no"`，**开机后没有任何策略会把它们带回来**，而六个 unit 是
+# 两个服务都是 `restart: "no"`，**开机后没有任何策略会把它们带回来**，而七个 unit 是
 # systemd `enabled` 的。于是「5236/6379 连不上」在这种情况下九成是**没人 up**，
 # 只报端口不通会把人引去查网络、防火墙、设备——RUNBOOK §7 那条「先分三段：
 # 机器没开 / 依赖没起 / 进程活着但不干活」说的就是这件事。
@@ -326,6 +333,8 @@ prereqs() {
         echo "  - 运行参数文件不可读：$ENV_FILE（各 unit 的 EnvironmentFile 都指向它）"
         echo "      装机：sudo cp $SCRIPT_DIR/systemd/netpulse.env $ENV_FILE"
         missing=1
+    else
+        require_trap_listener_enabled || missing=1
     fi
     if [ "$NOCHECK" -eq 0 ]; then
         echo "依赖容器检查（达梦 / Redis，见 $COMPOSE_FILE；两个都是 restart: no，开机不自启）："
@@ -428,7 +437,7 @@ case "$ACT" in
         ;;
     restart)
         # **停不下去就不算重启完成**：旧写法只看 API 进程，worker/beat 会带着旧代码继续跑。
-        # 现在交给 systemd，它自己保证三个都被换掉；这里只负责**说清楚换了哪三个**。
+        # 现在交给 systemd，它自己保证 SERVICES 里的 unit 都被换掉；这里只负责**说清楚换了哪些**。
         if ! prereqs; then
             echo "前置条件不满足（见上）。跳过全部检查加 --no-check；只想先开界面加 --allow-no-redis。"; exit 1
         fi
@@ -437,6 +446,7 @@ case "$ACT" in
     stop) systemctl_do stop ;;
     enable)
         if ! units_installed; then echo "unit 没安装。"; install_hint; exit 1; fi
+        if ! require_trap_listener_enabled; then exit 1; fi
         if ! $SUDO systemctl enable "${SERVICES[@]}"; then
             echo "设置开机自启失败（sudo 被拒绝？）"; exit 1
         fi
@@ -446,7 +456,7 @@ case "$ACT" in
     init-admin) init_admin ;;
     foreground)
         echo "!! 这是**临时实例**：只起 Web 进程，**不启 worker 与 beat**，"
-        echo "!! 所以这一条命令**不会让周期采集跑起来**（周期采集走 systemd 三个 unit）。"
+        echo "!! 所以这一条命令**不会让周期采集跑起来**（周期采集由 systemd 的 beat/worker 负责）。"
         echo "!! 用途是在不改 /etc/netpulse.env、不碰生产服务的前提下看界面或调试代码。"
         if [ ! -x "$BACKEND/.venv/bin/python" ]; then
             echo "虚拟环境不在：$BACKEND/.venv"; exit 1

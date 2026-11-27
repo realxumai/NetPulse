@@ -18,6 +18,12 @@
 
 ## 2026-11
 
+### 2026-11-27 20:08:38 — trap 接收端纳入脚本统一启停
+
+- 原因：`netpulse-trap-listener` 原被排除在 `SERVICES` 外，本机 unit 实际为 `inactive`/`disabled`，UDP 4162 未监听；脚本与 RUNBOOK 的分散管理口径也无法保证 Agent 启动完整接收链。
+- 改动：`netpulse.sh` 的 `SERVICES` 扩为 7 个并覆盖 `start/stop/restart/status/enable`；保留 `TRAP_LISTENER_ENABLED=1` 显式开关，未开启时提前拒绝整组启动，避免半启动（V7 §11.1）。
+- 同步：`netpulse_manager.sh`、env 模板、RUNBOOK、AGENTS、V7、compose 与 deploy-ops-worker 注释统一为 7 个 unit；本机 enforce-worker 的 `enabled` 状态已按 2026-11-27 复核更正。
+
 ### 2026-11-27 14:51 — 时区统一整改 T3b/T4 收口：已执行完成，仅文档状态过期
 
 - 排查「SYSDATE 陷阱」结论：系统无时区 bug——数据/DDL/代码三层均已统一 UTC（`detection_events`/`task_runs`/`switches` 时间戳一致，应用代码只用 `utcnow()`，无 `SYSDATE` 过滤残留）。「用 `SYSDATE - INTERVAL` 查不到数据」是排查脚本自身用本地钟对比 UTC 数据所致，非系统缺陷。

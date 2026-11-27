@@ -23,10 +23,10 @@
 | 5 | `netpulse-maintenance-worker` | systemd | 状态滚动 / 清理 / 告警摘要不跑，界面数字**停在某个时刻** |
 | 6 | `netpulse-enforce-worker` | systemd | `ENFORCE_MODE=off` + `ENFORCE_DISPATCH=inline`（本机现状）时它本来就空转，**停了无影响**；只有 `apply` + `celery` 才需要它 |
 | 7 | `netpulse-beat` | systemd | **什么都不投**：采集完全停，维护班车也停 |
-| 8 | `netpulse-trap-listener`（可选） | systemd，**故意不在 `netpulse.sh` 的 `SERVICES` 数组里**（本机 2026-11-06 19:27 已安装并 `enable`） | trap 事件不收；**不影响采集** |
+| 8 | `netpulse-trap-listener` | systemd，**已在 `scripts/netpulse.sh` 的 `SERVICES` 里**（2026-11-27 人工拍板） | trap 事件不收；**不影响采集**。功能仍由 `TRAP_LISTENER_ENABLED=1` 控制，未开启时脚本拒绝 `start/restart`，避免半启动 |
 | 9 | `netpulse-ops-worker` | systemd（2026-11-07 起**在** `SERVICES` 里） | `trap-target:apply` 一直停在 `applying`：消息进了 `ops` 队列但没人消费，**API 侧没有任何错误**（见 §5.8） |
 
-**一句话**：3–7 与 9 是一个整体（脚本里的 `SERVICES`），8 是唯一例外（单独管）。
+**一句话**：3–9 是一个整体（脚本里的 `SERVICES`，共 7 个 unit），1–2 是脚本只检查、不负责启停的依赖容器。
 
 **启动顺序**（3→7 的顺序已由 systemd 的 `After=` 与就绪门编码，1–2 必须人工确认）：
 
@@ -38,7 +38,7 @@ Redis 6379 ─┴→ netpulse-api ─→ worker / maintenance / enforce / beat
 - **api 的就绪门只等 5236，不等 Redis**：Redis 不可用时读可降级、写必须拒绝（V7 §2.4），这时界面更要开着让人看见「采样过期 / 停摆」。把可降级的依赖做成启动前置条件，等于自己把它升级成致命的。
 - **worker / beat / maintenance / enforce 的就绪门等 6379**：broker 断了它们无事可做，而 Celery 自带重连会让 `systemctl status` 永远 `active`——「进程活着但零轮次」正是最难查的形态，让就绪门退 1 反而可见。
 
-**整机重启时谁负责把它们拉回来**（这是 §2.1 的前提，**2026-11-26 口径已变**）：`docker.service` 是 `enabled`，但**两个依赖容器都是 `restart: "no"`，Docker 不会替它们回来**——达梦与 Redis 从此**一律人工起**（`docker compose -f /opt/test/NetPulse/docker-compose.yml up -d`）。6 个 `enabled` 的 unit（含 trap-listener 与 ops-worker）仍由 systemd 回来，`enforce-worker` **不会**回来（`disabled`）。于是开机后的默认形态就是本手册最难查的那一种：**六个 unit 全 `active`、界面能开、采集零轮次**（api 卡在 5236 就绪门反复退 1，worker/beat 卡在 6379）——**别只看 `systemctl is-active` 判定链路是好的**，按 §6 的顺序先起容器再跑 §3 四条判据。
+**整机重启时谁负责把它们拉回来**（这是 §2.1 的前提，**2026-11-26 口径已变**）：`docker.service` 是 `enabled`，但**两个依赖容器都是 `restart: "no"`，Docker 不会替它们回来**——达梦与 Redis 从此**一律人工起**（`docker compose -f /opt/test/NetPulse/docker-compose.yml up -d`）。本机 2026-11-27 复核：其余六个 unit 均为 `enabled`，由 systemd 拉回；`netpulse-trap-listener` 已安装但仍是 `disabled`，需按 §5.1 通过脚本 `enable/start` 纳入。若某台机把其他 unit 设为 `disabled`，它不会自启，`status` 会因此返回 1（§5.2）。依赖没起时，开机后的默认形态就是本手册最难查的那一种：**unit 全 `active`、界面能开、采集零轮次**（api 卡在 5236 就绪门反复退 1，worker/beat 卡在 6379）——**别只看 `systemctl is-active` 判定链路是好的**，按 §6 的顺序先起容器再跑 §3 四条判据。
 
 ---
 
@@ -68,15 +68,15 @@ cd /opt/test/NetPulse
 
 ### 2.1 整机重启后：**不需要跑 `start`，更不要一开机就跑**（2026-11-06 复核）
 
-**结论：开机后让项目跑起来的不是 `netpulse.sh`。** 是 `docker.service`（`enabled`）拉起两个容器，加上 6 个 `enabled` 的 unit（api / worker / maintenance / beat / ops-worker / trap-listener）由 systemd 拉起——各自的 `ExecStartPre` 就绪门等 5236 / 6379，等不到就按 `Restart=always` 重试。
+**结论：依赖容器必须人工起；依赖就绪后，已 `enable` 的 unit 由 systemd 拉回，不需要再跑 `netpulse.sh start`。** 先执行 `docker compose -f /opt/test/NetPulse/docker-compose.yml up -d`（两个容器都是 `restart: "no"`），再由 systemd 拉起已 `enable` 的 unit——各自的 `ExecStartPre` 就绪门等 5236 / 6379，等不到就按 `Restart=always` 重试。本机 trap-listener 在按 §5.1 执行脚本 `enable/start` 前不会自启。
 
-`./scripts/netpulse.sh start` 对这些已经 `active` 的 unit 是**幂等空操作**：2026-11-06 实测跑一次后，`netpulse-worker` 的 `ExecMainStartTimestamp` 前后都是 `Thu 2026-11-05 17:21:10 CST`，进程没被换掉。它开机后真正能补的只有 `netpulse-enforce-worker`（`disabled`，不会自启，见 §5.2），而且 **`start` 不会 `enable` 它**，下次开机还是缺。**`netpulse-trap-listener` 脚本完全不管**（它不在 `SERVICES` 里，§5.1）；但本机 2026-11-06 19:27 已安装并 `enable`，**开机会由 systemd 自己拉起**，不再需要人工补。`start` 仍不会碰它，别以为「跑过 start」就全齐了。
+`./scripts/netpulse.sh start` 对这些已经 `active` 的 unit 是**幂等空操作**：2026-11-06 实测跑一次后，`netpulse-worker` 的 `ExecMainStartTimestamp` 前后都是 `Thu 2026-11-05 17:21:10 CST`，进程没被换掉。`netpulse-trap-listener` 自 2026-11-27 起也在 `SERVICES` 里，`start/stop/restart/status/enable` 都会覆盖它；但启动前仍要求 `/etc/netpulse.env` 显式设置 `TRAP_LISTENER_ENABLED=1`，否则脚本直接拒绝，避免其他服务先起来。若某台机的 enforce-worker 是 `disabled`，`start` 能补起它但不会改变自启状态，下次开机仍缺（§5.2）。
 
 上次开机（2026-11-05 `uptime -s` = 17:20:11）的实录：`17:21:10` systemd 打印 `Started` 起 api / worker / beat，`maintenance` 的 `ExecMainStartTimestamp` 同为 17:21:10；`17:21:11` 就绪门打印「TCP 就绪：127.0.0.1:5236 / 6379」，**约 60 秒核心链路就自愈完成**；`enforce-worker` 是 `17:30:29` 才被人工起来的（`ExecMainStartTimestamp` 实证）。
 
 ```bash
 # 开机后的正确动作
-sleep 120                            # 或反复跑 status 等 6 个 unit 都 active
+sleep 120                            # 或反复跑 status 等 7 个 unit 都 active
 ./scripts/netpulse.sh status        # 只读，反复跑安全
 # 按 §3 四条硬判据验收；确实有 unit 没起来，才跑 ./scripts/netpulse.sh start
 ```
@@ -91,7 +91,7 @@ sleep 120                            # 或反复跑 status 等 6 个 unit 都 ac
 
 **`systemctl is-active` 全绿不等于起来了。** 2026-11-02 实测过「五个 unit 全 `active`、界面能打开、采集零轮次 **97 分钟**」——那 97 分钟里 74 分钟是整机停机、14 分钟是 Redis 没起，但当时从状态上看不出来。四条都过才算启动完成。
 
-**开机场景的两个前置说明**：① 先按 §2.1 等 2 分钟，刚开机的 §3.3 台次数没有判据意义；② `status` 只要有**一个** unit 不是 `active` 就返回 1，而 `netpulse-enforce-worker` 开机根本不会自启（`disabled`），所以**开机后 `status` 退出码 1 是预期内的**，不代表核心链路坏了——用下面四条判据判，不要只看退出码。
+**开机场景的两个前置说明**：① 先按 §2.1 等 2 分钟，刚开机的 §3.3 台次数没有判据意义；② `status` 只要有**一个** unit 不是 `active` 就返回 1。本机 2026-11-27 复核：其余六个 unit 均为 `enabled`，正常开机应自动回来；trap-listener 仍需先按 §5.1 执行脚本 `enable/start`。若某台机把某个 unit 设为 `disabled`，开机后它不会自启，此时退出码 1 只表示「有 unit 没起来」，不代表核心链路坏了——用下面四条判据判，不要只看退出码。
 
 ### 3.1 界面与接口真的在响应
 
@@ -134,7 +134,7 @@ docker exec netpulse-redis-1 redis-cli GET   netpulse:collect:dispatch:heartbeat
 - ⚠️ **`netpulse:collect:round` 不要再拿它当判据**（2026-11-06 更正）。全局轮次锁是「整轮」时代的产物，11-03 逐设备化后 `RoundLock` / `RoundRenewer` 只剩 `host_lock.py` 里的类定义，**生产路径没有调用点**（`poll_switch_task` 不传 `round_lock`）；这个 key **恒为空**，本机 `TTL` 实测 `-2`（键不存在）。旧版写「有值 = 有一轮在跑、接近 1800 是残锁」是骗人的，会让人干等 30 分钟而漏掉真正原因。真正会残留的是 `netpulse:hostlock:{id}` 与 `inflight_exp`，见 §5.7。
 - 开机后 `inflight` / `inflight_exp` 会从 RDB 带回旧条目，但 `reap()` 按**绝对 epoch** 比对，`collect_dispatch` 第一跳（10 秒内）就把过期的清掉并把 `due` 提前，**不需要人工干预**。
 
-### 3.5 本机实录（2026-11-06 17:35，可作对照）
+### 3.5 本机历史实录（2026-11-06 17:35，可作对照；当时 trap 尚未纳入 SERVICES）
 
 ```
   netpulse-api     active（开机自启：enabled）
@@ -165,7 +165,7 @@ docker exec netpulse-redis-1 redis-cli GET   netpulse:collect:dispatch:heartbeat
 | 后端 Python（`httpapi*` / `*_service` / 接口） | `restart` | 代码在 import 时加载 |
 | 采集 / 结算 / 落库（`collect_worker` / `collect_store` / `collect_schedule` …） | `restart`（worker 必须换） | 只重启 api 不会换采集代码——这是「界面新、采集旧」的经典成因 |
 | Celery 任务签名 / `task_routes` / `beat_schedule()` | `restart`（beat 必须换） | `beat_schedule()` 在 **import 时求值一次** |
-| `/etc/netpulse.env` 任意一行 | `restart` 全部 6 个 | 环境变量只在启动时读一次 |
+| `/etc/netpulse.env` 任意一行 | `restart` 全部 7 个 | 环境变量只在启动时读一次 |
 | `SNMP_COLLECT_ENABLED` 0↔1 | **`restart` beat**（worker 一起更稳） | 它决定 beat 要不要注册采集看门狗 |
 | `collect_replicas.json` 的 `period_sec`（P） | **不用重启**，下一轮生效 | 每轮结算时现读（2026-11-03 起） |
 | `collect_replicas.json` 的 `value`（W） | 改 unit 的 `--concurrency` + `daemon-reload` + `restart` worker | 两处必须相等，**只改一处等于没改** |
@@ -173,29 +173,29 @@ docker exec netpulse-redis-1 redis-cli GET   netpulse:collect:dispatch:heartbeat
 | `sql/dm8/*.sql` | 手工按编号执行，**不重启** | 建表脚本不由服务加载 |
 | 依赖（`requirements.txt` / wheels） | 装进 `backend/.venv` 后 `restart` | — |
 
-> **`restart` 一律指 `./scripts/netpulse.sh restart`**（一次换 6 个）。只重启其中一个时用 `sudo systemctl restart netpulse-xxx`，并确认改动确实只影响那一个。
+> **`restart` 一律指 `./scripts/netpulse.sh restart`**（一次换 7 个）。只重启其中一个时用 `sudo systemctl restart netpulse-xxx`，并确认改动确实只影响那一个。
 
 ---
 
 ## 5. 七个最容易漏的点
 
-### 5.1 `netpulse-trap-listener` 不在 `SERVICES` 里
+### 5.1 `netpulse-trap-listener` 已纳入 `SERVICES`，但功能仍需显式开关
 
-它是**故意**被排除的：开关 `TRAP_LISTENER_ENABLED` 代码缺省关、只认 `=1`；进了数组就变成「装完即启」。若开关没开，进程会**干净退出**，unit 落成 `inactive (dead)`（2026-11-06 17:25 起 `Restart=on-failure`，不会重启风暴）。
+2026-11-27 人工拍板后，`start/stop/restart/status/enable` 都覆盖 trap 接收端，不再需要单独 `systemctl` 启停。功能仍由 `TRAP_LISTENER_ENABLED=1` 控制：未开启时进程会干净退出，因此脚本在 `prereqs()` 里提前拒绝 `start/restart`，避免其他 unit 已启动、trap 却退出这种半启动状态。
 
 ```bash
-# ⚠ 本机 `/etc/netpulse.env` 已于 2026-11-06 19:26 补上这两个键；新机器仍必须用
-# 「没有就追加」的写法——`sed -i` 无匹配时不会新增，命令跑完、开关仍是缺省（进程直接退出）。
-grep -q '^TRAP_LISTENER_ENABLED=' /etc/netpulse.env \
-  || echo 'TRAP_LISTENER_ENABLED=1' | sudo tee -a /etc/netpulse.env
-grep -q '^TRAP_LISTEN_PORT=' /etc/netpulse.env \
-  || echo 'TRAP_LISTEN_PORT=4162' | sudo tee -a /etc/netpulse.env
-sudo systemctl enable --now netpulse-trap-listener
+# 1. 确认 unit 已安装；新机器按 §1 的装机步骤复制全部 netpulse*.service
+# 2. 用 sudo edit /etc/netpulse.env 确认两行存在且开启：
+#    TRAP_LISTENER_ENABLED=1
+#    TRAP_LISTEN_PORT=4162
+# 3. 统一设置开机自启并启动（依赖容器必须先起来）
+sudo ./scripts/netpulse.sh enable
+sudo ./scripts/netpulse.sh start
 # 端口必须三处一致：TRAP_LISTEN_PORT / 宿主机转发目标 / firewalld 放行
 sudo bash scripts/open-trap-firewall.sh 4162
 ```
 
-`netpulse.sh status` **不会显示它**，`netpulse.sh stop` **也不会停它**。本机现状（2026-11-06 19:27 起）：unit 已安装并 `enable`，`is-active=active`，`0.0.0.0:4162` 在听，`NRestarts=0`。
+`netpulse.sh status` 会显示 trap-listener，`stop/restart` 也会停/重启它。若确实要单独停用 trap，先把 `TRAP_LISTENER_ENABLED` 改成 `0`，再执行 `sudo systemctl stop netpulse-trap-listener`；此时 `netpulse.sh status` 会因这一个 unit 非 `active` 返回 1，这是预期行为，不要为了消除红色把它重新开启。
 
 **★ 2026-11-07 新增判据「注册上几台」**（`netpulse:trap:registration`）：USM 注册摘要以前只在
 journald 的启动行里，界面读不到——`device: 77` 与 `device: 0` 在页面上同形。现在 listener 每写一次
@@ -232,14 +232,14 @@ cd /opt/test/NetPulse/backend && .venv/bin/python -m netpulse.trap_readiness
 **草稿恒为不可执行**（`executable=false` + `verification_pending=true`），
 预筛结果不是下发许可；第二个指令包尚未注册（V7 §21.6.5、PLAN §8 第 4 条）。
 
-### 5.2 `netpulse-enforce-worker` 装着、跑着，但**开机不自启**
+### 5.2 `netpulse-enforce-worker` 的开机自启由部署决定
 
-本机实况：`is-active` = `active`，`is-enabled` = **`disabled`**。这与「装了就是为了用」不一致，属于部署决策，**agent 不要擅自 `enable` 或 `stop`**：
+本机 2026-11-27 实况：`is-active=active`、`is-enabled=enabled`。`ENFORCE_DISPATCH=inline` 时它仍然空转，是否保留开机自启属于部署决策，**agent 不要擅自 `enable` 或 `stop`**：
 
 - 要它在开机时也起：`sudo systemctl enable netpulse-enforce-worker`（先确认这真是需要的）。
 - 要它与「`ENFORCE_MODE=off` + `ENFORCE_DISPATCH=inline`（代码缺省）」的现状一致：`sudo systemctl stop netpulse-enforce-worker`（它空转但不影响正确性）。
 
-**开机场景的证据**（2026-11-06 查 `ExecMainStartTimestamp`）：上次开机 17:20:11，其余 unit 17:21:10 自动起来，而它是 **17:30:29 才被人工启动**——也就是说「开机不自启」不是理论风险，已经发生过一次。后果有两个：`status` 会因为它 `inactive` 而**返回 1**（`show_status` 里 `[ "$st" = active ] || bad=1`），但它不影响核心链路；`./scripts/netpulse.sh start` 能把它补起来，**却不会 `enable`**，下次开机照样缺。别把「跑一次 start 之后全绿」当成修好了。
+**历史开机证据**（2026-11-06 查 `ExecMainStartTimestamp`）：上次开机 17:20:11，其余 unit 17:21:10 自动起来，而它当时是 **17:30:29 才被人工启动**——也就是说「`disabled` 时开机不自启」不是理论风险，已经发生过一次。若某台机仍设为 `disabled`，后果是 `status` 因它 `inactive` 而**返回 1**，但不影响核心链路；`./scripts/netpulse.sh start` 能把它补起来，**却不会 `enable`**，下次开机照样缺。别把「跑一次 start 之后全绿」当成修好了。
 
 ### 5.3 `/etc/netpulse.env` 与仓库模板**已经不同**，不要 `cp` 覆盖
 
@@ -347,14 +347,14 @@ journalctl -u netpulse-ops-worker -n 40 --no-pager | grep -i "queues"   # 只应
 |---|---|---|
 | 只想停采集，界面留着看 | `sudo systemctl stop netpulse-beat netpulse-worker` | 界面与历史照常；`due` 不再推进 |
 | 维护（改库 / 改 schema / 批量写） | 上面 + `netpulse-maintenance-worker` | 见 §5.6 |
-| 全停（保留依赖） | `./scripts/netpulse.sh stop` | 6 个 unit 全停；达梦与 Redis 照跑 |
+| 全停（保留依赖） | `./scripts/netpulse.sh stop` | 7 个 unit 全停；达梦与 Redis 照跑 |
 | 整机下线 | 全停 + `docker compose stop`（一份 `docker-compose.yml`，两个服务） | Redis / 达梦也停；**⚠ 现在两个容器都不自启，见下方警告** |
 
 > **⚠ 2026-11-26 起这一行的后果变了：两个容器都是 `restart: "no"`，开机后达梦和 Redis 都不会自己回来。**
 > 合并前是「Redis `unless-stopped`（人工 `stop` 过就不回来）+ 达梦 `always`（会回来）」，开机后是「库在、broker 没起」；
-> 现在两个都不回来 —— 而 6 个 systemd unit 是 `enabled` 的，于是开机后必然出现 §7 第一行那种最难查的形态：
+> 现在两个都不回来 —— 而 7 个 systemd unit 是 `enabled` 的，于是开机后必然出现 §7 第一行那种最难查的形态：
 > **unit 全 `active`、界面能开、采集零轮次**（api 卡在 5236 就绪门反复退 1，worker/beat 卡在 6379）。
-> 而且 `netpulse.sh start` 对 Redis 不通**只提示不拒绝**（§2），照样打印「已启动」；只有 §3.3 / §3.4 能发现。
+> `netpulse.sh start/restart` 的 `prereqs()` 会拒绝在依赖不通时继续，不会照样打印「已启动」；只有 §3.3 / §3.4 能确认采集真的在跑。
 >
 > **开机后的固定顺序**（没有别的路，策略已经不做这件事了）：
 > `docker compose -f /opt/test/NetPulse/docker-compose.yml up -d` → `./scripts/netpulse.sh precheck`（把「容器在不在 / 起没起 / 端口通不通」一次查完）→ 等约 2 分钟 → `./scripts/netpulse.sh status` + §3 四条判据。
@@ -369,7 +369,7 @@ sudo systemctl stop netpulse-worker netpulse-enforce-worker netpulse-maintenance
 sudo systemctl stop netpulse-api                                                   # 3 最后关界面
 ```
 
-`netpulse.sh stop` 是一次并行停 6 个，日常够用（消息留在 Redis，重启后消费）。
+`netpulse.sh stop` 是一次并行停 7 个，日常够用（消息留在 Redis，重启后消费）。
 
 **不要用 `disable` 代替 `stop`**：`disable` 只取消开机自启，进程还在跑。反之 `stop` 不改变开机自启——所以 `stop` 之后重启机器，服务会自己回来（`enable` 过的那些）。
 
@@ -385,10 +385,10 @@ sudo systemctl stop netpulse-api                                                
 | worker 日志全是 `Too many open files` | `LimitNOFILE=65535` 是否在 unit 里；`ls /proc/<pid>/fd \| wc -l` 与对端是不是全指 6379 |
 | 界面数字停在某个时刻 | `netpulse-maintenance-worker` 在不在（滚动/清理/摘要都在它那班车上）；api 只是读库 |
 | 重启后采集迟迟不恢复 | 先按 §6 查 Redis 是不是被人工 `stop` 过没回来；再看 `inflight` / `hostlock` 残留（§5.7，**最长 5 分钟**，不要按旧的「30 分钟残锁」干等）；不要急着重启第二遍 |
-| 开机后 `status` 返回 1、只有一个 unit `inactive` | 多半是 `netpulse-enforce-worker`（`disabled`，§5.2）。用 §3 四条判据确认核心链路；`start` 能补起来但不会 `enable` |
+| 开机后 `status` 返回 1、有 unit `inactive` | 先看是哪一个 unit；若是部署时有意设为 `disabled` 的 unit（§5.2），开机后需要 `start` 补起，但它不会因此变成开机自启。再用 §3 四条判据确认核心链路 |
 | 刚开机「最近 5 分钟成功 0 台次」 | 服务才起、due 在补采，等 3~5 分钟再看（§2.1）；仍为 0 才按本表第一行查 |
 | 阻断没下发 | 先看 `ENFORCE_MODE`（`off` 只判定，`enforce_held`）；再确认 `netpulse-enforce-worker` 只在 `apply`+`celery` 时才需要 |
-| trap 收不到 | ① unit 是否 `enabled` + `active`（§5.1，本机已装）② `TRAP_LISTENER_ENABLED=1` ③ 端口三处是否一致 ④ firewalld 放行（`--add-port` 必须带 `--permanent`，否则重启即失效） |
+| trap 收不到 | ① `netpulse.sh status` 里 trap-listener 是否 `active`（§5.1）② `TRAP_LISTENER_ENABLED=1` ③ 端口三处是否一致 ④ firewalld 放行（`--add-port` 必须带 `--permanent`，否则重启即失效） |
 | 前端报「契约自检失败 / 整块不画」 | 后端是旧代码：静态立即生效、后端要 `restart` |
 
 ---

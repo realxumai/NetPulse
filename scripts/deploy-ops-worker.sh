@@ -107,5 +107,5 @@ cat <<EOF
 
 注意：`netpulse-ops-worker` **已经在 `scripts/netpulse.sh` 的 `SERVICES` 数组里**
 （2026-11-07 起），不需要再补加；装完 unit 后由 `netpulse.sh start/stop/restart`
-统一管理，别再按 trap-listener 那样单独 `systemctl` 管。
+统一管理。
 EOF
