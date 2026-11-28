@@ -4726,7 +4726,7 @@ createApp({
         shape: "box",
         margin: 10,
         widthConstraint: { maximum: 190 },
-        font: { size: 12, color: node.confidence === "orphan" ? "#86909c" : "#1d2129", multi: false },
+        font: { size: 13, color: node.confidence === "orphan" ? "#5f6b7a" : "#1d2129", multi: false },
         color: topoNodeColor(node),
         borderWidth: node.confidence === "orphan" ? 1 : 2,
         shapeProperties: { borderDashes: node.confidence === "orphan" ? [4, 3] : false },
@@ -4743,7 +4743,7 @@ createApp({
           from: edge.a_switch,
           to: edge.b_switch,
           label: edge.label,
-          font: { size: 10, color: "#4e5969", strokeWidth: 4, strokeColor: "#fbfcfe", align: "middle" },
+          font: { size: 11, color: "#4e5969", strokeWidth: 4, strokeColor: "#fbfcfe", align: "middle" },
           color: {
             color: orphanEdge ? "#c9cdd4" : (edge.tree ? "#1668dc" : "#e37318"),
             highlight: orphanEdge ? "#c9cdd4" : (edge.tree ? "#1668dc" : "#e37318"),
