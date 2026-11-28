@@ -1,15 +1,17 @@
 // 白名单页 DOM 结构校验（2026-10-26）
 //
 // 背景：白名单页原先在**页头 h2** 和**卡片标题栏**各写了一遍「白名单」，
-// 一屏两个同名标题。修法是把按钮从卡片标题栏挪到页头右侧、整条卡头删掉。
-// 这类改动动的是嵌套结构，最容易犯的错是漏删一个 </template> 或 </el-card>，
-// 或者按钮挪走后 `openWhiteAdd` 没有绑定处（点了没反应）。
+// 一屏两个同名标题。2026-10-26 删卡头、按钮挂页头右侧；2026-11-28 用户要求
+// 面包屑已是「准入 / 白名单」，页内不再重复大标题 ⇒ 页头整块收掉（heading: false），
+// 按钮挪进列表工具条右端。这类改动动的是嵌套结构，最容易犯的错是漏删一个
+// </template> 或 </el-card>，或者按钮挪走后 `openWhiteAdd` 没有绑定处（点了没反应）。
 //
 // 这个脚本不启浏览器，只做三件事：
 //   1. 标签闭合：全文件按栈配对，报出未闭合 / 多闭合的位置。
 //   2. 重复标题：白名单 section 内不得再出现卡片标题栏，且「白名单」纯文本
 //      只应出现在页头 h2（由 pageMeta 渲染）之外的地方一次都不该有。
-//   3. 动作绑定：`openWhiteAdd` 在模板里恰好绑定一次，且位于 .page-head 内。
+//   3. 动作绑定：`openWhiteAdd` 在模板里恰好绑定一次，且位于白名单 section 的
+//      查询工具条内（2026-11-28 起，不再是 .page-head）。
 //
 // 跑法：node check_page_structure.js
 
@@ -163,16 +165,26 @@ check("openWhiteAdd 在模板中恰好绑定一次", () => {
   const hits = src.match(/@click="openWhiteAdd"/g) || [];
   assert(hits.length === 1, `找到 ${hits.length} 处 @click="openWhiteAdd"，应为 1 处`);
 });
-check("「加入白名单」按钮位于页头内且只在白名单页显示", () => {
-  assert(pageHead.includes('@click="openWhiteAdd"'), "按钮不在页头里");
-  assert(/v-if="page === 'whitelists'"/.test(pageHead), "按钮没有按页面收窄，别的页也会出现");
-  assert(pageHead.includes("page-action"), "按钮缺少 .page-action 类，窄屏样式会不生效");
+check("「加入白名单」按钮在白名单页工具条右端，不在页头", () => {
+  assert(section.includes('@click="openWhiteAdd"'), "按钮不在白名单 section 里");
+  assert(!pageHead.includes('@click="openWhiteAdd"'), "按钮还留在页头，页头已收掉，会点不到");
+  const toolsStart = section.indexOf('class="table-tools"');
+  const btnIdx = section.indexOf('@click="openWhiteAdd"');
+  assert(toolsStart >= 0 && btnIdx > toolsStart, "按钮不在查询工具条内");
+  // 必须在工具条内、且在筛选条件之后（margin-left:auto 才能顶到右端）。
+  assert(/class="white-add"/.test(section), "按钮缺少 .white-add 类，靠右样式会不生效");
+  const tallyIdx = section.indexOf("filter-tally");
+  assert(btnIdx > tallyIdx, "按钮应排在筛选条件（含筛选计数）之后");
 });
-check("空表时仍有入库入口（el-empty 只替换表格区）", () => {
+check("空表时仍有入库入口（工具条在 el-empty 外面）", () => {
   assert(/<el-empty v-if="!whitelists\.length"/.test(section), "空表提示不见了");
   const emptyIdx = section.indexOf("<el-empty");
   const tableIdx = section.indexOf("whiteRows");
   assert(emptyIdx >= 0 && tableIdx > emptyIdx, "空表提示应在表格之前");
+  // 2026-11-28：按钮既然挪进工具条，工具条就必须在空状态之外，否则空表时
+  // 一条都加不进去——这正是「el-empty 只替换表格区」真正的含义。
+  const btnIdx = section.indexOf('@click="openWhiteAdd"');
+  assert(btnIdx < emptyIdx, "按钮所在的工具条被塞进 v-else，空表时没有入库入口");
 });
 
 console.log(`\n===== 结果：${passed} 通过 / ${failures.length} 失败 =====`);

@@ -120,26 +120,24 @@
           </el-dropdown>
         </el-header>
         <el-main>
-          <!-- 整块页头可以整页不要（2026-10-27：交换机页的粗体标题也去掉了）。
-               `pageMeta.heading === false` 时不渲染 `<header>` 本身——**只藏 `<h2>` 不行**：
-               空 `<header>` 自带的 margin-bottom 会留出一条缝。
-               注意 `pageMeta.title` 仍然保留，面包屑用的是它。 -->
+          <!-- 页头 h2 可以整页收掉（2026-10-27 交换机、白名单；2026-11-28 另 9 页
+               「卡头标题与 title 同名」的页面也收了）。顶栏面包屑已写「组 / 页名」，
+               页内同名大标题是重复。`pageMeta.heading === false` 时 `<h2>` 不渲染：
+               有 lead 的页面 `<header>` 仍在，只放导语；lead 也为空时整块 `<header>`
+               都不渲染——只藏 `<h2>` 而留一个空 header 会留下一条 margin 缝。
+               `pageMeta.title` 永远保留，面包屑用的是它。 -->
           <header v-if="(pageMeta.title && pageMeta.heading !== false) || pageMeta.lead" class="page-head">
             <div>
               <h2 v-if="pageMeta.title && pageMeta.heading !== false">{{ pageMeta.title }}</h2>
-              <!-- 有的页没有导语（2026-10-26：白名单页的导语已去掉）。
+              <!-- 有的页没有导语（2026-10-26：白名单页的导语已去掉；现在整页头都藏了）。
                    不加 v-if 会留一个带下边距的空 <p>，标题和下面的卡片之间多出
                    一条看不见的缝，看着像样式坏了。 -->
               <p v-if="pageMeta.lead">{{ pageMeta.lead }}</p>
             </div>
-            <!-- 页面级动作槽（2026-10-26）。页头本来就是 space-between 的两栏，
-                 但此前没有任何页面用到右侧，于是白名单页的「加入白名单」被塞进了
-                 **卡片标题栏**——那栏的标题同样写「白名单」，一屏里出现两个同名标题，
-                 谁管谁说不清。按钮现在回到它该在的位置：标题在左、动作在右。
-                 这张卡是白名单页的唯一一张卡，这个按钮事实上就是整页唯一的写入口，
-                 不存在「挂在页头会被读成整页开关」的歧义。 -->
-            <el-button v-if="page === 'whitelists'" class="page-action"
-                       type="primary" @click="openWhiteAdd">＋ 加入白名单</el-button>
+            <!-- 页面级动作槽（2026-10-26 加，2026-11-28 移走）。原先白名单页的
+                 「加入白名单」挂在这里；现在那页整块页头都不渲染，按钮挪进了
+                 列表工具条右侧（与搜索框同一行），这样省掉整条页头的高度、页面更紧凑。
+                 目前没有任何页面再用这个槽，右侧分支先留着，别把 .page-head 改成单栏。 -->
           </header>
           <el-alert v-if="error" class="page-error" :title="error" type="error" show-icon :closable="false"></el-alert>
           <el-alert v-if="notice" class="page-error" :title="notice" type="info" show-icon :closable="false"></el-alert>
@@ -1449,16 +1447,12 @@
           </section>
 
           <section v-show="page === 'whitelists'" class="stack">
-            <!-- 这张卡**没有标题栏**（2026-10-26 删）。
-                 原先卡头写「白名单」，与页头 h2 的「白名单」逐字重复，而白名单页
-                 只有这一张卡，两个同名标题上下叠着，看上去像两块不同的东西各叫同一个名字。
-                 卡头在这里唯一实际作用是给「加入白名单」找个位置，那个位置已还给页头右侧。
-                 连带好处：整页少一条 52px 的横栏，标题与查询条件之间不再隔一层。
-                 卡头里有计数（如「告警 12」）的页面不动——那边卡头还在提供信息。 -->
+            <!-- 这张卡**没有标题栏**（2026-10-26 删），页头 h2 也在 2026-11-28 整块收掉。
+                 原先卡头写「白名单」，与页头 h2 的「白名单」逐字重复；后来卡头删了、
+                 页头 h2 还在，顶栏面包屑「准入 / 白名单」其实已经把标题说了一遍。现在
+                 两处标题都不出现，整页从工具条直接开始——白名单页只有这一张卡，不需要
+                 在卡片里再自我介绍一下。卡头里有计数（如「告警 12」）的页面不动。 -->
             <el-card shadow="never">
-              <el-empty v-if="!whitelists.length"
-                        description="还没有白名单，点右上角「加入白名单」登记第一条"></el-empty>
-              <template v-else>
                 <!-- 查询条件。**留在表格上方、不做成独立卡片**：它就是表格的一部分
                      （理由同 `.table-tools` 的注释）。搜索框覆盖的是运维真正会输的
                      那些值——MAC、IP、设备名、型号、位置、使用人、资产编码。
@@ -1502,7 +1496,17 @@
                        出现时给的是比例而不是两个并列数字，「47 / 293 条」一眼能看出
                        是「293 里剩下的 47」，不会被读成「47 加 293」。 -->
                   <span v-if="whiteFilterActive" class="filter-tally">筛选出 {{ whiteTotal }} / {{ whitelists.length }} 条</span>
+                  <!-- 「加入白名单」从页头挪到工具条右端（2026-11-28）：页头整块收掉后，
+                       这里成了它唯一的位置。`margin-left: auto`（见 .white-add）把它顶到
+                       本行最右，符合全站「主操作靠右」的口径；和搜索框同一行也就没有
+                       多占一条页头的高度，页面更紧凑。空表时工具条照常渲染，入口不丢。 -->
+                  <el-button class="white-add" type="primary" @click="openWhiteAdd">＋ 加入白名单</el-button>
                 </div>
+                <!-- 工具条放在空状态**外面**（2026-11-28，V7 §24 全站列表口径）：筛选到 0 行
+                     时仍能改条件；更重要的是「加入白名单」是整页唯一写入口，空表也必须能点。 -->
+                <el-empty v-if="!whitelists.length"
+                          description="还没有白名单，点上方「加入白名单」登记第一条"></el-empty>
+                <template v-else>
                 <!-- 截断告警。**只在真的可能少数据时出现**（取回条数撞到上限）。
                      不提示的话，筛选与排序看上去是在「全部」上做的，其实是残缺的。 -->
                 <el-alert v-if="whiteTruncated" type="warning" :closable="false" class="page-hint">
@@ -3000,21 +3004,13 @@
             <el-alert v-if="statusContract" type="error" :closable="false" show-icon
                       :title="'设备状态没有渲染：接口返回里缺 ' + statusContract + '。页面已是新版、后端进程还是旧版，重启服务（scripts/netpulse_manager.sh）后刷新本页即可。'"></el-alert>
             <el-card v-else shadow="never">
-              <template #header>
-                设备状态
-                <!-- 过滤中显示「命中 / 总数」：分页条那个「共 N 条」在卡片底部，
-                     标题里不写清楚，一进来看见 77 台、表里只有 24 行会对不上。 -->
-                <span v-if="statusData" class="count">{{ statusFiltered.length === statusData.switches.length ? statusData.switches.length + ' 台' : statusFiltered.length + ' / ' + statusData.switches.length + ' 台' }}</span>
-                <span class="st-actions">
-                  <el-button size="small" :loading="statusLoading" @click="loadStatus">刷新列表</el-button>
-                  <el-button size="small" @click="refreshAllStatus">请求立即采集</el-button>
-                  <!-- 30 秒自动刷新（2026-11-04）。**必须显示「最近刷新时刻」**：
-                       定时刷新一旦静默失败，页面上的数字看起来和刚才一模一样，
-                       不说清停在几点几分，就会被当成「此刻就是这样」。 -->
-                  <span v-if="autoRefreshText()" class="st-auto-hint"
-                        :class="{ warn: statusAutoFailed > 0 }">{{ autoRefreshText() }}</span>
-                </span>
-              </template>
+              <!-- 整条卡头删掉（2026-11-28）：「设备状态」与顶栏面包屑重复，
+                   「77 台」与分页条「共 77 条」重复（§30.21 第 6 条「一个数字只说一次」）。
+                   原先卡头还剩一个「命中 / 总数」的用途，但筛选后分页条已经给命中数、
+                   汇总条各状态 chip 加起来就是总数，两处都另有落点。
+                   动作按钮也早已并入下方工具条右端，卡头没有非留不可的信息。
+                   不给 `<template #header>` 槽即可——**只藏标题文字不行**，
+                   空的 `.el-card__header` 自带下边框和内边距，仍占一条 52px 横栏。 -->
 
               <!-- ★ 告警提示框（2026-11-02，§26.8）。原本这里只有一条停摆横幅，
                    而 2026-10-30 那次 fd 泄漏（1405 轮 77 台全失败、静默约 58.8 小时）
@@ -3048,20 +3044,35 @@
               <!-- 筛选（2026-10-30）。搜设备名 / 管理 IP——「这台在哪一行」是
                    运维翻这张表的第一句话。状态项从数据里取（只列出现过的态）。
                    2026-11-04：状态与采样是两个维度，下拉只筛设备侧，
-                   「只看采样过期」是独立开关——查采集的人和查网络的人不是同一件事。 -->
-              <div v-if="statusData" class="table-tools">
-                <el-input v-model="statusQuery" placeholder="搜设备名 / 管理 IP" clearable
-                          style="width: 240px">
-                  <template #prefix><span class="tool-icon">⌕</span></template>
-                </el-input>
-                <el-select v-model="statusStateFilter" placeholder="设备状态" clearable style="width: 180px">
-                  <el-option v-for="opt in statusStateOptions" :key="opt.value"
-                             :label="opt.label" :value="opt.value"></el-option>
-                </el-select>
-                <el-checkbox v-model="statusStaleOnly" border size="small">只看采样过期</el-checkbox>
-                <el-checkbox v-model="statusAbnormalOnly" border size="small">只看异常</el-checkbox>
-                <span class="hint">「只看异常」= 设备侧不在线，或采样已过期；两个维度任一异常都算「不知道」</span>
+                   「只看采样过期」是独立开关——查采集的人和查网络的人不是同一件事。
+                   2026-11-28：动作按钮从卡头挪进本工具条右端（同白名单页口径）。
+                   **工具条本身不能带 v-if="statusData"**：请求失败时 statusData 为 null，
+                   筛选项没意义但「刷新列表」正是重试入口——只把筛选项包进条件里。 -->
+              <div class="table-tools">
+                <template v-if="statusData">
+                  <el-input v-model="statusQuery" placeholder="搜设备名 / 管理 IP" clearable
+                            style="width: 240px">
+                    <template #prefix><span class="tool-icon">⌕</span></template>
+                  </el-input>
+                  <el-select v-model="statusStateFilter" placeholder="设备状态" clearable style="width: 180px">
+                    <el-option v-for="opt in statusStateOptions" :key="opt.value"
+                               :label="opt.label" :value="opt.value"></el-option>
+                  </el-select>
+                  <el-checkbox v-model="statusStaleOnly" border size="small">只看采样过期</el-checkbox>
+                  <el-checkbox v-model="statusAbnormalOnly" border size="small">只看异常</el-checkbox>
+                  <span class="hint">「只看异常」= 设备侧不在线 或 采样过期；任一维度异常都算「不知道」</span>
+                </template>
+                <span class="st-actions">
+                  <el-button size="small" :loading="statusLoading" @click="loadStatus">刷新列表</el-button>
+                  <el-button size="small" @click="refreshAllStatus">请求立即采集</el-button>
+                  <!-- 30 秒自动刷新（2026-11-04）。**必须显示「最近刷新时刻」**：
+                       定时刷新一旦静默失败，页面上的数字看起来和刚才一模一样，
+                       不说清停在几点几分，就会被当成「此刻就是这样」。 -->
+                  <span v-if="autoRefreshText()" class="st-auto-hint"
+                        :class="{ warn: statusAutoFailed > 0 }">{{ autoRefreshText() }}</span>
+                </span>
               </div>
+              <p class="hint st-narrow-note">窄屏已隐藏运行时长、CPU、内存、180d 可用性；判定异常所需的设备名、管理 IP、状态、采样与操作全部保留。</p>
 
               <!-- 表头排序（2026-10-30）。与台账同一套约定：`sortable="custom"` 只画箭头，
                    真正对**过滤后的全集**排序在 app.js（`statusRowsSorted`），排完再切页。

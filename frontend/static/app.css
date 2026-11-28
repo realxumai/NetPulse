@@ -88,11 +88,12 @@ button, input, textarea { font-family: inherit; }
 .el-card__header { font-weight: 600; padding: 14px 16px; }
 .count { margin-left: 6px; color: var(--np-mute); font-weight: 500; }
 
-/* 页头右侧的页面级动作（目前只有白名单页的「加入白名单」）。
-   **按钮不进卡片标题栏**：卡头再写一遍页面标题，一屏就有两个同名标题。
-   `flex: none` 是必要的——页头左栏是长导语时，按钮不设限制会被压扁换行。
-   `align-self: flex-start` 让按钮与 h2 首行顶端对齐，不随导语高度居中下沉。 */
-.page-head .page-action { flex: none; align-self: flex-start; }
+/* 白名单页的「加入白名单」（2026-11-28 从页头挪进列表工具条）。
+   页头整块已收掉（面包屑「准入 / 白名单」已是标题），按钮移入 `.table-tools` 右端。
+   `margin-left: auto` 把它顶到本行最右（全站「主操作靠右」口径），`flex: none`
+   保证它不随左侧长搜索框被压扁；工具条原本就 flex-wrap，窄屏换行时它会落到
+   新的一行、仍靠右，不必再单独写窄屏规则。 */
+.table-tools .white-add { flex: none; margin-left: auto; }
 
 /* 表格上方那排搜索与筛选。贴着表格上沿、与表头留 12px，
    不做成独立卡片——它只是表格的一部分，单独框起来会让人以为是另一块功能。 */
