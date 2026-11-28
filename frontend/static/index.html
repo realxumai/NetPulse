@@ -3106,20 +3106,24 @@
                   <template #default="scope">
                     <!-- 停摆时**去饱和**（§26.3 的 D16：停摆不许有红色误导排障方向）。
                          文字仍照实写「网络不可达 / 在线」，只是不再用告警色——
-                         颜色在这里表达「此刻要不要动手」，不是「最后一次结论是什么」。 -->
-                    <span class="st-state"
-                          :class="statusData.summary.stalled ? 'st-muted' : stateClass(scope.row.reach_state)">
-                      <i class="st-dot"></i>{{ scope.row.reach_label }}
-                    </span>
-                    <span v-if="scope.row.state_since && ['online', 'snmp_down', 'unreachable'].indexOf(scope.row.reach_state) !== -1"
-                          class="hint">已持续 {{ durationText(scope.row.state_since) }}</span>
-                    <span v-if="dataAgeText(scope.row)" class="st-age-stale">{{ dataAgeText(scope.row) }}</span>
-                    <span v-if="scope.row.flapping" class="st-flap" title="最近 30 分钟状态翻转 ≥ 3 次">抖动</span>
-                    <div v-if="scope.row.note" class="hint">{{ scope.row.note }}</div>
-                    <div v-if="scope.row.paused_info" class="hint">
-                      停于 {{ fmtTime(scope.row.paused_info.paused_at) }}{{ scope.row.paused_info.note ? ' · ' + scope.row.paused_info.note : ' · 没写备注' }}
+                         颜色在这里表达「此刻要不要动手」，不是「最后一次结论是什么」。
+                         2026-11-28：首行只放判定与时效，诊断线索另起一行、同为 13px，
+                         不再让 12px 小字和状态挤在一格里。 -->
+                    <div class="st-state-line">
+                      <span class="st-state"
+                            :class="statusData.summary.stalled ? 'st-muted' : stateClass(scope.row.reach_state)">
+                        <i class="st-dot"></i>{{ scope.row.reach_label }}
+                      </span>
+                      <span v-if="scope.row.state_since && ['online', 'snmp_down', 'unreachable'].indexOf(scope.row.reach_state) !== -1"
+                            class="hint">已持续 {{ durationText(scope.row.state_since) }}</span>
+                      <span v-if="dataAgeText(scope.row)" class="st-age-stale">{{ dataAgeText(scope.row) }}</span>
+                      <span v-if="scope.row.flapping" class="st-flap" title="最近 30 分钟状态翻转 ≥ 3 次">抖动</span>
                     </div>
-                    <div v-if="scope.row.last_error" class="hint">最近错误：{{ scope.row.last_error }}</div>
+                    <div v-if="scope.row.note || scope.row.paused_info || scope.row.last_error" class="st-state-detail">
+                      <span v-if="scope.row.note">{{ scope.row.note }}</span>
+                      <span v-if="scope.row.paused_info">停于 {{ fmtTime(scope.row.paused_info.paused_at) }}{{ scope.row.paused_info.note ? ' · ' + scope.row.paused_info.note : ' · 没写备注' }}</span>
+                      <span v-if="scope.row.last_error">最近错误：{{ scope.row.last_error }}</span>
+                    </div>
                   </template>
                 </el-table-column>
                 <!-- 采样列（2026-11-04）：数据新不新鲜，与设备在不在线**分开**。
@@ -3146,6 +3150,7 @@
                   </template>
                 </el-table-column>
                 <el-table-column label="运行时长" width="110" prop="uptime_seconds"
+                                 class-name="st-col-optional" label-class-name="st-col-optional"
                                  sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope">{{ uptimeText(scope.row.uptime_seconds) }}</template>
                 </el-table-column>
@@ -3163,10 +3168,12 @@
                   </template>
                 </el-table-column>
                 <el-table-column label="CPU" width="80" prop="cpu_percent"
+                                 class-name="st-col-optional" label-class-name="st-col-optional"
                                  sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope"><span :title="loadTitle()">{{ loadText(scope.row) }}</span></template>
                 </el-table-column>
                 <el-table-column label="内存" width="80" prop="mem_percent"
+                                 class-name="st-col-optional" label-class-name="st-col-optional"
                                  sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope"><span :title="loadTitle()">{{ memText(scope.row) }}</span></template>
                 </el-table-column>
@@ -3174,6 +3181,8 @@
                      就是「这几个样本都成功」**（§26.7 文案纪律）。 -->
                 <el-table-column v-for="win in ['24h', '7d', '180d']" :key="win" :label="win" width="108"
                                  :prop="'availability_' + win"
+                                 :class-name="win === '180d' ? 'st-col-optional' : ''"
+                                 :label-class-name="win === '180d' ? 'st-col-optional' : ''"
                                  sortable="custom" :sort-orders="statusSortOrders">
                   <template #default="scope">
                     <span :title="availTitle(scope.row.availability[win])">{{ availText(scope.row.availability[win]) }}</span>
@@ -3187,7 +3196,7 @@
                 </el-table-column>
               </el-table>
 
-              <!-- 分页（2026-10-30）。**默认 15 行**（用户指定）；数字一栏（total）
+              <!-- 分页（2026-10-30，2026-11-23 起默认 20 行）。数字一栏（total）
                    显示的是**过滤后**的行数，与表里看到的一致。 -->
               <div class="table-pager">
                 <el-pagination background
@@ -3198,11 +3207,12 @@
                                v-model:page-size="statusPageSize"></el-pagination>
               </div>
 
-              <p class="hint">
-                「在线」= 这台答了 SNMP，不代表表读全了；「SNMP 不可达」= 管理面读不到（可能要查 community / ACL / VTY）；「网络不可达」= ICMP 与 SNMP 都不通，倒班环境里多数是下班关机。
-                <b>「状态」与「采样」是两件事</b>：「采样过期」说明这条状态有多旧（采集侧的问题），不是设备掉线——过期时状态后面会跟「数据 N 分钟前」。
-                可用性要连着覆盖率一起看；样本不足时不给百分比。「未启用 / 未采样」不是 0。
-              </p>
+              <div class="hint st-reading">
+                <p>「在线」= 这台答了 SNMP，不代表表读全了。</p>
+                <p>「SNMP 不可达」= 管理面读不到（可能要查 community / ACL / VTY）；「网络不可达」= ICMP 与 SNMP 都不通，倒班环境里多数是下班关机。</p>
+                <p>「状态」与「采样」是两件事：「采样过期」说明这条状态有多旧，不是设备掉线——过期时状态后面会跟「数据 N 分钟前」。</p>
+                <p>可用性要连着覆盖率一起看；样本不足时不给百分比。「未启用 / 未采样」不是 0。</p>
+              </div>
             </el-card>
 
             <!-- 详情抽屉（§26.7）。**数据全部来自接口**：状态时间线是桶数组，

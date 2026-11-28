@@ -1,13 +1,26 @@
 :root {
+  /* 全站只有两套字族：界面用无衬线，命令/OID/时间用等宽。正文三档字号，
+     密集端口网格另留一档 compact（Dashboard 例外），其余 22/28/36/40px
+     只给登录页标题与指标卡，不计入正文档位。 */
   --np-navy: #0c2340;
   --np-navy-2: #123056;
   --np-paper: #f4f6f8;
   --np-card: #ffffff;
   --np-ink: #1d2129;
-  --np-mute: #86909c;
+  /* 2026-11-28：#86909c 在白底只有 3.24:1，不达 AA；改 #5f6b7a（5.43:1）。 */
+  --np-mute: #5f6b7a;
   --np-line: #e5e6eb;
   --np-action: #1668dc;
   --np-danger: #d93026;
+  --np-ok: #1f7a45;
+  /* 文字语义色取深色版（≥4.5:1），填充/描边仍用原来的浅色，语义不变。 */
+  --np-warn-text: #8a5a00;
+  --np-unknown-text: #4a6883;
+  --np-text-compact: 12px;
+  --np-text-body: 13px;
+  --np-text-title: 14px;
+  --np-text-metric: 20px;
+  --np-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --el-color-primary: #1668dc;
   --el-color-danger: #d93026;
   --el-border-radius-base: 8px;
@@ -457,91 +470,104 @@ button, input, textarea { font-family: inherit; }
   border: 1px solid var(--np-line); border-radius: 8px; background: #fbfcfe;
 }
 .pp-detail-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.pp-detail-head strong { font-size: 13px; }
+.pp-detail-head strong { font-size: var(--np-text-body); }
 /* 端口名要能整段复制去 SSH：`user-select: all` 一次点击选中全名，
    避免手拖漏字符——名字错一个字符，设备上就是另一条命令。 */
-.pp-detail-head code { user-select: all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.pp-detail-head code { user-select: all; font-family: var(--np-mono); }
 .pp-detail-rows {
   display: flex; flex-wrap: wrap; gap: 4px 22px;
-  margin-top: 8px; font-size: 12.5px; color: var(--np-ink);
+  margin-top: 8px; font-size: var(--np-text-body); color: var(--np-ink);
 }
 .pp-detail-rows b { margin-right: 4px; color: var(--np-mute); font-weight: 500; }
 
 /* 设备状态（V7 §二十六，2026-10-29）。三色 + 灰：**灰 = 不知道**，
    必须与「网络不可达」在视觉上分开，否则「没采到」会被读成「坏了」（§26.7）。 */
+/* 设备状态页的刷新动作（2026-11-28 从卡头挪进工具条右端，同白名单 .white-add）。
+   靠右由 .st-actions 自己的 margin-left: auto 完成；flex: none 防止左侧长筛选把它压扁。
+   抽屉里的 .st-drawer-actions 不在 .table-tools 内，不受这条影响。 */
 .st-actions { margin-left: auto; display: inline-flex; gap: 8px; align-items: center; }
+.table-tools .st-actions { flex: none; }
 /* 自动刷新那句小字（2026-11-04）：正常态低调，失败态必须扎眼——
    它存在的全部意义就是「别让人把旧数据当成此刻」。 */
-.st-auto-hint { font-size: 12px; color: var(--el-text-color-secondary); white-space: nowrap; }
+.st-auto-hint { font-size: var(--np-text-body); color: var(--el-text-color-secondary); }
 .st-auto-hint.warn { color: var(--el-color-danger); }
 .st-drawer-actions { justify-content: flex-start; margin-top: 18px; }
 .st-alerts { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
-.st-alerts .el-alert__description { font-size: 12px; line-height: 1.6; }
+.st-alerts .el-alert__description { font-size: var(--np-text-body); line-height: 1.6; }
 /* 汇总条两行（2026-11-04）：设备状态一行、采样一行。**分开数才对得上**——
-   停摆时「77 台在线、77 台采样过期」才是真话，合成一行就只剩后者。 */
+   停摆时「77 台在线、77 台采样过期」才是真话，合成一行就只剩后者。
+   2026-11-28：chip 只留排版（状态着色 + 数字加粗），撤掉底色与边框，
+   颜色预算留给表格里真正要动手的行。 */
 .st-summary { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 4px 0 12px; }
 .st-summary-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.st-summary-tag { font-size: 12px; color: var(--np-mute); min-width: 52px; }
-.st-chip {
-  padding: 2px 10px; font-size: 12.5px; border-radius: 999px;
-  border: 1px solid var(--np-line); background: #f7f8fa;
-}
-.st-chip b { margin-left: 5px; font-weight: 650; }
-.st-state { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.st-summary-tag { font-size: var(--np-text-body); color: var(--np-mute); min-width: 52px; }
+.st-chip { padding: 0; font-size: var(--np-text-body); }
+.st-chip b { margin-left: 5px; font-weight: 500; }
+.st-state { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; }
+.st-state-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.st-state-detail { display: flex; flex-direction: column; font-size: var(--np-text-body); line-height: 1.5; color: var(--np-mute); }
 .st-state .st-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
-.st-online { color: #1f7a45; }
-.st-snmpdown { color: #b88230; }
+.st-online { color: var(--np-ok); }
+.st-snmpdown { color: var(--np-warn-text); }
 .st-unreach { color: var(--np-danger); }
 .st-muted { color: var(--np-mute); }
 /* 采样过期用中性琥珀：它是**采集侧**的提示，不许借「网络不可达」的红——
    红色留给「设备确实答不上来」（§26.7 颜色预算，与「抖动」用紫同一个理由）。 */
-.st-fresh-stale { color: #b88230; }
-.st-age-stale { margin-left: 6px; font-size: 12px; color: #b88230; }
-.st-chip.st-online { background: #eef9f2; border-color: #bfe5cd; }
-.st-chip.st-snmpdown { background: #fdf6ec; border-color: #f0d9b5; }
-.st-chip.st-unreach { background: #fdeceb; border-color: #f6c9c5; }
-.st-chip.st-fresh-stale { background: #fdf6ec; border-color: #f0d9b5; }
+.st-fresh-stale { color: var(--np-warn-text); }
+.st-age-stale { margin-left: 6px; font-size: var(--np-text-body); color: var(--np-warn-text); }
 /* 抖动角标用紫色：红色已经被「真不可达」占着（§26.7 颜色预算，整屏最多两处红）。 */
 .st-flap {
-  margin-left: 6px; padding: 0 6px; font-size: 11px; border-radius: 999px;
+  margin-left: 6px; padding: 0 6px; font-size: var(--np-text-body); border-radius: 999px;
   color: #6b4fbb; background: #f0e9fb;
 }
-.st-facts { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 4px 0 10px; font-size: 12.5px; }
+.st-facts { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 4px 0 10px; font-size: var(--np-text-body); }
 .st-facts b { margin-right: 4px; color: var(--np-mute); font-weight: 500; }
 .st-section { margin-top: 18px; }
-.st-section h4 { margin: 0 0 6px; font-size: 13px; }
+.st-section h4 { margin: 0 0 6px; font-size: var(--np-text-title); font-weight: 500; }
 .st-bars { display: flex; flex-direction: column; gap: 5px; margin: 8px 0; }
-.st-bar-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.st-bar-row { display: flex; align-items: center; gap: 10px; font-size: var(--np-text-body); }
 .st-bar-label { flex: 0 0 132px; color: var(--np-mute); }
 .st-bar { flex: 1; height: 10px; border-radius: 999px; background: #eef0f4; overflow: hidden; }
 .st-bar i { display: block; height: 100%; border-radius: 999px; }
-.st-bar .st-bar-avail { background: #2f9e64; }
-.st-bar .st-bar-collect { background: #1668dc; }
+.st-bar .st-bar-avail { background: var(--np-ok); }
+.st-bar .st-bar-collect { background: var(--np-action); }
 .st-bar-value { flex: 0 0 150px; text-align: right; }
 /* 时间线：宽度 3px 一格，横轴滚动。5m × 7 天是 2016 格，压成整屏宽就看不出
    单个灰格——灰格恰恰是这一段最重要的信息。 */
 .st-timeline { display: flex; align-items: stretch; height: 26px; margin: 10px 0 2px; overflow-x: auto; border-radius: 4px; }
 .st-timeline span { flex: 0 0 auto; width: 3px; border-right: 1px solid #fff; }
-.tl-up { background: #3fae72; }
+.tl-up { background: var(--np-ok); }
 .tl-snmpdown { background: #e3a33c; }
-.tl-down { background: #d9534f; }
+.tl-down { background: var(--np-danger); }
 .tl-empty { background: #e9ebef; }
-.st-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--np-mute); font-size: 12px; }
+.st-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--np-mute); font-size: var(--np-text-body); }
 .st-legend i { display: inline-block; width: 14px; height: 10px; margin-right: 4px; border-radius: 2px; vertical-align: -1px; }
 .st-hist { display: flex; align-items: flex-end; gap: 3px; height: 88px; margin-top: 8px; }
 .st-hist-col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 3px; height: 100%; }
-.st-hist-bar { width: 100%; background: #d9534f; border-radius: 2px 2px 0 0; min-height: 0; }
-.st-hist-label { font-size: 10px; color: var(--np-mute); }
-.st-events { margin: 0; padding: 0; list-style: none; font-size: 12.5px; }
+.st-hist-bar { width: 100%; background: var(--np-danger); border-radius: 2px 2px 0 0; min-height: 0; }
+.st-hist-label { font-size: var(--np-text-body); color: var(--np-mute); }
+.st-events { margin: 0; padding: 0; list-style: none; font-size: var(--np-text-body); }
 .st-events li { padding: 3px 0; border-bottom: 1px dashed var(--np-line); }
+.st-reading p { margin: 2px 0; }
+.st-narrow-note { display: none; }
+/* 窄屏只保留判定「有没有异常」所需的列。隐藏列不影响数据口径，只换可见面；
+   .st-narrow-note 明说这件事，不许默默少一列。 */
+@media (max-width: 960px) {
+  .st-col-optional { display: none; }
+  .st-narrow-note { display: block; }
+  .table-tools .st-actions { flex-wrap: wrap; }
+  .st-auto-hint { white-space: normal; }
+}
 
 /* —— 设备能力自检（§26，2026-11-08）—— */
 /* 五态配色：具备=绿、残缺/不可用=橙、无=灰、无备份=红、无法核对=蓝灰。 */
-.cap-btn-ok { color: #2f9e64; }
-.cap-btn-partial { color: #e3a33c; }
-.cap-btn-none { color: var(--np-mute, #909399); }
-.cap-btn-no_backup { color: #d9534f; }
-.cap-btn-unknown { color: #5c7c9a; }
+/* 五态配色沿用绿/橙/灰/红/蓝灰的语义，只把文字版换成 AA 深色；
+   `.tl-snmpdown` 等填充色仍用原来的浅色，不抢表格色预算。 */
+.cap-btn-ok { color: var(--np-ok); }
+.cap-btn-partial { color: var(--np-warn-text); }
+.cap-btn-none { color: var(--np-mute); }
+.cap-btn-no_backup { color: var(--np-danger); }
+.cap-btn-unknown { color: var(--np-unknown-text); }
 .cap-push { color: #1668dc; font-weight: 600; }
 /* 角标独占一行（2026-11-09）：挤在「残缺 缺 …」后面会被列宽裁掉，「部分」两个字
    恰恰是最要紧的信息。这里只负责换行与缩进，不抢按钮的点击区。 */
