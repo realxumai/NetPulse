@@ -871,10 +871,17 @@
                    两种入口共用对话框，但必须先说清这次到底要干什么，否则又会回到
                    「说好核对却弹出下发确认」的老问题。 -->
               <el-alert v-if="trapPushReadonly" :type="trapPushIntent === 'verify' ? 'info' : 'warning'"
-                        :closable="false" style="margin-bottom: 12px"
-                        :title="trapPushIntent === 'verify'
-                          ? '本次是「连设备核对」：读 running config、display snmp-agent trap all 与 local-engineid，一条写命令都不发，核对本身不会下发。只有在预演真的算出待下发项、并且你勾选确认后，才会出现可点的「确认下发」——那说明这台确实缺件、且本包在实测白名单内。结果里的 trap all 读数（IFNET 段的 Current 列）就是设备此刻的真实开关状态，比离线备份里的配置文本更权威。'
-                          : '本次只开放只读预演：这台缺的件没有实测白名单内的指令包，产品不放行确认下发。预演同样连设备读 running config、 display snmp-agent trap all 与 local-engineid，一条写命令都不会发；结果里可以看到 IFNET 段的 Current 列，用来判断设备真实开关状态。'"></el-alert>
+                        :closable="false" class="page-hint" title="只读预演">
+                <template v-if="trapPushIntent === 'verify'">
+                  <p class="hint">本次是「连设备核对」：读 running config、display snmp-agent trap all 与 local-engineid，一条写命令都不发，核对本身不会下发。</p>
+                  <p class="hint">只有在预演真的算出待下发项、并且你勾选确认后，才会出现可点的「确认下发」——那说明这台确实缺件、且本包在实测白名单内。</p>
+                  <p class="hint">结果里的 trap all 读数（IFNET 段的 Current 列）就是设备此刻的真实开关状态，比离线备份里的配置文本更权威。</p>
+                </template>
+                <template v-else>
+                  <p class="hint">本次只开放只读预演：这台缺的件没有实测白名单内的指令包，产品不放行确认下发。</p>
+                  <p class="hint">预演同样连设备读 running config、display snmp-agent trap all 与 local-engineid，一条写命令都不会发；结果里可以看到 IFNET 段的 Current 列，用来判断设备真实开关状态。</p>
+                </template>
+              </el-alert>
               <el-alert v-if="trapPushError" type="error" :closable="false"
                         :title="trapPushError" style="margin-bottom: 12px"></el-alert>
 
@@ -915,8 +922,11 @@
                        并在红条里印出一个光秃秃的 "target_address"。§30.14 之后
                        优先引导去能力自检页顶部的网页设置，env 只作部署兜底。 -->
                   <el-alert v-if="trapPushPack === 'trap-target' && !capData.receive_address && !trapPushAddress"
-                    type="warning" :closable="false" class="page-hint"
-                    title="接收地址未配置，本次没有自动预填。请在「设备能力自检」页顶部的「trap 接收地址」里设一次（保存后立即生效），或临时在这里手填本机 NAC 的 IPv4；填错会把 trap 发到别的主机。也可由运维在 /etc/netpulse.env 配 TRAP_RECEIVE_ADDRESS 作兜底。选 snmp-link-trap 包时不需要这个地址。"></el-alert>
+                    type="warning" :closable="false" class="page-hint" title="接收地址未配置">
+                    <p class="hint">本次没有自动预填。请在「设备能力自检」页顶部的「trap 接收地址」里设一次，保存后立即生效。</p>
+                    <p class="hint">也可临时在这里手填本机 NAC 的 IPv4；填错会把 trap 发到别的主机。运维可在 /etc/netpulse.env 配 TRAP_RECEIVE_ADDRESS 兜底。</p>
+                    <p class="hint">选 snmp-link-trap 包时不需要这个地址。</p>
+                  </el-alert>
                   <el-form-item v-if="trapPushPack !== 'isolate-vlan'"
                                 label="securityname（必须与设备上的 usm-user 一致）">
                     <!-- §30.16：不再让人面对一个空的 `u1` 默认值。候选来自两处：
@@ -1246,13 +1256,21 @@
                 </el-form>
                 <el-tooltip placement="top">
                   <template #content>
-                    <div class="tip-block">从登记页标成顶层的交换机往下量距离。更远的那端标上联，更近的那端标下联。本机端口号分不清 GE 和 XGE 时，用对端报出的端口名补上。没有顶层、距离相同、或走不到的口不改。已标成用户、话机、AP、可信或管理端口的也不动。</div>
+                    <div class="tip-block">
+                      <p class="hint">从登记页标成顶层的交换机往下量距离。更远的那端标上联，更近的那端标下联。</p>
+                      <p class="hint">本机端口号分不清 GE 和 XGE 时，用对端报出的端口名补上。</p>
+                      <p class="hint">没有顶层、距离相同、或走不到的口不改。已标成用户、话机、AP、可信或管理端口的也不动。</p>
+                    </div>
                   </template>
                   <el-button type="primary" :loading="busy" @click="orientOpen = true">按 LLDP 梳理上联和下联</el-button>
                 </el-tooltip>
                 <el-tooltip placement="top">
                   <template #content>
-                    <div class="tip-block">全部在册交换机上，access 和没写 link type 的物理口都标成用户。trunk、hybrid、管理口 MEth，以及标了不做准入的交换机不动。标成用户以后，策略放开时可以被阻断。</div>
+                    <div class="tip-block">
+                      <p class="hint">全部在册交换机上，access 和没写 link type 的物理口都标成用户。</p>
+                      <p class="hint">trunk、hybrid、管理口 MEth，以及标了不做准入的交换机不动。</p>
+                      <p class="hint">标成用户以后，策略放开时可以被阻断。</p>
+                    </div>
                   </template>
                   <el-button type="primary" plain :loading="busy" @click="accessUserOpen = true">一键设置用户角色</el-button>
                 </el-tooltip>
@@ -1277,10 +1295,15 @@
                             style="width: 220px">
                     <template #prefix><span class="tool-icon">⌕</span></template>
                   </el-input>
-                  <el-button size="small" :type="portFilter === 'all' ? 'primary' : 'default'" @click="portFilter = 'all'">全部 {{ ports.length }}</el-button>
-                  <el-button size="small" :type="portFilter === 'trunk' ? 'primary' : 'default'" @click="portFilter = 'trunk'">trunk</el-button>
-                  <el-button size="small" :type="portFilter === 'unknown' ? 'primary' : 'default'" @click="portFilter = 'unknown'">未确认</el-button>
-                  <el-button size="small" :type="portFilter === 'neighbor' ? 'primary' : 'default'" @click="portFilter = 'neighbor'">有邻居</el-button>
+                  <!-- 四个筛选条件是同一维选择，用下拉而不是四枚并排按钮：
+                       按钮墙里「筛选」和「确认/标角色」动作看着像同一类操作。 -->
+                  <el-select v-model="portFilter" size="small" class="role-filter">
+                    <el-option :label="'全部 ' + ports.length" value="all"></el-option>
+                    <el-option label="trunk" value="trunk"></el-option>
+                    <el-option label="未确认" value="unknown"></el-option>
+                    <el-option label="有邻居" value="neighbor"></el-option>
+                  </el-select>
+                  <span class="role-bar-divider" aria-hidden="true"></span>
                   <el-button type="primary" :disabled="!suggestedUplinks.length || busy" @click="confirmUplinks">确认建议上联 {{ suggestedUplinks.length }}</el-button>
                   <el-button type="primary" plain :disabled="!suggestedManagement.length || busy" @click="confirmManagement">确认建议管理端口 {{ suggestedManagement.length }}</el-button>
                   <el-button v-for="item in roles" :key="item.value" :disabled="!selectedPorts.length || busy" @click="assignSelected(item.value)">标为{{ item.label }}</el-button>
@@ -1346,7 +1369,8 @@
                  过程状态每秒轮询批次快照，F5 之后靠 /current 把进度接回来。 -->
             <el-card shadow="never">
               <template #header>一键备份（全部在线交换机）</template>
-              <p class="hint">点一次只对这一刻判为「在线」的设备各备份一次：失联、状态未知、采集暂停、非华为或已停用的都跳过（下面列清跳过原因）。每台各自开事务提交，一台读失败不影响其它台。配置没变仍不会多存一份。只读运行配置，不进 system-view、不保存。</p>
+              <p class="hint">点一次只对这一刻判为「在线」的设备各备份一次：失联、状态未知、采集暂停、非华为或已停用的都跳过（下面列清跳过原因）。</p>
+              <p class="hint">每台各自开事务提交，一台读失败不影响其它台。配置没变仍不会多存一份。只读运行配置，不进 system-view、不保存。</p>
               <div class="batch-control">
                 <span class="hint">并发台数</span>
                 <el-input-number v-model="batchConcurrency" :min="1" :max="8" :step="1" size="small" controls-position="right"></el-input-number>
@@ -2548,7 +2572,10 @@
             </el-card>
             <el-drawer v-model="capDrawer.visible" :title="capDrawer.title" size="460px">
               <template v-if="capDrawer.row">
-                <p class="hint">判据来自 {{ fmtTime(capDrawer.row.backup_at) }} 的配置备份（离线解析，不是设备此刻）。<template v-if="capDrawer.row.unchanged_verified">内容未变，{{ fmtTime(capDrawer.row.verified_at) }} 已与设备核对一致，版本时间因此不变。</template><template v-else-if="capDrawer.row.backup_stale">距上次核对&nbsp;<span v-if="capDrawer.row.evidence_age_days != null">{{ capDrawer.row.evidence_age_days }} 天</span>，读数带时效，建议重新备份。</template><template v-else-if="!capDrawer.row.backup_at">这台还没有配置备份，无法判据。</template></p>
+                <p class="hint">判据来自 {{ fmtTime(capDrawer.row.backup_at) }} 的配置备份。离线解析，不是设备此刻。</p>
+                <p class="hint" v-if="capDrawer.row.unchanged_verified">内容未变，{{ fmtTime(capDrawer.row.verified_at) }} 已与设备核对一致，版本时间因此不变。</p>
+                <p class="hint" v-else-if="capDrawer.row.backup_stale">距上次核对&nbsp;<span v-if="capDrawer.row.evidence_age_days != null">{{ capDrawer.row.evidence_age_days }} 天</span>，读数带时效，建议重新备份。</p>
+                <p class="hint" v-else-if="!capDrawer.row.backup_at">这台还没有配置备份，无法判据。</p>
                 <el-descriptions :column="1" border size="small">
                   <el-descriptions-item v-for="(value, key) in capDrawer.evidence" :key="key" :label="capDetailLabel(key)">
                     <template v-if="Array.isArray(value)">
@@ -2563,9 +2590,18 @@
                      不这么判了，两处并排就是新的自相矛盾。三段事实按顺序讲：能证明什么、
                      为什么证明不了、拿什么证明。 -->
                 <el-alert v-if="capLegacyIfnetJudge(capDrawer.cap)" type="warning" :closable="false" class="page-hint"
-                  title="这台的判据来自旧版 API：IFNET 还挂在缺件里（列表因此仍显示「缺 IFNET 开关」和「可下发」）。页面已是新版，重启 netpulse-api 后这条提示会消失、状态会变成「具备 + IFNET 待核」。重启之前，请以「连设备核对（只读预演）」读到的 trap all 为准，别按列表去下发。"></el-alert>
+                  title="旧版 API 判据">
+                  <p class="hint">这台的判据来自旧版 API：IFNET 还挂在缺件里，列表仍显示「缺 IFNET 开关」和「可下发」。</p>
+                  <p class="hint">页面已是新版。重启 netpulse-api 后这条提示会消失，状态变成「具备 + IFNET 待核」。</p>
+                  <p class="hint">重启之前，以「连设备核对（只读预演）」读到的 trap all 为准，别按列表去下发。</p>
+                </el-alert>
                 <el-alert v-if="capIfnetUnverified(capDrawer.cap)" type="info" :closable="false" class="page-hint"
-                  title="IFNET 开关：离线证据覆盖不到，不是缺件。配置备份只能证明「有没有 snmp-agent trap enable feature-name IFNET 这一行」，证明不了设备开关状态——该 feature 出厂 Default=off，而裸 snmp-agent trap enable 会把 display snmp-agent trap all 里各 feature 的 Current 列置 on，那份读数根本不进 running config。全网 77 台配置都没有这行（零区分度）；.27 没有这行仍实测收到 4 条链路 trap，.26 连设备读到 Current=on。所以它不计入残缺、也不驱动下发，只标「IFNET 待核」。要证实就点下面「连设备核对（只读预演）」，或直接看「trap 事件」页的真实报文。"></el-alert>
+                  title="IFNET 开关">
+                  <p class="hint">离线证据覆盖不到，不是缺件。配置备份只能证明有没有那一行，证明不了设备开关状态。</p>
+                  <p class="hint">该 feature 出厂 Default=off；裸 snmp-agent trap enable 会把 display snmp-agent trap all 的 Current 列置 on，那份读数不进 running config。</p>
+                  <p class="hint">全网 77 台配置都没有这行（零区分度）；.27 没有这行仍实测收到 4 条链路 trap，.26 连设备读到 Current=on。</p>
+                  <p class="hint">所以它不计入残缺、也不驱动下发，只标「IFNET 待核」。要证实就点下面「连设备核对（只读预演）」，或看「trap 事件」页的真实报文。</p>
+                </el-alert>
                 <!-- 残缺归因 + 修复参考（2026-11-08 第二轮拍板）：残缺/无才给。
                      归因是线索不是定论；修复参考恒不可直接执行，下发走闸门。 -->
                 <div v-if="capDrawer.cap && capDrawer.cap.cause" class="page-hint">
@@ -2635,8 +2671,11 @@
                                @click="capGotoTrapPush()">在此下发（预填这台）</el-button>
                     <el-button size="small" @click="capGotoTrapPush(true)">连设备核对（只读预演）</el-button>
                   </div>
-                  <el-alert type="info" :closable="false" class="page-hint"
-                    title="两个入口都在本页打开对话框，不跳「交换机」页；抽屉保持打开，关掉对话框就回到这台设备的证据。「在此下发」按缺件预选指令包（两件都缺时先 snmp-link-trap），先只读预演、勾选确认才允许 apply，默认不保存启动配置（重启失效）。「连设备核对」只读，不会出现确认下发按钮：它固定用 snmp-link-trap，因为只有这个包会读 display snmp-agent trap all 的 Current 列，能回答 IFNET 到底开没开；本包要求先勾风险确认（feature 级开关撤销留残留），但勾了也只读。"></el-alert>
+                  <el-alert type="info" :closable="false" class="page-hint" title="两个入口">
+                    <p class="hint">都在本页打开对话框，不跳「交换机」页；抽屉保持打开，关掉对话框就回到这台设备的证据。</p>
+                    <p class="hint">「在此下发」按缺件预选指令包（两件都缺时先 snmp-link-trap），先只读预演、勾选确认才允许 apply，默认不保存启动配置（重启失效）。</p>
+                    <p class="hint">「连设备核对」只读，不会出现确认下发按钮：它固定用 snmp-link-trap，因为只有这个包会读 display snmp-agent trap all 的 Current 列，能回答 IFNET 到底开没开。本包要求先勾风险确认（feature 级开关撤销留残留），但勾了也只读。</p>
+                  </el-alert>
                   <el-alert v-if="!capPushRoute(capDrawer.cap).order.length"
                     :type="capDrawer.cap.state === 'ok' ? 'info' : 'warning'" :closable="false" class="page-hint"
                     :title="capDrawer.cap.state === 'ok'
@@ -2644,8 +2683,10 @@
                       : '这台缺的件没有实测白名单内的指令包，产品不放行确认下发；只读预演仍可连设备读 running config / trap all / engineID，一条写命令都不会发。如需变更走现场人工或按例外流程逐台评估。'"></el-alert>
                 </template>
                 <template v-else-if="capDrawer.code === 'isolate_vlan'">
-                  <el-alert type="info" :closable="false" class="page-hint"
-                    title="判据来自最新配置备份的离线解析：VLAN 存在、无 Vlanif、且不被任何 trunk/hybrid 承载，才算「可用」。当场核对只发一条 display vlan（SSH 只读，不 save、不写库、不覆盖备份）；回显认不出、超时或报错只会是「无法核对」，不是「不存在」。"></el-alert>
+                  <el-alert type="info" :closable="false" class="page-hint" title="判据与核对边界">
+                    <p class="hint">判据来自最新配置备份的离线解析：VLAN 存在、无 Vlanif、且不被任何 trunk/hybrid 承载，才算「可用」。</p>
+                    <p class="hint">当场核对只发一条 display vlan（SSH 只读，不 save、不写库、不覆盖备份）；回显认不出、超时或报错只会是「无法核对」，不是「不存在」。</p>
+                  </el-alert>
                   <el-alert v-if="capDrawer.cap.state === 'partial'" type="warning" :closable="false" class="page-hint"
                     :title="'配置了但不可用于隔离：' +
                       ((capDrawer.cap.detail.svi_lines && capDrawer.cap.detail.svi_lines.length) ? '有 SVI ' + capDrawer.cap.detail.svi_lines.join('、') + '；' : '') +
@@ -3380,7 +3421,8 @@
             <el-card v-if="wizard.capacity" shadow="never">
               <template #header>已测批次</template>
               <p>{{ wizard.capacity.message }}</p>
-              <p class="hint" v-if="wizard.capacity.suggested_w">建议副本数 {{ wizard.capacity.suggested_w }}。P=60 的 Load 极差是 {{ wizard.capacity.spread.load_min }} / {{ wizard.capacity.spread.load_median }} / {{ wizard.capacity.spread.load_max }}，对应副本 {{ wizard.capacity.spread.w_rec_min }} / {{ wizard.capacity.spread.w_rec_median }} / {{ wizard.capacity.spread.w_rec_max }}。确认前不会写入 COLLECT_REPLICAS。</p>
+              <p class="hint" v-if="wizard.capacity.suggested_w">建议副本数 {{ wizard.capacity.suggested_w }}。确认前不会写入 COLLECT_REPLICAS。</p>
+              <p class="hint" v-if="wizard.capacity.suggested_w">P=60 的 Load 极差是 {{ wizard.capacity.spread.load_min }} / {{ wizard.capacity.spread.load_median }} / {{ wizard.capacity.spread.load_max }}，对应副本 {{ wizard.capacity.spread.w_rec_min }} / {{ wizard.capacity.spread.w_rec_median }} / {{ wizard.capacity.spread.w_rec_max }}。</p>
               <p class="hint" v-else>样本不足，不出建议副本数。确认前不会写入 COLLECT_REPLICAS。</p>
               <el-table :data="wizard.capacity.batches">
                 <el-table-column prop="label" label="批次" min-width="220"></el-table-column>
@@ -3422,7 +3464,8 @@
     </el-dialog>
 
     <el-dialog v-model="accessUserOpen" title="一键设置用户角色" width="480px">
-      <p class="hint">全部在册交换机上，access 和没写 link type 的物理口都会标成用户。trunk、hybrid、管理口 MEth，以及标了不做准入的交换机不动。标成用户以后，策略放开时可以被阻断。</p>
+      <p class="hint">全部在册交换机上，access 和没写 link type 的物理口都会标成用户。trunk、hybrid、管理口 MEth，以及标了不做准入的交换机不动。</p>
+      <p class="hint">标成用户以后，策略放开时可以被阻断。</p>
       <el-form label-position="top">
         <el-form-item label="只对这一台（留空 = 全部）">
           <el-input-number v-model="accessUserSwitchId" :min="1" placeholder="交换机编号"></el-input-number>
