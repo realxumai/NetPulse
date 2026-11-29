@@ -4,7 +4,12 @@
 //   ①  capability 页点缺项 → 抽屉里能直接发起下发，不再有「去交换机页」；
 //   ②  点按钮后 `location.hash` 不变、下发对话框仍真的出现在 DOM 里
 //       （`append-to-body` 生效，没有被隐藏 section 的 display:none 吃掉）；
-//   ③  白名单外的台是「只读走查」，确认下发按钮被禁用。
+//   ③  白名单外的台进「连设备核对（只读预演）」——按 §30.15 术语统一，
+//      dry-run 中文名从「走查」改为「只读预演」。按 §30.16，`确认下发`
+//      **只**因没勾确认而禁用；核对入口不是闸门，勾了确认就能写设备。
+//
+// 2026-11-29 按 §30.15/§30.16 后文案重写：旧断言还在找「走查（只读）」
+// 按钮和「本次仅做只读走查」提示，基线即红；改的是断言，不是产品行为。
 //
 // 沙箱 chrome 在 4GB `ulimit -v` 下 core dump，真浏览器跑不了；这里是
 // 真编译 + 真挂载，能抓渲染期 TypeError 与 Teleport 落点，不连设备、不连库。
@@ -173,27 +178,28 @@ check("找到 .27 的缺项按钮", !!b27)
 if (b27) {
   b27.click()
   await new Promise((r) => setTimeout(r, 200))
-  check("抽屉给出 IFNET 证据边界说明", has("不影响整机 trap 送达") && has("证据不足"))
+  check("抽屉给出 IFNET 证据边界说明",
+    has("离线证据覆盖不到，不是缺件") && has("证明不了设备开关状态"))
   check("抽屉给出 trap all Current 列", has("display snmp-agent trap all"))
   check("抽屉不再叫人去「交换机」页", !has("下发入口：交换机") && !has("会切到「交换机」页"))
   check("修复参考先警告别直接补", has("配置未见显式行 ≠ 设备开关没开"))
   check("证据表标签改成「配置里有 IFNET 显式开启行」", has("配置里有 IFNET 显式开启行"))
-  check("白名单外只给只读走查按钮", !!buttonWith("在此只读走查（不写设备）"))
+  check("白名单外只给连设备核对按钮", !!buttonWith("连设备核对（只读预演）"))
   check("白名单外不放行确认下发", has("产品不放行确认下发"))
 
-  // —— 点「在此只读走查」：不跳页 + 对话框真出现 ——
-  const go = buttonWith("在此只读走查（不写设备）")
+  // —— 点「连设备核对（只读预演）」：不跳页 + 对话框真出现 ——
+  const go = buttonWith("连设备核对（只读预演）")
   if (go) {
     go.click()
     await new Promise((r) => setTimeout(r, 250))
     check("点了不跳页（hash 仍是 #capabilities）",
       window.location.hash === "#capabilities", window.location.hash)
-    check("下发对话框真的出现在 DOM", has("Trap 下发 ·") && has("走查（只读）"))
-    check("对话框带只读警示", has("本次仅做只读走查") && has("一条写命令都不会发"))
+    check("下发对话框真的出现在 DOM", has("Trap 下发 ·") && has("只读预演"))
+    check("对话框带只读警示", has("本次是「连设备核对」") && has("一条写命令都不发，核对本身不会下发"))
     // append-to-body 的关键判据：**下发对话框本身**不能留在隐藏的
     // `v-show="page === 'switches'"` section 里（留在里面在浏览器里看不见）。
     const pushDialog = [...doc.querySelectorAll(".el-overlay, .el-dialog")]
-      .find((n) => n.textContent.includes("走查（只读）") && n.textContent.includes("本次仅做只读走查"))
+      .find((n) => n.textContent.includes("只读预演") && n.textContent.includes("本次是「连设备核对」"))
     const hostSection = pushDialog && pushDialog.closest("section")
     const hidden = hostSection && hostSection.style
       && hostSection.style.display === "none"
@@ -203,20 +209,51 @@ if (b27) {
                  : "没找到下发对话框")
     check("确认下发按钮在 form 阶段不出现", !buttonWith("确认下发"))
 
-    // 真的走一次（假 API）到 preview，验证 readonly 护栏把「确认下发」按死。
-    const dryRunBtn = buttonWith("走查（只读）")
+    // 真走一次（假 API）到 preview。§30.16：readonly 只是「先读一遍」的
+    // 承诺，不是后端闸门；确认下发只在没勾确认时禁用。这里同时钉两点：
+    // 没勾 → 禁用、界面讲清「勾了就会写设备」；勾上 → 按钮解锁。
+    // snmp-link-trap 在 form 阶段就要求风险确认（§30.15：feature 级开关
+    // 撤销留残留）。核对入口也一样要勾，勾了仍只读、不发写命令。
+    const riskInput = [...doc.querySelectorAll('input[type="checkbox"]')]
+      .find((i) => (i.closest("label") || {}).textContent
+        && i.closest("label").textContent.includes("feature 级开关的撤销"))
+    check("找到风险确认 checkbox（核对入口也要勾）", !!riskInput)
+    if (riskInput) {
+      riskInput.click()
+      await new Promise((r) => setTimeout(r, 150))
+    }
+    // 精确匹配 footer 的按钮：「连设备核对（只读预演）」也含这四个字，
+    // 用 includes 会先命中抽屉那个，点了等于重开对话框、把勾选全重置。
+    const dryRunBtn = [...doc.querySelectorAll("button")]
+      .find((b) => b.textContent.trim() === "只读预演")
     if (dryRunBtn) {
       dryRunBtn.click()
       await new Promise((r) => setTimeout(r, 250))
       const applyBtn = buttonWith("确认下发")
-      check("走查后进入 preview", !!applyBtn)
-      check("readonly 下「确认下发」被禁用",
+      check("预演后进入 preview", !!applyBtn)
+      check("没勾确认时「确认下发」被禁用",
         !!applyBtn && applyBtn.disabled === true,
         applyBtn ? "disabled=" + applyBtn.disabled : "按钮没渲染")
+      check("readonly 入口讲清勾确认后会写设备（§30.16）",
+        has("这次是从「连设备核对」进来的")
+        && has("勾选上面的确认后") && has("就会真的写设备"))
+      // Element Plus 的确认 checkbox 要点原生 input 才触发 v-model。
+      const ackInput = [...doc.querySelectorAll('input[type="checkbox"]')]
+        .find((i) => (i.closest("label") || {}).textContent
+          && i.closest("label").textContent.includes("我知道这会改设备上的运行配置"))
+      check("找到确认勾选框", !!ackInput)
+      if (ackInput) {
+        ackInput.click()
+        await new Promise((r) => setTimeout(r, 150))
+        const unlocked = buttonWith("确认下发")
+        check("勾确认后「确认下发」解锁（§30.16：readonly 不是闸门）",
+          !!unlocked && unlocked.disabled === false,
+          unlocked ? "disabled=" + unlocked.disabled : "按钮没渲染")
+      }
     } else {
-      check("找到「走查（只读）」按钮", false)
+      check("找到「只读预演」按钮", false)
     }
-    check("抽屉保持打开（上下文不丢）", has("关于「缺 IFNET 开关」"))
+    check("抽屉保持打开（上下文不丢）", has("test（.27） · trap 发送"))
   } else {
     check("找到只读走查按钮", false)
   }

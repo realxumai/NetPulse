@@ -1,7 +1,11 @@
 // §30.13 真 Vue 渲染 / 交互验收（jsdom + 仓库自带 Vue / Element Plus）。
 //
 // 复现的是用户现场：产品未配置 TRAP_RECEIVE_ADDRESS，在 .26 点「缺项 → 抽屉 →
-// 在此下发」走查时，旧版会 400 并在红条里只印出 "target_address"。
+// 在此下发」预演时，旧版会 400 并在红条里只印出 "target_address"。
+//
+// 2026-11-29 按 §30.15/§30.25 后文案重写：dry-run 中文名「走查」已改为
+// 「只读预演」，「本次没有自动预填接收地址」拆成短句「本次没有自动预填」。
+// 改的是断言，不是产品行为。
 // 两个独立场景（各自重新挂载，互不污染）：
 //   ① .26 / snmp-link-trap：包不需要地址 ⇒ 空地址也必须能走查到 preview；
 //   ② 缺 target-host 的台 / trap-target：地址必填 ⇒ 前端先给中文提示、不发请求。
@@ -138,6 +142,10 @@ async function scenario(label, missing, order, packItems, oldApi = false) {
   const has = (s) => doc.body.textContent.includes(s)
   const buttonWith = (text) => [...doc.querySelectorAll("button")]
     .find((b) => b.textContent.includes(text))
+  // footer 的「只读预演」按钮要精确匹配：抽屉里的「连设备核对（只读预演）」
+  // 也含这四个字，includes 会先命中抽屉那个，点了等于重开对话框。
+  const dryRunButton = () => [...doc.querySelectorAll("button")]
+    .find((b) => b.textContent.trim() === "只读预演")
   const results = []
   const check = (name, ok, extra = "") => {
     results.push({ name, ok, extra })
@@ -163,7 +171,7 @@ async function scenario(label, missing, order, packItems, oldApi = false) {
         has("Trap 下发 ·") && window.location.hash === "#capabilities")
       check("抽屉不再谎称「地址预填为 NetPulse 接收地址」",
         !has("地址预填为 NetPulse 接收地址"))
-      await yieldChecks(label, order, { doc, has, buttonWith, check, dryRuns, oldApi })
+      await yieldChecks(label, order, { doc, has, buttonWith, dryRunButton, check, dryRuns, oldApi })
     }
   }
   // 关掉窗口 = 清掉 app.js 的 status/trap 自动刷新 setInterval，否则第二个
@@ -174,10 +182,10 @@ async function scenario(label, missing, order, packItems, oldApi = false) {
 
 // 两个场景各自的交互断言；用回调注入是为了复用上面那段挂载骨架。
 async function yieldChecks(label, order, ctx) {
-  const { doc, has, buttonWith, check, dryRuns, oldApi } = ctx
+  const { doc, has, buttonWith, dryRunButton, check, dryRuns, oldApi } = ctx
   if (order[0] === "snmp-link-trap") {
     check("link-trap 不显示「接收端地址」输入框", !has("接收端地址（本机 NAC 的 IP）"))
-    check("link-trap 不弹 TRAP_RECEIVE_ADDRESS 警示", !has("本次没有自动预填接收地址"))
+    check("link-trap 不弹 TRAP_RECEIVE_ADDRESS 警示", !has("本次没有自动预填"))
     check("link-trap 显示风险确认勾", has("我知道 feature 级开关的撤销"))
     // Element Plus 的 checkbox 是自定义控件；直接点原生 input 才能触发
     // v-model 的 change。点 label 在 jsdom 里不一定激活得到。
@@ -188,8 +196,8 @@ async function yieldChecks(label, order, ctx) {
     if (riskInput) riskInput.click()
     // v-model 与后续 DOM 更新是异步的，别在 click 的同一 tick 就点走查。
     await new Promise((r) => setTimeout(r, 150))
-    const run = buttonWith("走查（只读）")
-    check("找到走查按钮", !!run)
+    const run = dryRunButton()
+    check("找到只读预演按钮", !!run)
     if (run) {
       run.click()
       // 走查是 async；留够微任务与 setTimeout 的时间。
@@ -197,8 +205,8 @@ async function yieldChecks(label, order, ctx) {
     }
   } else {
     check("trap-target 显示接收端地址输入框", has("接收端地址（本机 NAC 的 IP）"))
-    check("未配置 env 时给出明确警示", has("本次没有自动预填接收地址"))
-    const run = buttonWith("走查（只读）")
+    check("未配置 env 时给出明确警示", has("本次没有自动预填"))
+    const run = dryRunButton()
     if (run) {
       run.click()
       // 本地校验是同步的，但 el-alert 的 v-if 渲染要等 Vue 更新。
@@ -227,8 +235,8 @@ async function voidPromise(doc, has, buttonWith, check, dryRuns, oldApi) {
       !has("接收端地址没填或不是合法 IPv4"))
     return
   }
-  check("走查没有报错红条", redBar.trim() === "", "redBar=" + redBar.trim().slice(0, 160))
-  check("link-trap 空地址真的发起走查", dryRuns.length === 1,
+  check("预演没有报错红条", redBar.trim() === "", "redBar=" + redBar.trim().slice(0, 160))
+  check("link-trap 空地址真的发起预演", dryRuns.length === 1,
     "请求数=" + dryRuns.length)
   if (dryRuns.length) {
     check("请求里 target_address 是空串（后端 §30.13 会接受）",
@@ -237,7 +245,7 @@ async function voidPromise(doc, has, buttonWith, check, dryRuns, oldApi) {
     check("请求里预选包是 snmp-link-trap",
       dryRuns[0].pack === "snmp-link-trap", dryRuns[0].pack)
   }
-  check("走查进入 preview（不是 400 红条）", !!buttonWith("确认下发"))
+  check("预演进入 preview（不是 400 红条）", !!buttonWith("确认下发"))
   check("页面没有「target_address」裸码红条",
     !doc.querySelector(".el-alert--error")?.textContent.includes("target_address"))
 }
