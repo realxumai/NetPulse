@@ -45,12 +45,12 @@ NODE_BIN="node"
 [ -x /home/xumai/.workbuddy/binaries/node/versions/22.22.2/bin/node ] \
   && NODE_BIN=/home/xumai/.workbuddy/binaries/node/versions/22.22.2/bin/node
 
-# 四个**已知不可自动验收**的历史资产：SKIP 不算通过，也不许伪装成 FAIL。
-# 前两个是 11-09 的旧 UI 文案断言（§30.16~30.25 改过按钮/文案，基线即红）；
-# 后两个分别要 puppeteer-core + CDP :9222、要 `/tmp/np_batch_token.txt` 外部会话。
+# 两个**已知不可自动验收**的历史资产：SKIP 不算通过，也不许伪装成 FAIL。
+# 分别要 puppeteer-core + CDP :9222、要 `/tmp/np_batch_token.txt` 外部会话。
+# 2026-11-29：原另外两个「旧 UI 文案断言」脚本已按 §30.15/§30.16 后文案重写
+# 并转绿，移出这份名单、回到发现集合里正常验收——别再让「改过文案」成为
+# 长期 SKIP 的借口（SKIP 不算通过，等于这两个脚本白挂着）。
 HISTORICAL_SKIPS=(
-  "test/2026-11-09-capability-ifnet/render.mjs|旧 UI 文案断言已过期，需按 §30.25 后文案重写"
-  "test/2026-11-09-trap-push-address/render.mjs|旧 UI 文案断言已过期，需按 §30.25 后文案重写"
   "test/2026-11-09-ui-smoke/smoke.mjs|需要 puppeteer-core 与浏览器 CDP :9222（沙箱走 jsdom）"
   "test/2026-11-09-batch-backup-smoke/smoke.mjs|需要外部会话 token 文件 /tmp/np_batch_token.txt"
 )
@@ -68,7 +68,7 @@ run_fe() {
   # 测试目录名只有字母数字与连字符，不含空格，按空白切分是安全的。
   for f in $(find "$ROOT/test" \( -name '*.js' -o -name '*.mjs' \) \
                | grep -E '/(check_|test_|pp_contract|render|smoke)' \
-               | grep -Ev 'capability-ifnet/render|trap-push-address/render|ui-smoke/smoke|batch-backup-smoke/smoke' \
+               | grep -Ev 'ui-smoke/smoke|batch-backup-smoke/smoke' \
                | sort); do
     rel="${f#"$ROOT"/}"
     out="$(cd "$ROOT" && "$NODE_BIN" "$f" 2>&1)"
