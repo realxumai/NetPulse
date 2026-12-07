@@ -27,9 +27,10 @@
 #     原因，不放进发现集合，也不允许被当成绿。
 #
 # 用法：
-#   scripts/run-regression.sh        # 前后端 + 文档分层都跑
+#   scripts/run-regression.sh        # 前后端 + 脚本用例 + 文档分层都跑
 #   scripts/run-regression.sh fe     # 只跑前端
 #   scripts/run-regression.sh be     # 只跑后端
+#   scripts/run-regression.sh scripts # 只跑 scripts/netpulse.sh 的用例
 #   scripts/run-regression.sh docs   # 只跑文档判据（含 --self-test 反向用例）
 set -uo pipefail
 
@@ -111,6 +112,27 @@ run_be() {
   fi
 }
 
+run_scripts() {
+  echo
+  echo "[脚本] netpulse.sh 的 env 三态读取（反向用例跑真函数，不是源码文本）"
+  hr
+  local rel="test/2026-11-29-trap-no-events/check_env_value.sh" out code
+  out="$(cd "$ROOT" && bash "$rel" 2>&1)"; code=$?
+  if [ "$code" -ne 0 ]; then
+    failed=$((failed + 1)); failed_names+=("$rel")
+    printf '  %-62s FAIL(exit=%s)\n' "$rel" "$code"
+    printf '%s\n' "$out" | grep -E 'FAIL|期望|实际' | head -6 | sed 's/^/       /'
+  elif printf '%s' "$out" | grep -q 'SKIP'; then
+    skipped=$((skipped + 1))
+    printf '  %-62s SKIP  %s\n' "$rel" \
+      "$(printf '%s' "$out" | grep -m1 'SKIP' | sed -E 's/^ *SKIP[：: ]+//' | cut -c1-60)"
+  else
+    ok=$((ok + 1))
+    printf '  %-62s OK    %s\n' "$rel" \
+      "$(printf '%s' "$out" | grep -oE 'OK：.*' | tail -1)"
+  fi
+}
+
 run_docs() {
   echo
   echo "[文档] 分层与计划管理判据（AGENTS.md「文档分层与计划管理」）"
@@ -141,11 +163,12 @@ run_docs() {
 }
 
 case "$WHAT" in
-  fe)    run_fe ;;
-  be)    run_be ;;
-  docs)  run_docs ;;
-  all)   run_fe; run_be; run_docs ;;
-  *)     echo "用法：$0 [all|fe|be|docs]" >&2; exit 2 ;;
+  fe)     run_fe ;;
+  be)     run_be ;;
+  scripts) run_scripts ;;
+  docs)   run_docs ;;
+  all)    run_fe; run_be; run_scripts; run_docs ;;
+  *)      echo "用法：$0 [all|fe|be|scripts|docs]" >&2; exit 2 ;;
 esac
 
 echo

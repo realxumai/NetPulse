@@ -40,7 +40,9 @@ NOCHECK=0
 ALLOW_NO_REDIS=0
 ONE_SERVICE=""
 SERVICE_DIR=/etc/systemd/system
-ENV_FILE=/etc/netpulse.env
+# 允许测试指向夹具：`NETPULSE_ENV_FILE=... scripts/netpulse.sh precheck`。
+# 生产一律是 /etc/netpulse.env（各 unit 的 EnvironmentFile 也写死它）。
+ENV_FILE=${NETPULSE_ENV_FILE:-/etc/netpulse.env}
 
 # 这些服务是一个整体：少一个就是「半启动」，所以不允许分开列。
 # **新增 unit 时只改这一行**（`status`/`start`/`stop`/`restart`/`enable` 都遍历它）。
@@ -77,23 +79,80 @@ if [ "$(id -u)" -ne 0 ]; then SUDO="sudo"; fi
 
 # 端口与采集开关都读 /etc/netpulse.env——**它是运行参数的唯一真相**（V7 §11.1），
 # 脚本不再生造一份默认值，否则「脚本里看到的」和「服务实际跑出来的」又会分叉。
-env_value() { # $1=KEY
-    [ -r "$ENV_FILE" ] || return 0
-    sed -n "s/^$1=//p" "$ENV_FILE" | tail -n1 | tr -d "\"' \t\r"
+#
+# **★ 2026-11-29 三态读取（`test/2026-11-29-trap-no-events/` §六 B）。**
+# 该文件是 `root:root 600`，而 unit 由 systemd(PID1) 以 root 读 `EnvironmentFile=`
+# 再降权到 `User=`，所以「普通用户读不到」是**正常配置**，不是文件坏了（RUNBOOK §5.3）。
+# 旧实现 `[ -r ] || return 0` 把「读不到」和「键不存在」折成同一个空值，于是
+# `precheck` 会报「TRAP_LISTENER_ENABLED 没开」——把人引去改一个其实已经 =1 的键。
+# 现在：直接可读就读；不可读则 `sudo -n cat`（**非交互**，不会卡在口令提示上）；
+# 仍失败就显式报「读不到」并给出处置，**绝不折成空值**。
+ENV_CONTENT=""     # 最近一次成功读到的全文（只在进程内使用，不打印）
+ENV_LOAD_HOW=""    # direct | sudo | ""（未读）
+ENV_LOAD_WHY=""    # missing_file | unreadable | sudo_denied | read_error
+ENV_READ_STATE=""  # ok | missing | unreadable（env_value 的返回值三态）
+PREREQ_ENV_PROBLEM=""  # unreadable | trap_off（prereqs 留给 precheck 分处置用）
+env_load() {
+    ENV_CONTENT=""; ENV_LOAD_HOW=""; ENV_LOAD_WHY=""
+    if [ ! -e "$ENV_FILE" ]; then ENV_LOAD_WHY="missing_file"; return 1; fi
+    if [ -r "$ENV_FILE" ]; then
+        if ENV_CONTENT=$(cat -- "$ENV_FILE" 2>/dev/null); then ENV_LOAD_HOW="direct"; return 0; fi
+        ENV_LOAD_WHY="read_error"; return 1
+    fi
+    # `-n` 不能省：状态查询与 precheck 常在非交互终端里跑，等口令会挂住。
+    if [ -z "$SUDO" ]; then ENV_LOAD_WHY="unreadable"; return 1; fi
+    if ENV_CONTENT=$($SUDO -n cat -- "$ENV_FILE" 2>/dev/null); then
+        ENV_LOAD_HOW="sudo"; return 0
+    fi
+    ENV_LOAD_WHY="sudo_denied"; return 1
+}
+
+env_value() { # $1=KEY；值放 ENV_VALUE（**不要写成 $(env_value …)，那会把三态留在子 shell 里丢掉**）
+    ENV_VALUE=""; ENV_READ_STATE=""
+    if ! env_load; then ENV_READ_STATE="unreadable"; return 0; fi
+    if ! printf '%s\n' "$ENV_CONTENT" | grep -q "^$1="; then ENV_READ_STATE="missing"; return 0; fi
+    ENV_READ_STATE="ok"
+    ENV_VALUE=$(printf '%s\n' "$ENV_CONTENT" | sed -n "s/^$1=//p" | tail -n1 | tr -d "\"' \t\r")
+}
+
+# 「读不到」与「文件不存在」的处置不同：前者是权限问题（服务不受影响），后者要装机。
+# 两种都必须给出**具体命令**，不许只说一句不可读。
+env_unreadable_hint() { # $1=行首缩进
+    local p=${1:-  }
+    if [ "$ENV_LOAD_WHY" = "missing_file" ]; then
+        echo "${p}- 运行参数文件不存在：$ENV_FILE（各 unit 的 EnvironmentFile 都指向它）"
+        echo "${p}  装机：sudo install -m 600 -o root -g root $SCRIPT_DIR/systemd/netpulse.env $ENV_FILE"
+        return
+    fi
+    echo "${p}- 运行参数文件读不到：$ENV_FILE（$ENV_LOAD_WHY）。"
+    echo "${p}  unit 由 PID1 以 root 读入后再降权，**服务本身不受影响**；"
+    echo "${p}  受影响的是本脚本要读开关：请用 \`sudo ./scripts/netpulse.sh ...\` 重跑，"
+    echo "${p}  或让当前用户能非交互读取（\`sudo -n cat $ENV_FILE\` 成功）。"
+    echo "${p}  **不要 chmod / 改属主 / cp 模板覆盖**（RUNBOOK §5.3）。"
 }
 
 # trap 接收端已纳入 SERVICES（2026-11-27 人工拍板）。它仍保留显式开关，
 # 但启动前必须拦下来：否则其他 unit 已经启动，接收端却因开关关闭而干净退出，
 # 形成难以解释的半启动状态。
 require_trap_listener_enabled() {
-    if [ "$(env_value TRAP_LISTENER_ENABLED)" != "1" ]; then
-        echo "  - trap 接收端未开启：$ENV_FILE 需要显式设置 TRAP_LISTENER_ENABLED=1"
-        echo "    已纳入 SERVICES，未开启时拒绝 start/restart，避免其他服务先起来。"
+    local v
+    env_value TRAP_LISTENER_ENABLED; v=$ENV_VALUE
+    if [ "$ENV_READ_STATE" = unreadable ]; then
+        env_unreadable_hint "  "
+        echo "    无法确认 TRAP_LISTENER_ENABLED 是否为 1，按**未确认**拦下。"
         return 1
     fi
+    if [ "$v" = "1" ]; then return 0; fi
+    if [ "$ENV_READ_STATE" = missing ]; then
+        echo "  - trap 接收端未开启：$ENV_FILE 里没有 TRAP_LISTENER_ENABLED（代码默认关）"
+    else
+        echo "  - trap 接收端未开启：TRAP_LISTENER_ENABLED='$v'，需要显式设置为 1"
+    fi
+    echo "    已纳入 SERVICES，未开启时拒绝 start/restart，避免其他服务先起来。"
+    return 1
 }
 
-ENV_PORT=$(env_value NETPULSE_PORT)
+env_value NETPULSE_PORT; ENV_PORT=$ENV_VALUE
 [ -n "${ENV_PORT}" ] || ENV_PORT=8080
 if [ "$PORT" -le 0 ]; then
     if [ -n "${NETPULSE_PORT:-}" ]; then PORT=$NETPULSE_PORT; else PORT=$ENV_PORT; fi
@@ -125,6 +184,12 @@ install_hint() {
     echo "  sudo cp $SCRIPT_DIR/systemd/netpulse*.service $SERVICE_DIR/"
     echo "  sudo install -m 600 -o root -g root $SCRIPT_DIR/systemd/netpulse.env $ENV_FILE"
     echo "  sudo systemctl daemon-reload"
+    # **`root:root 600` 是目标形态，不是待修的权限问题**：unit 由 systemd(PID1) 以 root
+    # 读 `EnvironmentFile=` 后再降权到 `User=xumai`，所以普通用户直接跑本脚本读不到
+    # 属于正常（RUNBOOK §5.3）。本脚本会自动改试 `sudo -n cat`；仍失败就报「读不到」，
+    # 处置是**用 sudo 跑脚本**，不是 chmod / 改属主。
+    echo "  # $ENV_FILE 保持 root:root 600：unit 由 root 读入后降权，服务不受影响；"
+    echo "  # 普通用户直接跑本脚本读不到它属正常，请用 sudo 跑本脚本，不要 chmod。"
     # **不要在这里手写 unit 名单**：漏一个新 unit 就等于「装机装不出它」，
     # 而现象只是「那个队列没人消费」，跟服务没装一样难查。
     # 用 printf 而不是 `${SERVICES[*]}`：本脚本 `IFS=$'\n\t'`，`[*]` 会按第一个 IFS 字符
@@ -177,7 +242,15 @@ foreign_listener_hint() {
 # 关掉 ≠ 坏了（V7 §27 同一条口径），所以这里只报状态，不做「帮他打开」的事。
 collect_switch_line() {
     local v
-    v=$(env_value SNMP_COLLECT_ENABLED)
+    env_value SNMP_COLLECT_ENABLED; v=$ENV_VALUE
+    case "$ENV_READ_STATE" in
+        unreadable)
+            echo "周期采集：不知道（$ENV_FILE 读不到：$ENV_LOAD_WHY；用 sudo 跑本脚本再查）"
+            return ;;
+        missing)
+            echo "周期采集：关（$ENV_FILE 里没有 SNMP_COLLECT_ENABLED，代码默认关）"
+            return ;;
+    esac
     if [ "$v" = "1" ]; then
         local p="?"
         [ -r "$RUNTIME/collect_replicas.json" ] && p=$(sed -n 's/.*"period_sec"[ ]*:[ ]*\([0-9]*\).*/\1/p' "$RUNTIME/collect_replicas.json" | head -n1)
@@ -189,7 +262,7 @@ collect_switch_line() {
         # 混了的后果是「为了改 P 顺手重启 beat」或「以为改了开关不用重启」。
         echo "周期采集：开（SNMP_COLLECT_ENABLED=1，P=${p} 秒；改 P 不用重启 beat，改开关要重启 beat）"
     elif [ -z "$v" ]; then
-        echo "周期采集：关（$ENV_FILE 里没有 SNMP_COLLECT_ENABLED，代码默认关）"
+        echo "周期采集：关（SNMP_COLLECT_ENABLED 键值为空，代码默认关）"
     else
         echo "周期采集：关（SNMP_COLLECT_ENABLED=$v）——beat 只会登记 status-maintenance，不会自动轮"
     fi
@@ -235,7 +308,13 @@ show_status() {
     local recent
     recent=$($SUDO journalctl -u netpulse-worker --since "-5 min" --no-pager 2>/dev/null \
         | grep -c "poll_switch.*succeeded")
-    echo "    最近 5 分钟成功 ${recent:-0} 台次（开关=1 而这里是 0 ⇒ 采集没在跑，按 RUNBOOK §7 查）"
+    # 括号里的归因只在「开关确实是 1」时成立；读不到 env 或开关为 0 时不许照挂
+    # （否则「不知道」会被写成「开关=1 而这里是 0 ⇒ 采集没在跑」这条假结论）。
+    local hint=""
+    env_value SNMP_COLLECT_ENABLED
+    [ "$ENV_READ_STATE" = ok ] && [ "$ENV_VALUE" = "1" ] \
+        && hint="（开关=1 而这里是 0 ⇒ 采集没在跑，按 RUNBOOK §7 查）"
+    echo "    最近 5 分钟成功 ${recent:-0} 台次${hint}"
     [ "$bad" -eq 0 ] && return 0 || return 1
 }
 
@@ -329,12 +408,16 @@ prereqs() {
     if ! units_installed; then
         echo "  - unit 没安装。"; install_hint; missing=1
     fi
-    if [ ! -r "$ENV_FILE" ]; then
-        echo "  - 运行参数文件不可读：$ENV_FILE（各 unit 的 EnvironmentFile 都指向它）"
-        echo "      装机：sudo cp $SCRIPT_DIR/systemd/netpulse.env $ENV_FILE"
+    # **env 可读性与 trap 开关永远检查**：`--no-check` 只跳过下面依赖容器那一段。
+    # 跳过它等于放行「起得来但不采集 / 接收端干净退出」的半启动状态。
+    PREREQ_ENV_PROBLEM=""
+    if ! env_load; then
+        env_unreadable_hint "  "
+        PREREQ_ENV_PROBLEM="unreadable"
         missing=1
-    else
-        require_trap_listener_enabled || missing=1
+    elif ! require_trap_listener_enabled; then
+        PREREQ_ENV_PROBLEM="trap_off"
+        missing=1
     fi
     if [ "$NOCHECK" -eq 0 ]; then
         echo "依赖容器检查（达梦 / Redis，见 $COMPOSE_FILE；两个都是 restart: no，开机不自启）："
@@ -418,6 +501,13 @@ show_logs() {
     $SUDO journalctl -u "$s" --utc -o short-iso-precise --no-pager -n 40 2>&1 | tail -n 40
 }
 
+# **测试钩子**：`NETPULSE_SCRIPT_LIB=1` 时只定义函数、不执行任何动作，
+# 供 `test/2026-11-29-trap-no-events/check_env_value.sh` 直接调用 env_value /
+# require_trap_listener_enabled / prereqs——断言跑的是真函数，不是源码文本。
+if [ "${NETPULSE_SCRIPT_LIB:-0}" = "1" ]; then
+    return 0 2>/dev/null || exit 0
+fi
+
 case "$ACT" in
     status) show_status ;;
     precheck)
@@ -425,7 +515,20 @@ case "$ACT" in
         if prereqs; then
             echo "前置条件满足，可以 start/restart。"
         else
-            echo "前置条件不满足（见上面的 - / ? 行）。按 RUNBOOK §6：先起依赖容器，再 start。"
+            # **「读不到」与「开关没设 1」处置不同**（§六 B 第 4 条）：
+            # 前者是权限，重跑要提权；后者才去 sudoedit 改键。混成一句会把人引错方向。
+            case "${PREREQ_ENV_PROBLEM:-}" in
+                unreadable)
+                    echo "前置条件不满足：**$ENV_FILE 读不到（$ENV_LOAD_WHY）**，不是开关没开。"
+                    echo "  按上面的提示用 sudo 重跑本脚本；不要改文件权限。" ;;
+                trap_off)
+                    echo "前置条件不满足：文件可读，但 TRAP_LISTENER_ENABLED 不是 1"
+                    echo "  （缺失或为 0，见上面那条）——用 \`sudoedit $ENV_FILE\` 改成 1。" ;;
+            esac
+            echo "前置条件不满足（见上面的 - / ? 行）。"
+            if [ -z "${PREREQ_ENV_PROBLEM:-}" ]; then
+                echo "  按 RUNBOOK §6：先起依赖容器，再 start。"
+            fi
             exit 1
         fi
         ;;
@@ -467,6 +570,9 @@ case "$ACT" in
         # 环境也从同一份文件读，避免「临时实例的开关和生产不一样」。
         if [ -r "$ENV_FILE" ]; then
             set -a; . "$ENV_FILE"; set +a
+        else
+            echo "!! 读不到 $ENV_FILE（root:root 600），**临时实例不会继承生产开关**；"
+            echo "!! 要和生产一致请用 sudo 跑这条命令（以 root 运行即可直读）。"
         fi
         echo "前台启动（端口 $PORT），Ctrl+C 停止。"
         (cd "$BACKEND" && NETPULSE_PORT="$PORT" exec "$PYTHON" -m netpulse.main)
