@@ -27,6 +27,10 @@ access/默认 access 终端口才会写 `authorized_vlan`：
 判据直接复用 `settlement.is_terminal_place`（角色 + 聚合口名），再显式收紧到
 `role in ('user', 'unknown')`，不另写一份角色白名单。
 
+**2026-12-02 起页面也有写入口**（`POST /api/v1/whitelists/vlan-init/apply`）：
+页面与 CLI 共用 `apply_position()` 这一个落库入口，判据与审计完全一致；
+页面的「确认」是请求体 `confirm: true` 加界面二次确认，不另开一套规则。
+
 用法：
 
     backend/.venv/bin/python -m netpulse.whitelist_vlan
@@ -39,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -226,8 +231,47 @@ def plan(session: Session, *, now: datetime | None = None,
     return result
 
 
+class Busy(RuntimeError):
+    """已有一个落库在同一进程里跑。页面并发点两次时用它换 `409`。
+
+    **不是分布式锁**：这个写口的并发来源只有「页面双击 / 两个人同时点」，
+    同进程一把非阻塞锁足够；跨进程（CLI 与页面同时跑）不挡——两边算出的值
+    同源同判据，最坏是重复写同值 + 两条汇总审计，不会写出互相矛盾的授权值。
+    """
+
+
+_APPLY_LOCK = threading.Lock()
+
+
+def apply_position(
+    session: Session,
+    *,
+    operator: str,
+    now: datetime | None = None,
+    refresh_observed: bool = False,
+    ip_source: str | None = None,
+) -> tuple[Plan, int]:
+    """**页面与 CLI 共用的唯一落库入口**：算计划 + 写库 + 一条汇总审计。
+
+    `plan()` 与 `apply_plan()` 必须在同一把锁里：分开调用时两个请求各算一份
+    计划，第二份基于第一份写完后的行重新判定，会把「已写」误报成 `already_set`，
+    页面上「计划写入 N 条 / 实际写 M 条」就对不上了。
+    """
+    if not _APPLY_LOCK.acquire(blocking=False):
+        raise Busy("authorized_vlan_init_running")
+    try:
+        result = plan(session, now=now, refresh_observed=refresh_observed)
+        written = apply_plan(
+            session, result, operator=operator, now=now,
+            refresh_observed=refresh_observed, ip_source=ip_source)
+        return result, written
+    finally:
+        _APPLY_LOCK.release()
+
+
 def apply_plan(session: Session, result: Plan, *, operator: str,
-               now: datetime | None = None) -> int:
+               now: datetime | None = None, refresh_observed: bool = False,
+               ip_source: str | None = None) -> int:
     """落库 + **一条汇总审计**。返回写入行数。
 
     逐行审计会让一次初始化产生几百条 `whitelist.update`，把审计页冲掉；
@@ -254,8 +298,10 @@ def apply_plan(session: Session, result: Plan, *, operator: str,
                 "written": len(writes),
                 "counts": result.counts(),
                 "source_days": WHITELIST_VLAN_FRESH_DAYS,
+                # 是否刷新已有观测值会改变「哪些行被覆盖」，审计必须能回答。
+                "refresh_observed": bool(refresh_observed),
             }, ensure_ascii=False),
-            ip_source=None,
+            ip_source=ip_source,
             created_at=stamp,
         ))
     session.commit()
@@ -310,7 +356,8 @@ def main(argv: list[str] | None = None) -> int:  # pragma: no cover —— 运�
         if args.confirm != "YES":
             print("（预演）未写库。要写请加 --confirm YES")
             return 0
-        written = apply_plan(session, result, operator="cli:whitelist-vlan-init")
+        written = apply_plan(session, result, operator="cli:whitelist-vlan-init",
+                             refresh_observed=args.refresh_observed)
         print(f"已写库 {written} 行，审计 action=whitelist.vlan_init。")
     return 0
 

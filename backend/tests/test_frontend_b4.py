@@ -56,8 +56,11 @@ class EventTimeFormatTests(unittest.TestCase):
         # 会比本地钟点早 8 小时，且超龄要红显——统一走 fmtTime。
         # 第 10 处是同一页的**配置核实时刻**（2026-11-09，§30.11）：
         # 「版本时间」与「核实时间」分开显示，两个都是 UTC 串，都不许裸印。
-        self.assertEqual(INDEX_HTML.count("{{ fmtTime(scope.row."), 10)
+        # 第 11 处是白名单页的「最后看到」（2026-12-02，§5.3.1）：值来自
+        # `device_ledger.last_seen`，UTC 入库，裸印会早 8 小时。
+        self.assertEqual(INDEX_HTML.count("{{ fmtTime(scope.row."), 11)
         self.assertIn("{{ fmtTime(scope.row.verified_at) }}", INDEX_HTML)
+        self.assertIn("{{ fmtTime(scope.row.last_seen) }}", INDEX_HTML)
         self.assertNotIn('prop="created_at" label="时间"', INDEX_HTML)
 
 

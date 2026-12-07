@@ -1513,7 +1513,7 @@
                     <el-option label="未定位" value="unlocated"></el-option>
                   </el-select>
                   <el-button :disabled="!whiteFilterActive" @click="resetWhiteFilters">重置</el-button>
-                  <el-button :loading="whiteVlanPreviewLoading" @click="openWhiteVlanPreview">授权 VLAN 预演</el-button>
+                  <el-button :loading="whiteVlanPreviewLoading" @click="openWhiteVlanPreview">授权 VLAN 初始化</el-button>
                   <!-- 筛选结果条数，紧跟在「重置」后面（2026-10-26）。**只在筛选时出现**：
                        没筛选时「共 293 条」与分页条的「共 293 条」是同一个数，
                        刚按需求把标题栏那个重复数字删掉，再在工具条里加回来就白删了。
@@ -1598,6 +1598,18 @@
                   <el-table-column prop="last_switch_port" label="所在端口" min-width="170" class-name="col-port-name"
                                    show-overflow-tooltip sortable="custom" :sort-orders="whiteSortOrders">
                     <template #default="scope">{{ scope.row.last_switch_port || '—' }}</template>
+                  </el-table-column>
+                  <!-- 「最后看到」（2026-12-02 加）。数据取 `device_ledger.last_seen`：
+                       采集**真的在某台交换机上读到这个 MAC** 才刷新，所以在线设备
+                       每轮（默认 90 秒）跳一次，离线后就停住——问的就是「最后一次
+                       发现它工作是什么时候」。
+                       **列名不叫「上线时间」**：那会被读成一个固定时刻，而这列在
+                       在线设备上一直在变；系统里也没有存过「本次上线时刻」。
+                       紧贴位置两列，因为「在哪台哪个口」和「几点看到的」是同一批
+                       采集结果。空值是「从没被采集看到」，显示 `—`，与位置同口径。 -->
+                  <el-table-column prop="last_seen" label="最后看到" width="150"
+                                   sortable="custom" :sort-orders="whiteSortOrders">
+                    <template #default="scope">{{ fmtTime(scope.row.last_seen) }}</template>
                   </el-table-column>
                   <!-- 当前 VLAN 与授权 VLAN **是两件事**（2026-11-19）：
                        当前值来自 switch_ports.access_vlan + 该台最后一次配置备份，
@@ -3551,18 +3563,23 @@
       </template>
     </el-dialog>
 
-    <!-- 授权 VLAN 初始化预演（2026-11-19）。**只读**：页面没有写入口，
-         写库只走 `python -m netpulse.whitelist_vlan --confirm YES`。
-         报告把「为什么没填」按七类分开，避免把「没数据」看成「都填好了」。 -->
-    <el-dialog v-model="whiteVlanPreviewVisible" title="授权 VLAN 初始化预演（只读）" width="min(1080px, 94vw)" top="6vh">
+    <!-- 授权 VLAN 初始化（2026-11-19 只读预演；2026-12-02 加落库）。
+         **落库写的是「当前位置」，不是人填的猜测**：判据在后端
+         `whitelist_vlan.plan()`——只认终端 access 口、要有配置备份证据，
+         人工值永不覆盖，默认不重写已有观测值。页面这层只负责
+         「让人先看清会写哪些行、再确认一次」，判据不在这里复制一遍。 -->
+    <el-dialog v-model="whiteVlanPreviewVisible" title="授权 VLAN 初始化（按当前位置落库）" width="min(1080px, 94vw)" top="6vh">
       <template v-if="whiteVlanPreview">
         <el-alert type="info" :closable="false" show-icon class="page-hint"
-                  title="这里只算计划，不写库。真正写库要在服务器执行 `python -m netpulse.whitelist_vlan --confirm YES`；默认不会覆盖人工值，已有观测值需要 --refresh-observed。"></el-alert>
+                  title="只把「终端 access 口 + 有配置备份证据」的设备当前位置写成授权 VLAN；人工设置的值永不覆盖。落库会写一条汇总审计（whitelist.vlan_init）。"></el-alert>
         <div class="table-tools" style="flex-wrap: wrap">
           <el-tag v-for="item in whiteVlanCategories" :key="item.key" effect="plain">
             {{ item.label }}：{{ (whiteVlanPreview.counts && whiteVlanPreview.counts[item.key]) || 0 }}
           </el-tag>
           <span class="filter-tally">合计 {{ whiteVlanPreview.total }} 条，计划写入 {{ whiteVlanPreview.writes }} 条</span>
+          <!-- 勾选后**立刻重算计划**（app.js 的 watch）：不重算就会出现
+               「这里写 3 条、落库写 12 条」，这个弹窗最不该出的就是这种错。 -->
+          <el-checkbox v-model="whiteVlanRefresh" :disabled="whiteVlanApplyLoading">刷新已有观测值（人工值仍不覆盖）</el-checkbox>
         </div>
         <el-table :data="whiteVlanPreview.items" size="small" height="460" empty-text="没有数据">
           <el-table-column prop="mac_address" label="MAC" width="150"></el-table-column>
@@ -3579,6 +3596,11 @@
       </template>
       <template #footer>
         <el-button @click="whiteVlanPreviewVisible = false">关闭</el-button>
+        <!-- 没有可写的行时按钮禁用：点了也只会得到「写入 0 条」，
+             看着像成功、实际什么都没发生。 -->
+        <el-button type="primary" :loading="whiteVlanApplyLoading"
+                   :disabled="whiteVlanPreviewLoading || !whiteVlanPreview || !whiteVlanPreview.writes"
+                   @click="applyWhiteVlan">按当前位置落库（{{ whiteVlanPreview ? whiteVlanPreview.writes : 0 }} 条）</el-button>
       </template>
     </el-dialog>
 

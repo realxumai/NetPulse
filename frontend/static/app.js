@@ -75,6 +75,9 @@ const messages = {
   batch_not_found: "找不到这个批次（API 可能重启过），进度已清空。",
   no_online_switch: "当前没有判为在线的交换机，一台都没备份。",
   batch_internal: "备份过程出错（见服务端日志）。",
+  // 授权 VLAN 落库（2026-12-02）。两条都**不是设备故障**：一次没写、另一次在跑。
+  vlan_init_confirm: "落库请求缺少确认标记（confirm=true），没有写入。关掉弹窗重新预演一次再点落库。",
+  authorized_vlan_init_running: "已经有一次授权 VLAN 落库在跑，等它完成再点。重复提交不会写坏数据，但会多出一条汇总审计。",
 }
 
 // 把服务端 message 翻成人话。**data 一并传进来**，因为有些错误码光看 code
@@ -1424,10 +1427,15 @@ createApp({
     const whiteSortOrders = ["ascending", "descending"]
     const whiteTableRef = ref(null)
     const whiteAddVisible = ref(false)
-    // 授权 VLAN 初始化的只读预演（2026-11-19）。写库只走 CLI，页面只有报告。
+    // 授权 VLAN 初始化（2026-11-19 起只读预演；2026-12-02 加落库入口）。
+    // 落库与 CLI 共用后端 `apply_position()`，判据完全一致；页面只多一层
+    // `confirm` 与二次确认。`whiteVlanRefresh` 必须**同时**进预演与落库请求：
+    // 只带进落库会让页面显示「计划写入 0 条」而实际覆盖了已有观测值。
     const whiteVlanPreview = ref(null)
     const whiteVlanPreviewVisible = ref(false)
     const whiteVlanPreviewLoading = ref(false)
+    const whiteVlanRefresh = ref(false)
+    const whiteVlanApplyLoading = ref(false)
     const whiteVlanCategories = [
       { key: "observed_filled", label: "在线已填" },
       { key: "observed_stale_filled", label: "陈旧已填" },
@@ -1666,12 +1674,22 @@ createApp({
     })
     // 逐字段的比较规则。**空值不做特殊处理**：当空串比，正序时自然聚在最前，
     // 比散落在中间好认（与台账页时间列同一条约定）。
+    // 时间列取毫秒值比较；空值与解析不了的都当 0（最旧），正序时聚在最前，
+    // 与上面「空值当空串」是同一条约定的强化版——`2026-09-01` 这种字符串比
+    // 大小碰巧也对，但一旦后端哪天换了格式（带时区/毫秒），字符串序就会错。
+    const whiteTimeValue = (value) => {
+      const stamp = Date.parse(value || "")
+      return Number.isNaN(stamp) ? 0 : stamp
+    }
     const compareWhiteField = (left, right, prop) => {
       // 两个 IP 列都按每段数值比（`192.127.241.9` 在 `.10` 前面）。终端 IP 与
       // 交换机 IP 走同一条规则：运维按 IP 找人，字符串序会把 .10 排到 .9 前面。
       if (prop === "ip_address") return compareIpText(left.ip_address, right.ip_address)
       if (prop === "last_switch_ip") return compareIpText(left.last_switch_ip, right.last_switch_ip)
       if (prop === "status") return (left.status === "active" ? 1 : 0) - (right.status === "active" ? 1 : 0)
+      // 「最后看到」按时刻比，不按显示文本比：`fmtTime` 只到秒且不带年份，
+      // 拿它排序跨年就会乱序。
+      if (prop === "last_seen") return whiteTimeValue(left.last_seen) - whiteTimeValue(right.last_seen)
       // VLAN 按数值比，空值当 -1 沉底；字符串序会把 409 排到 3500 前面。
       if (prop === "authorized_vlan" || prop === "current_vlan") {
         const a = left[prop] == null ? -1 : Number(left[prop])
@@ -3044,16 +3062,61 @@ createApp({
       if (row.current_vlan_stale) parts.push("已超过 7 天，建议先备份再判断")
       return parts.join(" · ")
     }
+    const whiteVlanPreviewPath = () =>
+      "/api/v1/whitelists/vlan-init/preview" + (whiteVlanRefresh.value ? "?refresh_observed=1" : "")
+    async function loadWhiteVlanPreview() {
+      whiteVlanPreview.value = (await api(whiteVlanPreviewPath())).data
+    }
     async function openWhiteVlanPreview() {
       error.value = ""
+      // 每次打开都退回「不刷新」：上一轮勾过的选项若被静默带进这一次，
+      // 用户会在没注意的情况下同意覆盖已有观测值。要刷新就再勾一次。
+      whiteVlanRefresh.value = false
       whiteVlanPreviewLoading.value = true
       try {
-        whiteVlanPreview.value = (await api("/api/v1/whitelists/vlan-init/preview")).data
+        await loadWhiteVlanPreview()
         whiteVlanPreviewVisible.value = true
       } catch (exc) {
         error.value = exc.message
       } finally {
         whiteVlanPreviewLoading.value = false
+      }
+    }
+    // 勾选「刷新已有观测值」要立刻重算计划。不重算的话，用户看到的
+    // 「计划写入 N 条」还是按旧参数算的，而落库会按新参数覆盖更多行——
+    // 数字与实际动作对不上，正是这个弹窗最不该出的错。
+    watch(whiteVlanRefresh, async () => {
+      if (!whiteVlanPreviewVisible.value) return
+      whiteVlanPreviewLoading.value = true
+      try {
+        await loadWhiteVlanPreview()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        whiteVlanPreviewLoading.value = false
+      }
+    })
+    async function applyWhiteVlan() {
+      error.value = ""
+      const plan = whiteVlanPreview.value
+      if (!plan || !plan.writes) return
+      const prompt = "把 " + plan.writes + " 条白名单的当前位置 VLAN 写为授权 VLAN？\n"
+        + "人工设置的值不会被覆盖"
+        + (whiteVlanRefresh.value ? "；已存在的观测值会被刷新。" : "；已存在的观测值不会被重写。")
+      if (!window.confirm(prompt)) return
+      whiteVlanApplyLoading.value = true
+      try {
+        const res = await api("/api/v1/whitelists/vlan-init/apply", {
+          method: "POST",
+          body: JSON.stringify({ confirm: true, refresh_observed: whiteVlanRefresh.value }),
+        })
+        notice.value = "授权 VLAN 已落库 " + ((res.data && res.data.written) || 0) + " 条。"
+        await loadWhiteVlanPreview()
+        await refresh()
+      } catch (exc) {
+        error.value = exc.message
+      } finally {
+        whiteVlanApplyLoading.value = false
       }
     }
 
@@ -6048,6 +6111,7 @@ createApp({
       whiteFilterActive, whiteFiltered, whiteTruncated, whiteAddVisible, openWhiteAdd,
       resetWhiteFilters, onWhiteSortChange, ipHint,
       whiteVlanPreview, whiteVlanPreviewVisible, whiteVlanPreviewLoading, whiteVlanCategories,
+      whiteVlanRefresh, whiteVlanApplyLoading, applyWhiteVlan,
       whiteVlanCategoryLabel, whiteVlanSourceLabel,
       whiteVlanHint, whiteCurrentVlanText, whiteCurrentVlanHint, openWhiteVlanPreview,
       manualRound, taskRuns, startManualRound, manualProgressText, runCountsText, rowSeconds,

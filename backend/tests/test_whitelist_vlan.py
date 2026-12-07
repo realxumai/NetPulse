@@ -2,7 +2,9 @@
 
 import unittest
 from datetime import datetime, timedelta
+from unittest import mock
 
+from netpulse import whitelist_vlan
 from netpulse.errors import ApiError
 from netpulse.fingerprint import request_fingerprint
 from netpulse.models import Whitelist
@@ -16,6 +18,8 @@ from netpulse.whitelist_vlan import (
     NO_LOCATION,
     NON_TERMINAL,
     VLAN_UNKNOWN,
+    Busy,
+    apply_position,
     classify,
 )
 
@@ -156,6 +160,62 @@ class WhitelistVlanContractTests(unittest.TestCase):
                                    extra="authorized_vlan=322")
         self.assertNotEqual(plain, v321)
         self.assertNotEqual(v321, v322)
+
+
+class WhitelistVlanApplyTests(unittest.TestCase):
+    """页面落库入口（2026-12-02）。**不连库**：plan / apply_plan 都换成桩。
+
+    这里钉三件事，都是「单测全绿也看不出来」的接线：
+      1. `refresh_observed` 必须**同一份**传给 plan 与 apply_plan——只传给一边，
+         预览显示 3 条、落库写 12 条；
+      2. 锁被占用时抛 `Busy`（端点据此换 409），不能悄悄排队再来一次；
+      3. 锁在异常后必须释放，否则一次失败会把后面所有落库永久挡住。
+    """
+
+    def setUp(self):
+        self.session = object()
+        self.result = whitelist_vlan.Plan()
+
+    def test_passes_same_refresh_flag_to_plan_and_apply(self):
+        with mock.patch.object(whitelist_vlan, "plan", return_value=self.result) as fake_plan, \
+                mock.patch.object(whitelist_vlan, "apply_plan", return_value=7) as fake_apply:
+            result, written = apply_position(
+                self.session, operator="alice",
+                now=NOW, refresh_observed=True, ip_source="10.0.0.9")
+        self.assertIs(result, self.result)
+        self.assertEqual(written, 7)
+        self.assertEqual(fake_plan.call_args.kwargs, {"now": NOW, "refresh_observed": True})
+        self.assertEqual(fake_apply.call_args.kwargs, {
+            "operator": "alice", "now": NOW,
+            "refresh_observed": True, "ip_source": "10.0.0.9"})
+
+    def test_defaults_do_not_refresh_existing_observed(self):
+        with mock.patch.object(whitelist_vlan, "plan", return_value=self.result) as fake_plan, \
+                mock.patch.object(whitelist_vlan, "apply_plan", return_value=0):
+            apply_position(self.session, operator="alice", now=NOW)
+        self.assertFalse(fake_plan.call_args.kwargs["refresh_observed"])
+
+    def test_busy_when_another_apply_holds_the_lock(self):
+        with mock.patch.object(whitelist_vlan, "plan") as fake_plan:
+            self.assertTrue(whitelist_vlan._APPLY_LOCK.acquire(blocking=False))
+            try:
+                with self.assertRaises(Busy):
+                    apply_position(self.session, operator="alice", now=NOW)
+            finally:
+                whitelist_vlan._APPLY_LOCK.release()
+        fake_plan.assert_not_called()
+        # 释放后必须立刻能再用：锁只能挡住「同时」，不能挡住「下一次」。
+        with mock.patch.object(whitelist_vlan, "plan", return_value=self.result), \
+                mock.patch.object(whitelist_vlan, "apply_plan", return_value=0):
+            apply_position(self.session, operator="alice", now=NOW)
+
+    def test_lock_released_after_failure(self):
+        with mock.patch.object(whitelist_vlan, "plan", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                apply_position(self.session, operator="alice", now=NOW)
+        self.assertTrue(whitelist_vlan._APPLY_LOCK.acquire(blocking=False),
+                        "落库抛异常后锁没有释放，后续请求会永远 409")
+        whitelist_vlan._APPLY_LOCK.release()
 
 
 if __name__ == "__main__":

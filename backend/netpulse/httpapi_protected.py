@@ -857,25 +857,32 @@ async def config_backup_batch(request: Request, username: str = Depends(require_
 
 
 @protected.get("/api/v1/whitelists/vlan-init/preview")
-async def whitelist_vlan_preview(request: Request):
+async def whitelist_vlan_preview(request: Request, refresh_observed: bool = False):
     """授权 VLAN 初始化的只读预演（P1，2026-11-19）。**不写库、不连设备。**
 
-    写库只走 `python -m netpulse.whitelist_vlan --confirm YES`；页面只查报告，
-    避免一个按钮就把几百条白名单的授权值改掉。挂 `protected` 而不是
-    `create_app` 里的手写会话校验，遵守 2026-11-05 B2-5 的端点鉴权纪律。
+    `refresh_observed`（2026-12-02）与落库口同一参数：勾上它，预览里
+    `already_set` 的行会变成可写，页面据此显示「计划写入 N 条」。不传时
+    与 CLI 默认一致——已有观测值不重写、人工值永不覆盖。
+
+    写库走下面 `POST /api/v1/whitelists/vlan-init/apply`（页面）或
+    `python -m netpulse.whitelist_vlan --confirm YES`（CLI），两条路径共用
+    `whitelist_vlan.apply_position()`。挂 `protected` 而不是 `create_app` 里
+    的手写会话校验，遵守 2026-11-05 B2-5 的端点鉴权纪律。
     """
     from netpulse.db import iso
     from netpulse.whitelist_vlan import plan
 
     state = request.app.state
     with Session(state.engine) as session:
-        result = plan(session, now=state.clock())
+        result = plan(session, now=state.clock(),
+                      refresh_observed=bool(refresh_observed))
     return {
         "code": 0,
         "message": "ok",
         "data": {
             "total": len(result.decisions),
             "writes": len(result.writes),
+            "refresh_observed": bool(refresh_observed),
             "counts": result.counts(),
             "items": [
                 {
@@ -891,6 +898,50 @@ async def whitelist_vlan_preview(request: Request):
             ],
         },
     }
+
+
+@protected.post("/api/v1/whitelists/vlan-init/apply")
+async def whitelist_vlan_apply(request: Request,
+                               username: str = Depends(require_session)):
+    """把白名单行的**当前位置**落库为授权 VLAN（2026-12-02）。
+
+    与 CLI 同一套判据、同一个落库函数（`apply_position`）：只写终端 access 口、
+    有配置证据的行；人工值永不覆盖；默认不重写已有 `observed` 值。
+    `confirm: true` 是硬门槛——这条请求会改几百行的授权属性，与「保存一个表单」
+    不是同一量级的动作。
+
+    返回写入数与七类计数；`written=0` 不是错误（确实没有可写的行）。
+    审计记一条汇总 `whitelist.vlan_init`，operator 是当前登录用户。
+    """
+    from netpulse.auth import parse_optional_json
+    from netpulse.errors import ApiError
+    from netpulse.whitelist_vlan import Busy, apply_position
+
+    body = parse_optional_json(await request.body()) or {}
+    if not isinstance(body, dict) or body.get("confirm") is not True:
+        # 独立错误码，不复用 `confirm`：那个码在前端已经指向「副本数向导」的文案，
+        # 两者共用会让授权 VLAN 落库被提示成「先勾选确认，才会写入副本数」。
+        raise ApiError(400, "vlan_init_confirm")
+    refresh = body.get("refresh_observed") is True
+
+    state = request.app.state
+    with Session(state.engine) as session:
+        try:
+            result, written = apply_position(
+                session,
+                operator=username,
+                now=state.clock(),
+                refresh_observed=refresh,
+                ip_source=request.client.host if request.client else None,
+            )
+        except Busy as exc:
+            raise ApiError(409, "authorized_vlan_init_running") from exc
+    return {"code": 0, "message": "ok", "data": {
+        "written": written,
+        "total": len(result.decisions),
+        "refresh_observed": refresh,
+        "counts": result.counts(),
+    }}
 
 
 @protected.get("/api/v1/config-backups:batch/current")

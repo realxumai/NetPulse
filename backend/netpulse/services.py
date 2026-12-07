@@ -2745,6 +2745,15 @@ def list_whitelists(session: Session, limit: int = WHITELIST_LIST_LIMIT) -> list
     已经漂给别人。列表据此在悬浮提示里说明来源，运维看到怪 IP 才知道该不该信。
     `ip_observed_at` 为空说明这一行从没观测到 IP，不是「IP 是空字符串」。
 
+    **「最后看到」取 `device_ledger.last_seen`（2026-12-02 加）**，语义是
+    「采集最后一次真的在某台交换机上读到这个 MAC 的时刻」（`persist_switch()`
+    里只有该轮 `seen` 集合包含它才刷新）。所以：在线设备每轮采集（默认 90 秒）
+    刷新一次，看上去是「刚刚」；设备下线后停住不动，正好回答「最后一次发现它
+    工作是什么时候」。**它不是「本次上线时刻」**：掉线重连不会重新计时，
+    系统里也没有存过那个点。列名用「最后看到」而不是「上线时间」，就是为了
+    不让人把在线设备那个一直在变的值读成固定时刻。没有台账行、或台账行
+    `last_seen` 为空（从没被采集看到）时返回 `None`，前端显示 `—`。
+
     排序保持 `id DESC`（入库倒序，新加的在前），前端点表头排序是在内存里
     重排这份结果；用户点「重置」清掉排序后回到的就是这个顺序。
     """
@@ -2757,6 +2766,7 @@ def list_whitelists(session: Session, limit: int = WHITELIST_LIST_LIMIT) -> list
             DeviceLedger.ip_address,
             DeviceLedger.ip_source,
             DeviceLedger.ip_observed_at,
+            DeviceLedger.last_seen,
             SwitchPort.id,
             SwitchPort.access_vlan,
         )
@@ -2775,7 +2785,7 @@ def list_whitelists(session: Session, limit: int = WHITELIST_LIST_LIMIT) -> list
     stamp = db.utcnow()
     result = []
     for (row, switch_ip, last_backup, port_name, device_ip, device_ip_source,
-         device_ip_observed_at, port_id, access_vlan) in rows:
+         device_ip_observed_at, last_seen, port_id, access_vlan) in rows:
         current_vlan, current_observed_at, known, stale = _current_vlan_view(
             has_port=port_id is not None,
             access_vlan=access_vlan,
@@ -2799,6 +2809,7 @@ def list_whitelists(session: Session, limit: int = WHITELIST_LIST_LIMIT) -> list
             "ip_observed_at": _iso(device_ip_observed_at),
             "last_switch_ip": switch_ip,
             "last_switch_port": port_name,
+            "last_seen": _iso(last_seen),
             "authorized_vlan": row.authorized_vlan,
             "vlan_source": row.vlan_source,
             "vlan_initialized_at": _iso(row.vlan_initialized_at),

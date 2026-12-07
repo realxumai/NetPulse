@@ -1078,6 +1078,28 @@ class WhitelistAttrDmTests(DmFixture, unittest.TestCase):
             self.assertIsNone(rows[MAC2]["last_switch_ip"])
             self.assertIsNone(rows[MAC2]["last_switch_port"])
 
+    def test_list_carries_ledger_last_seen(self):
+        """「最后看到」取 `device_ledger.last_seen`，与位置同源、不做二次加工。
+
+        三种状态要分得开：
+          - 有台账行且采集看到过 → 原样给出该时刻（前端按本地时区渲染）；
+          - 有台账行但从没看到（`last_seen` 为空）→ `None`，界面显示 `—`；
+          - 没有台账行 → 也是 `None`。
+        **不能退回到 `created_at` / 配置备份时刻**：那会把「登记时间」或
+        「读配置的时间」画成「最后一次发现它工作」，看着像有数据。
+        """
+        seen = datetime(2026, 12, 2, 3, 10, 0)
+        with Session(self.engine) as session:
+            self._create(session, mac=MAC)
+            self._create(session, mac=MAC2)
+            session.add(DeviceLedger(mac_address=MAC, status="online", last_seen=seen))
+            session.add(DeviceLedger(mac_address=MAC2, status="offline", last_seen=None))
+            session.commit()
+        with Session(self.engine) as session:
+            rows = {item["mac_address"]: item for item in list_whitelists(session)}
+            self.assertEqual(rows[MAC]["last_seen"], "2026-12-02T03:10:00Z")
+            self.assertIsNone(rows[MAC2]["last_seen"])
+
     def test_list_derives_terminal_ip_from_ledger(self):
         """终端 IP 与位置同源：都取 `device_ledger`，白名单上不存副本。
 
