@@ -93,6 +93,15 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse(result.ok)
         self.assertEqual(result.code, cp.FIRMWARE_NOT_TESTED)
 
+    def test_r010_trap_target_is_registered_after_live_cycle(self):
+        pack = cp.TRAP_TARGET
+        self.assertIn("V200R010C00SPC600", pack.tested_firmwares)
+        result = pack.prerequisites(
+            facts(firmware="V200R010C00SPC600"),
+            address="192.127.32.11", user="u1")
+        self.assertTrue(result.ok, result)
+        self.assertNotEqual(result.code, cp.FIRMWARE_NOT_TESTED)
+
     def test_every_rejection_has_guidance(self):
         codes = [value for name, value in vars(cp).items()
                  if name.isupper() and isinstance(value, str) and value.endswith("_")
@@ -233,6 +242,13 @@ class CommandTests(unittest.TestCase):
         # 照抄正向的版本/级别会 Too many parameters（§21.6.5 实测）。
         self.assertNotIn("v3", line)
         self.assertNotIn("privacy", line)
+
+    def test_r010_undo_uses_the_long_shape(self):
+        lines = cp.TRAP_TARGET.undo_commands(
+            "192.127.32.20", "u1", "V200R010C00SPC600")
+        self.assertEqual(lines, [
+            "undo snmp-agent target-host trap address udp-domain 192.127.32.20 "
+            "params securityname u1"])
 
     def test_old_vrp_undo_uses_the_short_shape(self):
         """§30.28：老 VRP 的 `target-host` 后**直接吃 IP**，长形态已被六试否证。"""

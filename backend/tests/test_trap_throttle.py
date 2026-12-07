@@ -6,8 +6,8 @@
 如果所有口都被丢掉，那条断言照样绿。所以每条抑制都要有「不该丢的照常放行」。
 
 顺序也是判据：**自激判定必须排在去抖之前**。若排在后面，我们自己 `shutdown`
-产生的 linkDown 会先占掉 `(source_ip, ifindex)` 的去抖槽，紧接着的真实事件
-也被同一条规则吃掉——两条都丢，而日志上显示「去抖正常工作」。
+产生的 linkDown 会先占掉 `(source_ip, ifindex, link_down)` 的去抖槽，紧接着的真实
+linkDown 也被同一条规则吃掉——两条都丢，而日志上显示「去抖正常工作」。
 
 ## 语义
 
@@ -211,30 +211,43 @@ class RecentCollectTests(unittest.TestCase):
 
 
 class DebounceTests(unittest.TestCase):
-    def test_same_port_within_ten_seconds_is_merged(self):
+    def test_same_event_type_within_ten_seconds_is_merged(self):
         self.assertEqual(_decide(now=1_000_005.0, last_seen_at=1_000_000.0).reason,
                          tt.SUPPRESSED_DEBOUNCE)
 
-    def test_same_port_beyond_ten_seconds_passes(self):
+    def test_same_event_type_beyond_ten_seconds_passes(self):
         self.assertTrue(_decide(now=1_000_011.0, last_seen_at=1_000_000.0).accepted)
 
-    def test_another_switch_on_the_same_ifindex_is_not_merged(self):
-        """**键里必须有 `source_ip`**。
+    def test_debounce_key_separates_source_port_and_event_type(self):
+        down = tt.debounce_key(SOURCE, IFINDEX, "link_down")
+        up = tt.debounce_key(SOURCE, IFINDEX, "link_up")
+        self.assertEqual(down, f"{SOURCE}|{IFINDEX}|link_down")
+        self.assertNotEqual(down, up)
+        self.assertNotEqual(down, tt.debounce_key(OTHER_SOURCE, IFINDEX, "link_down"))
+        self.assertNotEqual(down, tt.debounce_key(SOURCE, IFINDEX + 1, "link_down"))
 
-        反例：两台设备的 8 号口同一秒 up。按 `ifindex` 去抖会把第二台吃掉，
-        而它们是两件真实的事。`debounce_key` 里含 IP 就是为了这条。
-        """
-        self.assertEqual(tt.debounce_key(SOURCE, IFINDEX),
-                         f"{SOURCE}|{IFINDEX}")
-        self.assertNotEqual(tt.debounce_key(SOURCE, IFINDEX),
-                            tt.debounce_key(OTHER_SOURCE, IFINDEX))
+    def test_link_down_then_link_up_two_seconds_apart_are_two_events(self):
+        """`.27` 快速拔插：真实状态变化不能按端口并成一个。"""
+        down_key = tt.debounce_key(SOURCE, IFINDEX, "link_down")
+        up_key = tt.debounce_key(SOURCE, IFINDEX, "link_up")
+        seen = {down_key: 1_000_000.0}
+        down = _decide(now=1_000_000.0)
+        up = _decide(trap_oid=tt.LINK_UP, now=1_000_002.0,
+                     last_seen_at=seen.get(up_key))
+        self.assertTrue(down.accepted)
+        self.assertTrue(up.accepted, up)
+
+    def test_link_up_then_link_down_two_seconds_apart_are_two_events(self):
+        """反向状态变化同样放行，不能只给 up 开例外。"""
+        up_key = tt.debounce_key(SOURCE, IFINDEX, "link_up")
+        down_key = tt.debounce_key(SOURCE, IFINDEX, "link_down")
+        seen = {up_key: 1_000_000.0}
+        up = _decide(trap_oid=tt.LINK_UP, now=1_000_000.0)
+        down = _decide(now=1_000_002.0, last_seen_at=seen.get(down_key))
+        self.assertTrue(up.accepted)
+        self.assertTrue(down.accepted, down)
 
     def test_link_down_then_link_up_24s_apart_are_two_events(self):
-        """实测一次插拔的 linkDown→linkUp 相隔 24~44 秒 ⇒ **两条都要留**。
-
-        这条防的是「把去抖窗口调大到 60 秒」那种改法：它会合并一次完整插拔，
-        于是 lose 掉「中间断开过」这个事实。
-        """
         down = _decide(now=1_000_000.0)
         up = _decide(trap_oid=tt.LINK_UP, now=1_000_024.0, last_seen_at=1_000_000.0)
         self.assertTrue(down.accepted)

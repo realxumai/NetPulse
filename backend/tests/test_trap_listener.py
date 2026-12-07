@@ -371,6 +371,48 @@ class HandleTests(unittest.TestCase):
         self.assertEqual(snapshot["counts"][tt.SUPPRESSED_DEBOUNCE], 1)
         self.assertEqual(len(self.redis.entries), 1, "被抑制的不许进近期列表")
 
+    def test_link_down_then_link_up_two_seconds_later_are_both_accepted(self):
+        """生产接线回归：`.27` 快速拔插不许把恢复事件按端口并掉。"""
+        now = [1_000_000.0]
+        listener = self._listener(clock=lambda: now[0])
+        down = self._deliver(listener, varbinds())
+        now[0] += 2.0
+        up = self._deliver(listener, varbinds(trap_oid=tt.LINK_UP, admin=1, oper=1))
+
+        self.assertTrue(down.accepted, down)
+        self.assertTrue(up.accepted, up)
+        self.assertEqual([json.loads(entry)["trap_type"]
+                          for entry in reversed(self.redis.entries)],
+                         ["link_down", "link_up"])
+        snapshot = self.counters.snapshot()
+        self.assertEqual(snapshot["counts"][tt.ACCEPTED], 2)
+        self.assertEqual(snapshot["counts"][tt.SUPPRESSED_DEBOUNCE], 0)
+
+    def test_repeated_link_up_two_seconds_later_is_still_debounced(self):
+        """反向：accepted 的 up 要占自己的槽，重复 up 仍合并。"""
+        now = [1_000_000.0]
+        listener = self._listener(clock=lambda: now[0])
+        self._deliver(listener, varbinds())
+        now[0] += 2.0
+        up = self._deliver(listener, varbinds(trap_oid=tt.LINK_UP, admin=1, oper=1))
+        now[0] += 2.0
+        repeated_up = self._deliver(
+            listener, varbinds(trap_oid=tt.LINK_UP, admin=1, oper=1))
+
+        self.assertTrue(up.accepted, up)
+        self.assertEqual(repeated_up.reason, tt.SUPPRESSED_DEBOUNCE)
+        self.assertEqual(self.counters.snapshot()["counts"][tt.ACCEPTED], 2)
+
+    def test_link_up_then_link_down_two_seconds_later_are_both_accepted(self):
+        now = [1_000_000.0]
+        listener = self._listener(clock=lambda: now[0])
+        up = self._deliver(listener, varbinds(trap_oid=tt.LINK_UP, admin=1, oper=1))
+        now[0] += 2.0
+        down = self._deliver(listener, varbinds())
+
+        self.assertTrue(up.accepted, up)
+        self.assertTrue(down.accepted, down)
+
     def test_same_ifindex_on_another_switch_is_not_debounced(self):
         """**反向**：两台设备的 8 号口同一秒 up，是两件事。"""
         snapshot = Snapshot(ip_by_switch={3172: SOURCE, 850: "192.127.241.34"})

@@ -100,6 +100,7 @@ _USM_MODE_KEYWORDS = frozenset({
 #: 粒度是**固件串**，不是台：一条串入册 = 该串下全部在册设备一起放行
 #: （下发仍逐台读 running config 现算，同串内部方言也不一致）。
 TRAP_TESTED_FIRMWARES = frozenset({
+    "V200R010C00SPC600",     # `.26`：新增目标 + 独立读回 + 撤销，哈希逐字节回基线（2026-11-29）
     "V200R024C00SPC500",     # `.27`：下发 + 读回 + 真机发出（2026-11-06 试点闭环）
     # `V100R006C05`（S2700 老 VRP，在册 3 台 319/820/822，含两种型号）：
     # 下发 `snmp-agent target-host trap address udp-domain … params securityname u v3 privacy`

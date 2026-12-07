@@ -426,6 +426,7 @@
       ],
       "dialect_varies_within_firmware": {},
       "notes": [
+        "2026-11-29 `trap-target` 三段闭环：新增 `192.127.32.20/u1` 后独立新会话读回，目标地址/版本 v3/级别 privacy 与保留的 `.11` 同时存在；按本固件长形态撤销后 `.20` 消失、`.11` 保留，running config SHA-256 逐字节回基线 `d9543045106b3c98e5f80b3e93579fde164304084a16d75a7f88d3f25660a09c`。全程未 save、未重启、未碰端口；证据 `test/2026-11-29-trap-target-26/`。",
         "本轮真机只读普查：只发 `display`，未进 system-view；所有写命令草案 executable=False、verification_pending=True。",
         "**没有** `FMRuMngRuPortLinkUp/Down`；链路通知只在 `IFNET` 段的 `linkUp`/`linkDown` 里，且 Default=off。`config_pack.LINK_FEATURES` 硬编码会让这台永远判 `missing_feature_trap_switch`。",
         "`.26`（id=111）单变量实测：group 行逐字追加 ` notify-view HWview` 后 VTY 登录/登出通知才到达接收端（C/A/B/D = 0/0/+2/0）；撤销用**正向重下发原 group 行**，不用 undo。",

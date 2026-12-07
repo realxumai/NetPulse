@@ -1,0 +1,84 @@
+{
+  "switch_id": 111,
+  "name": "241.26|4#3F_ICN",
+  "firmware": "V200R010C00SPC600",
+  "baseline_address": "192.127.32.11",
+  "test_address": "192.127.32.20",
+  "saved": false,
+  "steps": {
+    "before": {
+      "running_sha256": "d9543045106b3c98e5f80b3e93579fde164304084a16d75a7f88d3f25660a09c",
+      "targets": [
+        {
+          "form": "trap",
+          "address": "192.127.32.11",
+          "user": "u1",
+          "version": "v3",
+          "level": "privacy"
+        }
+      ],
+      "target_host_display": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.11\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : trap\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------"
+    },
+    "forward": {
+      "command": "snmp-agent target-host trap address udp-domain 192.127.32.20 params securityname u1 v3 privacy",
+      "echo": "",
+      "errors": []
+    },
+    "after_add": {
+      "running_sha256": "b1e541aa45168507f4fea6110be8fd544c11f88a25b43e79de521799c9a10329",
+      "targets": [
+        {
+          "form": "trap",
+          "address": "192.127.32.11",
+          "user": "u1",
+          "version": "v3",
+          "level": "privacy"
+        },
+        {
+          "form": "trap",
+          "address": "192.127.32.20",
+          "user": "u1",
+          "version": "v3",
+          "level": "privacy"
+        }
+      ],
+      "target_host_display": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.11\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : trap\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------\n\nTarget-host NO. 2\n-----------------------------------------------------------\n  IP-address    : 192.127.32.20\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : trap\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------"
+    },
+    "undo": {
+      "command": "undo snmp-agent target-host trap address udp-domain 192.127.32.20 params securityname u1",
+      "echo": "",
+      "errors": []
+    },
+    "after_undo": {
+      "running_sha256": "d9543045106b3c98e5f80b3e93579fde164304084a16d75a7f88d3f25660a09c",
+      "targets": [
+        {
+          "form": "trap",
+          "address": "192.127.32.11",
+          "user": "u1",
+          "version": "v3",
+          "level": "privacy"
+        }
+      ],
+      "target_host_display": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.11\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : trap\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------"
+    },
+    "final": {
+      "running_sha256": "d9543045106b3c98e5f80b3e93579fde164304084a16d75a7f88d3f25660a09c",
+      "targets": [
+        {
+          "form": "trap",
+          "address": "192.127.32.11",
+          "user": "u1",
+          "version": "v3",
+          "level": "privacy"
+        }
+      ],
+      "target_host_display": "Target-host NO. 1\n-----------------------------------------------------------\n  IP-address    : 192.127.32.11\n  Source interface : -\n  VPN instance  : -\n  Security name : u1\n  Port          : 162\n  Type          : trap\n  Version       : v3\n  Level         : Privacy\n  NMS type      : NMS\n  With ext-vb   : No\n-----------------------------------------------------------"
+    }
+  },
+  "passed": true,
+  "forward_readback_ok": true,
+  "undo_removed_test_target": true,
+  "baseline_target_retained": true,
+  "hash_restored": true
+}

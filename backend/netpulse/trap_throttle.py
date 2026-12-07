@@ -8,7 +8,7 @@
 
 | 抑制 | 作用对象 |
 |---|---|
-| ① 按端口 10s 去抖 | 合并一次状态变化引发的连发（链路类） |
+| ① 按来源 + 端口 + 事件类型 10s 去抖 | 只合并同类链路事件的连发，不合并 down → up |
 | ② 距最近一次 MAC 采集 <60s 丢弃 | 刚采过就不重采；**未释放隔离口豁免**（见 `isolate_port`） |
 | ③ `role='uplink'` 丢弃 | 上联口抖动不触发按台探测 |
 | ④ 采集队列有界 | `ZCARD(netpulse:collect:trap_probe) >= W` 时丢弃新请求 |
@@ -27,9 +27,9 @@
 「别让自己下的命令触发重新采集」，而故障事件**不驱动采集**；反过来，把「我们操作
 期间设备真发的硬件告警」当自激丢掉，是拿规则盖住事实（§30.24）。
 
-**自激判定必须排在去抖之前**：我们自己 `shutdown` 端口产生的 linkDown 会占掉
-`(source_ip, ifindex)` 那个去抖槽，把紧接着的真实事件挡成 `suppressed_debounce`——
-两条都丢，而日志上看起来「去抖正常工作」。先按来源归因，再谈合并。
+**自激判定必须排在去抖之前**：我们自己 `shutdown` 端口产生的 linkDown 若先占掉
+`(source_ip, ifindex, trap_type)` 去抖槽，会把紧接着的真实 linkDown 挡成
+`suppressed_debounce`。先按来源归因，再谈同类合并。
 
 ## 自激环的判据只能取 Redis 那一层
 
@@ -112,10 +112,9 @@ MISCONFIGURED_MIBS = "misconfigured_mibs"
 #: 设备侧抑制：**未实现，不许编命令**（V7 §21.6.6 明写「待实测确认影响范围」）。
 DEVICE_SIDE_SUPPRESSION = "not_implemented"
 
-#: 去抖窗口。一次插拔实测 `linkDown` → `linkUp` 相隔 **24~44 秒**，
-#: 而 `linkUp` → `hwMstpiPortStateForwarding` 只隔 **263 毫秒**。
-#: 10 秒的作用是合并「同一次状态变化引发的连发」，**不是**合并一次完整插拔
-#: （那要 60 秒以上，会把两次真实插拔并成一条）。
+#: 去抖窗口。只合并同来源、同端口、同事件类型的重复通知。
+#: 2026-11-30 更正：`.27` 快速拔插的 linkDown → linkUp 在接收端相隔 8.1/9.8 秒，
+#: 旧按端口键会把真实恢复事件并掉；状态变化必须分别保留，不并入 10 秒窗口。
 DEBOUNCE_SEC = 10
 #: 「刚采过」的窗口：该台 MAC 采集结束不到 60 秒就不再为一件事重采。
 RECENT_COLLECT_SEC = 60
@@ -135,14 +134,13 @@ def classify_trap(trap_oid: str) -> str | None:
     return WHITELIST.get((trap_oid or "").strip())
 
 
-def debounce_key(source_ip: str, ifindex: int) -> str:
-    """去抖键：**`(source_ip, ifindex)`**，不是 `(type, ifindex)`。
+def debounce_key(source_ip: str, ifindex: int, trap_type: str) -> str:
+    """去抖键：`(source_ip, ifindex, trap_type)`。
 
-    按 `(type, ifindex)` 会让「一次插拔三条记录」（linkDown/linkUp/MSTP 各一条）；
-    按 `(source_ip, ifindex)` 则把同一次 up 合并成一条。实测后两条相距 263ms，
-    而 linkDown→linkUp 相隔 24~44 秒，所以 10 秒窗口内合并的是「同一次变化」。
+    只合并同类型连发；`link_down` 与 `link_up` 是两次真实状态变化，即使相隔
+    不到 10 秒也必须分别保留。`source_ip` 避免不同设备的同号端口互相影响。
     """
-    return f"{source_ip}|{int(ifindex)}"
+    return f"{source_ip}|{int(ifindex)}|{trap_type}"
 
 
 def held_by_us(source_ip: str, locked_switch_ids, ip_by_switch) -> bool:
@@ -270,7 +268,7 @@ def decide(
 
     if last_seen_at is not None and now - last_seen_at < DEBOUNCE_SEC:
         return Decision(False, SUPPRESSED_DEBOUNCE,
-                        f"同端口 {now - last_seen_at:.1f}s 内已有事件")
+                        f"同端口同类型 {now - last_seen_at:.1f}s 内已有事件")
 
     if queue_limit is not None and queue_depth >= queue_limit:
         # 有界队列宁可丢最新的一条，也不许无界增长：

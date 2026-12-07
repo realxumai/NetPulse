@@ -352,7 +352,7 @@ class Snapshot:
         设备给的是 ifIndex，台账里有 ifIndex→名字的映射（`switch_ports` 由每轮采集刷新），
         按它补名是**读已入库的事实**，不是猜。
 
-        它不参与任何判定（去抖/抑制/准入都只看 ifIndex）：台账是采集快照，
+        它不参与任何判定（位置只看 ifIndex；链路去抖另按来源与事件类型分槽）：台账是采集快照，
         设备重编号端口时会短暂过期，拿它做判据等于把过期数据变成结论。
         """
         if switch_id is None or ifindex is None:
@@ -441,7 +441,7 @@ class TrapListener:
         #: 类属性会被多个 listener 共享，单测里连开两个就会互相污染。
         self._seen: dict[str, float] = {}
         #: 故障去重的「上次落库时刻」，键 = `(来源, 实体名, OID)`。与 `_seen` 分开：
-        #: 那套键是 `(来源, ifIndex)`、窗口 10 秒，两件事量级差 180 倍。
+        #: 链路那套键是 `(来源, ifIndex, 事件类型)`、窗口 10 秒，两件事量级差 180 倍。
         self._fault_seen: dict[str, float] = {}
         self._pending: dict = {}
         self._last_flush = None
@@ -474,7 +474,7 @@ class TrapListener:
                 source_ip=source_ip,
                 ifindex=normalized.ifindex,
                 now=self.clock(),
-                last_seen_at=self._last_seen(source_ip, normalized.ifindex),
+                last_seen_at=self._last_seen(source_ip, normalized),
                 last_collect_at=self.snapshot.last_collect_at(switch_id),
                 port_role=self.snapshot.port_role(switch_id, normalized.ifindex),
                 # 只有未释放隔离口跳过「刚采过」这条；其余抑制照旧。
@@ -572,10 +572,13 @@ class TrapListener:
 
     # —— 去抖时间戳（进程内，**不跨重启**） ——
 
-    def _last_seen(self, source_ip: str, ifindex) -> float | None:
-        if ifindex is None:
+    def _last_seen(self, source_ip: str, normalized) -> float | None:
+        if normalized.ifindex is None:
             return None
-        return self._seen.get(tt.debounce_key(source_ip, ifindex))
+        trap_type = tt.classify_trap(normalized.trap_oid or "")
+        if trap_type is None:
+            return None
+        return self._seen.get(tt.debounce_key(source_ip, normalized.ifindex, trap_type))
 
     @staticmethod
     def _fault_key(source_ip: str, normalized) -> str:
@@ -607,8 +610,9 @@ class TrapListener:
 
     def _remember(self, source_ip, normalized, switch_id, decision):
         now = self.clock()
-        if normalized.ifindex is not None:
-            key = tt.debounce_key(source_ip, normalized.ifindex)
+        trap_type = tt.classify_trap(normalized.trap_oid or "")
+        if normalized.ifindex is not None and trap_type is not None:
+            key = tt.debounce_key(source_ip, normalized.ifindex, trap_type)
             self._seen[key] = now
             # 没有清理会随设备数×端口数缓慢增长；本期按 4096 条截断（77 台 × 48 口已足够）。
             if len(self._seen) > 4096:
