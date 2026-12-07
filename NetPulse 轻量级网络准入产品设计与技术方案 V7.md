@@ -1244,13 +1244,13 @@ linkUp/linkDown 在 STP 收敛、核心上联口震荡时会成片产生，若�
 **不能靠「看起来像不像端口事件」猜**：那 5 条非端口事件里 2 条是私有 OID、3 条是标准 OID，
 且 `hwMstpiPortStateForwarding` 是**真正的信号但不是本期的信号**——按厂商私有/标准二分，两边都会切错。
 
-1. **按端口去抖**：同一端口在 10s 窗口内的多个 Trap 合并为一次采集。**键是 `(source_ip, port_ifindex)`（2026-11-06 定死）**——
-   原句只写「按端口」，没定义键，而键不同结果就不同：一次插拔实测产生**三条**通知，
-   `linkDown`(10:15:27.866) → `linkUp`(10:16:11.724) → `hwMstpiPortStateForwarding`(10:16:11.987)，
-   后两条相距 **263ms**。按 `(source_ip, ifindex)` 键会把 MSTP 那条并进同一次 up（合理）；
-   若按 `(type, ifindex)` 键则两条都留，近期列表会出现「一个口一次插拔三条记录」。
+1. **按事件类型去抖（2026-11-30 更正）**：同来源、同端口、同事件类型在 10s 窗口内的重复 Trap 合并为一次采集。
+   **键是 `(source_ip, port_ifindex, trap_type)`**；`link_down` 与 `link_up` 分槽，快速 `down → up` / `up → down` 必须分别保留。
+   旧键 `(source_ip, port_ifindex)` 会把相反状态变化一并合并：`.27` 两次约 2 秒快速拔插中，接收端 `linkDown → linkUp`
+   实际相隔 8.1s / 9.8s，`link_up` 均落 `suppressed_debounce`（事件 734 / 736），页面默认折叠后看起来只收到 down。
    **用 `source_ip` 而不是 `switch_id`**：trap 到达时手上只有源地址，查 `switch_id` 要多一次库访问，
    而把库访问放进解析链路，会让「解析失败」与「查不到设备」混成同一个形状。
+   MSTP `hwMstpiPortStateForwarding` 仍由白名单在第 0 条过滤，不因本键含类型而进入列表。
    > **顺带定一条语义，别让人以后猜**：`linkUp` **≠ 业务可用**——STP 收敛要到 `hwMstpiPortStateForwarding`。
    > 将来若要用 trap 做「这个口现在能用了」的信号，选哪个事件是**单独一次拍板**；本期不选，只用 `linkUp`。
 2. **Trap 不再叠一次采集**：同一设备距最近一次 MAC 表采集不足 60 秒时，Trap 触发直接丢掉，**不推迟**已经排好的周期轮询。周期点到了就按 `P` 采集（V6-P1-11）。
@@ -2979,7 +2979,16 @@ trap 探测（`probe=True`）不算一次扫描。没有 MAC 时计数清零。
 
 **当前位置 VLAN 不落白名单表。** 列表现查 `switch_ports.access_vlan`，并带 `current_vlan_known` / `current_vlan_stale` / `current_vlan_observed_at` 三个判据字段。`access_vlan` 只在配置备份刷新时由 `apply_link_fields()` 回写，没有列级时间戳，所以「这份值何时被设备证实」只能取该台 `last_backup_time`；超过 `WHITELIST_VLAN_FRESH_DAYS`（默认 7 天）标 `current_vlan_stale`，界面写「证据超龄」。**不把 `current_vlan` 当授权值**：当前值可能是一条漂移出来的脏数据，授权值必须是人确认过的。
 
-初始化走 `python -m netpulse.whitelist_vlan`（**默认 dry-run**，`--confirm YES` 才写，`--refresh-observed` 才刷新非 `manual` 行）。判据固定：
+> **2026-12-02：允许「按当前位置落库」，但它是一个显式动作，不是自动回填。** 白名单页的「授权 VLAN 初始化」弹窗里点「按当前位置落库」才写，写的是下面判据筛过的 `access_vlan`，并按证据新鲜度标 `observed` / `observed_stale`（保留 `vlan_observed_at` = 该台 `last_backup_time`，**不冒充实时**）。采集永远不会自己改授权值；`vlan_source='manual'` 的行任何入口都不覆盖。
+
+初始化有两条入口，**判据与审计完全一致**（共用 `whitelist_vlan.apply_position()`）：
+
+- **页面**（2026-12-02 加）：「准入 → 白名单」工具条「授权 VLAN 初始化」→ 预演弹窗 → 「按当前位置落库」。请求 `POST /api/v1/whitelists/vlan-init/apply`，body 必须 `confirm: true`（缺了 `400 vlan_init_confirm`），前端另有一次 `window.confirm`；`refresh_observed` 勾选框与预演**同参数**，勾选即重算计划（不重算会出现「弹窗写 3 条、落库写 12 条」）。落库后刷新列表并重拉预演。
+- **CLI**：`python -m netpulse.whitelist_vlan`（**默认 dry-run**，`--confirm YES` 才写，`--refresh-observed` 才刷新非 `manual` 行）。
+
+两侧都只记一条汇总 `whitelist.vlan_init`（detail 含七类计数、写入数、`refresh_observed`）；页面落库带当前用户名与 `ip_source`。同进程并发由一把非阻塞锁挡，第二次请求回 `409 authorized_vlan_init_running`——**不跨进程**：CLI 与页面同时跑最坏是重复写同值 + 多一条汇总审计，不会写出互相矛盾的授权值。
+
+判据固定：
 
 - **端口**：`role in ('user','unknown')` 且 `settlement.is_terminal_place` 为真，再显式排除 `trusted/phone/ap/management`、trunk/hybrid 与带 `allowed_vlans` 的口；聚合口按名字排除。**不要用「只排除 trunk/uplink/downlink」的窄谓词**——那会把管理口、话机口和聚合口放进授权集合。
 - **证据**：以 `switches.last_backup_time` 为准。在线且 7 天内 → `observed`；离线或超龄 → `observed_stale`（保留已知值但不冒充实时）；从未有备份 → 不写。
@@ -3562,7 +3571,7 @@ sequenceDiagram
 
     Note over SW,TL: 通道一：Trap 不结算 miss_rounds，也不推迟周期轮询
     SW->>TL: UDP linkUp(ifIndex)
-    TL->>TL: 10s 去抖。距上次 MAC 采集不足 60s 则丢弃。uplink 丢弃
+    TL->>TL: 同事件类型 10s 去抖。距上次 MAC 采集不足 60s 则丢弃。uplink 丢弃
     TL->>MQ: 仅在需要时投递 collect_task
 
     Note over MQ,ENG: 通道二：所有采集 worker 共用一个队列
@@ -5192,8 +5201,9 @@ POST /api/v1/external/ports/unblock
 | POST | `/api/v1/switches/{id}/deactivate` | 停用并写 `switches_deleted_log`，不删除行 |
 | GET、POST | `/api/v1/switches/{id}/ports` | 列端口、手工写角色 |
 | ~~POST~~ | ~~`/api/v1/switches/{id}/ports/{ifindex}/precheck`~~ | **2026-10-21 随 `isolate_vlan` 退场，端点已删除**（§5.2）。原语义：隔离 VLAN 预检（§5.5.1），body `{"vlan_id": N}`，只读设备、只写该端口的三列。**设计与留档见 §5.5 / §5.5.1 / §15.9.2** |
-| GET、POST | `/api/v1/whitelists` | 界面上的全局白名单。`source=manual`，不走外部幂等键。POST 可带 `authorized_vlan`（整数 1–4094 或 `null`）；`vlan_source` / 两个时间戳出现即 `400` |
-| GET | `/api/v1/whitelists/vlan-init/preview` | **只读预演**授权 VLAN 初始化，返回七类计数 + `already_set` + 逐行分类；不写库、不连设备。写库只走 `python -m netpulse.whitelist_vlan --confirm YES` |
+| GET、POST | `/api/v1/whitelists` | 界面上的全局白名单。`source=manual`，不走外部幂等键。POST 可带 `authorized_vlan`（整数 1–4094 或 `null`）；`vlan_source` / 两个时间戳出现即 `400`。GET 的每行含台账派生字段（不落白名单表、join 一次取回）：位置 `last_switch_ip` / `last_switch_port`、终端 `ip_address` + `ip_source` + `ip_observed_at`、**`last_seen`（2026-12-02，最后看到，语义见 §5.3.1）** 与 VLAN 四项 |
+| GET | `/api/v1/whitelists/vlan-init/preview` | **只读预演**授权 VLAN 初始化，返回七类计数 + `already_set` + 逐行分类；不写库、不连设备。`refresh_observed`（2026-12-02）与落库口同参数，勾选它 `already_set` 才变成可写 |
+| POST | `/api/v1/whitelists/vlan-init/apply` | **按当前位置落库**授权 VLAN（2026-12-02）。body `{confirm: true, refresh_observed?: bool}`；缺 `confirm` → `400 vlan_init_confirm`，同进程已有落库在跑 → `409 authorized_vlan_init_running`。判据与 CLI 共用 `whitelist_vlan.apply_position()`，人工值永不覆盖，默认不重写已有 `observed` 值；返回 `{written,total,refresh_observed,counts}`，`written=0` 不是错误。记一条汇总 `whitelist.vlan_init` |
 | PATCH | `/api/v1/whitelists/{mac}` | 补资产属性（`hostname` / `device_model` / `location` / `asset_code` / `remark` 等 9 个字段）与 `authorized_vlan`。**PATCH 语义：只改请求里出现的键**，不传的字段保持原值。`mac_address` / `bind_type` / `bindings` / `status` / `source` / `approval_ticket_id` / `last_switch_ip` / `last_switch_port` / `vlan_source` / `vlan_initialized_at` / `vlan_observed_at` 出现即 `400`——改 MAC 等于换设备，状态有自己的入口，位置与 VLAN 元数据是系统写。**值没变不写审计** |
 | PUT | `/api/v1/whitelists/{mac}/status` | 界面上启用或停用 |
 | GET | `/api/v1/devices` | 终端台账分页（2026-11-23）。`limit`（默认 200，夹到 `[1, 500]`）/ `offset` / `sort` + `order`（白名单列，非法值 400）/ `query`（MAC / IP / 端口 / 主机名）/ `status` / `switch_id`；返回 `{items,total,limit,offset}`，`total` 是过滤后的全集条数。没有采集时为空 |
@@ -5224,8 +5234,11 @@ POST /api/v1/external/ports/unblock
 4. **`reason` 与 `untested` 都要翻成人话**。`config_differs` / `device_unreachable` / `device_read_empty` 是判定结论不是网络故障，直接透英文会把运维引去查交换机。解除链路上会抛的七个错误码（`enforce_off` / `block_record` / `block_record_result` / `block_released` / `snapshot` / `switch_not_writable` / `port_name`）**必须逐条有中文文案**，漏一条界面上就露出一句英文。
 5. **策略表单里的交换机与端口必须从台账里选**（W1-3）。手打 `switch_id` / `ifIndex` 会把策略挂到另一台设备的另一个口上，而那种错建完之后从界面上完全看不出来。换交换机要清空已选端口，否则上一个台的 `ifIndex` 会静默指向新台的同号端口。策略表的「范围」列也显示成「全局 / 交换机 <名称> / 端口 <名称> / <ifIndex>」，不显示 `global` / `switch` / `port` 这类枚举值。
 
-**白名单页的列与编辑（2026-10-26 新增，同日加终端 IP 列与主机名列）。** 表格按「先认设备、再看位置、最后看状态」排列：`MAC → IP 地址 → 主机名 → 设备名 → 类型 → 型号 → 位置 → 部门 → 使用人 → 资产编码 → 所在交换机 IP → 所在端口 → 备注 → 状态 → 来源 → 操作`，MAC 列与操作列固定在两端，中间横向滚动。**`IP 地址` 与 `所在交换机 IP` 是两件事**：前者是终端自己的地址，后者是它挂在哪台交换机上；同一行并排最容易看错，所以列名分开写、终端 IP 紧贴 MAC（「这台是谁」与「它叫什么地址」是同一个问题的一半）。IP 取自 `device_ledger.ip_address`，按每段数值排序，空值显示 `—`。**`主机名` 与 `设备名` 也是两件事**：主机名是机器自报的名字（`FIN-PC-003`），设备名是运维给这台设备起的名字（「三楼财务打印机」）——前者能对上系统里的账号与设备登记，后者能对上人。两列都留，谁有就显示谁，**谁也不许覆盖谁**。**定位两列用「所在」不用「最近」**（2026-10-26 改）：它们取的是 `device_ledger.current_switch_id` / `current_port_name`，即**当前**定位结果、每轮采集覆盖；写「最近」会让人以为系统里还存着一条历史轨迹——历史表并不存在，只有最新一次。空值是「从没定位成功」，不是「最后一次没采到」。约定三条：
+**白名单页的列与编辑（2026-10-26 新增，同日加终端 IP 列与主机名列）。** 表格按「先认设备、再看位置、最后看状态」排列：`MAC → IP 地址 → 主机名 → 设备名 → 类型 → 型号 → 位置 → 部门 → 使用人 → 资产编码 → 所在交换机 IP → 所在端口 → 最后看到 → 当前位置 VLAN → 授权 VLAN → 备注 → 状态 → 来源 → 操作`，MAC 列与操作列固定在两端，中间横向滚动。**`IP 地址` 与 `所在交换机 IP` 是两件事**：前者是终端自己的地址，后者是它挂在哪台交换机上；同一行并排最容易看错，所以列名分开写、终端 IP 紧贴 MAC（「这台是谁」与「它叫什么地址」是同一个问题的一半）。IP 取自 `device_ledger.ip_address`，按每段数值排序，空值显示 `—`。**`主机名` 与 `设备名` 也是两件事**：主机名是机器自报的名字（`FIN-PC-003`），设备名是运维给这台设备起的名字（「三楼财务打印机」）——前者能对上系统里的账号与设备登记，后者能对上人。两列都留，谁有就显示谁，**谁也不许覆盖谁**。**定位两列用「所在」不用「最近」**（2026-10-26 改）：它们取的是 `device_ledger.current_switch_id` / `current_port_name`，即**当前**定位结果、每轮采集覆盖；写「最近」会让人以为系统里还存着一条历史轨迹——历史表并不存在，只有最新一次。空值是「从没定位成功」，不是「最后一次没采到」。
 
+**「最后看到」列（2026-12-02 加）取 `device_ledger.last_seen`，不是「本次上线时刻」。** 语义是「采集最后一次真的在某台交换机上读到这个 MAC 的时刻」——`collect_store.persist_switch()` 只在当轮 `seen` 集合含它时才刷新，所以在线设备每轮（默认 90 秒）跳一次、离线后停住，正好回答「最后一次发现它工作是什么时候」。**掉线重连不会重新计时**，系统里也没存过那个点（要做得新增字段并在 offline→online 跳变时结算，成本另算），所以列名写「最后看到」而不写「上线时间」：在线行的值一直在变，叫「上线时间」会被读成固定时刻。**不允许回落到 `created_at` 或配置备份时刻**——那会把「登记时间」「读配置的时间」画成「刚看到它」，看着像有数据其实是错的。空值（无台账行 / 台账行从没被看到）显示 `—`，与位置同口径；排序按时刻比而非显示文本比（`fmtTime` 只到秒且不带年份，字符串序跨年就乱），空值当最旧、正序聚最前。现网 915 条中 719 条有值（618 条在 10 分钟内），196 条从未被采集看到。列紧贴「所在端口」，因为「在哪台哪个口」与「几点看到的」是同一批采集结果。
+
+约定三条：
 1. **新建与编辑共用同一组 9 个资产字段**（`hostname` / `device_name` / `device_type` / `device_model` / `location` / `department` / `owner` / `asset_code` / `remark`），但只有一个「编辑」入口改它——创建成功后不需要再跑一次编辑。新增表单里的「交换机 IP / 端口」是**只读提示文字，不是输入框**：手填一个位置进去会立刻与台账分叉，而且填错的地方从界面上看不出来。
 2. **编辑弹窗只装那 9 个字段**，MAC 以标题形式展示、不给输入框。**前端也不要把整行 `spread` 进请求体**——行里带着 `status` / `last_switch_ip`，后端对这两个键一律 `400`，整行发过去会让「保存」永远失败。
 3. **位置为空显示 `—`，不显示「未知」**。理由同 §5.3.1 第 2 条：空白本身就是答案。
@@ -6536,6 +6549,25 @@ System will reboot! Continue?[Y/N]:
 证据后也到 9 条（§30.34）。**同一串在两份清单里出现过，不代表两个动作都验过**；
 复活或扩清单时按各自命令形态的实测取，见 §5.2 恢复条件 ③。
 
+#### 15.9.3 `trap-target` 三段闭环与 R010 入册 【2026-11-29 已执行，V200R010C00SPC600】
+
+**为什么补测**：`.26`（id=111）此前已入 `snmp-link-trap` 白名单，但 11-07 的单变量实验把
+`target-host` 当作固定前置，未验证它的正向与撤销；`trap-target` 是另一条命令形态，
+不能借用 pack-2 的证据。本轮按 §15.9 纪律补齐，不把「已在别的包里可写」当成入册理由。
+
+| 步骤 | 真机结果 |
+|---|---|
+| 写前基线 | 唯一目标 `192.127.32.11 / u1 / v3 / privacy`；running config SHA-256 `d9543045106b3c98e5f80b3e93579fde164304084a16d75a7f88d3f25660a09c` |
+| 下发 | 产品模板 `snmp-agent target-host trap address udp-domain 192.127.32.20 params securityname u1 v3 privacy` 被接受 |
+| 独立读回 | 新 SSH 会话读到 `.20` 与 `.11` 两个目标；新增目标 `Type=trap / Version=v3 / Level=Privacy` 三项一致 |
+| 撤销/恢复 | `undo snmp-agent target-host trap address udp-domain 192.127.32.20 params securityname u1` 生效；`.20` 消失、`.11` 保留，SHA-256 **逐字节回基线** |
+
+全程持 per-host 锁并独立续租，**未 `save`、未重启、未碰端口**；正向与撤销成功时回显均为空，
+判定只认新会话读回与哈希，不把空回显当成功或失败。`V200R010C00SPC600` 据此加入
+`config_pack.TRAP_TESTED_FIRMWARES`（现 3 条 / 覆盖 5 台），证据见
+`test/2026-11-29-trap-target-26/`。这只证明 **target-host 配置闭环**，不证明 `.26` 会发出
+链路 trap，也不改变 `snmp-link-trap` 的独立门禁。
+
 ### 15.10 Trap destination 下发 【非门槛，三期】
 
 本节所有条目的来源是 2026-10-14 的文档调研（见 §1.6）。**调研里凡是"查不到"的，一律挂到这里，不许在 §21.6 写成确定值。**
@@ -7804,7 +7836,9 @@ scope 是 `ops:trap-target`，`operator` / `client_id` 取自 Token（§8.1）�
 >    `risk_confirmed`——不是经例外通道建的票不许 apply。
 > 3. **白名单不互推**：`snmp-link-trap` 的固件白名单是**本包命令形态有写证据**的
 >    {`V200R010C00SPC600`（`.26` 五次零残留实验）、`V200R021C01SPC200`（`.67` 受控实测）}；
->    pack 1（trap-target）的白名单 {R024} 不变。一台在哪个包里可发，只看**那个包**的证据。
+>    pack 1（trap-target）白名单现为 {`V200R010C00SPC600`、`V200R024C00SPC500`、
+>    `V100R006C05`}，其中 R010 于 2026-11-29 补齐 target-host 三段闭环（§15.9.3）。
+>    一台在哪个包里可发，只看**那个包**的证据。
 > 4. **撤销命令只收录实测过的正向形态**：`.26` 形态 = `snmp-agent trap disable`
 >    （全局开关翻转 + 撤销均零残留）+ 正向重下发原 group 行；feature 级 enable
 >    **没有已验证的撤销形态，不进 undo**——语义回滚靠全局 disable，零残留靠重启。
@@ -9959,7 +9993,7 @@ IFNET 缺行 = off（13 种实测固件 Default 全 off，§21.6.10 硬结论 1�
 
 原计划：「可下发」按钮直达下发流程——预选该台、按包拆步（**先 pack-2 后 pack-1** 的顺序约束在 UI 固化）、dry-run 预填 `risk_confirmed`，不新增下发通路，只是入口。
 
-落地时发现白名单**互不相交**（`trap-target`={R024}、`snmp-link-trap`={R010,R021C01}），所以顺序约束在当前白名单下用不到，只作为 `push_route().order` 的固定口径保留；一旦某代固件进两个白名单就自动生效。
+落地时发现白名单**互不相交**（`trap-target`={R024}、`snmp-link-trap`={R010,R021C01}），所以顺序约束在当时用不到，只作为 `push_route().order` 的固定口径保留。**2026-11-29 R010 补齐 `trap-target` 三段证据后已进入两个白名单**（§15.9.3），该顺序约束从「保留」转为真实生效；仍按缺件逐包判定，不因同进两包就跳过任何门禁。
 
 ### 30.4 上线注意
 
@@ -10766,13 +10800,14 @@ Now saving the current configuration to the slot 0 .   ← 在**下一段**输�
 | 常量 | 管什么 | 条目 | 覆盖 |
 |---|---|---|---|
 | `checks.SHUTDOWN_TESTED_FIRMWARES` | 准入 `shutdown` | 9 | 71/77 |
-| `config_pack.TRAP_TESTED_FIRMWARES` | pack-1 `trap-target` | 1 → **2** | 1/77 → **4/77**（§30.21 入册） |
-| `config_pack.LINK_TRAP_TESTED_FIRMWARES` | pack-2 `snmp-link-trap` | 2 | 27/77 |
+| `config_pack.TRAP_TESTED_FIRMWARES` | pack-1 `trap-target` | 1 → **3** | 1/77 → **5/77**（§30.21、§15.9.3 入册） |
+| `config_pack.LINK_TRAP_TESTED_FIRMWARES` | pack-2 `snmp-link-trap` | 3 | 27/77 |
 
-`V100R006C05` 在 shutdown 那套里、两个 trap 包都不在——**同一固件结论可以不同**，
-因为三套测的是不同命令族的「下发 → 读回 → 撤销」。`firmware_profiles` 的
-`evidence_level` / `verified_writes` 是**档案不是闸门**（13 种全是 `live_probe`，
-照样进不了 trap 白名单）。
+同一固件在三套清单里的结论可以不同，因为三套测的是不同命令族的「下发 → 读回 → 撤销」。
+`V100R006C05` 现已进入三套清单；`V200R010C00SPC600` 也同时具备 pack-1 与 pack-2 证据
+（2026-11-29 补测，§15.9.3），但这**不代表两个包可以合并**，各自的前置、撤销与读回门禁照旧。
+`firmware_profiles` 的 `evidence_level` / `verified_writes` 是**档案不是闸门**
+（13 种全是 `live_probe`，未完成目标命令闭环的固件照样进不了 trap 白名单）。
 
 **本次入册实验（241.21 / `V100R006C05`）**：
 
@@ -11409,9 +11444,10 @@ ratchet、两份 wheels 版本漂移、V7 章节编号结构、两个过期 jsdo
 
 #### ② pack-1 撤销骨架按固件分派
 
-- **事实**：`TRAP_TESTED_FIRMWARES` 已有两条——R024（长形态）与 `V100R006C05`
+- **事实**：`TRAP_TESTED_FIRMWARES` 当时已有两条——R024（长形态）与 `V100R006C05`
   （短形态 `undo snmp-agent target-host <IP> securityname <USER>`，11-10 三段闭环）。
-  但 `config_pack.undo_commands()` 恒返回长形态、`plan()` 不带固件 ⇒ 老 VRP 的票据
+  2026-11-29 R010 补齐同形态三段闭环后加入（§15.9.3），现为三条。
+  当时 `config_pack.undo_commands()` 恒返回长形态、`plan()` 不带固件 ⇒ 老 VRP 的票据
   给的是**已被六试否证**的命令。同时字典 `command_drafts.undo_target_host`
   **已经按固件分派**，`config_templates` / 能力页展示的是对的 ⇒ 同一份撤销参考在
   产品里两套且互相矛盾。`config_push` 里 undo 只写进票 / 审计、**不自动下发**，

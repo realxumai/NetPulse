@@ -56,6 +56,7 @@ P5 另在 `test/2026-11-19-p5-watch-26/` 补了复核记录（恢复判据两处
 ### P1 — 白名单授权 VLAN 列与初始化（低风险）
 
 > **实施状态（2026-11-19）**：已落地。迁移 023 已在开发库执行；服务/API/页面/初始化命令与只读预演端点已上线；单测 `tests/test_whitelist_vlan.py` 13 条通过。**只读预演 685 可写（备份均 8 天，全部 `observed_stale`），未执行 `--confirm`**，授权值仍未写库。
+> **2026-12-02 补**：页面加入落库入口（`POST /api/v1/whitelists/vlan-init/apply` + 弹窗「按当前位置落库」），与 CLI 共用 `apply_position()`；真库预演 915 条 / 703 可写（仍全为 `observed_stale`），由运维在页面确认后写入。详见 V7 §5.3.2。
 
 **改动面**
 - DDL：`sql/dm8/023_whitelist_vlan.sql`：`whitelists.authorized_vlan INTEGER NULL`，并加 **`vlan_source VARCHAR(20) NULL`**（`manual` / `observed` / `observed_stale`）、**`vlan_initialized_at`**（UTC，可空）、**`vlan_observed_at`**（UTC，可空）。四列都可空，不写默认值。`vlan_initialized_at` 是“这条授权值何时被写入”，`vlan_observed_at` 是“这个值来自哪一刻的配置证据”，两者不许混用。

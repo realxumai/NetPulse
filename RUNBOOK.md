@@ -183,19 +183,54 @@ docker exec netpulse-redis-1 redis-cli GET   netpulse:collect:dispatch:heartbeat
 
 2026-11-27 人工拍板后，`start/stop/restart/status/enable` 都覆盖 trap 接收端，不再需要单独 `systemctl` 启停。功能仍由 `TRAP_LISTENER_ENABLED=1` 控制：未开启时进程会干净退出，因此脚本在 `prereqs()` 里提前拒绝 `start/restart`，避免其他 unit 已启动、trap 却退出这种半启动状态。
 
+**恢复顺序固定为：开关 → 防火墙 → 依赖就绪 → enable/restart → 基础验收**。不要只改仓库模板或只执行 `start`。**恢复接收端不以「哪台设备能发」为前提**——它只管起来、在听；有设备发就能收到，没有就在那监听等着，页面空列表显示「接收端在跑，但一个包都没收到」是已知形状，不是故障。端口两处一致即可：`TRAP_LISTEN_PORT` / firewalld 放行。设备发不发（`target-host` + `notify-view`）与宿主机 UDP/162 → 本机 4162 的转发只影响「端到端有没有事件」，是可选验证，见本节末尾。
+
 ```bash
-# 1. 确认 unit 已安装；新机器按 §1 的装机步骤复制全部 netpulse*.service
-# 2. 用 sudo edit /etc/netpulse.env 确认两行存在且开启：
+cd /opt/test/NetPulse
+
+# 1. 显式开启 trap；不要 cp 仓库模板覆盖现网 env
+sudoedit /etc/netpulse.env
 #    TRAP_LISTENER_ENABLED=1
 #    TRAP_LISTEN_PORT=4162
-# 3. 统一设置开机自启并启动（依赖容器必须先起来）
-sudo ./scripts/netpulse.sh enable
-sudo ./scripts/netpulse.sh start
-# 端口必须三处一致：TRAP_LISTEN_PORT / 宿主机转发目标 / firewalld 放行
+
+# 2. 放行防火墙 UDP（脚本同时写运行时与 permanent）
 sudo bash scripts/open-trap-firewall.sh 4162
+sudo firewall-cmd --zone=public --query-port=4162/udp
+sudo firewall-cmd --permanent --zone=public --query-port=4162/udp
+
+# 3. 起依赖容器并等 5236/6379 真的可连（up -d 返回不代表端口已开）
+docker compose -f /opt/test/NetPulse/docker-compose.yml up -d
+bash scripts/netpulse-wait-tcp.sh 90 127.0.0.1:5236 127.0.0.1:6379
+sudo ./scripts/netpulse.sh precheck
+
+# 4. env 已修改：设置开机自启并 restart 全部 7 个 unit
+sudo ./scripts/netpulse.sh enable
+sudo ./scripts/netpulse.sh restart
+#    Celery 温关机最长等 420 秒；不要 kill -9。
+
+# 5. 基础验收——不需要任何设备参与（journald 对普通用户不可见，必须 sudo）
+systemctl is-active netpulse-trap-listener
+systemctl is-enabled netpulse-trap-listener
+sudo ss -lunp | grep -E ':4162[[:space:]]'
+sudo journalctl -u netpulse-trap-listener -n 30 --utc -o short-iso --no-pager
+#    等价：sudo ./scripts/netpulse.sh logs --service netpulse-trap-listener
+#    期望：「USM 注册：{'local': N, 'device': M}；…；失败：0」+「trap listener 监听 UDP/4162」
+#    后一行打在 bind 之前，「在听」只认 ss。M 为 0 = engineID 没回填，不算恢复完成。
+#    再隔 ≥ 10 秒读两次 GET /api/v1/trap/stats：published_at 推进、reconcile.ok=true。
+#    packets_seen=0 时页面写「接收端在跑，但一个包都没收到」，是正常态。
 ```
 
+**恢复完成的判据就是步骤 5 这几行**。`packets_seen` 是进程内累计值，没有设备在发时它就是 0——**0 不算未恢复**。`active` 但 `published_at` 不推进 / 页面「从未上报」是 listener 写不到 Redis：回步骤 3 起好 Redis 再 `sudo systemctl restart netpulse-trap-listener`，**不回滚**。
+
+`start` 只补起当前未 active 的 unit，**不会把已 active 的 unit 切换到新 env，也不会设置开机自启**；只有确认 env 未改、仅 listener 处于 inactive 时才能用 `start` 补起，随后仍要单独 `enable`。修改 `/etc/netpulse.env` 后按 §4 的表执行 `restart`。
+
+**env 可读性说明**：`root:root 600` 是 `install_hint` 的正常形态，systemd 由 PID1 以 root 读取 `EnvironmentFile=`，再降级到 unit 的 `User=`，unit 本身不受影响。**2026-11-29 起脚本自己处理这件事**：`env_value()` 直接读不到时改试 `sudo -n cat`（非交互，不会卡在口令提示上），仍失败才报「读不到（`sudo_denied`）」并显式给出处置——**报的是「读不到」，不是「开关没开」**（旧实现把两者折成同一个空值，会把已经 `=1` 的键报成 `0`，`precheck` 还会挂一句「先起依赖容器」的假归因，均已修）。日常仍建议 `sudo ./scripts/netpulse.sh ...`；读不到时**不要靠放宽 env 权限解决**。反向用例：`test/2026-11-29-trap-no-events/check_env_value.sh`（`scripts/run-regression.sh scripts`）。
+
+**端到端验证（可选，不属于恢复）**：只在需要证明「设备发了 → 落库了」时做。它依赖两样本包管不了的东西——宿主机 UDP/162 → 本机 4162 的转发（本机是 VMware 虚拟机，这条转发在本机内查不到、也改不了，只能在本机 `sudo tcpdump -ni any udp port 4162` 挂着、让授权测试机真发一次）与设备侧 `target-host` + `notify-view`（§21.6 的下发能力，默认关，是另一份授权，这里只读核、不下发）。做法：在授权测试机（`.26` `id=111` 或 `.27` `id=3172`，留档里只有这两台配过）上只读核 `display snmp-agent target-host` / `ping 192.127.32.11` / `display current-configuration | include notify-view` / `display trapbuffer`，然后在一个 `role='user'`、`mac_count=0` 的口上插拔一次（拔下约 2 秒再插回，验证快速恢复；`link_down`/`link_up` 按事件类型分开去抖，不互相合并；listener 重启后 ≥ 60 秒再做）。预期 `trap_events` 新增两行 `accepted`、`switch_id`/`source_ip` 对得上，`rejected = packets_seen − decoded_ok` 增量为 0。完整判据、计数伴生与分诊表见 `test/2026-11-29-trap-no-events/NOTES.md` §六 C。
+
 `netpulse.sh status` 会显示 trap-listener，`stop/restart` 也会停/重启它。若确实要单独停用 trap，先把 `TRAP_LISTENER_ENABLED` 改成 `0`，再执行 `sudo systemctl stop netpulse-trap-listener`；此时 `netpulse.sh status` 会因这一个 unit 非 `active` 返回 1，这是预期行为，不要为了消除红色把它重新开启。
+
+**回滚口径（2026-11-29 定）**：**只有 listener 进入重启循环（`NRestarts` 持续增长 / journal 每 5 秒一条 `Started`·`Failed`）才回滚**，且先看 journal 最后一条异常——5236 / 6379 连不上是依赖没起，回步骤 3，不回滚。`active` 且端口在听只是没事件，是期望状态，**保留**——恢复已完成，要不要追「设备为什么没发」看上面的端到端验证。回滚顺序固定：`stop` 止血 → 开关改回 `0` 并 `sudo systemctl restart netpulse-trap-listener`（它读到 0 干净退出）→ `disable` → 防火墙 `--remove-port=4162/udp` 运行时 + permanent 各一次 → 重跑预检与 §3 判据对照。开关只有 listener 读，其余 6 个 unit 不用动；**开关为 0 时 `netpulse.sh restart` 会被拒，回滚只能直接 `systemctl`**；不要 `docker compose down`、不要 `kill -9`。逐项命令与验收见 `test/2026-11-29-trap-no-events/NOTES.md` §六 A.2。
 
 **★ 2026-11-07 新增判据「注册上几台」**（`netpulse:trap:registration`）：USM 注册摘要以前只在
 journald 的启动行里，界面读不到——`device: 77` 与 `device: 0` 在页面上同形。现在 listener 每写一次
@@ -243,12 +278,16 @@ cd /opt/test/NetPulse/backend && .venv/bin/python -m netpulse.trap_readiness
 
 ### 5.3 `/etc/netpulse.env` 与仓库模板**已经不同**，不要 `cp` 覆盖
 
-本机 `/etc/netpulse.env`（11-04）与 `scripts/systemd/netpulse.env`（11-06）的差异：
+2026-11-29 只读复核：本机 `/etc/netpulse.env` 为 `root:root 600`；运行中 api 进程的环境
+（api 启动时间晚于 env 文件修改时间）显示 `TRAP_LISTENER_ENABLED=0`、`TRAP_LISTEN_PORT=4162`，
+而仓库模板是 `TRAP_LISTENER_ENABLED=1`。本机还有
+`COLLECT_TERMINAL_ONLY_LEDGER=all`、`COLLECT_EVENT_DEDUPE=all`（写放大改造**已全网开**），
+模板里为空（=关）。
 
-- 本机有 `COLLECT_TERMINAL_ONLY_LEDGER=all`、`COLLECT_EVENT_DEDUPE=all`（写放大改造**已全网开**），模板里是空（=关）。
-- 本机**没有** `TRAP_LISTENER_ENABLED` / `TRAP_LISTEN_PORT`（11-06 才加进模板）。
-
-**`cp` 一次模板就把这两项灰度打回关闭，且没有任何报错。** 改参数用 `sudo edit /etc/netpulse.env`，改完 `restart`。
+**不要 `cp` 模板覆盖现网 env**：会把现场参数替换成装机默认值，且不会替你完成 firewalld、
+`enable` 或 `restart`。改参数用 `sudoedit /etc/netpulse.env`；按 §4 的表，env 改动后
+`restart` 全部 7 个 unit。属主 `root:root 600` 是正常形态，不要为了脚本可读而放宽权限——
+2026-11-29 起 `scripts/netpulse.sh` 对读不到的情况自动试 `sudo -n cat`，失败就按「读不到」报处置（§5.1）。
 
 ### 5.4 「P」和「采集开关」是两件事，而且仓库里还有旧注释
 
