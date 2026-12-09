@@ -608,6 +608,10 @@ class SwitchStatusModel(Base):
     # 负载两列：NULL = 未启用或没采到。**不许写 0**（0% 是「闲着」，不是「不知道」）
     cpu_percent = Column(Integer, nullable=True)
     mem_percent = Column(Integer, nullable=True)
+    # 负载最后**尝试**读取的时刻（不是写入时间；`updated_at` 每次探测都会刷新）。
+    # NULL = 从未读过。`load=None`（本轮没轮到 / 设备不可达）时**不动**这一列，
+    # 否则会把旧读数伪装成新读数（V7 §26.6，2026-12-09）。
+    load_observed_at = Column(DateTime(timezone=True), nullable=True)
     # 门控通过之后，本轮完整采集是否成功。门控通而 walk 失败时 state 仍是 online，
     # 靠这一列区分「设备在线」与「这台的数据是新的」
     collect_ok = Column(Boolean, nullable=True)

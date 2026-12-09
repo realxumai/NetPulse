@@ -22,6 +22,7 @@
 | [2026-11-04-audit-remediation](2026-11-04-audit-remediation/README.md) | 部分落地 | 现场运维 | B5 传输与接入全未做；B6 未做（做/不做要拍板）；「上生产前必须做的事」6 条**执行与否无留档** | V7 §4.5 / §4.3.8 / §8.1 / §8.7 |
 | [2026-11-05-timezone-unification](2026-11-05-timezone-unification/README.md) | 已落地 | — | 无（T3b/T4 已执行） | AGENTS.md「时间一律 UTC」五条 must |
 | [2026-11-10-health-audit-review](2026-11-10-health-audit-review/README.md) | 进行中 | **人工拍板** | 批次 2 的 A3 / A4 / C1 无拍板不动；批次 3 未动；B5 专项无证据不改 | V7 §30.27 / §30.28 |
+| [2026-12-09-status-board-probe-semantics](2026-12-09-status-board-probe-semantics/README.md) | 已落地 | — | D6 用户决定暂不处理；浏览器 4K/窄屏验收待人工补 | V7 §7.4 第 27 张表 / §26.3 / §26.6 / §26.7 / §26.8；AGENTS.md；CHANGELOG |
 
 ## 已归档
 

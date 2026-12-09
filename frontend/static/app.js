@@ -580,10 +580,20 @@ createApp({
       return (win.availability * 100).toFixed(1) + "%"
     }
 
+    // 负载读数的年龄（2026-12-09）。两种情况必须标出来：① 超过服务端阈值
+    // （`load_stale`）；② 设备不在线或本轮采集失败，旧值不是当前值。
+    // 旧后端没有这些字段时返回空串——D17 不把它们列为必需项（滚动兼容）。
+    function loadAgeSuffix(row) {
+      if (!row || row.load_age_sec === null || row.load_age_sec === undefined) return ""
+      if (row.load_stale !== true && row.reach_state === "online" && row.collect_ok !== false) return ""
+      return "（" + ageText(row.load_age_sec) + "前读数）"
+    }
+
     function loadText(row) {
       // 「未启用」与「未采到」是两件事（§26.8），0% 谁都不许写。
       if (!row.load_enabled) return "未启用"
-      return row.cpu_percent === null || row.cpu_percent === undefined ? "未采到" : row.cpu_percent + "%"
+      if (row.cpu_percent === null || row.cpu_percent === undefined) return "未采到"
+      return row.cpu_percent + "%" + loadAgeSuffix(row)
     }
 
     function loadTitle() {
@@ -594,14 +604,33 @@ createApp({
       }
       const every = Number(sum.load_every_rounds) || 1
       const period = Number(sum.period_sec) || 90
+      const staleAfter = Number(sum.load_stale_after_sec) || (2 * every * period)
       return "负载每 " + every + " 次轮询读一次（周期 " + period + " 秒 ≈ "
-        + Math.round(every * period / 60) + " 分钟），所以这一列可能是更早一次轮询的读数。"
-        + "读到了就写数，没读到写「未采到」，不写 0%。"
+        + Math.round(every * period / 60) + " 分钟）。超过约 "
+        + Math.max(1, Math.round(staleAfter / 60)) + " 分钟没读到会标出「N 前读数」并沉底；"
+        + "设备不可达时同样标年龄。读到了就写数，没读到写「未采到」，不写 0%。"
     }
 
     function memText(row) {
       if (!row.load_enabled) return "未启用"
-      return row.mem_percent === null || row.mem_percent === undefined ? "未采到" : row.mem_percent + "%"
+      if (row.mem_percent === null || row.mem_percent === undefined) return "未采到"
+      return row.mem_percent + "%" + loadAgeSuffix(row)
+    }
+
+    // 逐行 tooltip：全局节奏之外，必须说清“这一台”的最后读数/尝试时间。
+    // 旧后端缺 `load_age_sec` 时退回全局说明（滚动兼容）。
+    function loadRowTitle(row) {
+      const base = loadTitle()
+      if (!row || !row.load_enabled) return base
+      if (row.load_age_sec === null || row.load_age_sec === undefined) {
+        return base + " 这台从未读过负载。"
+      }
+      const age = ageText(row.load_age_sec)
+      if (row.cpu_percent === null && row.mem_percent === null) {
+        return base + " 最近一次尝试读取在 " + age + "前，没读到值。"
+      }
+      return base + " 最后读数在 " + age + "前"
+        + (row.load_stale ? "（已超龄，不是当前值）" : "") + "。"
     }
 
     function heartbeatText(row) {
@@ -650,6 +679,7 @@ createApp({
       "freshness", "freshness_label", "age_sec", "observed_at",
       "icmp_ok", "icmp_rtt_ms", "snmp_ok", "uptime_seconds", "collect_ok",
       "ports_up", "ports_total", "cpu_percent", "mem_percent",
+      "load_observed_at", "load_age_sec", "load_stale",
       "availability", "paused", "last_error",
     ]
 
@@ -875,7 +905,7 @@ createApp({
         state: key,
         label: (data.summary.fresh_labels || FRESH_FALLBACK_LABELS)[key] || key,
         count: data.summary.fresh_counts[key],
-        cls: key === "fresh" ? "st-online" : (key === "stale" ? "st-fresh-stale" : "st-muted"),
+        cls: key === "fresh" ? "st-fresh" : (key === "stale" ? "st-fresh-stale" : "st-muted"),
       }))
     }
 
@@ -964,7 +994,7 @@ createApp({
           out.push({ level: "warning",
                      title: bad.reduce((sum, item) => sum + item.count, 0) + " 台不在线",
                      detail: bad.map((item) => item.label + " " + item.count + " 台").join(" · ")
-                       + "。用「只看异常」把它们排到前面；倒班关机属正常，先看「采样」列与「最后心跳」。" })
+                       + "。用「只看异常」把它们排到前面；倒班关机属正常，先看「数据新鲜度」列与「最后探测」。" })
         }
         // ★ 采样滞后（2026-11-04）。**这是采集侧的事实，不是设备掉线**：
         // 拆维之前它被折进「77 台采样过期」，读起来像全网故障；现在单独报，
@@ -1062,9 +1092,13 @@ createApp({
       if (prop === "observed_at") return timeRank(row.observed_at)
       if (prop === "uptime_seconds") return statusNumber(row.uptime_seconds)
       if (prop === "ports_up") return statusNumber(row.ports_up)
-      // 「未启用」与「未采到」都不是数值（§26.8），两者一起沉底。
-      if (prop === "cpu_percent") return row.load_enabled ? statusNumber(row.cpu_percent) : null
-      if (prop === "mem_percent") return row.load_enabled ? statusNumber(row.mem_percent) : null
+      // 「未启用」「未采到」「超龄」都不是当前数值（§26.8 / 2026-12-09），一起沉底。
+      if (prop === "cpu_percent") {
+        return row.load_enabled && row.load_stale !== true ? statusNumber(row.cpu_percent) : null
+      }
+      if (prop === "mem_percent") {
+        return row.load_enabled && row.load_stale !== true ? statusNumber(row.mem_percent) : null
+      }
       if (prop === "reach_state") {
         const rank = STATUS_STATE_RANK[row.reach_state]
         // 不认识的态（新后端 + 旧前端）排在已有的态之后，但不沉底到最后：
@@ -6198,7 +6232,7 @@ createApp({
       statusAutoAt, statusAutoFailed, statusAutoTick, shouldAutoRefresh, autoRefreshText,
       syncOpenDetail,
       loadStatus, openStatusDetail, loadStatusSeries, probeStatus, togglePause,
-      stateClass, durationText, uptimeText, availText, loadText, memText, loadTitle,
+      stateClass, durationText, uptimeText, availText, loadText, memText, loadTitle, loadRowTitle,
       heartbeatText, bucketClass, statusSummaryRows, statusFreshRows, statusAlerts,
       timelineCells, bucketTitle,
       availTitle, collectRateText, barStyle, histCounts, histWindowText, histHeight, eventText, refreshAllStatus,

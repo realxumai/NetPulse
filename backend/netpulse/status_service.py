@@ -359,6 +359,10 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
     threshold = int(stall.get("threshold_sec") or 2 * max(1, period_sec))
     #: 覆盖率分母用的节奏：有实测就用中位节奏，读不到时退回 `P`（旧口径）。
     cadence = int(stall.get("cadence_sec") or period_sec)
+    #: 负载超龄阈值（2026-12-09）：按当前节奏现算，**不写死 15 分钟**——
+    #: 那个数对应 `LOAD_POLL_EVERY=10, P=90`，本机 `P=150` 时应为约 50 分钟。
+    load_stale_after = max(1, 2 * max(1, int(load_every_rounds()))
+                           * max(1, int(period_sec)))
     avail = {}
     flap = {}
     if ids:
@@ -379,7 +383,8 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
                    stalled=stalled, availability={
                        label: avail[label].get(switch.id) for label, _, _ in WINDOWS
                    },
-                   flapping=flap.get(switch.id, 0) >= FLAP_THRESHOLD)
+                   flapping=flap.get(switch.id, 0) >= FLAP_THRESHOLD,
+                   load_stale_after_sec=load_stale_after)
         counts = ports.get(switch.id)
         row["ports_total"] = int(counts[0] or 0) if counts else 0
         row["ports_up"] = int(counts[1] or 0) if counts else 0
@@ -410,10 +415,12 @@ def list_status(session: Session, *, now: datetime, period_sec: int,
         "open_block_records": _open_block_records(session),
         "icmp_enabled": None,       # 由调用方（有通道实例的一方）补
         # 负载两列的**新鲜度口径**（§26.6 / P4）：它不是每轮读的，页面上那两列
-        # 代表多长时间由这两个数决定。不给「最后读数时间」——库里没有那一列，
-        # 编一个出来比空着更糟（§26.8「不知道的写未采到」）。
+        # 代表多长时间由这三个数决定。2026-12-09 起 `switch_status` 有
+        # `load_observed_at`，**撤销**“不给最后读数时间”的旧口径：设备不可达后
+        # 负载永不重读，没有年龄就会把 159 小时前的值当成此刻。
         "load_enabled": load_poll_enabled(),
         "load_every_rounds": load_every_rounds(),
+        "load_stale_after_sec": load_stale_after,
         # `counts` 是旧口径（按 `display_state` 混维累计），保留给旧前端。
         # 新界面用下面两组：**设备侧与采样侧分开数**，否则停摆时全都算进「采样过期」，
         # 「有几台真的不在线」这个数就消失了。
@@ -466,9 +473,29 @@ def reach_of(status: "SwitchStatusModel | None", *, now: datetime,
     return reach, freshness, age_sec
 
 
+def load_state_of(status: "SwitchStatusModel | None", *, now: datetime,
+                  stale_after_sec: int | None = None
+                  ) -> tuple[datetime | None, int | None, bool | None]:
+    """负载读数 → `(load_observed_at, load_age_sec, load_stale)`。
+
+    `load_stale` 回答“这个负载值是否已经旧到不能当当前值看”，阈值由调用方按
+    `2 × LOAD_POLL_EVERY × P` 现算传入（2026-12-09，V7 §26.6）。
+    **时间戳为空时返回 `None`（从未读过），不是 `True`**——“从未读过”与“超龄”是两件事。
+    """
+    observed = getattr(status, "load_observed_at", None) if status else None
+    observed = _aware(observed) if observed is not None else None
+    age_sec = None
+    if observed is not None:
+        age_sec = max(0, int((_naive(now) - _naive(observed)).total_seconds()))
+    stale = None
+    if age_sec is not None and stale_after_sec is not None:
+        stale = age_sec > max(1, int(stale_after_sec))
+    return observed, age_sec, stale
+
+
 def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
          threshold_sec: int, stalled: bool, availability: dict,
-         flapping: bool) -> dict:
+         flapping: bool, load_stale_after_sec: int | None = None) -> dict:
     """一行的派生链（§26.3）：停摆 > 停采 > 未配置 > 采样过期 > 状态本身。
 
     **阈值由调用方传进来**（`freshness()` 算好的那一个），这里不再自己写 `2×P`：
@@ -483,6 +510,8 @@ def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
         status, now=now, threshold_sec=threshold_sec, paused=paused)
     stale = freshness != "fresh"
     observed = _aware(status.observed_at) if status else None
+    load_observed, load_age_sec, load_stale = load_state_of(
+        status, now=now, stale_after_sec=load_stale_after_sec)
     if stalled:
         display = "stale"
     elif paused:
@@ -538,6 +567,11 @@ def _row(switch: Switch, status: SwitchStatusModel | None, *, now: datetime,
         "uptime_seconds": status.uptime_seconds if status else None,
         "cpu_percent": status.cpu_percent if status else None,
         "mem_percent": status.mem_percent if status else None,
+        #: 负载读数的时效（2026-12-09）：设备不可达后负载不再重读，旧值必须带年龄，
+        #: 否则 159 小时前的 CPU 会被读成“此刻”。`load_stale=None` = 从未读过。
+        "load_observed_at": _iso(load_observed),
+        "load_age_sec": load_age_sec,
+        "load_stale": load_stale,
         "collect_ok": status.collect_ok if status else None,
         "last_error": status.last_error if status else None,
         "round_no": status.round_no if status else None,
@@ -562,9 +596,13 @@ def switch_detail(session: Session, switch_id: int, *, now: datetime,
     status = session.scalars(select(SwitchStatusModel).where(
         SwitchStatusModel.switch_id == switch_id)).one_or_none()
     stall = freshness(session, _naive(now), period_sec=period_sec)
+    load_stale_after = max(1, 2 * max(1, int(load_every_rounds()))
+                           * max(1, int(period_sec)))
     row = _row(switch, status, now=_naive(now),
                threshold_sec=int(stall.get("threshold_sec") or 2 * max(1, period_sec)),
-               stalled=bool(stall.get("stale")), availability={}, flapping=False)
+               stalled=bool(stall.get("stale")), availability={}, flapping=False,
+               load_stale_after_sec=load_stale_after)
+    row["load_stale_after_sec"] = load_stale_after
     # 抽屉里也要能看出「这一行是按哪把尺子判过期的」——列表与详情两处用同一个来源，
     # 否则同一时刻两处对不上，就又变成「界面自己跟自己吵架」。
     row["stall_threshold_sec"] = stall.get("threshold_sec")

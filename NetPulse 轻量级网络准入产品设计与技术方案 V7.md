@@ -4096,6 +4096,9 @@ class SwitchStatusModel(Base):
     # 负载两列：NULL = 未启用或没采到。**不许写 0**（0% 是「闲着」，不是「不知道」）
     cpu_percent = Column(Integer, nullable=True)
     mem_percent = Column(Integer, nullable=True)
+    # 负载最后**尝试**读取的时刻（NULL = 从未读过）。`load=None`（本轮没轮到 /
+    # 设备不可达）时不动，否则会把旧读数伪装成新读数（2026-12-09，§26.6）
+    load_observed_at = Column(DateTime(timezone=True), nullable=True)
     # 门控通过之后，本轮完整采集是否成功。门控通而 walk 失败时 state 仍是 online，
     # 靠这一列区分「设备在线」与「这台的数据是新的」（§26.3）
     collect_ok = Column(Boolean, nullable=True)
@@ -4639,6 +4642,7 @@ CREATE TABLE switch_status (
     uptime_seconds  BIGINT,                          -- sysUpTime.0 ÷ 100；读不到为 NULL
     cpu_percent     INTEGER,                         -- NULL = 未启用或未采到，禁止写 0
     mem_percent     INTEGER,                         -- 同上
+    load_observed_at TIMESTAMP,                      -- 负载最后尝试读取时刻；NULL = 从未读过（2026-12-09）
     collect_ok      TINYINT,                         -- 门控通过后，完整采集是否成功
     last_error      VARCHAR(255),
     round_no        BIGINT,
@@ -9312,7 +9316,7 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
   `last_round`（`attempted>0 && success==0`）负责。**三条判据在界面上分三行，不许合成一条「采集有问题」**。
   Redis 读不到时这条是 `None`（不知道），**不许画成停摆**，也不许画成正常。
 - **抖动（`flapping`）是标记，不是状态**：最近 30 分钟的 `state_changes` 合计 ≥ 3 就在状态旁加一个角标，不改变主状态。判据来自 5m 桶（§26.6），不需要额外表。
-- **「在线」不等于「数据是新的」**：`switch_status.collect_ok = 0` 时状态仍是 `online`，但「最后心跳」列旁标「本轮采集失败」——设备答了 SNMP 而表没读回来，这是另一个故障面。
+- **「在线」不等于「数据是新的」**：`switch_status.collect_ok = 0` 时状态仍是 `online`，但「最后探测」列旁标「本轮采集失败」——设备答了 SNMP 而表没读回来，这是另一个故障面。
 
 > **为什么不再写 `switches.status`**：它有建表默认值 `'online'`、全仓没有一处写入，却被 `switch_public()` 原样回给前端——**一个恒真的字段比没有字段更危险**，因为调用方会当它是实时状态。§2.5 已记这条修订；`switches.status` 仍在表里（不删列、不动默认值），但**不再读取、不再暴露**。
 
@@ -9384,7 +9388,8 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 - **两种 NULL 是两件事，写入形状也必须不同**：
   - **这轮没试** = `load_by_switch` 里**没有这台**（`record_sample` 收到 `load=None`）→ `switch_status.cpu_percent` / `mem_percent` **保留上一次的真读数**，桶的 `cpu_samples` 不加一。「这轮没采的列，旧值保留」在 §4.3.9 是对描述列的承诺，这里同样成立——否则页面上的 CPU 每十分钟闪一次空白，而 `switch_status` 是界面唯一的当前值来源。
   - **试过而没读到** = 传一条 `{"enabled": True, "cpu": None, "mem": None, "reason": ...}` → 如实写 NULL，界面显示「**未采到**」。**读失败不许兜底成 0**（§26.8 文案纪律）。
-- `fixture_mode`（离线批量写库的测试模式）与 `LOAD_POLL_ENABLED=0` 时**一个包都不发**，`switch_status` 的这两列不动。读侧由 `status_service.list_status()` 的 `summary.load_enabled` / `load_every_rounds` 告知界面：关着显示「未启用」，开着给 tooltip「每 N 轮 ≈ M 分钟读一次」。**不给「最后一次读数时间」这一列，库里没有它。**
+- `fixture_mode`（离线批量写库的测试模式）与 `LOAD_POLL_ENABLED=0` 时**一个包都不发**，`switch_status` 的这两列不动。读侧由 `status_service.list_status()` 的 `summary.load_enabled` / `load_every_rounds` / `load_stale_after_sec` 告知界面：关着显示「未启用」，开着给 tooltip「每 N 轮 ≈ M 分钟读一次」。
+- **★ 2026-12-09 撤销上句「不给最后一次读数时间」**：原句的理由是「库里没有那一列，编一个出来比空着更糟」，但实测发现设备不可达后负载**永不重读**，旧值会无上限保留（3172 的 CPU/内存 159 小时未更新，页面仍显示 4% / 14%）。改为 `switch_status.load_observed_at`（最近一次**尝试**读取负载的时刻，NULL = 从未读过），读侧下发 `load_age_sec` / `load_stale`，界面在超龄或设备不可达时标出「N 前读数」并沉底。**`load=None` 时该列也不动**——否则「这轮没轮到」会把旧值伪装成新值。回填只取 5m 桶最后一次 `cpu_samples>0 OR mem_samples>0` 的桶起点（±5 分钟近似），回填不到保持 NULL。
 
 **三级桶与滚动**（都是纯 SQL，独立于采集）：
 
@@ -9436,10 +9441,11 @@ NetBox 自 v2.7 起把机柜立面从 HTML+CSS 改为服务端 SVG，官方说�
 
 **列表列**（照 NPM 节点详情 + LibreNMS 列形裁剪，只保留运维真会看的）：
 
-`设备名` / `管理 IP` / `状态（含持续时长与抖动角标）` / `最后心跳（相对时间 + 绝对时间 tooltip）` / `运行时长（uptime）` / `端口 up/总数` / `CPU` / `内存` / `24h` / `7d` / `180d` 可用性（各带覆盖率） / `操作（刷新、停采）`
+`设备名` / `管理 IP` / `状态（含持续时长与抖动角标）` / `最后探测（探测发起时刻；相对时间 + 绝对时间 tooltip）` / `运行时长（uptime）` / `端口 up/总数` / `CPU` / `内存` / `24h` / `7d` / `180d` 可用性（各带覆盖率） / `操作（刷新、停采）`
 
 - **`端口 up/总数` 读 `switch_ports` 现算，不落快照**：单一真相原则（§5.1），存一份就必然有一天和端口表不一致。
-- **CPU / 内存**在 `LOAD_POLL_ENABLED = 0` 时显示「未启用」；采到但为 NULL 显示「未采到」。**两者都不写 0%**。这两列还是**降频列**（§26.6）：库里存的是「最近一次读到的值」，可能比「最后心跳」旧最多 `LOAD_POLL_EVERY` 轮（默认约 15 分钟），所以表头 tooltip 必须写明节奏（`summary.load_every_rounds`），不能让运维把 32% 读成「此刻 32%」。
+- **CPU / 内存**在 `LOAD_POLL_ENABLED = 0` 时显示「未启用」；采到但为 NULL 显示「未采到」。**两者都不写 0%**。这两列是**降频列**（§26.6）：库里存的是「最近一次读到的值」，年龄由 `load_observed_at` 给出；超龄阈值 = `2 × LOAD_POLL_EVERY × P` **按当前节奏现算**（`P=150` 时约 50 分钟，**不写死 15 分钟**——那是 `P=90` 的例子）。值非空且超过阈值、或设备不可达/本轮采集失败时，单元格显示 `6%（12.8 小时前读数）` 并置灰，排序沉底；表头 tooltip 必须说明「最后读数不是当前值」。
+- **列名（2026-12-09）**：原「最后心跳」更名为「最后探测」，原「采样」列更名为「数据新鲜度」；`fresh` 用中性色，绿色只留给「在线」。§26.3 / §30 的历史段保留旧称，不回改。
 - **可用性列**：覆盖率不足时显示「样本不足」，停采时显示「—」，从未采样显示「未采样」。
 
 **列表的筛选 / 排序 / 分页（2026-10-30）**：

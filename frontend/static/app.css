@@ -529,6 +529,9 @@ button, input, textarea { font-family: inherit; }
 .st-state-detail { display: flex; flex-direction: column; font-size: var(--np-text-body); line-height: 1.5; color: var(--np-mute); }
 .st-state .st-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .st-online { color: var(--np-ok); }
+/* 数据新鲜度用中性色：它只说明“结论是刚采到的”，不说明设备健康；
+   绿色留给「在线」（2026-12-09，§26.7）。 */
+.st-fresh { color: var(--np-mute); }
 .st-snmpdown { color: var(--np-warn-text); }
 .st-unreach { color: var(--np-danger); }
 .st-muted { color: var(--np-mute); }

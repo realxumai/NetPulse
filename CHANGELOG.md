@@ -19,6 +19,18 @@
 
 ## 2026-12
 
+### 2026-12-09 09:11:09 — 状态看板探测语义与负载时效落地
+
+- 迁移 030 已执行：`switch_status.load_observed_at`；77 台回填 76、未知 1（818 从未读过）；3172 回填 12-02 09:30（159.7 小时），2802 已在线但负载 3.4 小时前 → `load_stale=true`。
+- 前端「最后探测 / 数据新鲜度」、fresh 改中性色、超龄负载带年龄并沉底；后端 `load_state_of()` / `load_stale_after_sec`（2×10×150=3000 秒）；7 个 unit 已重启；V7 §7.4/§26.x 与 AGENTS 已同步。
+- 回归：后端 61 项用例（status_load 4 / split 14 / probe 43）、前端夹具 34 项、V7 dedup、check-docs/`--self-test` 全过；手动探测 111 验证 `load_observed_at` 写入。详见 `docs/changes/2026-12-09-status-board-probe-semantics/evidence.md` §6。
+
+### 2026-12-09 08:55:13 — 状态看板探测语义与负载时效方案（待拍板）
+
+- 新增变更包 `docs/changes/2026-12-09-status-board-probe-semantics/`：状态列更名「最后探测」、采样列更名「数据新鲜度」且 fresh 改中性色；不可达/超龄的 CPU·内存必须带读数年龄并沉底。
+- **撤销 V7 §26.6「不给最后一次读数时间」**：设备不可达后负载永不重读，旧值无上限（实测 3172 为 159 小时），改为 `switch_status.load_observed_at` + `load_stale`；撤销理由见包内 `proposal.md` §2.2/§4。
+- 方案 A1+B1、阈值 `2×LOAD_POLL_EVERY×P`、回填 ±5 分钟已定稿；5 轮复核完成；仅读侧与一列迁移，不改采集判定、不新增 SNMP；代码未动。回归 check-docs PASS / `--self-test` PASS / 前端夹具 31 项通过。
+
 ### 2026-12-02 11:41:34 — 白名单页新增「最后看到」列（台账 last_seen）
 
 - 原因：现场要在一屏里回答「这台最后一次发现它在工作是什么时候」，此前得去终端台账页按 MAC 搜。

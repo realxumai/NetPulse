@@ -647,6 +647,65 @@ check("模板真的挂了这句小字，且失败态有独立样式", () => {
   assert(CSS.indexOf(".st-auto-hint.warn") !== -1, "失败态没有独立样式");
 });
 
+// ---- 2026-12-09：负载读数年龄与数据新鲜度文案 ---------------------------
+check("负载读数：超龄/不可达带年龄，旧后端缺字段时退回原样", () => {
+  const base = { load_enabled: true, cpu_percent: 6, mem_percent: 49,
+                 reach_state: "online", collect_ok: true };
+  assert(b.loadText(base) === "6%", `新鲜在线不该带年龄，实际 ${b.loadText(base)}`);
+
+  const stale = { ...base, load_age_sec: 7200, load_stale: true };
+  assert(b.loadText(stale).indexOf("2 小时") !== -1,
+    `超龄应标年龄，实际 ${b.loadText(stale)}`);
+  assert(b.loadRowTitle(stale).indexOf("最后读数") !== -1,
+    `逐行 tooltip 应说明最后读数，实际 ${b.loadRowTitle(stale)}`);
+  assert(b.memText(stale).indexOf("2 小时") !== -1,
+    `内存超龄应标年龄，实际 ${b.memText(stale)}`);
+
+  const down = { ...base, load_age_sec: 30, load_stale: false,
+                 reach_state: "unreachable" };
+  assert(b.loadText(down).indexOf("30 秒前读数") !== -1,
+    `设备不可达时旧值也要标年龄，实际 ${b.loadText(down)}`);
+
+  // 新前端 + 旧后端：没有 load_age_sec / load_stale 时退回原显示
+  assert(b.loadText(base) === "6%", "旧后端缺字段时不该报错或加年龄");
+
+  const neverRead = { ...base, load_age_sec: null, load_stale: null };
+  assert(b.loadText(neverRead) === "6%", "从未读过不能加超龄样式");
+
+  const nullValue = { ...base, cpu_percent: null, load_age_sec: 600, load_stale: true };
+  assert(b.loadText(nullValue) === "未采到", `NULL 值应显示未采到，实际 ${b.loadText(nullValue)}`);
+});
+
+check("数据新鲜度：fresh 不再用在线绿（st-online）", () => {
+  const items = b.statusFreshRows({
+    summary: { fresh_counts: { fresh: 1 }, fresh_labels: { fresh: "新鲜" } },
+  });
+  assert(items.length === 1 && items[0].cls === "st-fresh",
+    `fresh 应使用中性色，实际 ${items[0] && items[0].cls}`);
+});
+
+check("CPU/内存超龄值沉底（两个方向都不翻到第一屏）", () => {
+  const staleRow = {
+    ...rows[0], id: 9001, name: "stale-load", ip_address: "10.0.0.200",
+    cpu_percent: 99, mem_percent: 99, load_enabled: true,
+    load_observed_at: "2026-10-30T08:00:00", load_age_sec: 7200, load_stale: true,
+    reach_state: "online", freshness: "fresh",
+  };
+  const original = b.statusData.value;
+  b.statusData.value = { ...original, switches: [...original.switches, staleRow] };
+  b.statusPageSize.value = 100;
+  b.onStatusSortChange({ prop: "cpu_percent", order: "descending" });
+  let all = b.statusRows.value;
+  assert(all[all.length - 1].id === 9001,
+    `降序末行应是超龄值，实际 ${all[all.length - 1].name}`);
+  b.onStatusSortChange({ prop: "cpu_percent", order: "ascending" });
+  all = b.statusRows.value;
+  assert(all[all.length - 1].id === 9001,
+    `正序末行也应是超龄值，实际 ${all[all.length - 1].name}`);
+  b.statusData.value = original;
+  b.onStatusSortChange({ prop: "ip_address", order: "ascending" });
+});
+
 // 异步那几条必须等完再出结论——先打印「通过 N 项」再让断言失败，等于自欺。
 (async () => {
   await autoRefreshChecks();

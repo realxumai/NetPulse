@@ -23,7 +23,7 @@ import datetime
 import unittest
 from types import SimpleNamespace
 
-from netpulse.status_service import _row
+from netpulse.status_service import _row, load_state_of
 
 NOW = datetime.datetime(2026, 11, 4, 10, 0, 0)
 THRESHOLD = 300
@@ -125,6 +125,46 @@ class NotesFollowReachNotDisplayTests(unittest.TestCase):
         row = _row_of(status=_status(collect_ok=False, observed_at=_ago(900)))
         self.assertEqual(row["freshness"], "stale")
         self.assertEqual(row["note"], "本轮采集失败")
+
+
+class LoadFreshnessTests(unittest.TestCase):
+    """负载读数的年龄与“超龄”判定（2026-12-09，V7 §26.6）。"""
+
+    def _row_with_load(self, status, *, stale_after=3000):
+        return _row(_switch(), status, now=NOW, threshold_sec=THRESHOLD,
+                    stalled=False, availability={}, flapping=False,
+                    load_stale_after_sec=stale_after)
+
+    def test_fresh_load_is_not_stale(self):
+        row = self._row_with_load(_status(load_observed_at=_ago(30)))
+        self.assertEqual(row["load_age_sec"], 30)
+        self.assertFalse(row["load_stale"])
+
+    def test_old_load_is_stale_even_when_device_is_online(self):
+        """设备在线但很久没读到负载，旧值仍不是当前值。"""
+        row = self._row_with_load(_status(load_observed_at=_ago(7200)))
+        self.assertEqual(row["load_age_sec"], 7200)
+        self.assertTrue(row["load_stale"])
+
+    def test_never_read_load_is_none_not_stale(self):
+        """从未读过 ≠ 超龄：时间戳为空时不许给超龄样式。"""
+        row = self._row_with_load(_status(load_observed_at=None))
+        self.assertIsNone(row["load_age_sec"])
+        self.assertIsNone(row["load_stale"])
+        self.assertIsNone(row["load_observed_at"])
+
+    def test_load_staleness_does_not_change_reach(self):
+        row = self._row_with_load(_status(state="unreachable", icmp_ok=False,
+                                         snmp_ok=False, load_observed_at=_ago(600000)))
+        self.assertEqual(row["reach_state"], "unreachable")
+        self.assertTrue(row["load_stale"])
+
+    def test_helper_returns_none_for_missing_timestamp(self):
+        observed, age, stale = load_state_of(
+            SimpleNamespace(load_observed_at=None), now=NOW, stale_after_sec=3000)
+        self.assertIsNone(observed)
+        self.assertIsNone(age)
+        self.assertIsNone(stale)
 
 
 if __name__ == "__main__":

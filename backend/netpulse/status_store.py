@@ -126,6 +126,9 @@ def record_sample(session, switch_id: int, gate: GateResult, *, now: datetime,
     attempted = load is not None
     cpu = load.get("cpu") if attempted else None
     mem = load.get("mem") if attempted else None
+    #: `attempted` 与“读到值”是两件事：读到 NULL 也是试过了，时间戳照样前进，
+    #: 页面才能说“未采到（N 分钟前试过）”。`load=None` 时两者都不动。
+    load_observed_at = now if attempted else None
 
     if row is None:
         row = SwitchStatusModel(
@@ -147,6 +150,7 @@ def record_sample(session, switch_id: int, gate: GateResult, *, now: datetime,
         # 而「这轮没读负载」与「读了没读到」在页面上是两件事（后者才该显示「未采到」）。
         row.cpu_percent = cpu
         row.mem_percent = mem
+        row.load_observed_at = load_observed_at
     if not probe:
         # 本轮还没结算采集成败；`finish_collect` 会补。先清成「不知道」，
         # 免得上一轮的 True 被当成本轮的结果。手动探测不动它。
@@ -188,6 +192,7 @@ def record_unconfigured(session, switch_id: int, why: str, *, now: datetime,
     row.uptime_seconds = None
     row.cpu_percent = None
     row.mem_percent = None
+    row.load_observed_at = None
     row.collect_ok = None
     row.last_error = (why or "")[:255] or None
     if round_no is not None:
